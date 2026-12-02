@@ -24,7 +24,6 @@ public final class HudRenderLifecycle {
                 BatchedHudBuffer.INSTANCE::cleanup,
                 Blur.INSTANCE::cleanup,
                 WorldOverlayRenderer::clear,
-                vorga.phazeclient.api.system.colorcorrection.WorldColorUniforms::close,
                 MsdfRenderer::close,
                 vorga.phazeclient.api.system.font.glyph.GlyphMap::clearAll,
                 GuiProjection::close,

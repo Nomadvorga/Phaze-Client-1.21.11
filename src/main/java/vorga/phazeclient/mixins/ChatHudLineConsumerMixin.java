@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.api.system.hud.ChatHudBadgeRenderAccess;
 import vorga.phazeclient.api.system.hud.ChatMessageAnimationRenderState;
+import vorga.phazeclient.base.util.PhazeBadgeUtil;
 
 @Mixin(targets = "net.minecraft.client.gui.hud.ChatHud$1")
 abstract class ChatHudLineConsumerMixin {
@@ -45,7 +46,7 @@ abstract class ChatHudLineConsumerMixin {
                 capture.phaze$recordElement(-1, y - 1, renderer.getWidth(text) + 2, y + 10,
                         ChatMessageAnimationRenderState.line());
             }
-            phaze$drawBadgeIfNeeded(backend, y, opacity);
+            phaze$drawBadgeIfNeeded(backend, y, opacity, text);
             return original.call(backend, y, opacity, text);
         } finally {
             if (translated) {
@@ -54,16 +55,11 @@ abstract class ChatHudLineConsumerMixin {
         }
     }
 
-    private static void phaze$drawBadgeIfNeeded(Object backend, int y, float opacity) {
-        net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
-        if (!(backend instanceof ChatHudBadgeRenderAccess badgeRenderer)
-                || client == null || client.inGameHud == null
-                || !(client.inGameHud.getChatHud() instanceof vorga.phazeclient.api.system.hud.ChatAnimationFrameAccess access)) {
-            return;
-        }
-        ChatHudLine.Visible line = ChatMessageAnimationRenderState.line();
-        if (access.phaze$shouldDrawChatBadge(line)) {
-            badgeRenderer.phaze$drawBadge(y, opacity, access.phaze$isCodeBadge(line));
+    private static void phaze$drawBadgeIfNeeded(Object backend, int y, float opacity, OrderedText text) {
+        if (!(backend instanceof ChatHudBadgeRenderAccess badgeRenderer)) return;
+        int badge = PhazeBadgeUtil.badgeAt(text);
+        if (badge != PhazeBadgeUtil.NO_BADGE) {
+            badgeRenderer.phaze$drawBadge(y, opacity, badge == PhazeBadgeUtil.CODE_BADGE);
         }
     }
 

@@ -13,19 +13,16 @@ public final class GuiClipState {
 
     public static void onEnable() {
         if (enabled) return;
-        vorga.phazeclient.api.system.font.msdf.MsdfBatch.flush();
         enabled = true;
     }
 
     public static void onDisable() {
         if (!enabled) return;
-        vorga.phazeclient.api.system.font.msdf.MsdfBatch.flush();
         enabled = false;
     }
 
     public static void onBox(int boxX, int boxY, int boxWidth, int boxHeight) {
         if (enabled && x == boxX && y == boxY && width == boxWidth && height == boxHeight) return;
-        vorga.phazeclient.api.system.font.msdf.MsdfBatch.flush();
         x = boxX;
         y = boxY;
         width = boxWidth;

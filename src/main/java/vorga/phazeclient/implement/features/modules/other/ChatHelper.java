@@ -277,10 +277,12 @@ public final class ChatHelper extends Module {
                     }
                 }
                 if (!phaze$copyViaWindowsClipboardBridgeNativeImage(image)) {
-                    phaze$sendClipboardError(messageReceiver, "Screencopy Failed: native + bridge unavailable");
+                    phaze$sendClipboardError(messageReceiver, vorga.phazeclient.base.util.Lang.t("alert.screencopy.failed")
+                            + vorga.phazeclient.base.util.Lang.t("alert.screencopy.unavailable"));
                 }
             } catch (Throwable err) {
-                phaze$sendClipboardError(messageReceiver, "Screencopy Failed: " + err);
+                phaze$sendClipboardError(messageReceiver,
+                        vorga.phazeclient.base.util.Lang.t("alert.screencopy.failed") + err);
             }
         }, "Phaze-Screencopy");
         t.setDaemon(true);

@@ -90,15 +90,6 @@ public final class Animations extends Module {
             "F5 Interpolation",
             "Easing curve for the camera zoom-out animation"
     ).value(Interpolations.getAllNames()).selected("Default");
-    public final SectionSetting cursorSection = new SectionSetting("Cursor");
-    public final BooleanSetting dynamicCursor = new BooleanSetting(
-            "Dynamic Cursor",
-            "Switch the mouse pointer to a hand on buttons and an I-beam on text inputs (1.21.11-style)"
-    ).setValue(true);
-    public final BooleanSetting comfortableTextSelection = new BooleanSetting(
-            "Comfortable Text Selection",
-            "Drag-select text in any input field with the mouse - chat, search bars, Sodium options, etc."
-    ).setValue(true);
     public final SectionSetting listsSection = new SectionSetting("Lists");
     public final BooleanSetting listSmoothScroll = new BooleanSetting(
             "List Smooth Scroll",
@@ -164,25 +155,16 @@ public final class Animations extends Module {
         smoothF5Speed.visible(smoothF5::isValue);
         smoothF5Interpolation.setFullWidth(true);
         smoothF5Interpolation.visible(smoothF5::isValue);
-        dynamicCursor.setFullWidth(true);
-        comfortableTextSelection.setFullWidth(true);
         setup(
                 tabSection, tabSlide, tabAnimationType, tabFade, tabSlideSpeed, tabInterpolationOpen, tabInterpolationClose,
                 chatSection, chatFade, chatSmoothScroll, chatMessageAnimationType, chatSmoothSpeed, chatLeftInterpolation, smoothInputField,
                 hotbarSection, hotbarSlide, hotbarRollover, hotbarSpeed,
                 cameraSection, smoothF5, smoothF5Speed, smoothF5Interpolation,
-                cursorSection, dynamicCursor, comfortableTextSelection,
                 listsSection, listSmoothScroll, listSpeed, listLinesPerScroll
         );
     }
     public static Animations getInstance() {
         return INSTANCE;
-    }
-    public boolean isDynamicCursorEnabled() {
-        return isEnabled() && dynamicCursor.isValue();
-    }
-    public boolean isComfortableTextSelectionEnabled() {
-        return isEnabled() && comfortableTextSelection.isValue();
     }
     @Override
     public String getDescription() {

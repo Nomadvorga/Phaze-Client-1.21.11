@@ -67,14 +67,12 @@ public class Render2DUtil implements QuickImports {
         rectangle.render(ShapeProperties.create(matrix, x, y, size, size).round(round).color(backgroundColor).build());
 
         if (id != null) {
-            matrix.pushMatrix();
-            matrix.translate(x, y);
-            matrix.scale(size, size);
-
-            drawTexture(matrix, id, 0, 0, 1, 1, uvSize, uvSize, regionSize, regionSize, textureSize, textureSize, color);
-
-            matrix.translate(-x, -y);
-            matrix.popMatrix();
+            float uvMin = (float) uvSize / textureSize;
+            float uvMax = (uvSize + (float) regionSize) / textureSize;
+            // The photo needs the same contour as its rim; a rounded background alone
+            // cannot mask a later opaque textured quad on the main-menu framebuffer.
+            drawRoundedTexturedQuad(matrix, id, x, y, size, size, y, y + size, round,
+                    uvMin, uvMax, uvMin, uvMax, color);
         }
     }
 

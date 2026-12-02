@@ -44,7 +44,6 @@ public final class WorldOverlayRenderer {
 
     public static void beginFrame(Matrix4f view, Matrix4f projection, Camera worldCamera, RenderTickCounter counter) {
         if (IrisCompat.isShadowPass()) return;
-        vorga.phazeclient.api.system.colorcorrection.WorldColorUniforms.beginFrame();
         for (var iterator = BATCHES.entrySet().iterator(); iterator.hasNext();) {
             Batch batch = iterator.next().getValue();
             batch.discard();
@@ -148,13 +147,11 @@ public final class WorldOverlayRenderer {
     /** Entity extraction only queues CPU geometry; it never draws in vanilla/Iris entity phases. */
     public static void queuePlayerCircle(PlayerEntityRenderState state) {
         if (!isRecording() || camera == null) return;
-        String name = state.playerName != null ? state.playerName.getString()
-                : state.displayName != null ? state.displayName.getString() : Integer.toString(state.id);
         PLAYER_MATRICES.push();
         try {
             PLAYER_MATRICES.translate(state.x - camera.x, state.y - camera.y, state.z - camera.z);
             // Raw hitbox feet do not include vanilla's sneaking model offset.
-            HitRangeCircleRenderer.drawCircle(PLAYER_MATRICES, state.x, state.y, state.z, state.id, name, 0.0F);
+            HitRangeCircleRenderer.drawCircle(PLAYER_MATRICES, state, 0.0F);
         } finally { PLAYER_MATRICES.pop(); }
     }
 

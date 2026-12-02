@@ -201,7 +201,7 @@ public final class MsdfFont {
         }
 
         public MsdfFont build() {
-            FontData data = ResourceProvider.fromJsonToInstance(dataIdentifier, FontData.class);
+            FontData data = ResourceProvider.loadFontData(dataIdentifier);
             float atlasWidth = data.atlas().width();
             float atlasHeight = data.atlas().height();
             Int2ObjectMap<MsdfGlyph> glyphs = new Int2ObjectOpenHashMap<>();

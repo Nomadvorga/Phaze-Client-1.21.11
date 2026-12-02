@@ -22,11 +22,13 @@ import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.core.Main;
+import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.implement.menu.components.AbstractComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
+import vorga.phazeclient.implement.menu.components.implement.settings.TextComponent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -61,6 +63,7 @@ public class ModuleDetailComponent extends AbstractComponent {
         }
 
         this.module = module;
+        clearTextFocus();
         this.scroll = 0.0;
         this.smoothedScroll = 0.0;
         this.lastMeasuredHeight = 0.0;
@@ -70,6 +73,7 @@ public class ModuleDetailComponent extends AbstractComponent {
     }
 
     public void closeDetail() {
+        clearTextFocus();
         module = null;
         scroll = 0.0;
         smoothedScroll = 0.0;
@@ -81,6 +85,12 @@ public class ModuleDetailComponent extends AbstractComponent {
             return false;
         }
         return module != null;
+    }
+
+    private void clearTextFocus() {
+        for (AbstractSettingComponent component : settingComponents) {
+            if (component instanceof TextComponent text) text.clearFocus();
+        }
     }
 
     public float contentX() {
@@ -109,6 +119,16 @@ public class ModuleDetailComponent extends AbstractComponent {
 
     private float backButtonY() {
         return contentY() + PANEL_PADDING;
+    }
+
+    private boolean hasBackButton() {
+        return module != Theme.getInstance();
+    }
+
+    private float headerTextX() {
+        return hasBackButton()
+                ? backButtonX() + BACK_BUTTON_SIZE + 8.0F
+                : contentX() + PANEL_PADDING;
     }
 
     private float settingsPanelX() {
@@ -142,31 +162,35 @@ public class ModuleDetailComponent extends AbstractComponent {
     private void renderHeader(DrawContext context, int mouseX, int mouseY, float anim) {
         Matrix3x2fStack matrices = context.getMatrices();
 
-        boolean backHovered = MathUtil.isHovered(mouseX, mouseY, backButtonX(), backButtonY(), BACK_BUTTON_SIZE, BACK_BUTTON_SIZE);
-        backHoverAnimation.setDirection(backHovered ? Direction.FORWARDS : Direction.BACKWARDS);
-        float backHover = backHoverAnimation.getOutputFloat();
-        int backBg = backHovered ? MenuStyle.mix(MenuStyle.PANEL_CHIP, MenuStyle.CARD_OPTIONS, 0.45F) : MenuStyle.PANEL_CHIP;
-        int backBorder = backHovered ? MenuStyle.BORDER_LIGHT : MenuStyle.BORDER;
+        if (hasBackButton()) {
+            boolean backHovered = MathUtil.isHovered(mouseX, mouseY, backButtonX(), backButtonY(), BACK_BUTTON_SIZE, BACK_BUTTON_SIZE);
+            backHoverAnimation.setDirection(backHovered ? Direction.FORWARDS : Direction.BACKWARDS);
+            float backHover = backHoverAnimation.getOutputFloat();
+            int backBg = backHovered ? MenuStyle.mix(MenuStyle.PANEL_CHIP, MenuStyle.CARD_OPTIONS, 0.45F) : MenuStyle.PANEL_CHIP;
+            int backBorder = backHovered ? MenuStyle.BORDER_LIGHT : MenuStyle.BORDER;
 
-        rectangle.render(ShapeProperties.create(matrices, backButtonX(), backButtonY(), BACK_BUTTON_SIZE, BACK_BUTTON_SIZE)
-                .round(3)
-                .thickness(1.2F)
-                .outlineColor(MenuStyle.withAlpha(MenuStyle.mix(MenuStyle.PANEL_BG, backBorder, anim), 0.96F * anim))
-                .color(MenuStyle.withAlpha(MenuStyle.mix(MenuStyle.PANEL_BG, backBg, anim), 0.92F * anim))
-                .build());
-        float backIconSize = 7.5F;
-        float backIconX = backButtonX() + (BACK_BUTTON_SIZE - backIconSize) / 2.0F;
-        float backIconY = backButtonY() + (BACK_BUTTON_SIZE - backIconSize) / 2.0F;
-        int backColor = MenuStyle.withAlpha(MenuStyle.mix(MenuStyle.TEXT_PRIMARY, 0xFFFFFFFF, backHover * 0.18F), anim);
-        if (!UiMsdfIconAtlas.renderBackArrow(context, backButtonX() + BACK_BUTTON_SIZE / 2.0F,
-                backButtonY() + BACK_BUTTON_SIZE / 2.0F, backIconSize, backColor)) {
-            image.setTexture("textures/back_arrow.png")
-                    .render(ShapeProperties.create(matrices, backIconX, backIconY, backIconSize, backIconSize)
-                            .color(backColor).build());
+            rectangle.render(ShapeProperties.create(matrices, backButtonX(), backButtonY(), BACK_BUTTON_SIZE, BACK_BUTTON_SIZE)
+                    .round(3)
+                    .thickness(1.2F)
+                    .outlineColor(MenuStyle.withAlpha(MenuStyle.mix(MenuStyle.PANEL_BG, backBorder, anim), 0.96F * anim))
+                    .color(MenuStyle.withAlpha(MenuStyle.mix(MenuStyle.PANEL_BG, backBg, anim), 0.92F * anim))
+                    .build());
+            float backIconSize = 7.5F;
+            float backIconX = backButtonX() + (BACK_BUTTON_SIZE - backIconSize) / 2.0F;
+            float backIconY = backButtonY() + (BACK_BUTTON_SIZE - backIconSize) / 2.0F;
+            int backColor = MenuStyle.withAlpha(MenuStyle.mix(MenuStyle.TEXT_PRIMARY, 0xFFFFFFFF, backHover * 0.18F), anim);
+            if (!UiMsdfIconAtlas.renderBackArrow(context, backButtonX() + BACK_BUTTON_SIZE / 2.0F,
+                    backButtonY() + BACK_BUTTON_SIZE / 2.0F, backIconSize, backColor)) {
+                image.setTexture("textures/back_arrow.png")
+                        .render(ShapeProperties.create(matrices, backIconX, backIconY, backIconSize, backIconSize)
+                                .color(backColor).build());
+            }
+        } else {
+            backHoverAnimation.setDirection(Direction.BACKWARDS);
         }
 
         String title = module.getLocalizedName().toUpperCase(Locale.ROOT);
-        float titleX = backButtonX() + BACK_BUTTON_SIZE + 8.0F;
+        float titleX = headerTextX();
         float titleY;
         titleY = MenuStyle.centerMsdfTextY(8.2F, backButtonY(), BACK_BUTTON_SIZE);
         MsdfRenderer.renderText(MsdfFonts.bold(), title, 8.2F, MenuStyle.withAlpha(MenuStyle.TEXT_PRIMARY, anim), GuiMatrix.mat4(matrices), titleX, titleY, 0.0F);
@@ -181,12 +205,14 @@ public class ModuleDetailComponent extends AbstractComponent {
 
         description = Lang.translate(description);
 
-        float descX = backButtonX() + BACK_BUTTON_SIZE + 8.0F;
+        float descX = headerTextX();
         float descY = backButtonY() + DESCRIPTION_TOP_OFFSET;
         float lineHeight = DESCRIPTION_TEXT_SIZE + 1.6F;
         MsdfFont descFont = MsdfFonts.medium();
 
-        for (String line : wrap(description, descFont, DESCRIPTION_TEXT_SIZE, contentWidth() - PANEL_PADDING * 2.0F - 32.0F)) {
+        float descriptionWidth = contentWidth() - PANEL_PADDING * 2.0F
+                - (hasBackButton() ? 32.0F : 0.0F);
+        for (String line : wrap(description, descFont, DESCRIPTION_TEXT_SIZE, descriptionWidth)) {
             MsdfRenderer.renderText(
                     descFont,
                     line,
@@ -337,7 +363,7 @@ public class ModuleDetailComponent extends AbstractComponent {
             return false;
         }
 
-        if (MathUtil.isHovered(mouseX, mouseY, backButtonX(), backButtonY(), BACK_BUTTON_SIZE, BACK_BUTTON_SIZE)) {
+        if (hasBackButton() && MathUtil.isHovered(mouseX, mouseY, backButtonX(), backButtonY(), BACK_BUTTON_SIZE, BACK_BUTTON_SIZE)) {
             return true;
         }
 
@@ -356,10 +382,15 @@ public class ModuleDetailComponent extends AbstractComponent {
             return false;
         }
 
-        if (button == 0 && MathUtil.isHovered(mouseX, mouseY, backButtonX(), backButtonY(), BACK_BUTTON_SIZE, BACK_BUTTON_SIZE)) {
+        if (button == 0 && hasBackButton()
+                && MathUtil.isHovered(mouseX, mouseY, backButtonX(), backButtonY(), BACK_BUTTON_SIZE, BACK_BUTTON_SIZE)) {
             playButtonClickSound();
             closeDetail();
             return true;
+        }
+
+        for (AbstractSettingComponent component : settingComponents) {
+            if (component instanceof TextComponent text) text.clearFocusIfOutside(mouseX, mouseY);
         }
 
         for (AbstractSettingComponent component : settingComponents) {
@@ -425,6 +456,10 @@ public class ModuleDetailComponent extends AbstractComponent {
         }
 
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            for (AbstractSettingComponent component : settingComponents) {
+                if (component instanceof TextComponent && shouldRenderSetting(component.getSetting())
+                        && component.keyPressed(keyCode, scanCode, modifiers)) return true;
+            }
             return false;
         }
 

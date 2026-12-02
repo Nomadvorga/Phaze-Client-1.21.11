@@ -34,6 +34,7 @@ import java.util.zip.ZipFile;
 
 final class BlockbenchWingModel {
     private static final float PIXEL = 1.0F / 16.0F;
+    private static long textureSequence;
 
     private final List<Cube> cubes;
     private final List<Texture> textures;
@@ -880,15 +881,34 @@ final class BlockbenchWingModel {
     void registerTextures(String modelKey) throws IOException {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null) throw new IOException("Minecraft client is not ready");
-        for (int i = 0; i < textures.size(); i++) {
-            Texture texture = textures.get(i);
-            Identifier id = Identifier.of("phaze", "dynamic/cosmetics/" + modelKey + "/" + i);
-            String textureLabel = "Phaze cosmetic " + modelKey + "/" + i;
-            NativeImage image = NativeImage.read(new ByteArrayInputStream(texture.png));
-            client.getTextureManager().destroyTexture(id);
-            client.getTextureManager().registerTexture(id,
-                    new NativeImageBackedTexture(() -> textureLabel, image));
-            texture.id = id;
+        // Replacement models need their own ids: closing the old owner must not
+        // destroy the new textures registered for the same file/variant.
+        String ownedKey = modelKey + "/" + Long.toUnsignedString(++textureSequence, 16);
+        try {
+            for (int i = 0; i < textures.size(); i++) {
+                Texture texture = textures.get(i);
+                if (texture.id != null) continue;
+                Identifier id = Identifier.of("phaze", "dynamic/cosmetics/" + ownedKey + "/" + i);
+                String textureLabel = "Phaze cosmetic " + ownedKey + "/" + i;
+                NativeImage image = NativeImage.read(new ByteArrayInputStream(texture.png));
+                NativeImageBackedTexture uploaded;
+                try {
+                    uploaded = new NativeImageBackedTexture(() -> textureLabel, image);
+                } catch (Throwable error) {
+                    image.close();
+                    throw error;
+                }
+                try {
+                    client.getTextureManager().registerTexture(id, uploaded);
+                } catch (Throwable error) {
+                    uploaded.close();
+                    throw error;
+                }
+                texture.id = id;
+            }
+        } catch (IOException | RuntimeException | Error error) {
+            close();
+            throw error;
         }
     }
 
@@ -898,7 +918,12 @@ final class BlockbenchWingModel {
     }
 
     void close() {
-
+        for (Texture texture : textures) {
+            if (texture.id == null) continue;
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client != null) client.getTextureManager().destroyTexture(texture.id);
+            texture.id = null;
+        }
     }
 
     private static final class Texture {

@@ -10,8 +10,10 @@ name: Build 1.21.11 port
 # reproduced by the prepare step below.
 
 on:
+  push:
+    branches: ['v1.2']
   pull_request:
-    branches: ['1.21.11-v1.1']
+    branches: ['1.21.11-v1.1', 'v1.2']
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 

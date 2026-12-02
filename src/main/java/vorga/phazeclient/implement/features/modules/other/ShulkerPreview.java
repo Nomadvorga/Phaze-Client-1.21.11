@@ -4,13 +4,17 @@ import net.minecraft.block.Block;
 import net.minecraft.block.ShulkerBoxBlock;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.render.state.ItemGuiElementRenderState;
+import net.minecraft.client.render.item.KeyedItemRenderState;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.ContainerComponent;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.ItemDisplayContext;
 import net.minecraft.util.DyeColor;
 import net.minecraft.util.Identifier;
+import org.joml.Matrix3x2f;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
@@ -38,6 +42,7 @@ public final class ShulkerPreview extends Module {
     private static final int CURSOR_OFFSET = 14;
     private static final ItemStack[] CACHED_STACKS = new ItemStack[GRID_COLS * GRID_ROWS];
     private static final boolean[] CACHED_OVERLAYS = new boolean[GRID_COLS * GRID_ROWS];
+    private static final int[] CACHED_MODEL_SLOTS = new int[GRID_COLS * GRID_ROWS];
     private static int cachedSlotsToDraw = 0;
     private static ItemStack lastHoveredStack = null;
     private static ContainerComponent lastContainer = null;
@@ -157,25 +162,16 @@ public final class ShulkerPreview extends Module {
         context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, PANEL_SPRITE,
                 x, y, PREVIEW_W, PREVIEW_H, tintArgb);
         int tick = mc.inGameHud != null ? mc.inGameHud.getTicks() : 0;
-        if (hoveredStack != lastHoveredStack || container != lastContainer || tick != lastTick) {
-            lastHoveredStack = hoveredStack;
-            lastContainer = container;
+        boolean contentsChanged = refreshContents(container, hoveredStack);
+        if (contentsChanged || tick != lastTick) {
             lastTick = tick;
-            int idx = 0;
-            int cap = GRID_COLS * GRID_ROWS;
-            java.util.Iterator<ItemStack> iter = container.streamNonEmpty().iterator();
-            while (iter.hasNext() && idx < cap) {
-                ItemStack stack = iter.next();
-                CACHED_STACKS[idx] = stack;
-                CACHED_OVERLAYS[idx] = computeOverlayFlag(stack, mc);
-                idx++;
-            }
-            cachedSlotsToDraw = idx;
-            for (int i = idx; i < cap; i++) {
-                CACHED_STACKS[i] = null;
-                CACHED_OVERLAYS[i] = false;
+            for (int i = 0; i < cachedSlotsToDraw; i++) {
+                int modelSlot = CACHED_MODEL_SLOTS[i];
+                CACHED_OVERLAYS[i] = modelSlot == i
+                        ? computeOverlayFlag(CACHED_STACKS[i], mc) : CACHED_OVERLAYS[modelSlot];
             }
         }
+        if (cachedSlotsToDraw == 0) return;
         int gridOriginX = x + SLOT_OFFSET_X;
         int gridOriginY = y + SLOT_OFFSET_Y;
         int hoveredSlot = -1;
@@ -188,6 +184,11 @@ public final class ShulkerPreview extends Module {
                 hoveredSlot = sy * GRID_COLS + sx;
             }
         }
+        // GUI submission is deferred in 1.21.11. Share resolved models only within
+        // this invocation, never clear/update a state already held by the queue.
+        // In particular KeyedItemRenderState.clear() does not clear its model key.
+        // Resolving again next frame keeps animated predicates and resource reloads live.
+        KeyedItemRenderState[] models = resolveItemModels(mc);
         for (int i = 0; i < cachedSlotsToDraw; i++) {
             ItemStack stack = CACHED_STACKS[i];
             if (stack == null || stack.isEmpty()) continue;
@@ -202,7 +203,9 @@ public final class ShulkerPreview extends Module {
                         slotX - HIGHLIGHT_OFFSET, slotY - HIGHLIGHT_OFFSET,
                         HIGHLIGHT_SIZE, HIGHLIGHT_SIZE);
             }
-            context.drawItem(stack, slotX, slotY);
+            context.state.addItem(new ItemGuiElementRenderState(
+                    stack.getItem().getName().toString(), new Matrix3x2f(context.getMatrices()),
+                    models[CACHED_MODEL_SLOTS[i]], slotX, slotY, context.scissorStack.peekLast()));
             if (CACHED_OVERLAYS[i]) {
                 context.drawStackOverlay(mc.textRenderer, stack, slotX, slotY);
             }
@@ -213,6 +216,46 @@ public final class ShulkerPreview extends Module {
                         HIGHLIGHT_SIZE, HIGHLIGHT_SIZE);
             }
         }
+    }
+    private static boolean refreshContents(ContainerComponent container, ItemStack hoveredStack) {
+        if (hoveredStack == lastHoveredStack && container == lastContainer) return false;
+        // Container components are value snapshots; their public stream copies stacks.
+        // Keep only those copies/group indices, never baked models or native render states.
+        int idx = 0;
+        int cap = GRID_COLS * GRID_ROWS;
+        java.util.Iterator<ItemStack> iter = container.streamNonEmpty().iterator();
+        while (idx < cap && iter.hasNext()) {
+            ItemStack stack = iter.next();
+            CACHED_STACKS[idx] = stack;
+            int modelSlot = idx;
+            for (int previous = 0; previous < idx; previous++) {
+                if (ItemStack.areEqual(stack, CACHED_STACKS[previous])) {
+                    modelSlot = CACHED_MODEL_SLOTS[previous];
+                    break;
+                }
+            }
+            CACHED_MODEL_SLOTS[idx] = modelSlot;
+            idx++;
+        }
+        cachedSlotsToDraw = idx;
+        for (int i = idx; i < cap; i++) {
+            CACHED_STACKS[i] = null;
+            CACHED_OVERLAYS[i] = false;
+        }
+        lastHoveredStack = hoveredStack;
+        lastContainer = container;
+        return true;
+    }
+    private static KeyedItemRenderState[] resolveItemModels(MinecraftClient mc) {
+        KeyedItemRenderState[] models = new KeyedItemRenderState[cachedSlotsToDraw];
+        for (int i = 0; i < cachedSlotsToDraw; i++) {
+            if (CACHED_MODEL_SLOTS[i] != i) continue;
+            KeyedItemRenderState model = new KeyedItemRenderState();
+            mc.getItemModelManager().clearAndUpdate(model, CACHED_STACKS[i], ItemDisplayContext.GUI,
+                    mc.world, mc.player, 0);
+            models[i] = model;
+        }
+        return models;
     }
     private static boolean computeOverlayFlag(ItemStack stack, MinecraftClient mc) {
         if (stack == null || stack.isEmpty()) return false;

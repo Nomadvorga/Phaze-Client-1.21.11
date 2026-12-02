@@ -7,15 +7,14 @@ import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.base.util.PhazeAnnouncements;
+import vorga.phazeclient.base.util.ClientItemNames;
+import vorga.phazeclient.base.util.RuntimeMessages;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -30,7 +29,7 @@ public final class ArmorNotifier extends Module {
     ).range(1, 50).setValue(5);
     public final BooleanSetting chatNotify = new BooleanSetting(
             "Show in Chat",
-            "Also print '[Phaze] <piece> almost broke!' to chat (English) when an armor piece crosses the threshold"
+            "Also show a chat warning in the client language when an armor piece crosses the threshold"
     ).setValue(false);
     public final BooleanSetting repeat = new BooleanSetting(
             "Repeat",
@@ -46,7 +45,7 @@ public final class ArmorNotifier extends Module {
     ).range(3, 30).setValue(5).visible(repeat::isValue);
     private final Map<EquipmentSlot, Boolean> wasBelow = new EnumMap<>(EquipmentSlot.class);
     private final Map<EquipmentSlot, Integer> lastRemaining = new EnumMap<>(EquipmentSlot.class);
-    private final Map<EquipmentSlot, String> lastName = new EnumMap<>(EquipmentSlot.class);
+    private final Map<EquipmentSlot, ClientItemNames.Name> lastName = new EnumMap<>(EquipmentSlot.class);
     private long lastAlertMs = 0L;
     private int pendingRepeats = 0;
     private long nextRepeatMs = 0L;
@@ -116,7 +115,10 @@ public final class ArmorNotifier extends Module {
                 }
                 wasBelow.put(slot, below);
                 lastRemaining.put(slot, rem);
-                lastName.put(slot, stack.getName().getString());
+                ClientItemNames.Name previousName = lastName.get(slot);
+                if (previousName == null || !previousName.matches(stack)) {
+                    lastName.put(slot, ClientItemNames.capture(stack));
+                }
             } else {
                 if (prevRem > 0 && wasBelowFlag) {
                     if (brokenSlots == null) {
@@ -132,8 +134,7 @@ public final class ArmorNotifier extends Module {
             playBreakSound(mc);
             if (chatNotify.isValue()) {
                 for (EquipmentSlot slot : brokenSlots) {
-                    String name = lastName.getOrDefault(slot, fallbackName(slot));
-                    sendBrokeMessage(mc, name);
+                    sendArmorMessage(mc, slot, true);
                 }
             }
             pendingSlots.removeAll(brokenSlots);
@@ -154,11 +155,7 @@ public final class ArmorNotifier extends Module {
             playPing(mc);
             if (chatNotify.isValue()) {
                 for (EquipmentSlot slot : pendingSlots) {
-                    ItemStack st = mc.player.getEquippedStack(slot);
-                    String name = (st != null && !st.isEmpty())
-                            ? st.getName().getString()
-                            : lastName.getOrDefault(slot, fallbackName(slot));
-                    sendAlmostBrokeMessage(mc, name);
+                    sendArmorMessage(mc, slot, false);
                 }
             }
             pendingRepeats--;
@@ -169,11 +166,7 @@ public final class ArmorNotifier extends Module {
                 playPing(mc);
                 if (chatNotify.isValue()) {
                     for (EquipmentSlot slot : newSlots) {
-                        ItemStack st = mc.player.getEquippedStack(slot);
-                        String name = (st != null && !st.isEmpty())
-                                ? st.getName().getString()
-                                : fallbackName(slot);
-                        sendAlmostBrokeMessage(mc, name);
+                        sendArmorMessage(mc, slot, false);
                     }
                 }
                 lastAlertMs = now;
@@ -189,28 +182,12 @@ public final class ArmorNotifier extends Module {
             }
         }
     }
-    private static String fallbackName(EquipmentSlot slot) {
-        return switch (slot) {
-            case HEAD -> "Helmet";
-            case CHEST -> "Chestplate";
-            case LEGS -> "Leggings";
-            case FEET -> "Boots";
-            default -> "Armor";
-        };
-    }
-    private static void sendAlmostBrokeMessage(MinecraftClient mc, String pieceName) {
+    private void sendArmorMessage(MinecraftClient mc, EquipmentSlot slot, boolean broken) {
         if (mc.inGameHud == null) {
             return;
         }
-        MutableText body = Text.literal(pieceName + " almost broke!").formatted(Formatting.WHITE);
-        mc.inGameHud.getChatHud().addMessage(PhazeAnnouncements.systemMessage(body));
-    }
-    private static void sendBrokeMessage(MinecraftClient mc, String pieceName) {
-        if (mc.inGameHud == null) {
-            return;
-        }
-        MutableText body = Text.literal(pieceName + " broke!").formatted(Formatting.RED);
-        mc.inGameHud.getChatHud().addMessage(PhazeAnnouncements.systemMessage(body));
+        mc.inGameHud.getChatHud().addMessage(PhazeAnnouncements.systemMessage(
+                RuntimeMessages.armor(lastName.get(slot), slot, broken)));
     }
     private boolean isBelowThreshold(ItemStack stack, float thresholdFraction) {
         if (stack == null || stack.isEmpty()) {

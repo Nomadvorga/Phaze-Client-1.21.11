@@ -9,6 +9,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.BindSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
 import vorga.phazeclient.base.util.PhazeAnnouncements;
+import vorga.phazeclient.base.util.Lang;
 import java.util.ArrayList;
 import java.util.List;
 public final class Binds extends Module {
@@ -102,7 +103,7 @@ public final class Binds extends Module {
                 if (mc.player != null) {
                     mc.player.sendMessage(
                             PhazeAnnouncements.systemMessage(
-                                    Text.literal("Binds failed: " + t.getMessage()).formatted(Formatting.RED)
+                                    Text.literal(Lang.t("alert.binds.failed") + t.getMessage()).formatted(Formatting.RED)
                             ),
                             false
                     );

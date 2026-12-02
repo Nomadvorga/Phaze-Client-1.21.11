@@ -11,6 +11,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
 import vorga.phazeclient.base.util.PhazeAnnouncements;
+import vorga.phazeclient.base.util.Lang;
 public final class DeathCoords extends Module {
     private static final DeathCoords INSTANCE = new DeathCoords();
     public final SectionSetting outputSection = new SectionSetting("Output");
@@ -70,9 +71,13 @@ public final class DeathCoords extends Module {
     }
     private void recordDeath(MinecraftClient client, ClientPlayerEntity player) {
         BlockPos pos = player.getBlockPos();
-        String dim = client.world != null
-                ? client.world.getRegistryKey().getValue().getPath()
-                : "unknown";
+        String dim = client.world == null ? Lang.t("alert.unknown")
+                : switch (client.world.getRegistryKey().getValue().toString()) {
+                    case "minecraft:overworld" -> Lang.t("alert.dimension.overworld");
+                    case "minecraft:the_nether" -> Lang.t("alert.dimension.nether");
+                    case "minecraft:the_end" -> Lang.t("alert.dimension.end");
+                    default -> client.world.getRegistryKey().getValue().getPath();
+                };
         boolean shortFmt = "Short".equalsIgnoreCase(format.getSelected());
         String line = shortFmt
                 ? pos.getX() + " " + pos.getY() + " " + pos.getZ()
@@ -80,7 +85,7 @@ public final class DeathCoords extends Module {
         String mode = outputMode.getSelected();
         if (!"Clipboard".equalsIgnoreCase(mode)) {
             String prefix = customPrefix.getText() == null || customPrefix.getText().isEmpty()
-                    ? "[Death]" : customPrefix.getText();
+                    ? "[" + Lang.t("waypoints.death") + "]" : customPrefix.getText();
             String chatLine = prefix + " " + line;
             String colored = colorMessage.isValue() ? "§c" + chatLine : chatLine;
             client.inGameHud.getChatHud().addMessage(

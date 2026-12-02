@@ -77,6 +77,8 @@ public class MenuScreen extends Screen implements QuickImports {
             new vorga.phazeclient.implement.menu.components.implement.other.MessengerViewComponent();
     private final vorga.phazeclient.implement.menu.components.implement.other.WaypointEditorModal waypointEditor =
             new vorga.phazeclient.implement.menu.components.implement.other.WaypointEditorModal();
+    @Getter(lombok.AccessLevel.NONE)
+    private final MenuFrameCache frameCache = new MenuFrameCache();
     public final Animation animation = new LinearAnimation().setMs(200).setValue(1);
     private final Animation topTabTransitionAnimation =
             new DecelerateAnimation().setMs(TOP_TAB_TRANSITION_MS).setValue(1);
@@ -94,6 +96,8 @@ public class MenuScreen extends Screen implements QuickImports {
     private float overlayRenderScale = 1.0F;
     private int overlayViewportWidth = -1;
     private int overlayViewportHeight = -1;
+    @Getter
+    private boolean startupWarmup;
 
     private final Animation horizontalGuideAnimation = new DecelerateAnimation().setMs(150).setValue(1);
     private final Animation verticalGuideAnimation = new DecelerateAnimation().setMs(150).setValue(1);
@@ -107,6 +111,24 @@ public class MenuScreen extends Screen implements QuickImports {
         INSTANCE.updateOverlayMetrics();
         INSTANCE.categoryContainerComponent.ensureCategoryComponentsInitialized();
         INSTANCE.prewarmUiIconAtlas();
+    }
+
+    /** Populate category layout and render resources without opening the screen. */
+    public void prewarmCategory(DrawContext context, ModuleCategory warmCategory) {
+        ModuleCategory previousCategory = category;
+        startupWarmup = true;
+        category = warmCategory;
+        animation.setDirectionAndFinish(FORWARDS);
+        try {
+            vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+            vorga.phazeclient.api.system.shape.batched.BatchedRectangle.flushIfBatching();
+            render(context, -10000, -10000, 0.0F);
+            vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+            vorga.phazeclient.api.system.shape.batched.BatchedRectangle.flushIfBatching();
+        } finally {
+            category = previousCategory;
+            startupWarmup = false;
+        }
     }
 
     public void initialize() {
@@ -179,16 +201,18 @@ public class MenuScreen extends Screen implements QuickImports {
             vorga.phazeclient.api.system.shape.batched.BatchedRectangle.beginScope();
             try {
                 MathUtil.scale(context.getMatrices(), x + (float) width / 2, y + (float) height / 2, scaleAnimation, () -> renderGuiRegionBlur(context));
+                long frameKey = frameCacheKey(overlayMouseX, overlayMouseY, guiScale, scaleAnimation, alphaAnimation);
+                frameCache.render(context, frameKey, isFrameCacheable(), () ->
                 MathUtil.scale(context.getMatrices(), x + (float) width / 2, y + (float) height / 2, scaleAnimation, () -> {
                     boolean moduleDetailOpen = moduleDetailComponent.isOpen();
-                    boolean configsViewOpen = configsView.isOpen();
+                    boolean configsViewOpen = configsView.isActive();
                     boolean cosmeticsViewOpen = cosmeticsView.isOpen();
                     boolean messengerViewOpen = messengerView.isOpen();
-                    boolean modalOpen = configShareModal.isOpen();
-                    boolean mouseOverWindow = windowManager.isMouseOverAnyWindow(overlayMouseX, overlayMouseY);
-                    boolean editorOpen = waypointEditor.isOpen();
-                    int routedMouseX = mouseOverWindow || modalOpen || editorOpen ? Integer.MIN_VALUE / 4 : overlayMouseX;
-                    int routedMouseY = mouseOverWindow || modalOpen || editorOpen ? Integer.MIN_VALUE / 4 : overlayMouseY;
+                    boolean configModalVisible = configShareModal.shouldRender();
+                    boolean windowVisible = windowManager.hasVisibleWindows();
+                    boolean backgroundBlocked = configModalVisible || windowVisible || waypointEditor.shouldRender();
+                    int routedMouseX = backgroundBlocked ? AbstractComponent.INACTIVE_MOUSE : overlayMouseX;
+                    int routedMouseY = backgroundBlocked ? AbstractComponent.INACTIVE_MOUSE : overlayMouseY;
                     for (AbstractComponent component : components) {
                         if ((moduleDetailOpen || configsViewOpen || cosmeticsViewOpen || messengerViewOpen)
                                 && (component == searchComponent || component == categoryContainerComponent
@@ -198,12 +222,12 @@ public class MenuScreen extends Screen implements QuickImports {
                         component.globalAlpha = alphaAnimation;
                         component.render(context, routedMouseX, routedMouseY, delta);
                     }
-                    if (configsViewOpen) {
+                    if (configsView.shouldRender()) {
                         configsView.position(x, y).size(width, height);
                         configsView.globalAlpha = alphaAnimation;
                         configsView.render(context, routedMouseX, routedMouseY, delta);
                     }
-                    if (cosmeticsViewOpen) {
+                    if (cosmeticsView.shouldRender()) {
                         cosmeticsView.position(x, y).size(width, height);
                         cosmeticsView.globalAlpha = alphaAnimation;
                         cosmeticsView.render(context, routedMouseX, routedMouseY, delta);
@@ -215,15 +239,15 @@ public class MenuScreen extends Screen implements QuickImports {
                     }
                     waypointEditor.position(x, y).size(width, height);
                     waypointEditor.globalAlpha = alphaAnimation;
-                    waypointEditor.render(context, mouseOverWindow || modalOpen ? Integer.MIN_VALUE / 4 : overlayMouseX,
-                            mouseOverWindow || modalOpen ? Integer.MIN_VALUE / 4 : overlayMouseY, delta);
-                    windowManager.render(context, modalOpen ? Integer.MIN_VALUE / 4 : overlayMouseX,
-                            modalOpen ? Integer.MIN_VALUE / 4 : overlayMouseY, delta);
+                    waypointEditor.render(context, configModalVisible || windowVisible ? AbstractComponent.INACTIVE_MOUSE : overlayMouseX,
+                            configModalVisible || windowVisible ? AbstractComponent.INACTIVE_MOUSE : overlayMouseY, delta);
+                    windowManager.render(context, configModalVisible ? AbstractComponent.INACTIVE_MOUSE : overlayMouseX,
+                            configModalVisible ? AbstractComponent.INACTIVE_MOUSE : overlayMouseY, delta);
 
                     configShareModal.position(x, y).size(width, height);
                     configShareModal.globalAlpha = alphaAnimation;
                     configShareModal.render(context, overlayMouseX, overlayMouseY, delta);
-                });
+                }));
             } finally {
                 vorga.phazeclient.api.system.shape.batched.BatchedRectangle.endScope();
             }
@@ -232,6 +256,46 @@ public class MenuScreen extends Screen implements QuickImports {
         }
         renderCenterGuides(context);
     }
+
+    private long frameCacheKey(int mouseX, int mouseY, float guiScale, float scaleAnimation, float alphaAnimation) {
+        Window window = MinecraftClient.getInstance().getWindow();
+        long h = 17L;
+        h = h * 31L + x;
+        h = h * 31L + y;
+        h = h * 31L + width;
+        h = h * 31L + height;
+        h = h * 31L + mouseX;
+        h = h * 31L + mouseY;
+        h = h * 31L + Float.floatToIntBits(overlayRenderScale);
+        h = h * 31L + Float.floatToIntBits(guiScale);
+        h = h * 31L + Float.floatToIntBits(scaleAnimation);
+        h = h * 31L + Float.floatToIntBits(alphaAnimation);
+        h = h * 31L + (window != null ? window.getFramebufferWidth() : 0);
+        h = h * 31L + (window != null ? window.getFramebufferHeight() : 0);
+        h = h * 31L + activeTopTab.ordinal();
+        h = h * 31L + category.ordinal();
+        h = h * 31L + System.identityHashCode(moduleDetailComponent.isOpen() ? moduleDetailComponent.getModule() : null);
+        h = h * 31L + (configsView.isActive() ? 1 : 0) + (cosmeticsView.isOpen() ? 2 : 0)
+                + (messengerView.isOpen() ? 4 : 0) + (messengerView.shouldRender() ? 8 : 0);
+        // Published message/error updates must be visible even with a stationary pointer.
+        var messenger = vorga.phazeclient.base.util.MessengerService.getInstance();
+        h = h * 31L + messenger.messagesVersion();
+        h = h * 31L + messenger.getStatusChangedAt();
+        h = h * 31L + System.identityHashCode(messenger.getConversations());
+        h = h * 31L + System.identityHashCode(messenger.getGroups());
+        h = h * 31L + System.identityHashCode(messenger.getRequests());
+        h = h * 31L + System.identityHashCode(messenger.getOutgoingRequests());
+        h = h * 31L + System.identityHashCode(messenger.getGroupInvites());
+        return h;
+    }
+
+    /** Windows/modals sample the frame below them, including while their closing animations are visible. */
+    private boolean isFrameCacheable() {
+        return !startupWarmup && !windowManager.hasVisibleWindows() && !configShareModal.shouldRender()
+                && !waypointEditor.shouldRender() && !menuDragging;
+    }
+
+    private void invalidateFrame() { frameCache.invalidate(); }
 
     static void applyMenuTransform(org.joml.Matrix3x2fStack matrices, float overlayScale, float guiScale,
                                    float centerX, float centerY) {
@@ -303,6 +367,7 @@ public class MenuScreen extends Screen implements QuickImports {
     }
 
     public void openGui() {
+        invalidateFrame();
         updateOverlayMetrics();
         animation.setDirection(Direction.FORWARDS);
         categoryContainerComponent.ensureCategoryComponentsInitialized();
@@ -326,6 +391,8 @@ public class MenuScreen extends Screen implements QuickImports {
                 openCosmeticsView();
             }
         }
+        // Startup warmup must not consume the first opening animation.
+        animation.reset();
     }
 
     private void prewarmUiIconAtlas() {
@@ -569,14 +636,26 @@ public class MenuScreen extends Screen implements QuickImports {
 
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
+        invalidateFrame();
         double mouseX = click.x();
         double mouseY = click.y();
         int button = click.button();
+        if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
+            vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_CLICK", mouseX, mouseY, "button=" + button);
+        }
         updateOverlayMetrics();
         double overlayMouseX = toMenuCoordinateX(mouseX);
         double overlayMouseY = toMenuCoordinateY(mouseY);
         boolean insideMenu = MathUtil.isHovered(overlayMouseX, overlayMouseY, x, y, width, height);
         boolean clickInsideWindow = windowManager.isMouseOverAnyWindow(overlayMouseX, overlayMouseY);
+
+        if (configShareModal.shouldRender()) {
+            if (configShareModal.isOpen()) {
+                configShareModal.position(x, y).size(width, height);
+                configShareModal.mouseClicked(overlayMouseX, overlayMouseY, button);
+            }
+            return true;
+        }
 
         if (!clickInsideWindow) {
             windowManager.closeAll();
@@ -585,12 +664,6 @@ public class MenuScreen extends Screen implements QuickImports {
         if (waypointEditor.isOpen()) {
             if (clickInsideWindow) windowManager.mouseClicked(overlayMouseX, overlayMouseY, button);
             else waypointEditor.mouseClicked(overlayMouseX, overlayMouseY, button);
-            return true;
-        }
-
-        if (configShareModal.isOpen()) {
-            configShareModal.position(x, y).size(width, height);
-            configShareModal.mouseClicked(overlayMouseX, overlayMouseY, button);
             return true;
         }
 
@@ -604,7 +677,7 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
-        if (configsView.isOpen()) {
+        if (configsView.isActive()) {
             configsView.position(x, y).size(width, height);
             if (configsView.mouseClicked(overlayMouseX, overlayMouseY, button)) {
                 return true;
@@ -670,17 +743,20 @@ public class MenuScreen extends Screen implements QuickImports {
 
     @Override
     public boolean mouseReleased(Click click) {
+        invalidateFrame();
         double mouseX = click.x();
         double mouseY = click.y();
         int button = click.button();
+        if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
+            vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_RELEASE", mouseX, mouseY, "button=" + button);
+        }
         if (button == 0) {
             vorga.phazeclient.api.system.cursor.CursorManager.endDrag();
         }
         updateOverlayMetrics();
         double overlayMouseX = toMenuCoordinateX(mouseX);
         double overlayMouseY = toMenuCoordinateY(mouseY);
-        if (configShareModal.isOpen()) {
-            configShareModal.mouseReleased(overlayMouseX, overlayMouseY, button);
+        if (configShareModal.shouldRender()) {
             return true;
         }
         if (waypointEditor.isOpen()) {
@@ -719,17 +795,21 @@ public class MenuScreen extends Screen implements QuickImports {
 
     @Override
     public boolean mouseDragged(Click click, double deltaX, double deltaY) {
+        invalidateFrame();
         double mouseX = click.x();
         double mouseY = click.y();
         int button = click.button();
+        if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
+            vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_DRAG", mouseX, mouseY,
+                    "button=" + button + " dx=" + deltaX + " dy=" + deltaY);
+        }
         updateOverlayMetrics();
         double overlayMouseX = toMenuCoordinateX(mouseX);
         double overlayMouseY = toMenuCoordinateY(mouseY);
         double guiScale = MenuUiSettings.getInstance().getGuiScale();
         double overlayDeltaX = toOverlayCoordinate(deltaX) / guiScale;
         double overlayDeltaY = toOverlayCoordinate(deltaY) / guiScale;
-        if (configShareModal.isOpen()) {
-            configShareModal.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY);
+        if (configShareModal.shouldRender()) {
             return true;
         }
         if (waypointEditor.isOpen()) {
@@ -787,20 +867,29 @@ public class MenuScreen extends Screen implements QuickImports {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
+        invalidateFrame();
+        if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
+            vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_SCROLL", mouseX, mouseY,
+                    "horizontal=" + horizontal + " vertical=" + vertical);
+        }
 
         vorga.phazeclient.api.system.cursor.CursorManager.notifyScroll(horizontal, vertical);
 
         updateOverlayMetrics();
         double overlayMouseX = toMenuCoordinateX(mouseX);
         double overlayMouseY = toMenuCoordinateY(mouseY);
-        if (configShareModal.isOpen()) {
-            configShareModal.mouseScrolled(overlayMouseX, overlayMouseY, vertical);
+        if (configShareModal.shouldRender()) {
+            return true;
+        }
+        if (waypointEditor.isOpen()) {
+            windowManager.mouseScrolled(overlayMouseX, overlayMouseY, vertical);
             return true;
         }
         if (moduleDetailComponent.isOpen()) {
             if (windowManager.mouseScrolled(overlayMouseX, overlayMouseY, vertical)) {
                 return true;
             }
+            backgroundComponent.position(x, y).size(width, height);
             if (backgroundComponent.mouseScrolled(overlayMouseX, overlayMouseY, vertical)) return true;
             moduleDetailComponent.mouseScrolled(overlayMouseX, overlayMouseY, vertical);
             return true;
@@ -829,15 +918,16 @@ public class MenuScreen extends Screen implements QuickImports {
 
     @Override
     public boolean keyPressed(KeyInput input) {
+        invalidateFrame();
         int keyCode = input.key();
         int scanCode = input.scancode();
         int modifiers = input.modifiers();
 
-        if (waypointEditor.isOpen() && waypointEditor.keyPressed(keyCode, scanCode, modifiers)) {
+        if (configShareModal.shouldRender()) {
+            if (configShareModal.isOpen()) configShareModal.keyPressed(keyCode, scanCode, modifiers);
             return true;
         }
-        if (configShareModal.isOpen()) {
-            configShareModal.keyPressed(keyCode, scanCode, modifiers);
+        if (waypointEditor.isOpen() && waypointEditor.keyPressed(keyCode, scanCode, modifiers)) {
             return true;
         }
         if (messengerView.isOpen() && messengerView.keyPressed(keyCode, scanCode, modifiers)) {
@@ -882,11 +972,11 @@ public class MenuScreen extends Screen implements QuickImports {
 
     @Override
     public boolean keyReleased(KeyInput input) {
+        invalidateFrame();
         int keyCode = input.key();
         int scanCode = input.scancode();
         int modifiers = input.modifiers();
-        if (configShareModal.isOpen()) {
-            configShareModal.keyReleased(keyCode, scanCode, modifiers);
+        if (configShareModal.shouldRender()) {
             return true;
         }
         if (backgroundComponent.keyReleased(keyCode, scanCode, modifiers)) {
@@ -905,13 +995,14 @@ public class MenuScreen extends Screen implements QuickImports {
 
     @Override
     public boolean charTyped(CharInput input) {
+        invalidateFrame();
         char chr = (char) input.codepoint();
         int modifiers = input.modifiers();
-        if (waypointEditor.isOpen() && waypointEditor.charTyped(chr, modifiers)) {
+        if (configShareModal.shouldRender()) {
+            if (configShareModal.isOpen()) configShareModal.charTyped(chr, modifiers);
             return true;
         }
-        if (configShareModal.isOpen()) {
-            configShareModal.charTyped(chr, modifiers);
+        if (waypointEditor.isOpen() && waypointEditor.charTyped(chr, modifiers)) {
             return true;
         }
         if (messengerView.isOpen() && messengerView.charTyped(chr, modifiers)) {
@@ -934,6 +1025,13 @@ public class MenuScreen extends Screen implements QuickImports {
     @Override
     public boolean shouldPause() {
         return false;
+    }
+
+    @Override
+    public void removed() {
+        closeCosmeticsView();
+        frameCache.release();
+        super.removed();
     }
 
     @Override

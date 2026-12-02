@@ -81,8 +81,12 @@ public final class HitRangeGeometryChecks {
     }
 
     static MethodHandle emitter(String mode) throws Exception {
+        return emitter(mode, HitRangeCircleRenderer.class);
+    }
+
+    static MethodHandle emitter(String mode, Class<?> renderer) throws Exception {
         String methodName = mode.equals("Line") ? "drawCircleLines" : mode.equals("Thick") ? "drawCircleQuad" : "drawCircleTriangles";
-        var method = HitRangeCircleRenderer.class.getDeclaredMethod(methodName, MatrixStack.class, BufferBuilder.class, float.class, int.class);
+        var method = renderer.getDeclaredMethod(methodName, MatrixStack.class, BufferBuilder.class, float.class, int.class);
         method.setAccessible(true); return MethodHandles.lookup().unreflect(method);
     }
 
@@ -129,11 +133,21 @@ public final class HitRangeGeometryChecks {
         for (var instruction : buffer.instructions) if (instruction instanceof MethodInsnNode call)
             sharedBuffer |= call.owner.equals(overlay) && call.name.equals("buffer");
         check(sharedBuffer, "circle geometry is submitted to the shared GPU pipeline batch");
+        boolean lazyNames = false;
+        for (var method : renderer.methods) if (method.name.equals("drawCircle")) {
+            for (var instruction : method.instructions) if (instruction instanceof MethodInsnNode call) {
+                lazyNames |= call.owner.equals(circle) && call.name.equals("colorName");
+                check(!(call.owner.equals(circle) && call.name.equals("resolveColors")), "Filled rendering never allocates a diagnostic color pair");
+            }
+        }
+        check(lazyNames, "the actual state overload uses lazy color-name resolution");
         for (var method : renderer.methods) {
             if (!(method.name.startsWith("drawCircle") || method.name.equals("transformPoints") || method.name.equals("vertex"))) continue;
             for (var instruction : method.instructions) {
                 if (instruction instanceof TypeInsnNode allocation && allocation.getOpcode() == org.objectweb.asm.Opcodes.NEW) {
-                    check(!allocation.desc.equals("org/joml/Vector3f") && !allocation.desc.equals("net/minecraft/util/math/Vec3d"), "no temporary vectors in circle emission");
+                    check(!allocation.desc.equals("org/joml/Vector3f") && !allocation.desc.equals("net/minecraft/util/math/Vec3d")
+                                    && !allocation.desc.endsWith("ResolvedCircleColors"),
+                            "no temporary vectors or color-pair objects in circle emission");
                 }
                 if (instruction instanceof MethodInsnNode call) {
                     check(!(call.name.equals("vertex") && call.desc.startsWith("(Lorg/joml/Matrix4f;")), "unique points are transformed once, not for every emitted vertex");

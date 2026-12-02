@@ -1,175 +1,77 @@
 package vorga.phazeclient.implement.features.modules.other;
+
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.EquippableComponent;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.ItemGroup;
-import net.minecraft.item.ItemGroups;
 import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BindSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
+import vorga.phazeclient.base.util.PhazeAnnouncements;
+import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.ServerUtil;
-import java.lang.reflect.Method;
+
+/** Manual hotbar selection only; this module never equips or moves armor. */
 public final class ElytraUtility extends Module {
     private static final ElytraUtility INSTANCE = new ElytraUtility();
-    private static final int CHEST_SLOT_ID = 6;
-    private static final long SWAP_DELAY_MS = 120L;
-    private static final long DEBOUNCE_MS = 200L;
+    private static final int HOTBAR_SIZE = 9;
+
     public final SectionSetting generalSection = new SectionSetting("General");
-    public final BindSetting keybind = new BindSetting("Keybind", "Key to swap elytra/chestplate")
+    public final BindSetting keybind = new BindSetting("Keybind", "Key to select elytra/chestplate in the hotbar")
             .setKey(GLFW.GLFW_KEY_R);
-    private boolean swapping;
-    private long lastActionMs;
+
     private ElytraUtility() {
         super("elytrautility", "Elytra Swap", ModuleCategory.UTILITIES);
         keybind.setFullWidth(true);
         setup(generalSection, keybind);
     }
-    public static ElytraUtility getInstance() {
-        return INSTANCE;
+
+    public static ElytraUtility getInstance() { return INSTANCE; }
+    @Override public String getDescription() {
+        return "Select elytra or a chestplate in the hotbar on key press; does not equip items";
     }
-    @Override
-    public String getDescription() {
-        return "Swap chestplate and elytra with a single keybind";
-    }
-    @Override
-    public String getIcon() {
-        return "elytrautility.png";
-    }
-    @Override
-    public float getIconSize() {
-        return 21.0F;
-    }
-    @Override
-    public boolean isCanBind() {
-        return false;
-    }
-    @Override
-    public boolean isServerAllowed() {
-        return ServerUtil.isElytraUtilitySupported();
-    }
+    @Override public String getIcon() { return "elytrautility.png"; }
+    @Override public float getIconSize() { return 21.0F; }
+    @Override public boolean isCanBind() { return false; }
+    @Override public boolean isServerAllowed() { return ServerUtil.isElytraUtilitySupported(); }
+
     public void onBindStateChanged(int code, int action) {
-        if (!isEnabled() || action != GLFW.GLFW_PRESS) {
-            return;
-        }
+        if (!isEnabled() || action != GLFW.GLFW_PRESS || keybind.getKey() == GLFW.GLFW_KEY_UNKNOWN
+                || code != keybind.getKey() || !isServerAllowed()) return;
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.currentScreen != null && !(mc.currentScreen instanceof CreativeInventoryScreen)) {
-            return;
+        if (mc == null || mc.player == null || mc.world == null || mc.currentScreen != null) return;
+        int selected = mc.player.getInventory().getSelectedSlot();
+        ItemStack held = mc.player.getInventory().getStack(selected);
+        boolean wantElytra = !held.isOf(Items.ELYTRA);
+        int target = findHotbarSlot(mc, selected, wantElytra);
+        if (target < 0 && !held.isOf(Items.ELYTRA) && !isChestplate(held)) {
+            target = findHotbarSlot(mc, selected, false);
         }
-        if (keybind.getKey() == GLFW.GLFW_KEY_UNKNOWN || code != keybind.getKey()) {
-            return;
-        }
-        beginInventorySwap();
-    }
-    private void beginInventorySwap() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || mc.interactionManager == null) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        if (swapping || now - lastActionMs < DEBOUNCE_MS) {
-            return;
-        }
-        ItemStack chestStack = mc.player.playerScreenHandler.getSlot(CHEST_SLOT_ID).getStack();
-        boolean elytraEquipped = chestStack.isOf(Items.ELYTRA);
-        int sourceSlotId = elytraEquipped ? findChestplateSlotId() : findElytraSlotId();
-        if (sourceSlotId == -1) {
-            return;
-        }
-        swapping = true;
-        lastActionMs = now;
-        mc.setScreen(new InventoryScreen(mc.player));
-        Thread worker = new Thread(() -> {
-            try {
-                Thread.sleep(SWAP_DELAY_MS);
-                mc.execute(() -> {
-                    phaze$ensureCreativeInventoryTab();
-                    performSwap(sourceSlotId);
-                });
-                Thread.sleep(SWAP_DELAY_MS + 60L);
-                mc.execute(this::finishSwap);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-                mc.execute(this::finishSwap);
-            }
-        }, "PhazeClient-ElytraSwap");
-        worker.setDaemon(true);
-        worker.start();
-    }
-    private void phaze$ensureCreativeInventoryTab() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || !mc.player.isCreative()) {
-            return;
-        }
-        if (mc.currentScreen instanceof CreativeInventoryScreen creativeScreen) {
-            try {
-                ItemGroup inventoryGroup = Registries.ITEM_GROUP.get(ItemGroups.INVENTORY);
-                if (inventoryGroup == null) {
-                    return;
-                }
-                for (Method method : creativeScreen.getClass().getDeclaredMethods()) {
-                    if (method.getParameterCount() == 1 && method.getReturnType() == Void.TYPE) {
-                        Class<?> param = method.getParameterTypes()[0];
-                        if (param.isInstance(inventoryGroup)) {
-                            method.setAccessible(true);
-                            method.invoke(creativeScreen, inventoryGroup);
-                            break;
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
+        if (target >= 0) {
+            mc.player.getInventory().setSelectedSlot(target);
+        } else {
+            mc.player.sendMessage(PhazeAnnouncements.systemMessage(
+                    Text.literal(Lang.t("alert.required_hotbar_item"))), true);
         }
     }
-    private void performSwap(int sourceSlotId) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || mc.interactionManager == null) {
-            return;
-        }
-        if (sourceSlotId < 0 || sourceSlotId >= mc.player.playerScreenHandler.slots.size()) {
-            return;
-        }
-        int syncId = mc.player.playerScreenHandler.syncId;
-        mc.interactionManager.clickSlot(syncId, sourceSlotId, 0, SlotActionType.PICKUP, mc.player);
-        mc.interactionManager.clickSlot(syncId, CHEST_SLOT_ID, 0, SlotActionType.PICKUP, mc.player);
-        mc.interactionManager.clickSlot(syncId, sourceSlotId, 0, SlotActionType.PICKUP, mc.player);
-    }
-    private void finishSwap() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player != null) {
-            mc.player.closeHandledScreen();
-        }
-        mc.setScreen(null);
-        swapping = false;
-    }
-    private int findElytraSlotId() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null) return -1;
-        for (int slotId = 9; slotId <= 44; slotId++) {
-            if (mc.player.playerScreenHandler.getSlot(slotId).getStack().isOf(Items.ELYTRA)) {
-                return slotId;
-            }
+
+    private static int findHotbarSlot(MinecraftClient mc, int selected, boolean elytra) {
+        for (int offset = 1; offset < HOTBAR_SIZE; offset++) {
+            int slot = (selected + offset) % HOTBAR_SIZE;
+            ItemStack stack = mc.player.getInventory().getStack(slot);
+            if (elytra ? stack.isOf(Items.ELYTRA) : isChestplate(stack)) return slot;
         }
         return -1;
     }
-    private int findChestplateSlotId() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null) return -1;
-        for (int slotId = 9; slotId <= 44; slotId++) {
-            ItemStack stack = mc.player.playerScreenHandler.getSlot(slotId).getStack();
-            EquippableComponent equippable = stack.get(DataComponentTypes.EQUIPPABLE);
-            if (equippable != null && equippable.slot() == EquipmentSlot.CHEST && !stack.isOf(Items.ELYTRA)) {
-                return slotId;
-            }
-        }
-        return -1;
+
+    private static boolean isChestplate(ItemStack stack) {
+        if (stack.isEmpty() || stack.isOf(Items.ELYTRA)) return false;
+        EquippableComponent component = stack.get(DataComponentTypes.EQUIPPABLE);
+        return component != null && component.slot() == EquipmentSlot.CHEST;
     }
 }

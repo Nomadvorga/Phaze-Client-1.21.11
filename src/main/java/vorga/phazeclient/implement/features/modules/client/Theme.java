@@ -88,13 +88,26 @@ public final class Theme extends Module {
             "Render Phaze cosmetics equipped by other players"
     ).setValue(true);
 
+    public final BooleanSetting customLoadingScreen = new BooleanSetting(
+            "Custom Loading Screen",
+            "Use the custom Phaze splash screen instead of Minecraft's vanilla screen"
+    ).setValue(true).onChange(MenuUiSettings::syncCustomLoadingScreenEnabled);
+
+    public final BooleanSetting fullLogs = new BooleanSetting(
+            "Full Logs",
+            "Summarize mixin calls, player actions, Phaze GUI and errors once per second in Phaze/logs. Managed logs are limited to 64 MiB"
+    ).setValue(false).onChange(vorga.phazeclient.api.system.logging.FullLogRuntime::setEnabled);
+
     private Theme() {
-        super("themes", "Themes", ModuleCategory.OTHER, false, false);
+        super("themes", "Settings", ModuleCategory.OTHER, false, false);
         hudTextColor.setFullWidth(true);
         language.setFullWidth(true);
         guiScale.setFullWidth(true);
         renderOtherPlayerCosmetics.setFullWidth(true);
-        setup(menuTheme, blurRadius, language, hudTextColor, guiScale, renderOtherPlayerCosmetics);
+        customLoadingScreen.setFullWidth(true);
+        fullLogs.setFullWidth(true);
+        setup(menuTheme, blurRadius, language, hudTextColor, guiScale, renderOtherPlayerCosmetics,
+                customLoadingScreen, fullLogs);
 
         // Push the initial selection through to the Lang table so
         // any code reading {@link Lang#t} during boot sees the
@@ -209,7 +222,7 @@ public final class Theme extends Module {
 
     @Override
     public String getDescription() {
-        return "Custom themes for GUI";
+        return "GUI themes, scale, language, blur, and loading screen settings";
     }
 
     @Override

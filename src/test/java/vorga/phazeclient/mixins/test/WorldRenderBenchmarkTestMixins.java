@@ -1,0 +1,205 @@
+package vorga.phazeclient.mixins.test;
+
+import net.minecraft.client.MinecraftClient;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.client.gui.screen.ingame.InventoryScreen;
+import net.minecraft.client.gui.render.state.GuiRenderState;
+import net.minecraft.client.gui.render.state.ItemGuiElementRenderState;
+import net.minecraft.client.gui.render.state.special.SpecialGuiElementRenderState;
+import net.minecraft.client.render.BuiltBuffer;
+import net.minecraft.client.render.debug.EntityHitboxDebugRenderer;
+import net.minecraft.client.render.entity.EntityRenderManager;
+import net.minecraft.client.render.entity.state.EntityRenderState;
+import net.minecraft.client.render.state.CameraRenderState;
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.Entity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import vorga.phazeclient.benchmark.world.WorldRenderBenchmarkProbe;
+import vorga.phazeclient.implement.features.modules.other.PredictionsRenderer;
+import vorga.phazeclient.implement.features.modules.other.ShulkerPreview;
+import vorga.phazeclient.implement.hitrange.HitRangeCircleRenderer;
+import vorga.phazeclient.implement.hud.CustomHudRenderer;
+import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
+import vorga.phazeclient.api.system.draw.GpuDraw;
+import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
+import vorga.phazeclient.implement.features.modules.other.HitRange;
+
+/** Only register through the benchmark-only test mixin configuration. */
+public final class WorldRenderBenchmarkTestMixins {
+    private WorldRenderBenchmarkTestMixins() { }
+
+    @Mixin(MinecraftClient.class)
+    public abstract static class ClientLoop {
+        @Inject(method = "render(Z)V", at = @At("HEAD"))
+        private void frameStart(boolean tick, CallbackInfo ci) { WorldRenderBenchmarkProbe.frameStart(); }
+        @Inject(method = "render(Z)V", at = @At("RETURN"))
+        private void frameEnd(boolean tick, CallbackInfo ci) {
+            WorldRenderBenchmarkProbe.frameEnd((MinecraftClient) (Object) this);
+        }
+        @Inject(method = "tick()V", at = @At("HEAD"))
+        private void fixtureTick(CallbackInfo ci) { WorldRenderBenchmarkProbe.tick(); }
+    }
+
+    @Mixin(value = PredictionsRenderer.class, remap = false)
+    public abstract static class Predictions {
+        @Inject(method = "render", at = @At("HEAD"))
+        private static void enter(CallbackInfo ci) {
+            if (WorldRenderBenchmarkProbe.diagnostic) {
+                WorldRenderBenchmarkProbe.predictionCalls++;
+                WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.PREDICTIONS;
+            }
+        }
+        @Inject(method = "render", at = @At("RETURN"))
+        private static void leave(CallbackInfo ci) { WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.NONE; }
+    }
+
+    @Mixin(value = WorldOverlayRenderer.class, remap = false)
+    public abstract static class PredictionGeometry {
+        @Inject(method = "flush()V", at = @At("HEAD"))
+        private static void enter(CallbackInfo ci) {
+            if (WorldRenderBenchmarkProbe.diagnostic && WorldRenderBenchmarkProbe.hitRangeCase) WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.HIT_RANGE;
+        }
+        @Inject(method = "flush()V", at = @At("RETURN"))
+        private static void leave(CallbackInfo ci) { WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.NONE; }
+    }
+
+    @Mixin(value = GpuDraw.class, remap = false)
+    public abstract static class GpuSubmissions {
+        @Inject(method = "drawInternal", at = @At(value = "INVOKE",
+                target = "Lcom/mojang/blaze3d/systems/RenderPass;drawIndexed(IIII)V", shift = At.Shift.AFTER))
+        private static void submitted(CallbackInfo ci, @Local(argsOnly = true) BuiltBuffer built) {
+            WorldRenderBenchmarkProbe.submittedWorldBuffer(built);
+        }
+    }
+
+    @Mixin(targets = "vorga.phazeclient.implement.features.modules.other.PredictionRenderBatch", remap = false)
+    public abstract static class PredictionOutputs {
+        @Unique private int phaze$emittedVertices;
+        @Unique private int phaze$beforeLines, phaze$beforeSpheres;
+        @Inject(method = "vertex", at = @At("RETURN"))
+        private void emittedVertex(CallbackInfoReturnable<net.minecraft.client.render.BufferBuilder> cir) {
+            if (WorldRenderBenchmarkProbe.diagnostic) phaze$emittedVertices++;
+        }
+        // The baseline lines use vertex(); optimized packed lines use emitSegment().
+        @Inject(method = "emitSegment", at = @At("RETURN"), require = 0)
+        private void emittedPackedLine(CallbackInfo ci) {
+            if (WorldRenderBenchmarkProbe.diagnostic) phaze$emittedVertices += 2;
+        }
+        @Inject(method = "trail", at = @At("HEAD"))
+        private void beforeTrail(CallbackInfo ci) { if (WorldRenderBenchmarkProbe.diagnostic) phaze$beforeLines = phaze$emittedVertices; }
+        @Inject(method = "trail", at = @At("RETURN"))
+        private void trail(CallbackInfo ci) {
+            if (WorldRenderBenchmarkProbe.diagnostic && phaze$emittedVertices > phaze$beforeLines) WorldRenderBenchmarkProbe.predictionTrails++;
+        }
+        @Inject(method = "sphere", at = @At("HEAD"))
+        private void beforeMarker(CallbackInfo ci) { if (WorldRenderBenchmarkProbe.diagnostic) phaze$beforeSpheres = phaze$emittedVertices; }
+        @Inject(method = "sphere", at = @At("RETURN"))
+        private void marker(CallbackInfo ci) {
+            if (WorldRenderBenchmarkProbe.diagnostic && phaze$emittedVertices > phaze$beforeSpheres) WorldRenderBenchmarkProbe.predictionMarkers++;
+        }
+    }
+
+    @Mixin(value = HitRangeCircleRenderer.class, remap = false)
+    public abstract static class Circles {
+        @Inject(method = "drawCircle(Lnet/minecraft/client/util/math/MatrixStack;DDDILjava/lang/String;F)V", at = @At("RETURN"))
+        private static void circle(MatrixStack matrices, double x, double y, double z, int id, String name,
+                                   float offset, CallbackInfo ci) {
+            if (WorldRenderBenchmarkProbe.diagnostic && WorldOverlayRenderer.isRecording()
+                    && MinecraftClient.getInstance().player != null && (HitRange.getInstance().color.getColor() >>> 24) != 0) {
+                WorldRenderBenchmarkProbe.circle(id);
+            }
+        }
+    }
+
+    @Mixin(EntityHitboxDebugRenderer.class)
+    public abstract static class Hitboxes {
+        @Inject(method = "drawHitbox(Lnet/minecraft/entity/Entity;FZ)V", at = @At(value = "INVOKE",
+                target = "Lnet/minecraft/world/debug/gizmo/GizmoDrawing;box(Lnet/minecraft/util/math/Box;Lnet/minecraft/client/render/DrawStyle;)Lnet/minecraft/world/debug/gizmo/VisibilityConfigurable;",
+                ordinal = 0, shift = At.Shift.AFTER))
+        private void hitbox(Entity entity, float tickDelta, boolean highlighted, CallbackInfo ci) {
+            WorldRenderBenchmarkProbe.hitbox(entity.getId());
+        }
+    }
+
+    @Mixin(EntityRenderManager.class)
+    public abstract static class VisibleEntities {
+        @Inject(method = "getAndUpdateRenderState", at = @At("RETURN"))
+        private void extracted(Entity entity, float tickDelta, CallbackInfoReturnable<EntityRenderState> cir) {
+            WorldRenderBenchmarkProbe.extracted(entity.getId(), cir.getReturnValue());
+        }
+        @Inject(method = "render(Lnet/minecraft/client/render/entity/state/EntityRenderState;Lnet/minecraft/client/render/state/CameraRenderState;DDDLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;)V", at = @At("HEAD"))
+        private void entity(EntityRenderState state, CameraRenderState camera, double x, double y, double z,
+                            MatrixStack matrices, OrderedRenderCommandQueue queue, CallbackInfo ci) {
+            WorldRenderBenchmarkProbe.renderedState(state);
+        }
+    }
+
+    @Mixin(InventoryScreen.class)
+    public abstract static class VanillaInventory {
+        @ModifyExpressionValue(method = {"init", "handledScreenTick"}, at = @At(value = "INVOKE",
+                target = "Lnet/minecraft/client/network/ClientPlayerEntity;isInCreativeMode()Z"))
+        private boolean retainVanillaScreen(boolean creative) {
+            return WorldRenderBenchmarkProbe.forceVanillaInventory ? false : creative;
+        }
+    }
+
+    @Mixin(value = CustomHudRenderer.class, remap = false)
+    public abstract static class Inventory {
+        @Inject(method = "renderInventoryHud", at = @At("HEAD"))
+        private static void enter(CallbackInfo ci) {
+            if (WorldRenderBenchmarkProbe.diagnostic) {
+                WorldRenderBenchmarkProbe.inventoryCalls++;
+                WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.INVENTORY;
+            }
+        }
+        @Inject(method = "renderInventoryHud", at = @At("RETURN"))
+        private static void leave(CallbackInfo ci) { WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.NONE; }
+    }
+
+    @Mixin(value = BatchedHudBuffer.class, remap = false)
+    public abstract static class InventoryDisplay {
+        @ModifyExpressionValue(method = "blit", at = @At(value = "INVOKE",
+                target = "Lvorga/phazeclient/api/system/hud/HudBlit;draw(Lnet/minecraft/client/gl/Framebuffer;Lcom/mojang/blaze3d/textures/FilterMode;)Z"))
+        private boolean displayed(boolean drawn) {
+            if (drawn && WorldRenderBenchmarkProbe.diagnostic && WorldRenderBenchmarkProbe.inventoryCase) WorldRenderBenchmarkProbe.cachedHudBlits++;
+            return drawn;
+        }
+    }
+
+    @Mixin(value = ShulkerPreview.class, remap = false)
+    public abstract static class Shulker {
+        @Inject(method = "renderPreview(Lnet/minecraft/client/gui/DrawContext;IILnet/minecraft/component/type/ContainerComponent;Lnet/minecraft/item/ItemStack;)V", at = @At("HEAD"))
+        private void enter(CallbackInfo ci) {
+            if (WorldRenderBenchmarkProbe.diagnostic) {
+                WorldRenderBenchmarkProbe.shulkerCalls++;
+                WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.SHULKER;
+            }
+        }
+        @Inject(method = "renderPreview(Lnet/minecraft/client/gui/DrawContext;IILnet/minecraft/component/type/ContainerComponent;Lnet/minecraft/item/ItemStack;)V", at = @At("RETURN"))
+        private void leave(CallbackInfo ci) { WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.NONE; }
+    }
+
+    @Mixin(GuiRenderState.class)
+    public abstract static class GuiSubmissions {
+        @Inject(method = "addItem", at = @At("HEAD"))
+        private void item(ItemGuiElementRenderState item, CallbackInfo ci) {
+            if (!WorldRenderBenchmarkProbe.diagnostic) return;
+            WorldRenderBenchmarkProbe.guiItems++;
+            if (WorldRenderBenchmarkProbe.scope == WorldRenderBenchmarkProbe.INVENTORY) WorldRenderBenchmarkProbe.inventoryItems++;
+            if (WorldRenderBenchmarkProbe.scope == WorldRenderBenchmarkProbe.SHULKER) WorldRenderBenchmarkProbe.shulkerItems++;
+        }
+        @Inject(method = "addSpecialElement", at = @At("HEAD"))
+        private void special(SpecialGuiElementRenderState element, CallbackInfo ci) {
+            if (WorldRenderBenchmarkProbe.diagnostic && element.getClass().getSimpleName().equals("PaperDollGuiElementState")) {
+                WorldRenderBenchmarkProbe.dollElements++;
+            }
+        }
+    }
+}

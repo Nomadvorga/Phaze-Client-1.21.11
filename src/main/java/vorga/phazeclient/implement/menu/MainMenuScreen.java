@@ -56,7 +56,7 @@ public class MainMenuScreen extends TitleScreen {
     private static final Identifier ICON_SINGLE = Identifier.of("phaze", "textures/menu/user.png");
     private static final Identifier ICON_MULTI = Identifier.of("phaze", "textures/menu/users.png");
     private static final Identifier ICON_TAB = Identifier.of("phaze", "textures/menu/tab.png");
-    private static final Identifier ICON_SETTINGS = Identifier.of("phaze", "textures/menu/settings.png");
+    private static final Identifier ICON_SETTINGS = Identifier.of("phaze", "textures/menu/settings_filled.png");
     private static final Identifier ICON_CUBE = Identifier.of("phaze", "textures/menu/cube.png");
     private static final Identifier ICON_EXTERNAL = Identifier.of("phaze", "textures/menu/arrow_external_bold.png");
     private static final Identifier ICON_LOGOUT = Identifier.of("phaze", "textures/menu/logout.png");
@@ -82,8 +82,7 @@ public class MainMenuScreen extends TitleScreen {
     private static final float THEME_RESET_ICON_SIZE = 11.0F * 1.6F;
     private static final float THEME_RESET_ICON_GAP = 4.0F;
     private static final float THEME_ACTION_SIZE = 18.0F;
-    private static final float THEME_SETTINGS_ICON_SIZE = 13.0F;
-    private static final float THEME_CLOSE_ICON_SIZE = (13.0F / (1.2F * 1.1F)) * (2.5F / 1.2F) / 1.15F;
+    private static final float THEME_ACTION_ICON_INK_SIZE = 11.0F;
     private static final float THEME_CARD_NAME_OFFSET = 6.0F;
     private static final float THEME_CARD_NAME_SIZE = 8.6F;
     private static final float THEME_CARD_BADGE_SIZE = 11.0F;
@@ -789,11 +788,13 @@ public class MainMenuScreen extends TitleScreen {
         boolean closeHovered = themeSelectorInteractive && isPointInside(mouseX, mouseY, layout.closeX, layout.closeY, layout.closeSize, layout.closeSize);
         themeSelectorSettingsHoverAnim = animateThemeUiValue(themeSelectorSettingsHoverAnim, settingsHovered ? 1.0F : 0.0F);
         themeSelectorCloseHoverAnim = animateThemeUiValue(themeSelectorCloseHoverAnim, closeHovered ? 1.0F : 0.0F);
-        renderIconInkCentered(context, ICON_SETTINGS, layout.settingsCenterX, layout.actionCenterY, THEME_SETTINGS_ICON_SIZE * layout.scale,
+        renderIconInkCentered(context, ICON_SETTINGS, layout.settingsCenterX, layout.actionCenterY, themeActionIconHeight(ICON_SETTINGS, layout.scale),
                 scaleColorAlpha(lerpArgb(ICON_TINT_COLOR, 0xFFFFFFFF, themeSelectorSettingsHoverAnim), modalAlpha));
         renderThemeCloseIcon(context, layout.closeCenterX, layout.actionCenterY, layout.scale, themeSelectorCloseHoverAnim, modalAlpha);
 
+        if (settingsHovered || closeHovered) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
         boolean searchHovered = themeSelectorInteractive && isPointInside(mouseX, mouseY, layout.searchX, layout.searchY, layout.searchW, layout.searchH);
+        if (searchHovered) vorga.phazeclient.api.system.cursor.CursorManager.requestBeam();
         rectangle.render(ShapeProperties.create(context.getMatrices(), layout.searchX, layout.searchY, layout.searchW, layout.searchH)
                 .round(menuRadius(6.0F))
                 .softness(1.0F)
@@ -832,6 +833,7 @@ public class MainMenuScreen extends TitleScreen {
         renderThemePreviewCards(context, layout, visiblePresets, mouseX, mouseY, themeSelectorInteractive, modalAlpha);
 
         boolean resetHovered = themeSelectorInteractive && isPointInside(mouseX, mouseY, layout.resetX, layout.resetY, layout.resetW, layout.resetH);
+        if (resetHovered) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
         themeSelectorResetHoverAnim = animateThemeUiValue(themeSelectorResetHoverAnim, resetHovered ? 1.0F : 0.0F);
         float footerTextSize = THEME_FOOTER_TEXT_SIZE * layout.scale;
         String activeText = Lang.translate("Active") + ": " + activeThemeName;
@@ -940,6 +942,7 @@ public class MainMenuScreen extends TitleScreen {
 
         boolean selected = MenuUiSettings.getInstance().getSelectedPanoramaPresetId().equalsIgnoreCase(preset.getId());
         boolean hovered = interactive && isPointInside(mouseX, mouseY, cardX, cardY, cardW, cardH);
+        if (hovered && isPointInsideCardsViewport(layout, mouseX, mouseY)) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
         float hoverAnim = interactive
                 ? animateThemeUiValue(themeCardHoverAnims.getOrDefault(preset.getId(), 0.0F), hovered ? 1.0F : 0.0F)
                 : 0.0F;
@@ -1224,7 +1227,7 @@ public class MainMenuScreen extends TitleScreen {
                 ICON_CROSS,
                 centerX,
                 centerY,
-                THEME_CLOSE_ICON_SIZE * scale,
+                themeActionIconHeight(ICON_CROSS, scale),
                 scaleColorAlpha(lerpArgb(ICON_TINT_COLOR, 0xFFFFFFFF, hoverAnim), alpha),
                 0.04F,
                 0.38F
@@ -1254,6 +1257,7 @@ public class MainMenuScreen extends TitleScreen {
         );
 
         boolean closeHovered = isPointInside(mouseX, mouseY, layout.closeX, layout.closeY, layout.closeSize, layout.closeSize);
+        if (closeHovered) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
         themeSettingsCloseHoverAnim = animateThemeUiValue(themeSettingsCloseHoverAnim, closeHovered ? 1.0F : 0.0F);
         renderThemeCloseIcon(context, layout.closeCenterX, layout.closeCenterY, layout.scale, themeSettingsCloseHoverAnim, modalAlpha);
 
@@ -1384,6 +1388,8 @@ public class MainMenuScreen extends TitleScreen {
         );
 
         boolean hovered = isPointInside(mouseX, mouseY, trackX, trackY - 3.0F * layout.scale, trackWidth, trackHeight + 6.0F * layout.scale);
+        if (dragging) vorga.phazeclient.api.system.cursor.CursorManager.requestHorizontalResize();
+        else if (hovered) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
         rectangle.render(ShapeProperties.create(context.getMatrices(), trackX, trackY, trackWidth, trackHeight)
                 .round(trackHeight / 2.0F)
                 .softness(1.0F)
@@ -1649,6 +1655,10 @@ public class MainMenuScreen extends TitleScreen {
         return new FittedIconRect(drawX, drawY, drawWidth, drawHeight);
     }
 
+    private static float themeActionIconHeight(Identifier icon, float scale) {
+        return THEME_ACTION_ICON_INK_SIZE * scale / Math.max(0.0001F, UiMsdfIconAtlas.ink(icon).height());
+    }
+
     private static float iconInkWidth(Identifier icon, float height) {
         return height * getIconAspectRatio(icon) * UiMsdfIconAtlas.ink(icon).width();
     }
@@ -1862,8 +1872,8 @@ public class MainMenuScreen extends TitleScreen {
         float titleCapCenterY = l.titleY + capHeight(THEME_TITLE_TEXT_SIZE * scale) * 0.5F;
         l.actionCenterY = titleCapCenterY;
         l.actionSize = THEME_ACTION_SIZE * scale;
-        float closeInkW = iconInkWidth(ICON_CROSS, THEME_CLOSE_ICON_SIZE * scale);
-        float settingsInkW = iconInkWidth(ICON_SETTINGS, THEME_SETTINGS_ICON_SIZE * scale);
+        float closeInkW = iconInkWidth(ICON_CROSS, themeActionIconHeight(ICON_CROSS, scale));
+        float settingsInkW = iconInkWidth(ICON_SETTINGS, themeActionIconHeight(ICON_SETTINGS, scale));
         l.closeCenterX = l.contentRight - closeInkW * 0.5F;
         l.settingsCenterX = l.closeCenterX - closeInkW * 0.5F - gap - settingsInkW * 0.5F;
         l.closeX = l.closeCenterX - l.actionSize * 0.5F;
@@ -1934,7 +1944,7 @@ public class MainMenuScreen extends TitleScreen {
 
         l.titleY = l.panelY + inset;
         l.closeSize = THEME_ACTION_SIZE * scale;
-        float closeInkW = iconInkWidth(ICON_CROSS, THEME_CLOSE_ICON_SIZE * scale);
+        float closeInkW = iconInkWidth(ICON_CROSS, themeActionIconHeight(ICON_CROSS, scale));
         l.closeCenterX = l.contentRight - closeInkW * 0.5F;
         l.closeCenterY = l.titleY + titleCap * 0.5F;
         l.closeX = l.closeCenterX - l.closeSize * 0.5F;
@@ -2083,6 +2093,9 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
+        if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
+            vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_CLICK", click.x(), click.y(), "button=" + click.button());
+        }
         updateOverlayMetrics();
         float overlayMouseX = toOverlayCoordinate(click.x());
         float overlayMouseY = toOverlayCoordinate(click.y());
@@ -2183,6 +2196,9 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public boolean mouseReleased(Click click) {
+        if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
+            vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_RELEASE", click.x(), click.y(), "button=" + click.button());
+        }
         updateOverlayMetrics();
         if (themeSelectorOpen) {
             activeThemeSettingsSlider = ThemeSettingsSlider.NONE;
@@ -2193,6 +2209,10 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public boolean mouseDragged(Click click, double offsetX, double offsetY) {
+        if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
+            vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_DRAG", click.x(), click.y(),
+                    "button=" + click.button() + " dx=" + offsetX + " dy=" + offsetY);
+        }
         updateOverlayMetrics();
         if (themeSelectorOpen) {
             if (themeSelectorSettingsOpen && click.button() == 0 && activeThemeSettingsSlider != ThemeSettingsSlider.NONE) {
@@ -2205,6 +2225,10 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
+            vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_SCROLL", mouseX, mouseY,
+                    "horizontal=" + horizontalAmount + " vertical=" + verticalAmount);
+        }
         updateOverlayMetrics();
         if (themeSelectorOpen) {
             if (!themeSelectorSettingsOpen) {
@@ -2392,6 +2416,16 @@ public class MainMenuScreen extends TitleScreen {
         private void phaze$setDimensions(int width, int height) {
             this.width = width;
             this.height = height;
+        }
+
+        @Override
+        public void onPress(net.minecraft.client.input.AbstractInput input) {
+            if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
+                vorga.phazeclient.api.system.logging.FullLogGui.input(this, "BUTTON_PRESS", getX(), getY(),
+                        "label=" + getMessage().getString() + " icon=" + leftIcon
+                                + " width=" + getWidth() + " height=" + getHeight());
+            }
+            super.onPress(input);
         }
 
         @Override

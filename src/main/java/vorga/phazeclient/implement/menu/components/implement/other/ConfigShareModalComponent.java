@@ -125,10 +125,18 @@ public class ConfigShareModalComponent extends AbstractComponent {
         return open;
     }
 
+    public boolean shouldRender() {
+        return open || openAnimation.getOutputFloat() > 0.001F;
+    }
+
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        if (!open && openAnimation.getOutputFloat() <= 0.001F) {
+        if (!shouldRender()) {
             return;
+        }
+        if (!open) {
+            mouseX = INACTIVE_MOUSE;
+            mouseY = INACTIVE_MOUSE;
         }
 
         Theme.getInstance().syncLanguage();

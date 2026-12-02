@@ -4,6 +4,7 @@ import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.*;
 import vorga.phazeclient.base.util.ServerUtil;
+import vorga.phazeclient.base.util.Lang;
 public final class ShiftTap extends Module {
     private static final org.slf4j.Logger LOGGER =
             org.slf4j.LoggerFactory.getLogger("Phaze/ShiftTap");
@@ -75,7 +76,13 @@ public final class ShiftTap extends Module {
                 String reason = phaze$blockReason(mc);
                 net.minecraft.text.MutableText line = net.minecraft.text.Text
                         .literal("ShiftTap: ").formatted(net.minecraft.util.Formatting.GRAY)
-                        .append(net.minecraft.text.Text.literal("blocked - " + reason)
+                        .append(net.minecraft.text.Text.literal(Lang.t("alert.shifttap.blocked") + Lang.t(switch (reason) {
+                            case "not in a world" -> "alert.shifttap.no_world";
+                            case "module disabled" -> "alert.shifttap.disabled";
+                            case "locked by server rules" -> "alert.shifttap.server_rules";
+                            case "server not in the ShiftTap whitelist" -> "alert.shifttap.whitelist";
+                            default -> "alert.unknown";
+                        }))
                                 .formatted(net.minecraft.util.Formatting.RED));
                 mc.execute(() -> {
                     if (mc.inGameHud != null) {

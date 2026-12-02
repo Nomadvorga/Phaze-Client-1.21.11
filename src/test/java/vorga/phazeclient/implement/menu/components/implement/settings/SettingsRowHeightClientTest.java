@@ -17,7 +17,6 @@ import vorga.phazeclient.implement.menu.components.implement.window.AbstractWind
 import vorga.phazeclient.implement.menu.components.implement.window.WindowManager;
 import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.color.SettingColorPickerWindow;
 import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.group.GroupWindow;
-import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.group.WorldColorGroupWindow;
 import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.itempicker.ItemPickerColorWindow;
 
 import java.lang.reflect.Field;
@@ -68,8 +67,8 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
 
             open(context, fixture.popups);
             context.runOnClient(client -> checkFractionalDetailLayout());
-            checkGroup(context, fixture.openGroup, true);
-            checkGroup(context, fixture.regularGroup, false);
+            checkGroup(context, fixture.checkboxGroup);
+            checkGroup(context, fixture.regularGroup);
             checkColorPopup(context, fixture);
             checkMultiColor(context, fixture);
             checkItemPicker(context, fixture);
@@ -222,13 +221,13 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
         check(fixture.select.getSelected().equals("Second"), "select stores the next canonical value");
     }
 
-    private static void checkGroup(ClientGameTestContext context, GroupSetting setting, boolean openStyle) {
+    private static void checkGroup(ClientGameTestContext context, GroupSetting setting) {
         context.runOnClient(client -> {
             AbstractSettingComponent row = component(setting);
-            AbstractComponent control = child(row, openStyle ? "buttonComponent" : "settingComponent");
+            AbstractComponent control = child(row, "settingComponent");
             // SettingComponent draws/hit-tests an 11px square without assigning its size fields.
-            float controlHeight = openStyle ? control.height : 11.0F;
-            float controlWidth = openStyle ? control.width : 11.0F;
+            float controlHeight = 11.0F;
+            float controlWidth = 11.0F;
             near(control.y + controlHeight / 2, centerY(row), "group opener is centered");
             for (int direction : new int[]{-1, 1}) {
                 check(!row.mouseClicked(control.x + controlWidth / 2,
@@ -241,20 +240,11 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
         AbstractWindow window = context.computeOnClient(client -> {
             check(WindowManager.INSTANCE.getWindows().size() == 1, "group click opens exactly one window");
             AbstractWindow opened = WindowManager.INSTANCE.getWindows().getFirst();
-            List<AbstractSettingComponent> children;
-            if (openStyle) {
-                check(opened instanceof WorldColorGroupWindow, "Open button creates the color-style group popup");
-                WorldColorGroupWindow group = (WorldColorGroupWindow) opened;
-                check(group.getSetting() == setting, "Open popup belongs to the clicked group");
-                children = group.getComponents();
-                near(group.getCachedComponentHeight(), 70.5F, "Open popup's cached content height keeps the final half pixel");
-            } else {
-                check(opened instanceof GroupWindow, "regular group creates its own popup type");
-                GroupWindow group = (GroupWindow) opened;
-                check(group.getSetting() == setting, "regular popup belongs to the clicked group");
-                children = group.getComponents();
-                near(group.getComponentHeight(), 95.5F, "regular popup keeps fractional content plus its 25-pixel header");
-            }
+            check(opened instanceof GroupWindow, "group creates its own popup type");
+            GroupWindow group = (GroupWindow) opened;
+            check(group.getSetting() == setting, "popup belongs to the clicked group");
+            List<AbstractSettingComponent> children = group.getComponents();
+            near(group.getComponentHeight(), 95.5F, "popup keeps fractional content plus its 25-pixel header");
             List<AbstractSettingComponent> ordered = children.stream().sorted(Comparator.comparingDouble(row -> row.y)).toList();
             check(ordered.size() == 3, "odd child count exercises fractional window totals");
             for (int i = 0; i < ordered.size(); i++) {
@@ -265,7 +255,7 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
             AbstractSettingComponent bottom = ordered.getLast();
             check(bottom.y + bottom.height <= opened.y + opened.height + 0.01F,
                     "group window contains the entire last fractional child");
-            check(opened.height >= 3 * 23.5F + (openStyle ? 30 : 25),
+            check(opened.height >= 3 * 23.5F + 25,
                     "group window reserves the whole odd-count content height plus its header/padding");
             AbstractSettingComponent checkbox = children.stream()
                     .filter(row -> row.getSetting() instanceof BooleanSetting).findFirst().orElseThrow();
@@ -278,8 +268,8 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
         });
         context.runOnClient(client -> {
             AbstractSettingComponent row = component(setting);
-            AbstractComponent control = child(row, openStyle ? "buttonComponent" : "settingComponent");
-            check(row.mouseClicked(control.x + (openStyle ? control.width : 11.0F) / 2, centerY(row), 0),
+            AbstractComponent control = child(row, "settingComponent");
+            check(row.mouseClicked(control.x + 11.0F / 2, centerY(row), 0),
                     "same group opener toggles the popup closed");
         });
         waitClosed(context, window);
@@ -452,7 +442,7 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
         private final BindSetting bind = new BindSetting("Row bind", "").setKey(GLFW.GLFW_KEY_UNKNOWN);
         private int buttonClicks;
         private final ButtonSetting button = new ButtonSetting("Row button", "").setButtonName("Apply").setRunnable(() -> buttonClicks++);
-        private final GroupSetting openGroup = group("Open group", true);
+        private final GroupSetting checkboxGroup = group("Checkbox group", true);
         private final GroupSetting regularGroup = group("Regular group", false);
         private final ColorSetting color = new ColorSetting("Popup color", "").value(0xFF5599CC).popupRow();
         private final ItemPickerSetting item = new ItemPickerSetting("Custom item", "", 0xFF5599CC);
@@ -462,15 +452,15 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
         private final Module popups = new Module("StandardRowPopupsFixture", ModuleCategory.OTHER, false);
 
         private Fixture() {
-            for (Setting setting : List.of(value, bool, select, text, bind, button, openGroup, regularGroup, color, item, multi, fixedItem)) {
+            for (Setting setting : List.of(value, bool, select, text, bind, button, checkboxGroup, regularGroup, color, item, multi, fixedItem)) {
                 isolate(setting);
             }
             controls.setup(value, bool, select, text, bind, button);
-            popups.setup(openGroup, regularGroup, color, item, multi, fixedItem);
+            popups.setup(checkboxGroup, regularGroup, color, item, multi, fixedItem);
         }
 
-        private static GroupSetting group(String name, boolean openStyle) {
-            return new GroupSetting(name, "", false).colorPickerStyleWindow(openStyle).popupMaxHeight(190)
+        private static GroupSetting group(String name, boolean checkbox) {
+            return new GroupSetting(name, "", checkbox)
                     .settings(new TextSetting("Child text", "").setText("child"),
                             new BooleanSetting("Child checkbox", "").setValue(false),
                             new BindSetting("Child bind", "").setKey(GLFW.GLFW_KEY_UNKNOWN));

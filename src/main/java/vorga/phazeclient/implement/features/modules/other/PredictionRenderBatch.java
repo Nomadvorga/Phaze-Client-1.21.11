@@ -30,11 +30,19 @@ final class PredictionRenderBatch implements AutoCloseable {
     private final Vector3f right = new Vector3f(), up = new Vector3f();
     private final Matrix4f forward = new Matrix4f();
     private final FrustumIntersection frustum = new FrustumIntersection();
+    private final PredictionLineCuller lineCuller = new PredictionLineCuller();
     private MatrixStack.Entry entry;
     private Matrix4f matrix;
-    private BufferBuilder lines, markers, glows;
+    private PredictionLineBuffer lines;
+    private BufferBuilder markers, glows;
     private float width, focalPixels, depthScale, inverseXScale, inverseYScale;
     private boolean sphere;
+    private boolean cullLines;
+    private int lineSegments, rejectedLineSegments, sphereCount, ringCount, glowCount;
+    private int draws, vertices, indices, uploadBytes;
+    private boolean reuseLineEndpoints, hasLineEndpoint;
+    private int endpointX, endpointY, endpointZ, linePositionTransforms;
+    private float transformedX, transformedY, transformedZ;
 
     void begin(MatrixStack matrices, Quaternionf cameraRotation, Matrix4f forward,
                float focalPixels, float width, boolean sphere) {
@@ -57,6 +65,16 @@ final class PredictionRenderBatch implements AutoCloseable {
         this.focalPixels = focalPixels;
         this.width = width;
         this.sphere = sphere;
+        cullLines = false;
+        lineSegments = rejectedLineSegments = sphereCount = ringCount = glowCount = 0;
+        draws = vertices = indices = uploadBytes = 0;
+        linePositionTransforms = 0;
+        reuseLineEndpoints = hasLineEndpoint = false;
+    }
+
+    void cullLines(Matrix4f lineClip, int screenWidth, int screenHeight) {
+        lineCuller.set(lineClip, width, screenWidth, screenHeight);
+        cullLines = true;
     }
 
     boolean visible(float x, float y, float z, float radius) {
@@ -75,13 +93,39 @@ final class PredictionRenderBatch implements AutoCloseable {
     }
 
     void path(HeldPredictionView path, Vec3d camera, int color) {
-        for (int i = 0, end = path.size() - 1; i < end; i++) {
-            line(path.x(i) - camera.x, path.y(i) - camera.y, path.z(i) - camera.z,
-                    path.x(i + 1) - camera.x, path.y(i + 1) - camera.y, path.z(i + 1) - camera.z, color, color);
+        reuseLineEndpoints = true;
+        hasLineEndpoint = false;
+        try {
+            for (int i = 0, end = path.size() - 1; i < end; i++) {
+                line(path.x(i) - camera.x, path.y(i) - camera.y, path.z(i) - camera.z,
+                        path.x(i + 1) - camera.x, path.y(i + 1) - camera.y, path.z(i + 1) - camera.z, color, color);
+            }
+        } finally {
+            reuseLineEndpoints = hasLineEndpoint = false;
         }
     }
 
     void trail(List<Vec3d> points, Vec3d camera, int color, float fadeDistance) {
+        boolean previousCulling = cullLines;
+        if (cullLines && points instanceof PredictionTrailSlice slice) {
+            int visibility = slice.classify(lineCuller, camera);
+            if (visibility < 0) {
+                rejectedLineSegments += Math.max(0, points.size() - 1);
+                return;
+            }
+            if (visibility > 0) cullLines = false;
+        }
+        reuseLineEndpoints = true;
+        hasLineEndpoint = false;
+        try {
+            appendTrail(points, camera, color, fadeDistance);
+        } finally {
+            cullLines = previousCulling;
+            reuseLineEndpoints = hasLineEndpoint = false;
+        }
+    }
+
+    private void appendTrail(List<Vec3d> points, Vec3d camera, int color, float fadeDistance) {
         double accumulated = 0;
         float maxAlpha = (color >>> 24) / 255.0F;
         for (int i = 0, end = points.size() - 1; i < end; i++) {
@@ -118,11 +162,12 @@ final class PredictionRenderBatch implements AutoCloseable {
     }
 
     void line(double sx, double sy, double sz, double ex, double ey, double ez, int startColor, int endColor) {
+        if (rejectLine(sx, sy, sz, ex, ey, ez)) return;
         double dx = ex - sx, dy = ey - sy, dz = ez - sz;
         double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (!Double.isFinite(length) || length < 1.0E-7) return;
         tangent(dx, dy, dz, length);
-        segment(sx, sy, sz, ex, ey, ez, startColor, endColor);
+        emitSegment(sx, sy, sz, ex, ey, ez, startColor, endColor);
     }
 
     private void tangent(double dx, double dy, double dz, double length) {
@@ -131,13 +176,43 @@ final class PredictionRenderBatch implements AutoCloseable {
     }
 
     private void segment(double sx, double sy, double sz, double ex, double ey, double ez, int a, int b) {
-        if (lines == null) lines = new BufferBuilder(lineAllocator, VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH);
-        vertex(lines, (float) sx, (float) sy, (float) sz).color(a).normal(normal.x, normal.y, normal.z).lineWidth(width);
-        vertex(lines, (float) ex, (float) ey, (float) ez).color(b).normal(normal.x, normal.y, normal.z).lineWidth(width);
+        if (!rejectLine(sx, sy, sz, ex, ey, ez)) emitSegment(sx, sy, sz, ex, ey, ez, a, b);
+    }
+
+    private boolean rejectLine(double sx, double sy, double sz, double ex, double ey, double ez) {
+        if (!cullLines || !lineCuller.reject(sx, sy, sz, ex, ey, ez)) return false;
+        rejectedLineSegments++;
+        return true;
+    }
+
+    private void emitSegment(double sx, double sy, double sz, double ex, double ey, double ez, int a, int b) {
+        if (lines == null) lines = new PredictionLineBuffer(lineAllocator);
+        float x = (float) sx, y = (float) sy, z = (float) sz;
+        float tx, ty, tz;
+        if (reuseLineEndpoints && hasLineEndpoint && Float.floatToRawIntBits(x) == endpointX
+                && Float.floatToRawIntBits(y) == endpointY && Float.floatToRawIntBits(z) == endpointZ) {
+            tx = transformedX; ty = transformedY; tz = transformedZ;
+        } else {
+            matrix.transformPosition(x, y, z, position);
+            tx = position.x; ty = position.y; tz = position.z;
+            linePositionTransforms++;
+        }
+        x = (float) ex; y = (float) ey; z = (float) ez;
+        matrix.transformPosition(x, y, z, position);
+        linePositionTransforms++;
+        lines.segment(tx, ty, tz, position.x, position.y, position.z, a, b, normal.x, normal.y, normal.z, width);
+        lineSegments++;
+        if (reuseLineEndpoints) {
+            // Only within a synchronous path/trail call: the caller may edit its matrix between calls.
+            endpointX = Float.floatToRawIntBits(x); endpointY = Float.floatToRawIntBits(y); endpointZ = Float.floatToRawIntBits(z);
+            transformedX = position.x; transformedY = position.y; transformedZ = position.z;
+            hasLineEndpoint = true;
+        }
     }
 
     void sphere(float x, float y, float z, float radius, int color) {
         if ((color >>> 24) == 0) return;
+        sphereCount++;
         int lod = sphereLevel(projectedRadius(x, y, z, radius));
         float[] mesh = SPHERES[lod];
         if (mesh == null) SPHERES[lod] = mesh = sphereMesh(SPHERE_STACKS[lod], SPHERE_SEGMENTS[lod]);
@@ -161,6 +236,7 @@ final class PredictionRenderBatch implements AutoCloseable {
         float ux = hy * nz - hz * ny, uy = hz * nx - hx * nz, uz = hx * ny - hy * nx;
         float length = (float) Math.sqrt(ux * ux + uy * uy + uz * uz);
         if (length < 1.0E-6F) return;
+        ringCount++;
         ux /= length;
         uy /= length;
         uz /= length;
@@ -180,6 +256,7 @@ final class PredictionRenderBatch implements AutoCloseable {
 
     void glow(float x, float y, float z, float radius, int color) {
         if ((color >>> 24) == 0) return;
+        glowCount++;
         if (glows == null) glows = new BufferBuilder(glowAllocator, VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
         float rx = right.x * radius, ry = right.y * radius, rz = right.z * radius;
         float ux = up.x * radius, uy = up.y * radius, uz = up.z * radius;
@@ -206,18 +283,27 @@ final class PredictionRenderBatch implements AutoCloseable {
         try {
             if (lines != null) {
                 try (BuiltBuffer built = endLines()) {
-                    if (built != null) WorldOverlayRenderer.drawBuffer(built, width, true, null);
+                    if (built != null) {
+                        WorldOverlayRenderer.drawBuffer(built, width, true, null);
+                        submitted(built);
+                    }
                 }
             }
             if (glows != null) {
                 try (BuiltBuffer built = endGlows()) {
-                    if (built != null) WorldOverlayRenderer.drawBuffer(built, 1.0F, true, GLOW_TEXTURE, true, false);
+                    if (built != null) {
+                        WorldOverlayRenderer.drawBuffer(built, 1.0F, true, GLOW_TEXTURE, true, false);
+                        submitted(built);
+                    }
                 }
             }
             if (markers != null) {
                 // Same outward sphere winding and back-face culling as the original renderer.
                 try (BuiltBuffer built = endMarkers()) {
-                    if (built != null) WorldOverlayRenderer.drawBuffer(built, 1.0F, true, null, false, sphere);
+                    if (built != null) {
+                        WorldOverlayRenderer.drawBuffer(built, 1.0F, true, null, false, sphere);
+                        submitted(built);
+                    }
                 }
             }
         } finally {
@@ -225,10 +311,29 @@ final class PredictionRenderBatch implements AutoCloseable {
         }
     }
 
+    private void submitted(BuiltBuffer built) {
+        var parameters = built.getDrawParameters();
+        draws++;
+        vertices += parameters.vertexCount();
+        indices += parameters.indexCount();
+        uploadBytes += parameters.vertexCount() * parameters.format().getVertexSize();
+    }
+
+    int lineSegments() { return lineSegments; }
+    int rejectedLineSegments() { return rejectedLineSegments; }
+    int spheres() { return sphereCount; }
+    int rings() { return ringCount; }
+    int glows() { return glowCount; }
+    int draws() { return draws; }
+    int vertices() { return vertices; }
+    int indices() { return indices; }
+    int uploadBytes() { return uploadBytes; }
+    int linePositionTransforms() { return linePositionTransforms; }
+
     BuiltBuffer endLines() {
-        BufferBuilder buffer = lines;
+        PredictionLineBuffer buffer = lines;
         lines = null;
-        return buffer == null ? null : buffer.endNullable();
+        return buffer == null ? null : buffer.end();
     }
 
     BuiltBuffer endMarkers() {

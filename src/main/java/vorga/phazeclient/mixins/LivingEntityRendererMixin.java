@@ -25,7 +25,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import vorga.phazeclient.api.system.colorcorrection.WorldColorCorrectionController;
 import vorga.phazeclient.api.system.render.QueuedVertexConsumers;
 import vorga.phazeclient.implement.features.modules.hud.NametagHud;
 import vorga.phazeclient.implement.features.modules.other.HitColor;
@@ -219,23 +218,6 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
         }
 
         vorga.phazeclient.api.system.render.WorldOverlayRenderer.queuePlayerCircle(playerState);
-    }
-
-    @ModifyArg(
-            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;submitModel(Lnet/minecraft/client/model/Model;Ljava/lang/Object;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/RenderLayer;IIILnet/minecraft/client/texture/Sprite;ILnet/minecraft/client/render/command/ModelCommandRenderer$CrumblingOverlayCommand;)V"),
-            index = 6,
-            require = 1
-    )
-    private int phaze$worldColorEntityAlpha(int color, @Local(argsOnly = true) S state) {
-        if ((color >>> 24) < 250) return color;
-        boolean player = state instanceof PlayerEntityRenderState;
-        WorldColorCorrectionController.Target target = player
-                ? WorldColorCorrectionController.Target.PLAYERS
-                : WorldColorCorrectionController.Target.ENTITIES;
-        if (!WorldColorCorrectionController.isTargetActive(target)) return color;
-        int sentinel = player ? 254 : 253;
-        return (color & 0x00FFFFFF) | (sentinel << 24);
     }
 
     @Inject(

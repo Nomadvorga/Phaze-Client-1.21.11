@@ -10,12 +10,7 @@ import lombok.experimental.Accessors;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.render.BufferBuilder;
-import net.minecraft.client.render.Tessellator;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.render.VertexFormats;
 import net.minecraft.util.Identifier;
-import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
@@ -41,6 +36,7 @@ import java.util.Map;
 @Setter
 @Accessors(chain = true)
 public class BackgroundComponent extends AbstractComponent {
+    private static final Identifier CONFIG_CROSS_ICON = Identifier.ofVanilla("textures/cross.png");
     private static final float TAB_TEXT_SIZE = 6.9F;
     private static final float FOOTER_TEXT_SIZE = 5.5F;
     private static final float CONFIG_TEXT_SIZE = 6.0F;
@@ -702,21 +698,7 @@ public class BackgroundComponent extends AbstractComponent {
     }
 
     private void renderConfigCross(Matrix3x2fc matrix, float x, float y, float size, int color) {
-        net.minecraft.util.Identifier phaze$tex = Identifier.of("phaze", "textures/menu/cross.png");
-
-        Matrix4f positionMatrix = GuiMatrix.mat4(matrix);
-        BufferBuilder buffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
-        buffer.vertex(positionMatrix, x, y, 0.0F).texture(0.0F, 0.0F).color(color);
-        buffer.vertex(positionMatrix, x, y + size, 0.0F).texture(0.0F, 1.0F).color(color);
-        buffer.vertex(positionMatrix, x + size, y + size, 0.0F).texture(1.0F, 1.0F).color(color);
-        buffer.vertex(positionMatrix, x + size, y, 0.0F).texture(1.0F, 0.0F).color(color);
-
-        vorga.phazeclient.api.system.draw.GuiProjection.begin();
-        try {
-            vorga.phazeclient.api.system.draw.PhazeDrawLayers.positionTexColor(phaze$tex).draw(buffer.end());
-        } finally {
-            vorga.phazeclient.api.system.draw.GuiProjection.end();
-        }
+        UiMsdfIconAtlas.renderIcon(GuiMatrix.mat4(matrix), CONFIG_CROSS_ICON, x, y, size, size, color, true);
     }
 
     private boolean isSettingsTabActive() {

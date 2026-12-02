@@ -5,8 +5,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 import vorga.phazeclient.base.util.shader.ChunkAnimatorShaderPatcher;
-import vorga.phazeclient.base.util.shader.IrisEntityShaderPatcher;
-import vorga.phazeclient.base.util.shader.IrisFluidShaderPatcher;
 import vorga.phazeclient.base.util.shader.IrisSkyShaderPatcher;
 
 @Mixin(targets = "net.irisshaders.iris.gl.shader.GlShader", remap = false)
@@ -27,8 +25,6 @@ public abstract class IrisGlShaderChunkAnimatorMixin {
 
         String patched = ChunkAnimatorShaderPatcher.patch(source);
         patched = IrisSkyShaderPatcher.patch(name, patched);
-        patched = IrisEntityShaderPatcher.patch(name, patched);
-        patched = IrisFluidShaderPatcher.patch(name, patched);
         args.set(2, patched);
     }
 }

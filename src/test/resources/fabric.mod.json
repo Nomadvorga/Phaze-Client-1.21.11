@@ -5,6 +5,15 @@
   "environment": "client",
   "entrypoints": {
     "fabric-client-gametest": [
+      "vorga.phazeclient.implement.menu.StartupCacheClientTest",
+      "vorga.phazeclient.implement.features.modules.other.ColorCorrectionClientTest",
+      "vorga.phazeclient.implement.features.modules.other.HotbarSelectionClientTest",
+      "vorga.phazeclient.implement.features.modules.other.ModuleRenderParityClientTest",
+      "vorga.phazeclient.api.system.discord.DiscordRpcClientTest",
+      "vorga.phazeclient.api.system.logging.FullLoggingClientTest",
+      "vorga.phazeclient.api.system.shape.NativeGuiStreamClientTest",
+      "vorga.phazeclient.implement.menu.components.implement.other.MessengerViewportClientTest",
+      "vorga.phazeclient.implement.cosmetics.CosmeticsPreviewCacheClientTest",
       "vorga.phazeclient.implement.features.modules.other.PackPreviewClientTest",
       "vorga.phazeclient.implement.features.modules.other.GlintClientTest",
       "vorga.phazeclient.implement.features.modules.other.LowHealthClientTest",
@@ -27,6 +36,8 @@
       "vorga.phazeclient.api.system.hud.RenderSafetyClientTest",
       "vorga.phazeclient.implement.menu.GuiRenderBenchmarkClientTest",
       "vorga.phazeclient.implement.menu.GuiWorldBenchmarkClientTest",
+      "vorga.phazeclient.implement.menu.WorldRenderBenchmarkClientTest",
+      "vorga.phazeclient.implement.features.modules.hud.HudEffectsBenchmarkClientTest",
       "vorga.phazeclient.api.system.hud.HudBlurClientTest"
     ]
   },

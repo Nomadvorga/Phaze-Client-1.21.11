@@ -731,6 +731,7 @@ public final class Predictions extends Module {
 
         private final List<Vec3d> simulationPath = new ArrayList<>(64);
         private final List<Vec3d> remainingPath = new ArrayList<>(64);
+        private final PredictionTrailSlice renderSlice = new PredictionTrailSlice();
 
         ProjectileTrail(ProjectileEntity entity, TrajectoryResult result) {
             this.entity = entity;
@@ -751,6 +752,11 @@ public final class Predictions extends Module {
         /** Live position of the projectile (camera-frame irrelevant - raw world coords). */
         public Vec3d getCurrentPos() {
             return entity != null ? entity.getEntityPos() : null;
+        }
+
+        /** Render-only view; a new result identity rebuilds its exact spatial index once per tick. */
+        PredictionTrailSlice renderPath(Vec3d currentPos) {
+            return renderSlice.prepare(result, currentPos);
         }
 
         /** Returns the slice of the predicted path AHEAD of the

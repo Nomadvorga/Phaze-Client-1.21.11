@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "vorga.phazeclient.mixins.test",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "HudEffectsBenchmarkMixins$Frame",
+    "HudEffectsBenchmarkMixins$Batch",
+    "HudEffectsBenchmarkMixins$Child",
+    "HudEffectsBenchmarkMixins$WorldSnapshot",
+    "HudEffectsBenchmarkMixins$Layout"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

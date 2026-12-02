@@ -4,7 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Tiny i18n dispatcher for the menu's user-facing strings.
+ * Tiny i18n dispatcher for the client's user-facing strings.
  *
  * <p>Two locales right now: {@link #EN} (default) and {@link #RU}.
  * Add a third by extending the static map below; lookup falls back
@@ -333,6 +333,104 @@ public final class Lang {
         en("messenger.error_slowdown", "Too fast. Try again in a moment.");
         en("messenger.error_not_friend", "You can invite only your friends.");
         en("messenger.confirm", "Click again to confirm");
+
+        // Runtime notifications use the client locale, never Minecraft's locale.
+        en("alert.armor.low", " is about to break!");
+        en("alert.armor.low_feminine", " is about to break!");
+        en("alert.armor.low_plural", " are about to break!");
+        en("alert.armor.broken", " broke!");
+        en("alert.armor.broken_feminine", " broke!");
+        en("alert.armor.broken_plural", " broke!");
+        en("alert.armor.helmet", "Helmet");
+        en("alert.armor.chestplate", "Chestplate");
+        en("alert.armor.leggings", "Leggings");
+        en("alert.armor.boots", "Boots");
+        en("alert.armor.generic", "Armor");
+        en("alert.pickaxe.low", " durability is low ");
+        en("alert.pickaxe.remaining", "(%d uses left)");
+        en("alert.pickup", "Pickup · ");
+        en("alert.required_hotbar_item", "Required item is not in another hotbar slot");
+        en("alert.auction.empty_hand", "Auc Helper · hand is empty");
+        en("alert.binds.failed", "Binds failed: ");
+        en("alert.totem.lost", " lost a totem ");
+        en("alert.shifttap.blocked", "blocked - ");
+        en("alert.shifttap.no_world", "not in a world");
+        en("alert.shifttap.disabled", "module disabled");
+        en("alert.shifttap.server_rules", "locked by server rules");
+        en("alert.shifttap.whitelist", "server not in the ShiftTap whitelist");
+        en("alert.unknown", "unknown");
+        en("alert.unknown_player", "Unknown");
+        en("alert.dimension.overworld", "Overworld");
+        en("alert.dimension.nether", "Nether");
+        en("alert.dimension.end", "The End");
+        en("alert.translator.original", "Original message:");
+        en("alert.screencopy.failed", "Screencopy failed: ");
+        en("alert.screencopy.unavailable", "native clipboard and bridge unavailable");
+
+        ru("alert.armor.low", " почти сломался!");
+        ru("alert.armor.low_feminine", " почти сломалась!");
+        ru("alert.armor.low_plural", " почти сломались!");
+        ru("alert.armor.broken", " сломался!");
+        ru("alert.armor.broken_feminine", " сломалась!");
+        ru("alert.armor.broken_plural", " сломались!");
+        ru("alert.armor.helmet", "Шлем");
+        ru("alert.armor.chestplate", "Нагрудник");
+        ru("alert.armor.leggings", "Поножи");
+        ru("alert.armor.boots", "Ботинки");
+        ru("alert.armor.generic", "Броня");
+        ru("alert.pickaxe.low", " — низкая прочность ");
+        ru("alert.pickaxe.remaining", "(осталось использований: %d)");
+        ru("alert.pickup", "Подобрано · ");
+        ru("alert.required_hotbar_item", "Нужного предмета нет в другом слоте панели быстрого доступа");
+        ru("alert.auction.empty_hand", "Auc Helper · в руке нет предмета");
+        ru("alert.binds.failed", "Не удалось выполнить Binds: ");
+        ru("alert.totem.lost", " использует тотем ");
+        ru("alert.shifttap.blocked", "заблокирован — ");
+        ru("alert.shifttap.no_world", "вы не в мире");
+        ru("alert.shifttap.disabled", "модуль выключен");
+        ru("alert.shifttap.server_rules", "запрещён правилами сервера");
+        ru("alert.shifttap.whitelist", "сервера нет в списке разрешённых для ShiftTap");
+        ru("alert.unknown", "неизвестно");
+        ru("alert.unknown_player", "Неизвестный игрок");
+        ru("alert.dimension.overworld", "Обычный мир");
+        ru("alert.dimension.nether", "Незер");
+        ru("alert.dimension.end", "Энд");
+        ru("alert.translator.original", "Исходное сообщение:");
+        ru("alert.screencopy.failed", "Не удалось скопировать снимок экрана: ");
+        ru("alert.screencopy.unavailable", "системный буфер обмена и мост недоступны");
+
+        // Offline fallback for every humanoid armor material, plus elytra.
+        // Normally the corresponding client-locale resource-pack entry wins.
+        itemName("leather_helmet", "Leather Cap", "Кожаный шлем");
+        itemName("leather_chestplate", "Leather Tunic", "Кожаная куртка");
+        itemName("leather_leggings", "Leather Pants", "Кожаные штаны");
+        itemName("leather_boots", "Leather Boots", "Кожаные ботинки");
+        itemName("chainmail_helmet", "Chainmail Helmet", "Койф");
+        itemName("chainmail_chestplate", "Chainmail Chestplate", "Кольчуга");
+        itemName("chainmail_leggings", "Chainmail Leggings", "Кольчужные поножи");
+        itemName("chainmail_boots", "Chainmail Boots", "Кольчужные ботинки");
+        itemName("copper_helmet", "Copper Helmet", "Медный шлем");
+        itemName("copper_chestplate", "Copper Chestplate", "Медный нагрудник");
+        itemName("copper_leggings", "Copper Leggings", "Медные поножи");
+        itemName("copper_boots", "Copper Boots", "Медные ботинки");
+        itemName("iron_helmet", "Iron Helmet", "Железный шлем");
+        itemName("iron_chestplate", "Iron Chestplate", "Железный нагрудник");
+        itemName("iron_leggings", "Iron Leggings", "Железные поножи");
+        itemName("iron_boots", "Iron Boots", "Железные ботинки");
+        itemName("golden_helmet", "Golden Helmet", "Золотой шлем");
+        itemName("golden_chestplate", "Golden Chestplate", "Золотой нагрудник");
+        itemName("golden_leggings", "Golden Leggings", "Золотые поножи");
+        itemName("golden_boots", "Golden Boots", "Золотые ботинки");
+        itemName("diamond_helmet", "Diamond Helmet", "Алмазный шлем");
+        itemName("diamond_chestplate", "Diamond Chestplate", "Алмазный нагрудник");
+        itemName("diamond_leggings", "Diamond Leggings", "Алмазные поножи");
+        itemName("diamond_boots", "Diamond Boots", "Алмазные ботинки");
+        itemName("netherite_helmet", "Netherite Helmet", "Незеритовый шлем");
+        itemName("netherite_chestplate", "Netherite Chestplate", "Незеритовый нагрудник");
+        itemName("netherite_leggings", "Netherite Leggings", "Незеритовые поножи");
+        itemName("netherite_boots", "Netherite Boots", "Незеритовые ботинки");
+        itemName("turtle_helmet", "Turtle Shell", "Черепаший панцирь");
+        itemName("elytra", "Elytra", "Элитры");
 
         // ---- RU translations -----------------------------------
         ru("modal.cloud.title", "Облачные конфиги");
@@ -698,7 +796,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Cloud Height", "Высота облаков");
         SETTING_TRANSLATIONS.put("Clouds", "Облака");
         SETTING_TRANSLATIONS.put("Collapse Repeats", "Сворачивать повторы");
-        SETTING_TRANSLATIONS.put("Comfortable Text Selection", "Комфортное выделение текста");
         SETTING_TRANSLATIONS.put("Drag-select text in any input field with the mouse - chat, search bars, Sodium options, etc.", "Выделение текста мышью в любых полях ввода: чат, поиск, настройки Sodium и т.д.");
         SETTING_TRANSLATIONS.put("Color", "Цвет");
         SETTING_TRANSLATIONS.put("Color By Shulker", "Цвет по шалкеру");
@@ -764,7 +861,14 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Stops the fog from going pitch-black when the camera is below world height. Inspired by SmoothSkies (MIT).", "Не даёт туману уходить в кромешную темноту, когда камера ниже мира. Вдохновлено SmoothSkies (MIT).");
         SETTING_TRANSLATIONS.put("Custom Mentions", "Кастомные упоминания");
         SETTING_TRANSLATIONS.put("Custom sky and cloud tint with day/night gradient and sunset boost", "Своя окраска неба и облаков с дневным/ночным градиентом и усилением заката");
-        SETTING_TRANSLATIONS.put("Custom themes for GUI", "Свои темы для GUI");
+        SETTING_TRANSLATIONS.put("GUI themes, scale, language, blur, and loading screen settings",
+                "Настройки темы интерфейса, масштаба, языка, размытия и экрана загрузки");
+        SETTING_TRANSLATIONS.put("Custom Loading Screen", "Своя заставка загрузки");
+        SETTING_TRANSLATIONS.put("Full Logs", "Полные логи");
+        SETTING_TRANSLATIONS.put("Summarize mixin calls, player actions, Phaze GUI and errors once per second in Phaze/logs. Managed logs are limited to 64 MiB",
+                "Раз в секунду записывать сводку вызовов миксинов, действий игрока, GUI Phaze и ошибок в Phaze/logs. Новые логи ограничены 64 МиБ");
+        SETTING_TRANSLATIONS.put("Use the custom Phaze splash screen instead of Minecraft's vanilla screen",
+                "Использовать заставку Phaze вместо стандартного экрана загрузки Minecraft");
         SETTING_TRANSLATIONS.put("Customize entity hitbox color", "Свой цвет хитбокса сущностей");
         SETTING_TRANSLATIONS.put("Damage", "Урон");
         SETTING_TRANSLATIONS.put("Day Phase", "Фаза дня");
@@ -791,7 +895,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Durability Threshold", "Порог прочности");
         SETTING_TRANSLATIONS.put("Duration", "Длительность");
         SETTING_TRANSLATIONS.put("Dynamic", "Динамический");
-        SETTING_TRANSLATIONS.put("Dynamic Cursor", "Динамический курсор");
         SETTING_TRANSLATIONS.put("Dynamic Ping Color", "Динамический цвет пинга");
         SETTING_TRANSLATIONS.put("Easing", "Сглаживание");
         SETTING_TRANSLATIONS.put("Effect Duration", "Длительность эффекта");
@@ -845,7 +948,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Hide Coordinates", "Скрыть координаты");
         SETTING_TRANSLATIONS.put("Hide HUD", "Скрыть HUD");
         SETTING_TRANSLATIONS.put("Hide in F1", "Скрывать в F1");
-        SETTING_TRANSLATIONS.put("Hide In Menus", "Скрывать в меню");
         SETTING_TRANSLATIONS.put("Hide Nicknames", "Скрыть никнеймы");
         SETTING_TRANSLATIONS.put("Hide Passwords", "Скрыть пароли");
         SETTING_TRANSLATIONS.put("Hide Player Names", "Скрыть имена игроков");
@@ -880,6 +982,7 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Hunger", "Голод");
         SETTING_TRANSLATIONS.put("Hunger Threshold", "Порог голода");
         SETTING_TRANSLATIONS.put("Impact Marker", "Маркер попадания");
+        SETTING_TRANSLATIONS.put("Cloud", "облако");
         SETTING_TRANSLATIONS.put("Imported from cloud", "Импортировано из облака");
         SETTING_TRANSLATIONS.put("In Range Color", "Цвет в радиусе");
         SETTING_TRANSLATIONS.put("Base color of the circle. In Filled mode, this alpha controls fill opacity.", "Базовый цвет круга. В режиме Filled его альфа управляет прозрачностью заливки.");
@@ -1343,6 +1446,7 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Show Self", "Показывать себя");
         SETTING_TRANSLATIONS.put("Show Self On Top", "Показывать себя сверху");
         SETTING_TRANSLATIONS.put("Show Server Name", "Показывать имя сервера");
+        SETTING_TRANSLATIONS.put("Show World Name", "Показывать название мира");
         SETTING_TRANSLATIONS.put("Show Session Deaths", "Показывать смерти за сессию");
         SETTING_TRANSLATIONS.put("Show Title", "Показывать заголовок");
         SETTING_TRANSLATIONS.put("Show TPS", "Показывать TPS");
@@ -1434,6 +1538,47 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Tab Animation Speed", "Скорость анимации таба");
         SETTING_TRANSLATIONS.put("Tab Close Interpolation", "Интерполяция закрытия таба");
         SETTING_TRANSLATIONS.put("Tab Colors", "Цвета таба");
+        SETTING_TRANSLATIONS.put("Customize the tab player list", "Настройка списка игроков в табе");
+        SETTING_TRANSLATIONS.put("Toggle Tab", "Таб по нажатию");
+        SETTING_TRANSLATIONS.put("Tab opens and closes the list instead of holding it", "Таб открывает и закрывает список, держать не нужно");
+        SETTING_TRANSLATIONS.put("Disable Header", "Убрать хедер");
+        SETTING_TRANSLATIONS.put("Hide the server's tab header", "Скрывает верхнюю надпись сервера в табе");
+        SETTING_TRANSLATIONS.put("Display Player Head", "Головы игроков");
+        SETTING_TRANSLATIONS.put("Show player heads where the server sends skins", "Показывает головы игроков, если сервер передаёт скины");
+        SETTING_TRANSLATIONS.put("Disable Footer", "Убрать футер");
+        SETTING_TRANSLATIONS.put("Hide the server's tab footer", "Скрывает нижнюю надпись сервера в табе");
+        SETTING_TRANSLATIONS.put("Header Color", "Цвет хедера");
+        SETTING_TRANSLATIONS.put("Background behind the tab header", "Фон под хедером таба");
+        SETTING_TRANSLATIONS.put("Footer Color", "Цвет футера");
+        SETTING_TRANSLATIONS.put("Background behind the tab footer", "Фон под футером таба");
+        SETTING_TRANSLATIONS.put("Background Color", "Цвет фона");
+        SETTING_TRANSLATIONS.put("Background behind the player list", "Фон под списком игроков");
+        SETTING_TRANSLATIONS.put("Use Ping Color For Row", "Цвет строки по пингу");
+        SETTING_TRANSLATIONS.put("Tint each player's row by their ping", "Красит строку игрока в цвет его пинга");
+        SETTING_TRANSLATIONS.put("Row Color", "Цвет строки");
+        SETTING_TRANSLATIONS.put("Background of each player row", "Фон строки каждого игрока");
+        SETTING_TRANSLATIONS.put("Name", "Ник");
+        SETTING_TRANSLATIONS.put("Highlight Own Name On Tab", "Подсвечивать свой ник");
+        SETTING_TRANSLATIONS.put("Recolour your own nickname in the list", "Перекрашивает ваш ник в списке");
+        SETTING_TRANSLATIONS.put("Tab Name Color", "Цвет ника");
+        SETTING_TRANSLATIONS.put("Colour of your own nickname", "Цвет вашего ника");
+        SETTING_TRANSLATIONS.put("Add Shadow for Name", "Тень у ников");
+        SETTING_TRANSLATIONS.put("Draw player names with a shadow", "Рисует ники игроков с тенью");
+        SETTING_TRANSLATIONS.put("Move Self To Top", "Себя наверх");
+        SETTING_TRANSLATIONS.put("Put your own row first in the list", "Ставит вашу строку первой в списке");
+        SETTING_TRANSLATIONS.put("Ping Options", "Пинг");
+        SETTING_TRANSLATIONS.put("Hide Ping", "Скрыть пинг");
+        SETTING_TRANSLATIONS.put("Hide everyone's ping", "Скрывает пинг у всех");
+        SETTING_TRANSLATIONS.put("Hide Ping If Over 500", "Скрыть пинг выше 500");
+        SETTING_TRANSLATIONS.put("Hide ping above 500 ms", "Скрывает пинг выше 500 мс");
+        SETTING_TRANSLATIONS.put("Draw the ping number with a shadow", "Рисует число пинга с тенью");
+        SETTING_TRANSLATIONS.put("Dynamic Ping Number", "Цветной пинг");
+        SETTING_TRANSLATIONS.put("Colour the ping number by latency", "Красит число пинга по задержке");
+        SETTING_TRANSLATIONS.put("Low Ping Color (< 65)", "Низкий пинг (< 65)");
+        SETTING_TRANSLATIONS.put("Medium Ping Color (> 65)", "Средний пинг (> 65)");
+        SETTING_TRANSLATIONS.put("High Ping Color (> 120)", "Высокий пинг (> 120)");
+        SETTING_TRANSLATIONS.put("Extremely High Ping Color (> 250)", "Очень высокий пинг (> 250)");
+        SETTING_TRANSLATIONS.put("Ping number colour in this range", "Цвет числа пинга в этом диапазоне");
         SETTING_TRANSLATIONS.put("Tab Fade", "Затухание таба");
         SETTING_TRANSLATIONS.put("Tab List", "Tab список");
         SETTING_TRANSLATIONS.put("Tab Open Interpolation", "Интерполяция открытия таба");
@@ -1643,18 +1788,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Brightness", "Яркость");
         SETTING_TRANSLATIONS.put("Saturation", "Насыщенность");
         SETTING_TRANSLATIONS.put("Open", "Открыть");
-        SETTING_TRANSLATIONS.put("World color correction for blocks", "Цветокоррекция мира для блоков");
-        SETTING_TRANSLATIONS.put("World color correction for fluids", "Цветокоррекция мира для жидкостей");
-        SETTING_TRANSLATIONS.put("World color correction for empty sky", "Цветокоррекция пустого неба");
-        SETTING_TRANSLATIONS.put("World color correction for clouds", "Цветокоррекция облаков");
-        SETTING_TRANSLATIONS.put("World color correction for players", "Цветокоррекция игроков");
-        SETTING_TRANSLATIONS.put("World color correction for entities", "Цветокоррекция сущностей");
-        SETTING_TRANSLATIONS.put("Red multiplier", "Множитель красного");
-        SETTING_TRANSLATIONS.put("Green multiplier", "Множитель зелёного");
-        SETTING_TRANSLATIONS.put("Blue multiplier", "Множитель синего");
-        SETTING_TRANSLATIONS.put("Alpha multiplier", "Множитель прозрачности");
-        SETTING_TRANSLATIONS.put("Brightness offset", "Смещение яркости");
-        SETTING_TRANSLATIONS.put("Saturation multiplier", "Множитель насыщенности");
 
         // Settings and descriptions only: module titles bypass this dictionary.
         // Identifiers, selected values and config keys stay canonical English.
@@ -1735,6 +1868,31 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Level Up", "Повышение уровня");
         SETTING_TRANSLATIONS.put("Anvil", "Наковальня");
 
+        // Template variables and persisted keys stay canonical English in every locale.
+        SETTING_TRANSLATIONS.put("Context", "Контекст");
+        SETTING_TRANSLATIONS.put("Menu", "Меню");
+        SETTING_TRANSLATIONS.put("Discord Rich Presence: separate menu, singleplayer and server templates",
+                "Discord Rich Presence: отдельные шаблоны для меню, одиночной игры и сервера");
+        SETTING_TRANSLATIONS.put("Choose which Discord status templates to edit.",
+                "Выберите шаблоны статуса Discord для редактирования.");
+        SETTING_TRANSLATIONS.put("Allow {server} and {server_name} to include server information. When OFF, their values are empty.",
+                "Разрешить {server} и {server_name} отображать сведения о сервере. Если выключено, их значения пусты.");
+        SETTING_TRANSLATIONS.put("Allow {world_name} to include your singleplayer save name.",
+                "Разрешить {world_name} отображать название сохранения одиночной игры.");
+        SETTING_TRANSLATIONS.put("Allow {x}, {y} and {z} to include your position.",
+                "Разрешить {x}, {y} и {z} отображать ваши координаты.");
+        SETTING_TRANSLATIONS.put("Session: time since the client launched. World: resets when you join a world. Off: no elapsed badge.",
+                "Сессия: время с запуска клиента. Мир: отсчёт сбрасывается при входе в мир. Выкл: не показывать прошедшее время.");
+        String discordTemplateTokens = "{activity}, {biome}, {client_version}, {dimension}, {fps}, "
+                + "{gamemode}, {health}, {mc_version}, {ping}, {player}, {players}, {server}, {server_name}, "
+                + "{session_time}, {world_name}, {world_time}, {x}, {y}, {z}";
+        SETTING_TRANSLATIONS.put("Tab inside {} - variables. Shift+Tab - previous. Available: "
+                        + discordTemplateTokens
+                        + ". Fallback: {ping|--}. World name and coordinates require the Privacy options.",
+                "Tab внутри {} - переменные. Shift+Tab - предыдущая. Доступны: "
+                        + discordTemplateTokens
+                        + ". Запасное значение: {ping|--}. Название мира и координаты требуют включения опций в разделе «Приватность».");
+
         SETTING_TRANSLATIONS.put("Auto Sprint", "Авто-спринт");
         SETTING_TRANSLATIONS.put("Auto Eat", "Авто-еда");
         SETTING_TRANSLATIONS.put("Auto Respawn", "Авто-возрождение");
@@ -1760,6 +1918,29 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Waypoints", "Точки маршрута");
         SETTING_TRANSLATIONS.put("Weather Changer", "Смена погоды");
         SETTING_TRANSLATIONS.put("Zoom", "Зум");
+    }
+
+    static {
+        SETTING_TRANSLATIONS.put("Also show a chat warning in the client language when an armor piece crosses the threshold",
+                "Также показывать предупреждение в чате на языке клиента, когда прочность брони опускается ниже порога");
+        SETTING_TRANSLATIONS.put("Play an alert sound when any armor piece drops below this durability percentage",
+                "Проигрывать предупреждение, когда прочность любой части брони опускается ниже указанного процента");
+        SETTING_TRANSLATIONS.put("Replay the alert (sound and chat line if enabled) several more times after the initial trigger",
+                "Повторять предупреждение (звук и сообщение в чате, если оно включено) после первого срабатывания");
+        SETTING_TRANSLATIONS.put("How many extra times the alert is replayed after the initial trigger",
+                "Сколько раз дополнительно повторять предупреждение после первого срабатывания");
+        SETTING_TRANSLATIONS.put("Seconds between successive repeated alerts", "Секунды между повторами предупреждения");
+        SETTING_TRANSLATIONS.put("Warn when remaining durability drops below this many uses",
+                "Предупреждать, когда оставшаяся прочность опускается ниже указанного количества использований");
+        SETTING_TRANSLATIONS.put("Play a warning sound together with the low durability message",
+                "Проигрывать предупреждающий звук вместе с сообщением о низкой прочности");
+        SETTING_TRANSLATIONS.put("Warns about low pickaxe durability without changing slots or interrupting mining",
+                "Предупреждает о низкой прочности кирки, не меняя слот и не прерывая добычу");
+    }
+
+    private static void itemName(String path, String english, String russian) {
+        en("item.minecraft." + path, english);
+        ru("item.minecraft." + path, russian);
     }
 
     private static void en(String key, String value) { EN_TABLE.put(key, value); }

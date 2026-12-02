@@ -8,6 +8,7 @@ import net.minecraft.scoreboard.ScoreboardDisplaySlot;
 import net.minecraft.scoreboard.ScoreboardObjective;
 import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
 import vorga.phazeclient.implement.features.modules.other.Animations;
+import vorga.phazeclient.implement.features.modules.hud.TabEditor;
 
 /** Renders the closing slide after the tab key is released. */
 public final class TabListSlide {
@@ -20,7 +21,7 @@ public final class TabListSlide {
                 || client.options.hudHidden) {
             module.snapTabClosed(); tabWasOpenedThisCycle = false; return;
         }
-        boolean pressed = client.options.playerListKey.isPressed();
+        boolean pressed = TabEditor.isListKeyDown(client);
         module.tickTabSlide(pressed);
         if (pressed && vanillaTabListWouldRender(client)) tabWasOpenedThisCycle = true;
     }
@@ -30,7 +31,7 @@ public final class TabListSlide {
                 || client.player == null || client.world == null || client.options.hudHidden) {
             tabWasOpenedThisCycle = false; return;
         }
-        if (client.options.playerListKey.isPressed()) return;
+        if (TabEditor.isListKeyDown(client)) return;
         if (!module.isTabSlideRendering(false)) { tabWasOpenedThisCycle = false; return; }
         if (!tabWasOpenedThisCycle || ExordiumAnimationBridge.renderClosingPlayerListFromCache()) return;
         Scoreboard scoreboard = client.world.getScoreboard();

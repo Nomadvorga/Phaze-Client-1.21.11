@@ -91,15 +91,13 @@ public class LabelCommandRendererMixin {
         }
 
         boolean codeBadge = PhazeBadgeUtil.isCodeBadgeUser(identity);
-        float size = codeBadge ? 8.0F : 10.0F;
-        float inset = (10.0F - size) / 2.0F;
         PhazeBadgeUtil.drawWorldBadge(
                 matrix,
                 consumers,
                 layerType,
-                x - 2.0F + inset,
-                y - 1.0F + inset,
-                size,
+                x - 0.5F,
+                y,
+                8.0F,
                 light,
                 PhazeBadgeUtil.alphaWhite(color),
                 codeBadge

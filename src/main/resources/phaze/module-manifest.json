@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "manifestVersion": 14,
+  "manifestVersion": 17,
   "clientVersion": "1.2",
   "modules": [
     {
@@ -279,11 +279,6 @@
       "category": "OTHER"
     },
     {
-      "id": "killstreak_hud",
-      "name": "Killstreak",
-      "category": "HUD"
-    },
-    {
       "id": "lockslot",
       "name": "Lock Slot",
       "category": "UTILITIES"
@@ -445,12 +440,12 @@
     },
     {
       "id": "tab_hud",
-      "name": "Tab",
+      "name": "Tab Editor",
       "category": "HUD"
     },
     {
       "id": "themes",
-      "name": "Themes",
+      "name": "Settings",
       "category": "OTHER"
     },
     {

@@ -1,305 +1,107 @@
 package vorga.phazeclient.implement.features.modules.other;
+
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
-import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
-import vorga.phazeclient.api.feature.module.setting.implement.*;
-import vorga.phazeclient.base.util.ServerUtil;
+import vorga.phazeclient.api.feature.module.setting.implement.BindSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.base.util.PhazeAnnouncements;
-import java.util.concurrent.CountDownLatch;
+import vorga.phazeclient.base.util.Lang;
+import vorga.phazeclient.base.util.ServerUtil;
+
+import java.util.Locale;
+
+/** Manually selects an existing hotbar item; never transfers or uses items. */
 public final class AutoSwap extends Module {
     private static final AutoSwap INSTANCE = new AutoSwap();
-    private static final int FIXED_SLOT_COUNT = 3;
-    private static final String SPHERE_KEY = "сфера";
-    private static final String TALISMAN_KEY = "талисман";
-    private static final String TOTEM_KEY = "тотем";
-    private static final int SWAP_DELAY_MS = 50;
+    private static final int HOTBAR_SIZE = 9;
+
     public final SectionSetting generalSection = new SectionSetting("General");
-    public final BindSetting keybind = new BindSetting("Keybind", "Key to activate swap");
-    public final SelectSetting swapType = new SelectSetting("Swap Type", "Automatic swap type")
+    public final BindSetting keybind = new BindSetting("Keybind", "Key to select an item in the hotbar");
+    public final SelectSetting swapType = new SelectSetting("Swap Type", "Item pair to select in the hotbar")
             .value("Sphere -> Totem", "Sphere -> Talisman", "Talisman -> Totem", "Talisman -> Talisman", "Sphere -> Sphere")
-            .selected("Sphere -> Totem")
-            .onChange(this::onSwapTypeChanged);
-    private boolean isSwapping = false;
-    private int currentSlotIndex = 0;
+            .selected("Sphere -> Totem");
+
     private AutoSwap() {
+        // Keep the id and saved setting names compatible with existing configs.
         super("autoswap", "Auto Swap", ModuleCategory.UTILITIES);
         keybind.setFullWidth(true);
         swapType.setFullWidth(true);
         setup(generalSection, keybind, swapType);
     }
-    public static AutoSwap getInstance() {
-        return INSTANCE;
+
+    public static AutoSwap getInstance() { return INSTANCE; }
+
+    @Override public String getDescription() {
+        return "Select paired items in the hotbar on key press, without moving or using them";
     }
-    @Override
-    public String getDescription() {
-        return "Swaps items on button press";
-    }
-    @Override
-    public String getIcon() {
-        return "autoswap.png";
-    }
-    @Override
-    public float getIconSize() {
-        return 21.0F;
-    }
-    @Override
-    public boolean isCanBind() {
-        return false;
-    }
-    @Override
-    public boolean isServerAllowed() {
-        return ServerUtil.isAutoSwapSupported();
-    }
+
+    @Override public String getIcon() { return "autoswap.png"; }
+    @Override public float getIconSize() { return 21.0F; }
+    @Override public boolean isCanBind() { return false; }
+    @Override public boolean isServerAllowed() { return ServerUtil.isAutoSwapSupported(); }
+
+    /** Called by the keyboard handler only for a manual key press. */
     public void activateDirectSwap() {
-        if (!canActivateInGame()) {
-            return;
+        if (!isEnabled() || !canActivateInGame() || !isServerAllowed()) return;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        int selected = mc.player.getInventory().getSelectedSlot();
+        Kind current = kindOf(mc.player.getInventory().getStack(selected));
+        String[] pair = swapType.getSelected().split(" -> ", 2);
+        Kind first = Kind.fromSetting(pair[0]);
+        Kind second = pair.length == 2 ? Kind.fromSetting(pair[1]) : first;
+        if (first == Kind.OTHER || second == Kind.OTHER) return;
+        Kind wanted = current == first ? second : first;
+        int target = findHotbarSlot(mc, selected, wanted);
+        if (target < 0 && current != first && current != second) {
+            target = findHotbarSlot(mc, selected, second);
         }
-        if (isServerLocked()) {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player != null) {
-                client.player.sendMessage(PhazeAnnouncements.systemMessage(
-                        Text.literal("AutoSwap is not supported on this server!").formatted(Formatting.RED)
-                ), true);
-            }
-            return;
-        }
-        SwapTarget target = findNextAvailableTargetWithRules();
-        if (target != null) {
-            startSwapSequence(target);
-        }
-    }
-    public boolean canActivateInGame() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        return client.player != null && client.world != null && client.currentScreen == null;
-    }
-    private void startSwapSequence(SwapTarget target) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.interactionManager == null || isSwapping) {
-            return;
-        }
-        if (target.slotId < 0 || target.slotId >= client.player.playerScreenHandler.slots.size()) {
-            return;
-        }
-        isSwapping = true;
-        Thread worker = new Thread(() -> {
-            sleepSwapDelay();
-            client.execute(() -> performSwap(target.slotId, target.itemName));
-        }, "PhazeClient-AutoSwapStart");
-        worker.setDaemon(true);
-        worker.start();
-    }
-    private void performSwap(int targetSlot, String itemName) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.interactionManager == null) {
-            finishSwap();
-            return;
-        }
-        int syncId = client.player.playerScreenHandler.syncId;
-        int offhandSlot = 45;
-        boolean hasOffhandItem = !client.player.getOffHandStack().isEmpty();
-        Thread worker = new Thread(() -> {
-            runSwapClick(client, syncId, targetSlot);
-            sleepSwapDelay();
-            runSwapClick(client, syncId, offhandSlot);
-            if (hasOffhandItem) {
-                sleepSwapDelay();
-                runSwapClick(client, syncId, targetSlot);
-            }
-            sleepSwapDelay();
-            client.execute(() -> {
-                showSwapMessage(itemName);
-                finishSwap();
-            });
-        }, "PhazeClient-AutoSwapSteps");
-        worker.setDaemon(true);
-        worker.start();
-    }
-    private void finishSwap() {
-        isSwapping = false;
-    }
-    private void showSwapMessage(String itemName) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || itemName == null || itemName.isEmpty()) {
-            return;
-        }
-        ItemStack foundStack = findItemStackByName(itemName);
-        if (foundStack != null && !foundStack.isEmpty()) {
-            Text swapMessage = Text.literal("Swap to ").append(foundStack.getName());
-            client.player.sendMessage(swapMessage, true);
+        if (target >= 0) {
+            // Vanilla synchronizes the selected hotbar slot. Inventory contents stay unchanged.
+            mc.player.getInventory().setSelectedSlot(target);
         } else {
-            client.player.sendMessage(Text.literal("Swap to " + itemName), true);
+            mc.player.sendMessage(PhazeAnnouncements.systemMessage(
+                    Text.literal(Lang.t("alert.required_hotbar_item"))), true);
         }
     }
-    private ItemStack findItemStackByName(String itemName) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null) return null;
-        var mainStacks = client.player.getInventory().getMainStacks();
-        for (int i = 0; i < mainStacks.size(); i++) {
-            ItemStack stack = mainStacks.get(i);
-            if (!stack.isEmpty() && stack.getName().getString().equals(itemName)) {
-                return stack;
-            }
-        }
-        ItemStack offhand = client.player.getOffHandStack();
-        if (!offhand.isEmpty() && offhand.getName().getString().equals(itemName)) {
-            return offhand;
-        }
-        return null;
+
+    public boolean canActivateInGame() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        return mc != null && mc.player != null && mc.world != null && mc.currentScreen == null;
     }
-    private SwapTarget findNextAvailableTargetWithRules() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null) return null;
-        ItemStack offhandStack = client.player.getOffHandStack();
-        String currentOffhandItem = offhandStack.isEmpty() ? null : offhandStack.getName().getString();
-        return applySwapRules(currentOffhandItem);
-    }
-    private SwapTarget applySwapRules(String currentItem) {
-        String rule = swapType.getSelected();
-        String lowerItem = currentItem == null ? "" : currentItem.toLowerCase();
-        if (currentItem == null || currentItem.isEmpty()) {
-            if ("Talisman -> Talisman".equals(rule)) {
-                SwapTarget talisman = findItemContaining(TALISMAN_KEY);
-                if (talisman != null) return talisman;
-            }
-            SwapTarget totem = findTotemTarget();
-            if (totem != null) return totem;
-            SwapTarget talisman = findItemContaining(TALISMAN_KEY);
-            if (talisman != null) return talisman;
-            return findItemContaining(SPHERE_KEY);
-        }
-        if (isTotemName(currentItem)) {
-            if ("Sphere -> Totem".equals(rule) || "Sphere -> Talisman".equals(rule)) {
-                SwapTarget sphere = findItemContaining(SPHERE_KEY);
-                if (sphere != null) return sphere;
-            }
-            if ("Talisman -> Totem".equals(rule)) {
-                SwapTarget talisman = findItemContaining(TALISMAN_KEY);
-                if (talisman != null) return talisman;
-            }
-            return null;
-        }
-        if (lowerItem.contains(TALISMAN_KEY)) {
-            if ("Talisman -> Talisman".equals(rule)) {
-                SwapTarget talisman = findItemContaining(TALISMAN_KEY);
-                if (talisman != null) return talisman;
-            }
-            if ("Talisman -> Totem".equals(rule)) {
-                SwapTarget totem = findTotemTarget();
-                if (totem != null) return totem;
-                if ("Sphere -> Totem".equals(rule) || "Sphere -> Talisman".equals(rule)) {
-                    SwapTarget sphere = findItemContaining(SPHERE_KEY);
-                    if (sphere != null) return sphere;
-                }
-            }
-            if ("Sphere -> Talisman".equals(rule)) {
-                return findItemContaining(SPHERE_KEY);
-            }
-            return null;
-        }
-        if (lowerItem.contains(SPHERE_KEY)) {
-            if ("Sphere -> Sphere".equals(rule)) {
-                SwapTarget sphere = findItemContaining(SPHERE_KEY);
-                if (sphere != null) return sphere;
-            }
-            if ("Sphere -> Totem".equals(rule)) {
-                SwapTarget totem = findTotemTarget();
-                if (totem != null) return totem;
-                SwapTarget talisman = findItemContaining(TALISMAN_KEY);
-                if (talisman != null) return talisman;
-            } else if ("Sphere -> Talisman".equals(rule)) {
-                SwapTarget talisman = findItemContaining(TALISMAN_KEY);
-                if (talisman != null) return talisman;
-                SwapTarget totem = findTotemTarget();
-                if (totem != null) return totem;
-            }
-        }
-        return null;
-    }
-    private SwapTarget findTotemTarget() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null) return null;
-        var mainStacks = client.player.getInventory().getMainStacks();
-        for (int i = 0; i < mainStacks.size(); i++) {
-            ItemStack stack = mainStacks.get(i);
-            if (!stack.isEmpty() && stack.isOf(Items.TOTEM_OF_UNDYING)) {
-                return new SwapTarget(stack.getName().getString(), i < 9 ? i + 36 : i);
-            }
-        }
-        return null;
-    }
-    private SwapTarget findItemContaining(String searchText) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null) return null;
-        var mainStacks = client.player.getInventory().getMainStacks();
-        for (int i = 0; i < mainStacks.size(); i++) {
-            ItemStack stack = mainStacks.get(i);
-            if (!stack.isEmpty()) {
-                String stackName = stack.getName().getString();
-                if (stackName.toLowerCase().contains(searchText)) {
-                    return new SwapTarget(stackName, i < 9 ? i + 36 : i);
-                }
-            }
-        }
-        return null;
-    }
-    private boolean isTotemName(String itemName) {
-        return itemName != null
-                && (itemName.equalsIgnoreCase("Totem of Undying")
-                || itemName.toLowerCase().contains(TOTEM_KEY));
-    }
-    private int findItemSlotByName(String itemName) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null) return -1;
-        var mainStacks = client.player.getInventory().getMainStacks();
-        for (int i = 0; i < mainStacks.size(); i++) {
-            ItemStack stack = mainStacks.get(i);
-            if (!stack.isEmpty() && stack.getName().getString().equals(itemName)) {
-                return i < 9 ? i + 36 : i;
-            }
+
+    private static int findHotbarSlot(MinecraftClient mc, int selected, Kind wanted) {
+        for (int offset = 1; offset < HOTBAR_SIZE; offset++) {
+            int slot = (selected + offset) % HOTBAR_SIZE;
+            if (kindOf(mc.player.getInventory().getStack(slot)) == wanted) return slot;
         }
         return -1;
     }
-    private void runSwapClick(MinecraftClient client, int syncId, int slotId) {
-        CountDownLatch latch = new CountDownLatch(1);
-        client.execute(() -> {
-            try {
-                if (client.player == null || client.interactionManager == null) {
-                    return;
-                }
-                client.interactionManager.clickSlot(syncId, slotId, 0, SlotActionType.PICKUP, client.player);
-            } finally {
-                latch.countDown();
-            }
-        });
-        try {
-            latch.await();
-        } catch (InterruptedException ignored) {
-            Thread.currentThread().interrupt();
+
+    private static Kind kindOf(ItemStack stack) {
+        if (stack.isEmpty()) return Kind.OTHER;
+        if (stack.isOf(Items.TOTEM_OF_UNDYING)) return Kind.TOTEM;
+        String name = stack.getName().getString().toLowerCase(Locale.ROOT);
+        if (name.contains("сфера")) return Kind.SPHERE;
+        if (name.contains("талисман")) return Kind.TALISMAN;
+        if (name.contains("тотем")) return Kind.TOTEM;
+        return Kind.OTHER;
+    }
+
+    private enum Kind {
+        SPHERE, TALISMAN, TOTEM, OTHER;
+
+        static Kind fromSetting(String value) {
+            return switch (value) {
+                case "Sphere" -> SPHERE;
+                case "Talisman" -> TALISMAN;
+                case "Totem" -> TOTEM;
+                default -> OTHER;
+            };
         }
-    }
-    private void sleepSwapDelay() {
-        try {
-            Thread.sleep(SWAP_DELAY_MS);
-        } catch (InterruptedException ignored) {
-            Thread.currentThread().interrupt();
-        }
-    }
-    public boolean isSwapping() {
-        return isSwapping;
-    }
-    private void onSwapTypeChanged(String newType) {
-    }
-}
-class SwapTarget {
-    final String itemName;
-    final int slotId;
-    SwapTarget(String itemName, int slotId) {
-        this.itemName = itemName;
-        this.slotId = slotId;
     }
 }

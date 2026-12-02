@@ -21,10 +21,30 @@ public final class PredictionsRenderer {
     private static final java.util.ArrayList<HeldPredictionView> HELD_VIEWS = new java.util.ArrayList<>(3);
     private static final java.util.ArrayList<ImpactMark> IMPACT_MARKS = new java.util.ArrayList<>(3);
     private static final Matrix4f CENTER_FORWARD = new Matrix4f();
+    private static final Matrix4f LINE_FORWARD = new Matrix4f();
     private static final Matrix4f CENTER_INVERSE = new Matrix4f();
     private static final HeldLaunchState HELD_LAUNCH = new HeldLaunchState();
     private static final HeldLineAnchor HELD_LINE_ANCHOR = new HeldLineAnchor();
     private static final Animation entityGrow;
+    private static boolean diagnostics;
+    private static long diagnosticFrame;
+    private static FrameStats lastFrame;
+
+    /** Opt-in evidence for actual module benchmarks; the normal render path allocates no snapshot. */
+    public static void setDiagnosticsEnabled(boolean enabled) {
+        diagnostics = enabled;
+        lastFrame = null;
+    }
+
+    public static FrameStats frameStats() { return lastFrame; }
+
+    /** Submitted counts are taken after the real WorldOverlayRenderer drawBuffer calls return. */
+    public record FrameStats(long frame, java.util.List<Integer> liveEntityIds, int liveTrailsVisited,
+                             int livePaths, int livePathsWithLines, int heldPaths, int nearestSegmentsTested, int nearestGroupsRejected,
+                             int lineSegments, int rejectedLineSegments, int spheres, int rings, int glows,
+                             int drawSubmissions, int vertices, int indices, int uploadBytes, int linePositionTransforms) {
+        public FrameStats { liveEntityIds = java.util.List.copyOf(liveEntityIds); }
+    }
 
     static {
         entityGrow = new DecelerateAnimation().setMs(180).setValue(1);
@@ -39,6 +59,7 @@ public final class PredictionsRenderer {
     }
 
     public static void render(MatrixStack matrices, Vec3d cameraPos, RenderTickCounter tickCounter) {
+        if (diagnostics) lastFrame = null;
         Predictions module = Predictions.getInstance();
         if (module == null || !module.isEnabled()) {
             HELD_LINE_ANCHOR.reset();
@@ -94,19 +115,33 @@ public final class PredictionsRenderer {
         float entityScale = 1.0F + 0.30F * entityGrow.getOutputFloat();
 
         BATCH.begin(matrices, mc.gameRenderer.getCamera().getRotation(), CENTER_FORWARD, focalPixels, width, sphere);
+        LINE_FORWARD.set(projection).scale(PredictionLineCuller.VIEW_SHRINK)
+                .mul(RenderSystem.getModelViewMatrix()).mul(matrices.peek().getPositionMatrix());
+        BATCH.cullLines(LINE_FORWARD, Math.min(mc.getWindow().getFramebufferWidth(), mc.getFramebuffer().textureWidth),
+                Math.min(mc.getWindow().getFramebufferHeight(), mc.getFramebuffer().textureHeight));
+        java.util.List<Integer> liveIds = diagnostics ? new java.util.ArrayList<>() : null;
+        int visited = 0, livePaths = 0, livePathsWithLines = 0, nearestSegments = 0, nearestGroups = 0;
         try {
             for (var trail : module.getTrails()) {
+                visited++;
                 var result = trail.result;
                 if (trail.entity != null) {
                     Vec3d position = new Vec3d(
                             net.minecraft.util.math.MathHelper.lerp(tickDelta, trail.entity.lastRenderX, trail.entity.getX()),
                             net.minecraft.util.math.MathHelper.lerp(tickDelta, trail.entity.lastRenderY, trail.entity.getY()),
                             net.minecraft.util.math.MathHelper.lerp(tickDelta, trail.entity.lastRenderZ, trail.entity.getZ()));
-                    var points = trail.getRemainingPath(position);
+                    var points = trail.renderPath(position);
                     if (points != null && points.size() >= 2) {
-                        if (result != null && result.type() != HitResult.Type.MISS) points.set(points.size() - 1, result.impact());
                         int color = result != null && result.type() == HitResult.Type.ENTITY ? entityAccent : accent;
+                        int before = BATCH.lineSegments();
                         BATCH.trail(points, cameraPos, color, fadeDistance);
+                        livePaths++;
+                        if (BATCH.lineSegments() > before) livePathsWithLines++;
+                        if (liveIds != null) {
+                            liveIds.add(trail.entity.getId());
+                            nearestSegments += points.testedSegments();
+                            nearestGroups += points.rejectedGroups();
+                        }
                     }
                 }
                 // Live markers stay pinned to the exact hit, without held-entity front shifting/easing.
@@ -128,6 +163,11 @@ public final class PredictionsRenderer {
             }
             // At most three draws: every line, then additive halos, then marker bodies.
             BATCH.draw();
+            if (liveIds != null) {
+                lastFrame = new FrameStats(++diagnosticFrame, liveIds, visited, livePaths, livePathsWithLines, trajectories.size(),
+                        nearestSegments, nearestGroups, BATCH.lineSegments(), BATCH.rejectedLineSegments(), BATCH.spheres(),
+                        BATCH.rings(), BATCH.glows(), BATCH.draws(), BATCH.vertices(), BATCH.indices(), BATCH.uploadBytes(), BATCH.linePositionTransforms());
+            }
         } finally {
             BATCH.discard();
         }

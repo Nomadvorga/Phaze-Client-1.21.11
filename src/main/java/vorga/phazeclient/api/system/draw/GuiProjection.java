@@ -34,6 +34,7 @@ public final class GuiProjection {
         private TargetSize(float width, float height) {
             if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0 || height <= 0)
                 throw new IllegalArgumentException("Invalid GUI render-target dimensions");
+            vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
             targetWidth = width;
             targetHeight = height;
             activeTargetSize = this;

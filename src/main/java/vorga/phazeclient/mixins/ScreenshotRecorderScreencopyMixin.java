@@ -43,7 +43,8 @@ public abstract class ScreenshotRecorderScreencopyMixin {
                     helper.copyImageToClipboardAsync(image, messageReceiver);
                 } catch (Throwable t) {
                     if (messageReceiver != null) {
-                        messageReceiver.accept(Text.literal("Screencopy failed: " + t.getClass().getSimpleName()));
+                        messageReceiver.accept(Text.literal(vorga.phazeclient.base.util.Lang.t("alert.screencopy.failed")
+                                + t.getClass().getSimpleName()));
                     }
                 }
             }

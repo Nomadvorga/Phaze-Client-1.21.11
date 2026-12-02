@@ -2,15 +2,20 @@ package vorga.phazeclient.implement.menu.components.implement.other;
 
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.ScreenRect;
+import net.minecraft.client.gui.render.state.special.EntityGuiElementRenderState;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.render.LightmapTextureManager;
 import net.minecraft.client.render.entity.EntityRenderManager;
 import net.minecraft.client.render.entity.EntityRenderer;
 import net.minecraft.client.render.entity.state.EntityRenderState;
+import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.entity.EntityPose;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
+import org.joml.Matrix3x2fc;
 import org.joml.Quaternionf;
+import org.joml.Vector2f;
 import org.joml.Vector3f;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
@@ -19,25 +24,29 @@ import vorga.phazeclient.api.system.font.msdf.MsdfFonts;
 import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
 import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.api.system.shape.batched.BatchedRectangle;
-import vorga.phazeclient.api.system.shape.batched.GuiClipState;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.render.GuiMatrix;
 import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.cosmetics.CosmeticsRenderer;
 import vorga.phazeclient.implement.cosmetics.CosmeticsState;
+import vorga.phazeclient.implement.cosmetics.CosmeticPlayerPreviewInputs;
+import vorga.phazeclient.implement.cosmetics.CosmeticPlayerPreviewRenderer;
+import vorga.phazeclient.implement.cosmetics.CosmeticPreviewFrame;
+import vorga.phazeclient.implement.cosmetics.CosmeticPreviewResources;
 import vorga.phazeclient.implement.cosmetics.PreviewMarker;
 import vorga.phazeclient.implement.menu.MenuStyle;
+import vorga.phazeclient.implement.menu.MenuFrameCache;
+import vorga.phazeclient.api.system.animation.FrameRepaint;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.implement.menu.components.AbstractComponent;
+import vorga.phazeclient.mixins.DrawContextStateAccessor;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 public final class CosmeticsViewComponent extends AbstractComponent {
     private static final float HEADER_OFFSET = 41.0F;
@@ -45,6 +54,8 @@ public final class CosmeticsViewComponent extends AbstractComponent {
     private static final float GAP = 7.0F;
     private static final float CATEGORY_WIDTH = 61.0F;
     private static final float PREVIEW_WIDTH = 142.0F;
+    private static final float PREVIEW_MAX_HEIGHT = 228.0F;
+    private static final float PREVIEW_FOOTER_COMPACTION = 16.0F;
     private static final float TITLE_SIZE = 8.4F;
     private static final float SUBTITLE_SIZE = 5.3F;
     private static final float LABEL_SIZE = 5.8F;
@@ -54,10 +65,7 @@ public final class CosmeticsViewComponent extends AbstractComponent {
     private static final Identifier ICON_CAPES = Identifier.of("phaze", "textures/cosmetics/category_capes.png");
     private static final Identifier ICON_HATS = Identifier.of("phaze", "textures/cosmetics/category_hats.png");
     private static final Identifier ICON_PETS = Identifier.of("phaze", "textures/cosmetics/category_pets.png");
-    private static final long PLAYER_PREVIEW_REFRESH_NS = 1_000_000_000L / 60L;
-    private static final float PLAYER_PREVIEW_HALF_WIDTH = 170.0F;
-    private static final float PLAYER_PREVIEW_ABOVE = 150.0F;
-    private static final float PLAYER_PREVIEW_BELOW = 30.0F;
+    private static final float PLAYER_PREVIEW_SCALE = 43.0F;
 
     private boolean open;
     private String category = "ALL";
@@ -71,19 +79,18 @@ public final class CosmeticsViewComponent extends AbstractComponent {
     private double sliderAnimation = -1.0D;
     private double petSliderAnimation = -1.0D;
     private EntityRenderState cachedPreviewRenderState;
-    private int cachedPreviewHash;
-    private long cachedPreviewStateNanos;
+    private CosmeticPreviewFrame previewFrame;
+    private CosmeticPlayerPreviewInputs previewInputs;
+    private long nextPreviewAssetCheck;
     private final Animation pageAnimation = new DecelerateAnimation().setMs(180).setValue(1);
     private final CheckComponent hideElytraToggle = new CheckComponent();
     private final Map<String, CardAnimations> cardAnimations = new HashMap<>();
-    private final Set<String> cosmeticWarmupRequested = new HashSet<>();
 
     private List<CatalogItem> cachedCatalogItems = List.of();
     private List<CosmeticsState.CosmeticEntry> cachedCatalogSource;
     private String cachedCategory = "";
     private final Map<String, Boolean> catalogAvailability = new HashMap<>();
 
-    private final Set<String> capeTextureReady = new HashSet<>();
     private long catalogFrameId;
 
     public CosmeticsViewComponent() {
@@ -95,9 +102,16 @@ public final class CosmeticsViewComponent extends AbstractComponent {
     }
 
     public void open() {
+        releasePlayerPreview();
+        CosmeticPreviewResources.track(MinecraftClient.getInstance().getResourceManager());
         open = true;
         pageAnimation.setDirectionAndFinish(Direction.FORWARDS);
         CosmeticsState.getInstance().refreshCatalog();
+        List<String> prewarmIds = new ArrayList<>();
+        for (CosmeticsState.CosmeticEntry entry : CosmeticsState.getInstance().getCatalog()) {
+            prewarmIds.add(entry.name());
+        }
+        CosmeticsRenderer.prewarmCatalog(prewarmIds);
         catalogScroll = 0.0D;
         smoothedCatalogScroll = 0.0D;
         previewSelection = CosmeticsState.getInstance().getSelectedWing();
@@ -114,6 +128,19 @@ public final class CosmeticsViewComponent extends AbstractComponent {
         draggingPreview = false;
         draggingMotion = false;
         draggingPetFollow = false;
+        releasePlayerPreview();
+        CosmeticsRenderer.discardPrewarmed();
+    }
+
+    private void releasePlayerPreview() {
+        if (previewFrame != null) {
+            previewFrame.close();
+            CosmeticPlayerPreviewRenderer.release(previewFrame);
+            previewFrame = null;
+        }
+        previewInputs = null;
+        cachedPreviewRenderState = null;
+        nextPreviewAssetCheck = 0;
     }
 
     public boolean isOpen() {
@@ -288,21 +315,12 @@ public final class CosmeticsViewComponent extends AbstractComponent {
                     context, card.item.id,
                     card.x, card.y, card.width, card.height, frameId
             );
-        }
-
-        for (CatalogItem item : items) {
-            if (cosmeticWarmupRequested.add(item.id)) {
-                if (CosmeticsState.isCape(item.id)) {
-                    CosmeticsRenderer.requestCapeWarmup(item.id);
-                } else {
-                    CosmeticsRenderer.requestModelWarmup(item.id);
-                }
-            }
-
-            if (CosmeticsState.isCape(item.id)
-                    && !capeTextureReady.contains(item.id)
-                    && CosmeticsRenderer.capePreviewTextureIfReady(item.id) != null) {
-                capeTextureReady.add(item.id);
+            if (!CosmeticsState.isCape(card.item.id)
+                    && CosmeticsRenderer.previewAssetKey(card.item.id) != null
+                    && !CosmeticsRenderer.hasCachedCatalogThumbnail(card.item.id)) {
+                // A ready native thumbnail is filled at most once per rendered frame.
+                // Ask for another menu capture only while that visible work remains.
+                FrameRepaint.now();
             }
         }
 
@@ -420,7 +438,10 @@ public final class CosmeticsViewComponent extends AbstractComponent {
         float panelX = layout.previewX;
         float panelH = previewPanelHeight(layout);
         float panelY = previewPanelY(layout);
-        rectangle.render(ShapeProperties.create(context.getMatrices(), panelX, panelY, PREVIEW_WIDTH, panelH)
+        float detailsY = previewDetailsY(panelY, panelH);
+        // Compact the footer without changing the established native model window or its fitting.
+        rectangle.render(ShapeProperties.create(context.getMatrices(), panelX, panelY, PREVIEW_WIDTH,
+                        panelH - PREVIEW_FOOTER_COMPACTION)
                 .round(5.0F).thickness(1.6F)
                 .outlineColor(applyGlobalAlpha(MenuStyle.BORDER))
                 .color(applyGlobalAlpha(MenuStyle.mix(MenuStyle.PANEL_BG, MenuStyle.CARD_BG, 0.42F))).build());
@@ -431,7 +452,7 @@ public final class CosmeticsViewComponent extends AbstractComponent {
                 GuiMatrix.mat4(context.getMatrices()), panelX + 9.0F, panelY + 8.0F, 0.0F
         );
 
-        renderPlayerPreview(context, panelX, panelY);
+        renderPlayerPreview(context, panelX, panelY, panelH);
 
         String rotateHint = draggingPreview
                 ? Lang.t("cosmetics.rotate")
@@ -440,10 +461,10 @@ public final class CosmeticsViewComponent extends AbstractComponent {
                 MsdfFonts.medium(), rotateHint, 4.7F, applyGlobalAlpha(MenuStyle.TEXT_MUTED),
                 GuiMatrix.mat4(context.getMatrices()),
                 MenuStyle.centerMsdfTextX(MsdfFonts.medium(), rotateHint, 4.7F, panelX, PREVIEW_WIDTH),
-                panelY + 124.0F, 0.0F
+                detailsY + 124.0F, 0.0F
         );
 
-        float infoY = panelY + 138.0F;
+        float infoY = detailsY + 138.0F;
         String cosmeticName =
                 CosmeticsState.displayNameFor(previewSelection).toUpperCase(Locale.ROOT);
         String shownName = cosmeticName.length() > 24
@@ -453,18 +474,9 @@ public final class CosmeticsViewComponent extends AbstractComponent {
                 applyGlobalAlpha(MenuStyle.TEXT_PRIMARY),
                 GuiMatrix.mat4(context.getMatrices()), panelX + 9.0F, infoY, 0.0F
         );
-        String[] description = wrapCosmeticDescription(
-                CosmeticsState.longDescriptionFor(previewSelection), PREVIEW_WIDTH - 18.0F);
-        MsdfRenderer.renderText(MsdfFonts.medium(), description[0], 4.2F,
-                applyGlobalAlpha(MenuStyle.TEXT_MUTED), GuiMatrix.mat4(context.getMatrices()),
-                panelX + 9.0F, panelY + 148.5F, 0.0F);
-        MsdfRenderer.renderText(MsdfFonts.medium(), description[1], 4.2F,
-                applyGlobalAlpha(MenuStyle.TEXT_MUTED), GuiMatrix.mat4(context.getMatrices()),
-                panelX + 9.0F, panelY + 154.5F, 0.0F);
-
         CosmeticsState state = CosmeticsState.getInstance();
         if (CosmeticsState.isWing(previewSelection)) {
-            float hideY = panelY + 163.0F;
+            float hideY = detailsY + 163.0F - PREVIEW_FOOTER_COMPACTION;
             MsdfRenderer.renderText(
                     MsdfFonts.medium(), Lang.t("cosmetics.hide_elytra"), 5.1F,
                     applyGlobalAlpha(MenuStyle.TEXT_MUTED),
@@ -476,15 +488,15 @@ public final class CosmeticsViewComponent extends AbstractComponent {
             hideElytraToggle.setState(state.isHideElytra());
             hideElytraToggle.render(context, mouseX, mouseY, 0.0F);
 
-            float motionY = panelY + 176.0F;
+            float motionY = detailsY + 176.0F - PREVIEW_FOOTER_COMPACTION;
             String motion = Lang.t("cosmetics.wing_motion");
             MsdfRenderer.renderText(
                     MsdfFonts.medium(), motion, 4.8F, applyGlobalAlpha(MenuStyle.TEXT_MUTED),
                     GuiMatrix.mat4(context.getMatrices()), panelX + 9.0F, motionY, 0.0F
             );
-            drawMotionSlider(context, layout, panelY + 185.0F, mouseX);
+            drawMotionSlider(context, layout, detailsY + 185.0F - PREVIEW_FOOTER_COMPACTION, mouseX);
         } else if (CosmeticsState.isPet(previewSelection)) {
-            float followY = panelY + 163.0F;
+            float followY = detailsY + 163.0F - PREVIEW_FOOTER_COMPACTION;
             MsdfRenderer.renderText(
                     MsdfFonts.medium(), Lang.t("cosmetics.pet_follow"),
                     4.8F, applyGlobalAlpha(MenuStyle.TEXT_MUTED),
@@ -492,12 +504,12 @@ public final class CosmeticsViewComponent extends AbstractComponent {
                     panelX + 9.0F, followY, 0.0F
             );
             drawPetFollowSlider(
-                    context, layout, panelY + 172.0F, mouseX
+                    context, layout, detailsY + 172.0F - PREVIEW_FOOTER_COMPACTION, mouseX
             );
         }
 
         boolean equipped = state.isEquipped(previewSelection);
-        float buttonY = panelY + panelH - 29.0F;
+        float buttonY = previewButtonY(panelY, panelH);
         float buttonX = panelX + 9.0F;
         float buttonW = PREVIEW_WIDTH - 18.0F;
         boolean hovered = MathUtil.isHovered(mouseX, mouseY, buttonX, buttonY, buttonW, 20.0F);
@@ -518,26 +530,41 @@ public final class CosmeticsViewComponent extends AbstractComponent {
         );
     }
 
-    private void renderPlayerPreview(DrawContext context, float panelX, float panelY) {
+    private void renderPlayerPreview(DrawContext context, float panelX, float panelY, float panelHeight) {
+        BatchedRectangle.flushIfBatching();
+        float alpha = globalAlpha;
+        ScreenRect parentScissor = context.scissorStack.peekLast();
+        // The surrounding menu is cached independently; only this island runs on replay.
+        // Capture the DrawContext clip too: MenuFrameCache restores the native clip and matrix.
+        MenuFrameCache.island(context, live -> {
+            if (!open) return;
+            CosmeticsRenderer.uploadPrewarmed(2);
+            renderLivePlayerPreview(live, panelX, panelY, panelHeight, alpha, parentScissor);
+        });
+    }
+
+    private void renderLivePlayerPreview(DrawContext context, float panelX, float panelY, float panelHeight,
+                                         float alpha, ScreenRect parentScissor) {
         MinecraftClient client = MinecraftClient.getInstance();
         ClientPlayerEntity player = client.player;
         if (player == null || !CosmeticsState.getInstance().isAvailable(previewSelection)) {
+            releasePlayerPreview();
             String unavailable = player == null
                     ? Lang.t("cosmetics.enter_world")
                     : Lang.t("cosmetics.model_missing");
             MsdfRenderer.renderText(
-                    MsdfFonts.medium(), unavailable, 4.8F, applyGlobalAlpha(MenuStyle.TEXT_MUTED),
+                    MsdfFonts.medium(), unavailable, 4.8F, MenuStyle.withAlpha(MenuStyle.TEXT_MUTED, alpha),
                     GuiMatrix.mat4(context.getMatrices()),
                     MenuStyle.centerMsdfTextX(MsdfFonts.medium(), unavailable, 4.8F,
                             panelX, PREVIEW_WIDTH),
-                    panelY + 65.0F, 0.0F
+                    MenuStyle.centerMsdfTextY(4.8F, panelY + 20.0F,
+                            playerPreviewArea(panelX, panelY, panelHeight).height()), 0.0F
             );
             return;
         }
 
-        BatchedRectangle.flushIfBatching();
         renderPlayerPreviewEntity(
-                context, player, panelX, panelY, globalAlpha
+                context, player, panelX, panelY, panelHeight, alpha, parentScissor
         );
     }
 
@@ -546,66 +573,115 @@ public final class CosmeticsViewComponent extends AbstractComponent {
             ClientPlayerEntity player,
             float panelX,
             float panelY,
-            float alpha
+            float panelHeight,
+            float alpha,
+            ScreenRect parentScissor
     ) {
-        Quaternionf bodyRotation = new Quaternionf()
-                .rotateZ((float) Math.PI)
-                .rotateY((float) Math.toRadians(previewYaw));
-
-        float previewScale = 43.0F;
-        float centerX = panelX + PREVIEW_WIDTH / 2.0F;
-        float bottomY = panelY + 133.0F;
         long now = System.nanoTime();
-        int hash = 31 * previewSelection.toLowerCase(Locale.ROOT).hashCode() + Float.floatToIntBits(previewYaw);
+        if (previewFrame == null) {
+            previewFrame = new CosmeticPreviewFrame();
+            previewInputs = new CosmeticPlayerPreviewInputs();
+        }
+        if (now >= nextPreviewAssetCheck) {
+            if (CosmeticsState.isCape(previewSelection)) CosmeticsRenderer.requestCapeWarmup(previewSelection);
+            else CosmeticsRenderer.requestModelWarmup(previewSelection);
+            nextPreviewAssetCheck = now + 1_000_000_000L;
+        }
+        ScreenRect area = playerPreviewArea(panelX, panelY, panelHeight);
+        float height = cachedPreviewRenderState == null ? 1.8F : cachedPreviewRenderState.height;
+        float pixelsPerUnit = Math.min(PLAYER_PREVIEW_SCALE, (area.height() - 8.0F) / Math.max(0.01F, height))
+                * (float) Math.hypot(context.getMatrices().m10(), context.getMatrices().m11())
+                * (float) MinecraftClient.getInstance().getWindow().getScaleFactor();
+        Object content = previewInputs.content(player, previewSelection, previewYaw,
+                CosmeticsRenderer.previewAssetKey(previewSelection));
+        Object animation = previewInputs.animation(player, (PlayerEntityRenderState) cachedPreviewRenderState,
+                previewSelection, pixelsPerUnit, now, CosmeticsState.isCape(previewSelection)
+                        ? CosmeticsRenderer.previewCapeFrame(previewSelection, now) : null);
         EntityRenderState renderState = cachedPreviewRenderState;
-        if (renderState == null || hash != cachedPreviewHash
-                || now - cachedPreviewStateNanos >= PLAYER_PREVIEW_REFRESH_NS) {
+        if (previewFrame.needsCapture(content, animation, now)) {
             EntityPose previousPose = player.getPose();
             try {
                 player.setPose(EntityPose.STANDING);
-                renderState = captureEntityRenderState(player);
+                renderState = captureEntityRenderState(player, renderState);
             } finally {
                 player.setPose(previousPose);
             }
             cachedPreviewRenderState = renderState;
-            cachedPreviewHash = hash;
-            cachedPreviewStateNanos = now;
+            previewFrame.captured(content, animation, now);
         }
         PreviewMarker marker = (PreviewMarker) (Object) renderState;
         marker.phaze$previewSelection(previewSelection);
         marker.phaze$previewYaw(previewYaw);
         marker.phaze$previewAlpha(alpha);
-        float boxX = centerX - PLAYER_PREVIEW_HALF_WIDTH;
-        float boxY = bottomY - PLAYER_PREVIEW_ABOVE;
-        int x1 = Math.round(boxX);
-        int y1 = Math.round(boxY);
-        int x2 = Math.round(boxX + PLAYER_PREVIEW_HALF_WIDTH * 2.0F);
-        int y2 = Math.round(boxY + PLAYER_PREVIEW_ABOVE + PLAYER_PREVIEW_BELOW);
-        float translationX = (centerX - (x1 + x2) * 0.5F) / previewScale;
-        float translationY = (bottomY - (y1 + y2) * 0.5F) / previewScale;
-        BatchedRectangle.flushIfBatching();
-        boolean scissorEnabled = GuiClipState.isEnabled();
-        int scissorX = GuiClipState.boxX(), scissorY = GuiClipState.boxY();
-        int scissorWidth = GuiClipState.boxWidth(), scissorHeight = GuiClipState.boxHeight();
-        if (scissorEnabled) {
-            context.disableScissor();
-        }
-        try {
-            context.addEntity(renderState, previewScale,
-                    new Vector3f(translationX, translationY, 0.0F), bodyRotation,
-                    new Quaternionf(), x1, y1, x2, y2);
-        } finally {
-            if (scissorEnabled) {
-                context.enableScissor(scissorX, scissorY, scissorX + scissorWidth, scissorY + scissorHeight);
+        marker.phaze$previewFrame(previewFrame);
+        Quaternionf bodyRotation = new Quaternionf()
+                .rotateZ((float) Math.PI)
+                .rotateY((float) Math.toRadians(previewYaw));
+        EntityGuiElementRenderState preview = playerPreviewState(
+                context.getMatrices(), parentScissor,
+                renderState, bodyRotation, panelX, panelY, panelHeight);
+        if (preview != null) {
+            int guiScale = MinecraftClient.getInstance().getWindow().getScaleFactor();
+            if (!CosmeticPlayerPreviewRenderer.replay(preview, guiScale)) {
+                ((DrawContextStateAccessor) (Object) context).phaze$getGuiRenderState()
+                        .addSpecialElement(preview);
             }
         }
     }
 
+    static EntityGuiElementRenderState playerPreviewState(
+            Matrix3x2fc matrix, ScreenRect parentScissor,
+            EntityRenderState renderState, Quaternionf bodyRotation,
+            float panelX, float panelY, float panelHeight
+    ) {
+        ScreenRect area = playerPreviewArea(panelX, panelY, panelHeight);
+        ScreenRect viewport = area.transform(matrix);
+        if (area.height() <= 8 || viewport.width() <= 0 || viewport.height() <= 0) return null;
+        ScreenRect scissor = parentScissor == null ? viewport : viewport.intersection(parentScissor);
+        if (scissor == null || scissor.width() <= 0 || scissor.height() <= 0) return null;
+
+        // Native addEntity uses an identity GUI pose, unlike ordinary DrawContext draws.
+        // Project the viewport AND model scale through the menu's uniform GUI transform.
+        float height = renderState.height > 0.0F ? renderState.height : 1.8F;
+        float localScale = Math.min(PLAYER_PREVIEW_SCALE, (area.height() - 8.0F) / height);
+        float scale = localScale * (float) Math.hypot(matrix.m10(), matrix.m11());
+        if (!Float.isFinite(scale) || scale <= 0.001F) return null;
+        Vector2f center = matrix.transformPosition(
+                (area.getLeft() + area.getRight()) * 0.5F,
+                (area.getTop() + area.getBottom()) * 0.5F, new Vector2f());
+        // EntityGuiElementRenderer starts at the viewport centre, then translates in model units.
+        Vector3f translation = new Vector3f(
+                (center.x - (viewport.getLeft() + viewport.getRight()) * 0.5F) / scale,
+                (center.y - (viewport.getTop() + viewport.getBottom()) * 0.5F) / scale + height * 0.5F,
+                0.0F);
+        return new EntityGuiElementRenderState(renderState, translation, bodyRotation, new Quaternionf(),
+                viewport.getLeft(), viewport.getTop(), viewport.getRight(), viewport.getBottom(), scale, scissor);
+    }
+
+    private static ScreenRect playerPreviewArea(float panelX, float panelY, float panelHeight) {
+        int left = Math.round(panelX + 5.0F);
+        int top = Math.round(panelY + 20.0F);
+        int right = Math.round(panelX + PREVIEW_WIDTH - 5.0F);
+        int bottom = Math.round(previewDetailsY(panelY, panelHeight) + 120.0F);
+        return new ScreenRect(left, top, right - left, Math.max(0, bottom - top));
+    }
+
+    private static float previewDetailsY(float panelY, float panelHeight) {
+        // Reserve the footer even at MenuScreen's minimum height; shrink only the model window.
+        return panelY + Math.min(0.0F, panelHeight - PREVIEW_MAX_HEIGHT);
+    }
+
+    private static float previewButtonY(float panelY, float panelHeight) {
+        return panelY + panelHeight - 29.0F - PREVIEW_FOOTER_COMPACTION;
+    }
+
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private static EntityRenderState captureEntityRenderState(ClientPlayerEntity player) {
+    private static EntityRenderState captureEntityRenderState(ClientPlayerEntity player, EntityRenderState state) {
         EntityRenderManager dispatcher = MinecraftClient.getInstance().getEntityRenderDispatcher();
         EntityRenderer renderer = dispatcher.getRenderer(player);
-        EntityRenderState state = renderer.getAndUpdateRenderState(player, 1.0F);
+        if (state == null) state = renderer.createRenderState();
+        // getAndUpdateRenderState additionally scans world shadow pieces that a GUI never draws.
+        renderer.updateRenderState(player, state, 1.0F);
 
         state.light = LightmapTextureManager.MAX_LIGHT_COORDINATE;
         state.shadowPieces.clear();
@@ -633,33 +709,6 @@ public final class CosmeticsViewComponent extends AbstractComponent {
         if (first.isEmpty()) first.append(text);
         if (second.isEmpty()) return List.of(first.toString());
         return List.of(first.toString(), second.toString());
-    }
-
-    private static String[] wrapCosmeticDescription(String text, float maxWidth) {
-        if (text == null || text.isBlank()) return new String[]{"", ""};
-        String[] words = text.trim().split("\\s+");
-        StringBuilder first = new StringBuilder();
-        int index = 0;
-        while (index < words.length) {
-            String candidate = first.isEmpty() ? words[index] : first + " " + words[index];
-            if (!first.isEmpty() && MsdfFonts.medium().getWidth(candidate, 4.2F) > maxWidth) break;
-            first.setLength(0);
-            first.append(candidate);
-            index++;
-        }
-        StringBuilder second = new StringBuilder();
-        while (index < words.length) {
-            String candidate = second.isEmpty() ? words[index] : second + " " + words[index];
-            if (!second.isEmpty()
-                    && MsdfFonts.medium().getWidth(candidate + "…", 4.2F) > maxWidth) {
-                second.append('…');
-                break;
-            }
-            second.setLength(0);
-            second.append(candidate);
-            index++;
-        }
-        return new String[]{first.toString(), second.toString()};
     }
 
     private void drawMotionSlider(DrawContext context, Layout layout, float sliderY, int mouseX) {
@@ -829,8 +878,11 @@ public final class CosmeticsViewComponent extends AbstractComponent {
         }
 
         float previewY = previewPanelY(layout);
-        if (MathUtil.isHovered(mouseX, mouseY, layout.previewX + 5.0F, previewY + 20.0F,
-                PREVIEW_WIDTH - 10.0F, 112.0F)) {
+        float panelHeight = previewPanelHeight(layout);
+        float detailsY = previewDetailsY(previewY, panelHeight);
+        ScreenRect previewArea = playerPreviewArea(layout.previewX, previewY, panelHeight);
+        if (MathUtil.isHovered(mouseX, mouseY, previewArea.getLeft(), previewArea.getTop(),
+                previewArea.width(), previewArea.height())) {
             draggingPreview = true;
             return true;
         }
@@ -839,7 +891,7 @@ public final class CosmeticsViewComponent extends AbstractComponent {
             if (hideElytraToggle.mouseClicked(mouseX, mouseY, button)) {
                 return true;
             }
-            float sliderY = previewY + 185.0F;
+            float sliderY = detailsY + 185.0F - PREVIEW_FOOTER_COMPACTION;
             if (MathUtil.isHovered(mouseX, mouseY, layout.sliderX - 3.0F, sliderY - 5.0F,
                     layout.sliderWidth + 6.0F, 13.0F)) {
                 draggingMotion = true;
@@ -847,7 +899,7 @@ public final class CosmeticsViewComponent extends AbstractComponent {
                 return true;
             }
         } else if (CosmeticsState.isPet(previewSelection)) {
-            float sliderY = previewY + 172.0F;
+            float sliderY = detailsY + 172.0F - PREVIEW_FOOTER_COMPACTION;
             if (MathUtil.isHovered(
                     mouseX, mouseY,
                     layout.sliderX - 3.0F, sliderY - 5.0F,
@@ -859,7 +911,7 @@ public final class CosmeticsViewComponent extends AbstractComponent {
             }
         }
 
-        float buttonY = previewY + previewPanelHeight(layout) - 29.0F;
+        float buttonY = previewButtonY(previewY, panelHeight);
         if (MathUtil.isHovered(mouseX, mouseY, layout.previewX + 9.0F, buttonY,
                 PREVIEW_WIDTH - 18.0F, 20.0F)) {
             CosmeticsState state = CosmeticsState.getInstance();
@@ -988,7 +1040,7 @@ public final class CosmeticsViewComponent extends AbstractComponent {
     }
 
     private static float previewPanelHeight(Layout layout) {
-        return Math.min(layout.contentHeight, 228.0F);
+        return Math.min(layout.contentHeight, PREVIEW_MAX_HEIGHT);
     }
 
     private static float previewPanelY(Layout layout) {

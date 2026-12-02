@@ -12,70 +12,64 @@ import net.minecraft.client.render.debug.EntityHitboxDebugRenderer;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.debug.gizmo.GizmoDrawing;
 import net.minecraft.world.debug.gizmo.VisibilityConfigurable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.implement.features.modules.other.HitboxCustomizer;
+import vorga.phazeclient.util.HitboxRenderStats;
+import vorga.phazeclient.util.HitboxStyleCache;
 
 @Mixin(EntityHitboxDebugRenderer.class)
 public class EntityHitboxDebugRendererMixin {
 
-    /**
-     * Remembers which entity {@code drawHitbox} is currently drawing. The
-     * style hook below may not capture the enclosing method's arguments -
-     * a Mixin {@code @ModifyArg} handler must match the arguments of the
-     * INVOKED method ({@code box(Box, DrawStyle)}) - so the entity is
-     * relayed through this field instead.
-     */
     @Unique
-    private static Entity phaze$currentHitboxEntity;
+    private final HitboxStyleCache phaze$hitboxStyles = new HitboxStyleCache();
 
-    @Inject(
+    @Redirect(
             method = "drawHitbox(Lnet/minecraft/entity/Entity;FZ)V",
-            at = @At("HEAD")
-    )
-    private void phaze$captureHitboxEntity(Entity entity, float tickDelta, boolean highlighted, CallbackInfo ci) {
-        phaze$currentHitboxEntity = entity;
-    }
-
-    @ModifyArg(
-            method = "drawHitbox",
-            at = @At(
-                    value = "INVOKE",
+            at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/world/debug/gizmo/GizmoDrawing;box(Lnet/minecraft/util/math/Box;Lnet/minecraft/client/render/DrawStyle;)Lnet/minecraft/world/debug/gizmo/VisibilityConfigurable;",
-                    ordinal = 0
-            ),
-            index = 1,
+                    ordinal = 0),
             require = 0
     )
-    private DrawStyle phaze$styleHitbox(DrawStyle original) {
-        Entity entity = phaze$currentHitboxEntity;
+    private VisibilityConfigurable phaze$countSubmittedHitbox(Box box, DrawStyle style, Entity entity,
+                                                              float tickDelta, boolean highlighted) {
+        VisibilityConfigurable submitted = GizmoDrawing.box(box, style);
+        if (HitboxRenderStats.isEnabled()) HitboxRenderStats.recordMainBox(entity.getId(), highlighted);
+        return submitted;
+    }
+
+    // Replace the factory rather than its result at box(): no discarded vanilla style per entity.
+    @Redirect(
+            method = "drawHitbox(Lnet/minecraft/entity/Entity;FZ)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/render/DrawStyle;stroked(I)Lnet/minecraft/client/render/DrawStyle;",
+                    ordinal = 0
+            ),
+            require = 0
+    )
+    private DrawStyle phaze$styleHitbox(int vanillaColor, Entity entity, float tickDelta, boolean highlighted) {
         HitboxCustomizer module = HitboxCustomizer.getInstance();
         if (module == null || !module.isEnabled()) {
-            return original;
+            return DrawStyle.stroked(vanillaColor);
         }
 
         int stroke = module.getHitboxColor();
-        if (module.redInReach.isValue() && phaze$isCrosshairEntity(entity)) {
+        boolean targeted = module.redInReach.isValue() && phaze$isCrosshairEntity(entity);
+        if (targeted) {
             stroke = module.reachColor.getColor();
         }
 
-        float width = module.outlineThickness.getValue();
-
-        if (!module.isFillEnabled()) {
-            return DrawStyle.stroked(stroke, width);
-        }
-
-        int fillAlpha = Math.round(Math.max(0.0F, Math.min(1.0F, module.getFillOpacity())) * 255.0F);
-        int fill = (fillAlpha << 24) | (stroke & 0x00FFFFFF);
-        return DrawStyle.filledAndStroked(stroke, width, fill);
+        HitboxRenderStats.recordCustomStyle();
+        boolean filled = module.isFillEnabled();
+        return phaze$hitboxStyles.get(targeted, stroke, module.outlineThickness.getValue(),
+                filled, filled ? module.getFillOpacity() : 0.0F);
     }
 
     @Redirect(

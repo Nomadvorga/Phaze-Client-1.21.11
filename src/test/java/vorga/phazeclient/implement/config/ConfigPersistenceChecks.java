@@ -13,6 +13,9 @@ import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.*;
 import vorga.phazeclient.implement.features.modules.hud.ArmorHud;
 import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
+import vorga.phazeclient.implement.features.modules.client.Theme;
+import vorga.phazeclient.implement.features.modules.other.DiscordRpc;
+import vorga.phazeclient.implement.features.modules.other.ColorCorrection;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -48,6 +51,8 @@ public final class ConfigPersistenceChecks {
         gameDirectory.set(loader, root.toAbsolutePath());
         try {
             shapeAndImportedMarker(root.resolve("shape"));
+            discordTemplates(root.resolve("discord-templates"));
+            colorCorrection(root.resolve("color-correction"));
             hudLayoutRestart(root.resolve("hud-layout"));
             loadAndImportIsolation(root.resolve("load"));
             debounceAndImmediateSave(root.resolve("debounce"));
@@ -67,8 +72,10 @@ public final class ConfigPersistenceChecks {
 
     private static void shapeAndImportedMarker(Path root) throws Exception {
         Fixture fixture = new Fixture();
+        Theme settingsModule = Theme.getInstance();
+        settingsModule.customLoadingScreen.setValue(false);
         ConfigManager manager = new ConfigManager(root.toFile(),
-                () -> List.of(fixture.module, BossBarHud.getInstance(), ArmorHud.getInstance()));
+                () -> List.of(fixture.module, settingsModule, BossBarHud.getInstance(), ArmorHud.getInstance()));
         Path target = manager.getConfigFile("default").toPath();
         manager.saveCurrentConfig();
         JsonObject saved = read(target);
@@ -88,6 +95,20 @@ public final class ConfigPersistenceChecks {
                 "all palette colors and selected index retained");
         check(settings.getAsJsonObject("Group").getAsJsonObject("Nested").get("Child").getAsBoolean(),
                 "nested groups serialize recursively");
+        JsonObject savedSettingsModule = saved.getAsJsonObject("modules").getAsJsonObject("themes");
+        check(!savedSettingsModule.getAsJsonObject("settings").get("Custom Loading Screen").getAsBoolean(),
+                "Settings persists under the stable themes module ID");
+        settingsModule.customLoadingScreen.setValue(true);
+        manager.loadCurrentConfig();
+        check(!settingsModule.customLoadingScreen.isValue(), "custom loading setting restores from a config");
+        JsonObject oldShape = read(target);
+        oldShape.getAsJsonObject("modules").getAsJsonObject("themes")
+                .getAsJsonObject("settings").remove("Custom Loading Screen");
+        Files.writeString(target, oldShape.toString());
+        settingsModule.customLoadingScreen.setValue(false);
+        manager.loadCurrentConfig();
+        check(settingsModule.customLoadingScreen.isValue(),
+                "legacy themes configs without a loading-screen value use the enabled default");
         check(settings.getAsJsonObject("Item").keySet().equals(Set.of("active", "enabled", "highlightColor",
                 "itemId", "displayName", "matchName")) && !settings.get("EmptyItem").getAsBoolean(),
                 "active and inactive item-picker formats retained");
@@ -340,6 +361,110 @@ public final class ConfigPersistenceChecks {
         Files.writeString(root.resolve("Phaze/files/current_config.json"), "{broken");
         ConfigManager reopened = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
         check(reopened.getCurrentConfigName().equals("first"), "active-config metadata recovers from its atomic-write backup");
+    }
+
+    private static void discordTemplates(Path root) throws Exception {
+        DiscordRpc rpc = DiscordRpc.getInstance();
+        List<TextSetting> templates = List.of(rpc.detailsTemplate, rpc.stateTemplate,
+                rpc.menuDetails, rpc.menuState, rpc.singleplayerDetails, rpc.singleplayerState);
+        List<String> defaults = templates.stream().map(TextSetting::getDefaultText).toList();
+        List<String> previous = templates.stream().map(TextSetting::getText).toList();
+        boolean previousWorld = rpc.showWorldName.isValue();
+        boolean previousCoordinates = rpc.showCoordinates.isValue();
+        try {
+            check(!previousWorld && !previousCoordinates,
+                    "Discord world name and coordinates are private by default");
+            ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(rpc));
+            Path target = manager.getConfigFile("default").toPath();
+            for (int index = 0; index < templates.size(); index++) {
+                templates.get(index).setText("line " + index + " {player} · {ping|—}");
+            }
+            rpc.showWorldName.setValue(true);
+            rpc.showCoordinates.setValue(true);
+            manager.saveCurrentConfig();
+            JsonObject values = read(target).getAsJsonObject("modules")
+                    .getAsJsonObject("discord_rpc").getAsJsonObject("settings");
+            check(values.has("Details") && values.has("State"),
+                    "Existing Discord Details and State saved keys are retained");
+            check(!values.has("Hide In Menus"), "Removed menu-hiding setting is not saved");
+            for (TextSetting template : templates) template.setText("temporary");
+            rpc.showWorldName.setValue(false);
+            rpc.showCoordinates.setValue(false);
+            manager.loadCurrentConfig();
+            for (int index = 0; index < templates.size(); index++) {
+                check(templates.get(index).getText().equals("line " + index + " {player} · {ping|—}"),
+                        "All six Discord templates survive a save/load cycle: " + index);
+            }
+            check(rpc.showWorldName.isValue() && rpc.showCoordinates.isValue(),
+                    "Explicit Discord privacy permissions survive save/load");
+
+            JsonObject legacy = read(target);
+            JsonObject legacySettings = legacy.getAsJsonObject("modules")
+                    .getAsJsonObject("discord_rpc").getAsJsonObject("settings");
+            legacySettings.entrySet().removeIf(entry -> !entry.getKey().equals("Details")
+                    && !entry.getKey().equals("State"));
+            legacySettings.addProperty("Details", "legacy:{server}");
+            legacySettings.addProperty("State", "legacy:{player}");
+            legacySettings.addProperty("Hide In Menus", true);
+            Files.writeString(target, legacy.toString());
+            manager.loadCurrentConfig();
+            check(rpc.detailsTemplate.getText().equals("legacy:{server}")
+                            && rpc.stateTemplate.getText().equals("legacy:{player}"),
+                    "Legacy Discord server templates are not replaced by new presets");
+            for (int index = 2; index < templates.size(); index++) {
+                check(templates.get(index).getText().equals(defaults.get(index)),
+                        "Legacy configs use the new context template defaults: " + index);
+            }
+            check(!rpc.showWorldName.isValue() && !rpc.showCoordinates.isValue(),
+                    "Legacy configs cannot enable new private Discord variables");
+            check(rpc.settings().stream().noneMatch(setting -> setting.getRawName().equals("Hide In Menus")),
+                    "Legacy menu-hiding config cannot recreate the removed setting");
+        } finally {
+            for (int index = 0; index < templates.size(); index++) templates.get(index).setText(previous.get(index));
+            rpc.showWorldName.setValue(previousWorld);
+            rpc.showCoordinates.setValue(previousCoordinates);
+        }
+    }
+
+    private static void colorCorrection(Path root) throws Exception {
+        ColorCorrection module = ColorCorrection.getInstance();
+        List<ValueSetting> sliders = List.of(module.brightness, module.contrast, module.saturation,
+                module.hue, module.gamma, module.temperature, module.vibrance);
+        List<Float> previous = sliders.stream().map(ValueSetting::getValue).toList();
+        float[] configured = {0.25F, 1.5F, 0.5F, 0.2F, 1.25F, -0.3F, 0.4F};
+        Set<String> keys = Set.of("Brightness", "Contrast", "Saturation", "Hue", "Gamma", "Temperature", "Vibrance");
+        try {
+            check(module.settings().size() == 8 && module.settings().getFirst() == module.mainSection
+                            && module.settings().stream().skip(1).toList().equals(sliders),
+                    "Color Correction exposes General and exactly the seven ordinary sliders");
+            ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(module));
+            Path target = manager.getConfigFile("default").toPath();
+            for (int index = 0; index < sliders.size(); index++) sliders.get(index).setValue(configured[index]);
+            manager.saveCurrentConfig();
+            JsonObject legacy = read(target);
+            JsonObject values = legacy.getAsJsonObject("modules").getAsJsonObject("color_correction").getAsJsonObject("settings");
+            check(values.keySet().equals(keys), "Only ordinary color correction values are persisted");
+            for (String removed : List.of("Blocks", "Fluids", "Sky", "Clouds", "Players", "Entities")) {
+                JsonObject group = new JsonObject();
+                group.addProperty("Red", 0.1F);
+                group.addProperty("Alpha", 0.0F);
+                group.addProperty("Brightness", -1.0F);
+                values.add(removed, group);
+            }
+            Files.writeString(target, legacy.toString());
+            sliders.forEach(ValueSetting::reset);
+            manager.loadCurrentConfig();
+            for (int index = 0; index < sliders.size(); index++) {
+                check(Math.abs(sliders.get(index).getValue() - configured[index]) < 0.001F,
+                        "Legacy advanced entries do not change ordinary " + sliders.get(index).getRawName());
+            }
+            manager.saveCurrentConfig();
+            check(read(target).getAsJsonObject("modules").getAsJsonObject("color_correction")
+                            .getAsJsonObject("settings").keySet().equals(keys),
+                    "Saving a legacy config removes obsolete advanced groups");
+        } finally {
+            for (int index = 0; index < sliders.size(); index++) sliders.get(index).setValue(previous.get(index));
+        }
     }
 
     private static void lifecycleWiring() throws Exception {

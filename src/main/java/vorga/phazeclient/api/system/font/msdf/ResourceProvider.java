@@ -22,7 +22,12 @@ public final class ResourceProvider {
     }
 
     public static <T> T fromJsonToInstance(Identifier identifier, Class<T> clazz) {
+        if (clazz == FontData.class) return clazz.cast(loadFontData(identifier));
         return GSON.fromJson(toString(identifier), clazz);
+    }
+
+    public static FontData loadFontData(Identifier identifier) {
+        return FontData.loadCached(identifier.toString(), toString(identifier).getBytes(StandardCharsets.UTF_8));
     }
 
     public static String toString(Identifier identifier) {

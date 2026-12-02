@@ -2,6 +2,7 @@ package vorga.phazeclient.implement.features.modules.other;
 
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
@@ -41,7 +42,7 @@ public final class ThreeDSkinsHelper {
         activeForCurrentEntity = false;
         currentBaked = null;
 
-        if (state == null || state.invisible) return;
+        if (state == null || state.invisible && state.invisibleToPlayer && !state.hasOutline()) return;
 
         ThreeDSkins module = ThreeDSkins.getInstance();
         if (module == null || !module.isEnabled()) return;
@@ -74,11 +75,12 @@ public final class ThreeDSkinsHelper {
         List<ThreeDSkinsVoxelizer.VoxelQuad> leftSleeve = currentIsSlim ? baked.leftSleeveSlim : baked.leftSleeveWide;
         List<ThreeDSkinsVoxelizer.VoxelQuad> rightSleeve = currentIsSlim ? baked.rightSleeveSlim : baked.rightSleeveWide;
         drawHat = state.hatVisible && module.hat3D.isValue() && !baked.hat.isEmpty();
-        drawJacket = state.jacketVisible && module.jacket3D.isValue() && !baked.jacket.isEmpty();
-        drawLeftSleeve = state.leftSleeveVisible && module.sleeves3D.isValue() && leftSleeve != null && !leftSleeve.isEmpty();
-        drawRightSleeve = state.rightSleeveVisible && module.sleeves3D.isValue() && rightSleeve != null && !rightSleeve.isEmpty();
-        drawLeftPants = state.leftPantsLegVisible && module.pants3D.isValue() && !baked.leftPants.isEmpty();
-        drawRightPants = state.rightPantsLegVisible && module.pants3D.isValue() && !baked.rightPants.isEmpty();
+        // Vanilla spectators have a head only, regardless of their body skin toggles.
+        drawJacket = !state.spectator && state.jacketVisible && module.jacket3D.isValue() && !baked.jacket.isEmpty();
+        drawLeftSleeve = !state.spectator && state.leftSleeveVisible && module.sleeves3D.isValue() && leftSleeve != null && !leftSleeve.isEmpty();
+        drawRightSleeve = !state.spectator && state.rightSleeveVisible && module.sleeves3D.isValue() && rightSleeve != null && !rightSleeve.isEmpty();
+        drawLeftPants = !state.spectator && state.leftPantsLegVisible && module.pants3D.isValue() && !baked.leftPants.isEmpty();
+        drawRightPants = !state.spectator && state.rightPantsLegVisible && module.pants3D.isValue() && !baked.rightPants.isEmpty();
         if (drawHat) state.hatVisible = false;
         if (drawJacket) state.jacketVisible = false;
         if (drawLeftSleeve) state.leftSleeveVisible = false;
@@ -108,34 +110,54 @@ public final class ThreeDSkinsHelper {
             return;
         }
 
-        // Features only pose the shared model when the entity has features to draw.
-        model.setAngles(state);
+        try {
+            // Features only pose the shared model when the entity has features to draw.
+            model.setAngles(state);
 
-        // Skin pixels are binary alpha, not blended glass. Cutout keeps the
-        // pass in the opaque/cutout pipeline and avoids the expensive sorted
-        // translucent queue for every player in a crowd.
-        VertexConsumer consumer = vertexConsumers.getBuffer(RenderLayers.entityCutoutNoCull(skinId));
+            boolean translucent = state.invisible && !state.invisibleToPlayer;
+            RenderLayer layer = translucent ? RenderLayers.itemEntityTranslucentCull(skinId)
+                    : state.invisible ? (state.hasOutline() ? RenderLayers.outlineNoCull(skinId) : null)
+                    : RenderLayers.entityCutoutNoCull(skinId);
+            if (layer == null) return;
+            int color = translucent ? 0x26FFFFFF
+                    : state.invisible ? 0xFF000000 | state.outlineColor : 0xFFFFFFFF;
+            renderParts(model, matrices, vertexConsumers.getBuffer(layer), light, overlay, color);
 
-        if (drawHat) renderPart(consumer, matrices, model.head, currentBaked.hat, light, overlay);
-        if (drawJacket) renderPart(consumer, matrices, model.body, currentBaked.jacket, light, overlay);
+            // submitCustom does not use vanilla's OutlineVertexConsumerProvider.
+            // Submit the extra outline explicitly for visible/ghost glowing players.
+            if (state.hasOutline() && (!state.invisible || translucent)) {
+                renderParts(model, matrices, vertexConsumers.getBuffer(RenderLayers.outlineNoCull(skinId)),
+                        light, overlay, 0xFF000000 | state.outlineColor);
+            }
+        } finally {
+            activeForCurrentEntity = false;
+            currentBaked = null;
+        }
+    }
+
+    private static void renderParts(PlayerEntityModel model, MatrixStack matrices, VertexConsumer consumer,
+                                    int light, int overlay, int color) {
+        if (drawHat) renderPart(consumer, matrices, model.head, currentBaked.hat, light, overlay, color);
+        if (drawJacket) renderPart(consumer, matrices, model.body, currentBaked.jacket, light, overlay, color);
         if (drawRightSleeve) renderPart(consumer, matrices, model.rightArm,
-                currentIsSlim ? currentBaked.rightSleeveSlim : currentBaked.rightSleeveWide, light, overlay);
+                currentIsSlim ? currentBaked.rightSleeveSlim : currentBaked.rightSleeveWide, light, overlay, color);
         if (drawLeftSleeve) renderPart(consumer, matrices, model.leftArm,
-                currentIsSlim ? currentBaked.leftSleeveSlim : currentBaked.leftSleeveWide, light, overlay);
-        if (drawRightPants) renderPart(consumer, matrices, model.rightLeg, currentBaked.rightPants, light, overlay);
-        if (drawLeftPants) renderPart(consumer, matrices, model.leftLeg, currentBaked.leftPants, light, overlay);
-
-        activeForCurrentEntity = false;
-        currentBaked = null;
+                currentIsSlim ? currentBaked.leftSleeveSlim : currentBaked.leftSleeveWide, light, overlay, color);
+        if (drawRightPants) renderPart(consumer, matrices, model.rightLeg, currentBaked.rightPants, light, overlay, color);
+        if (drawLeftPants) renderPart(consumer, matrices, model.leftLeg, currentBaked.leftPants, light, overlay, color);
     }
 
     private static void renderPart(VertexConsumer consumer, MatrixStack matrices, ModelPart part,
-                                   List<ThreeDSkinsVoxelizer.VoxelQuad> quads, int light, int overlay) {
+                                   List<ThreeDSkinsVoxelizer.VoxelQuad> quads, int light, int overlay, int color) {
+        if (!part.visible) return;
         matrices.push();
-        transformPart(matrices, part);
-        matrices.scale(1.0f / 16.0f, 1.0f / 16.0f, 1.0f / 16.0f);
-        renderQuads(consumer, matrices, quads, light, overlay);
-        matrices.pop();
+        try {
+            transformPart(matrices, part);
+            matrices.scale(1.0f / 16.0f, 1.0f / 16.0f, 1.0f / 16.0f);
+            renderQuads(consumer, matrices, quads, light, overlay, color);
+        } finally {
+            matrices.pop();
+        }
     }
     /** Vanilla applies the part origin in block units, then its orientation and scale. */
     private static void transformPart(MatrixStack matrices, ModelPart part) {
@@ -147,7 +169,8 @@ public final class ThreeDSkinsHelper {
             MatrixStack matrices,
             List<ThreeDSkinsVoxelizer.VoxelQuad> quads,
             int light,
-            int overlay
+            int overlay,
+            int color
     ) {
         MatrixStack.Entry entry = matrices.peek();
         Matrix4f posMatrix = entry.getPositionMatrix();
@@ -156,7 +179,7 @@ public final class ThreeDSkinsHelper {
             Vector3f normal = quad.normal();
             for (ThreeDSkinsVoxelizer.VoxelVertex v : quad.vertices()) {
                 consumer.vertex(posMatrix, v.x(), v.y(), v.z())
-                        .color(0xFFFFFFFF)
+                        .color(color)
                         .texture(v.u(), v.v())
                         .overlay(overlay)
                         .light(light)

@@ -71,6 +71,9 @@ public final class TextureFilteringChecks {
         }
         for (String file : List.of("hue", "alpha", "triangle")) linear("assets/minecraft/textures/color_picker/" + file + ".png");
         linear("assets/phaze/textures/menu/cross.png");
+        msdfIconSmoothing();
+        roundedOutlineCoverage();
+        nativeMixedStream();
         // Preserve Image's raster fallback quality even if the MSDF icon atlas is unavailable.
         try (var files = Files.list(Path.of("src/main/resources/assets/phaze/textures/modules"))) {
             for (Path png : files.filter(file -> file.toString().endsWith(".png")).toList()) {
@@ -80,6 +83,64 @@ public final class TextureFilteringChecks {
         check(TextureFilteringChecks.class.getClassLoader().getResource("assets/minecraft/textures/atlas/blocks.png.mcmeta") == null,
                 "does not override vanilla atlas filtering or mipmap policy");
         System.out.println("Texture filtering checks passed: " + checks + " (no GL context)");
+    }
+
+    private static void msdfIconSmoothing() throws Exception {
+        String atlas = Files.readString(Path.of("src/main/java/vorga/phazeclient/implement/menu/UiMsdfIconAtlas.java"));
+        check(atlas.contains("private static final float SMOOTHNESS = 0.30F;"), "icon-only ramp is capped at .30");
+        check(atlas.contains("float iconSmoothness = Math.min(smoothness, SMOOTHNESS);"), "caller values cannot soften icon ramp");
+        check(atlas.contains("MsdfBatch.beginIcon(view, distanceRange, thickness, iconSmoothness)"), "deferred icon ramp is bounded");
+        check(atlas.contains("color, distanceRange, thickness, iconSmoothness,"), "eager native icon ramp is equally bounded");
+        try (var input = TextureFilteringChecks.class.getClassLoader().getResourceAsStream("assets/phaze/msdf/ui_icons.json")) {
+            check(input != null, "icon atlas metadata is packaged");
+            var root = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8)).getAsJsonObject();
+            boolean cross = false;
+            for (var entry : root.getAsJsonArray("icons")) {
+                var icon = entry.getAsJsonObject();
+                if ("minecraft:textures/cross.png".equals(icon.get("id").getAsString())) {
+                    check(icon.has("atlasBounds") && icon.has("inkBounds"), "config cross has final source cell and ink bounds");
+                    cross = true;
+                }
+            }
+            check(cross, "final source cross is addressable in the MSDF atlas");
+        }
+    }
+
+    private static void roundedOutlineCoverage() throws Exception {
+        String eager = Files.readString(Path.of("src/main/resources/assets/phaze/shaders/core/round.fsh"));
+        String batched = Files.readString(Path.of("src/main/resources/assets/phaze/shaders/core/gui_batched.fsh"));
+        for (String fragment : List.of("length(vec2(dFdx(distance), dFdy(distance)))",
+                "float shapeCoverage = 1.0 - smoothstep(-halfAa, halfAa, distance);",
+                "float strokeWidth = max(thickness - aa, 0.0);",
+                "float fillCoverage = 1.0 - smoothstep(-strokeWidth - halfAa, -strokeWidth + halfAa, distance);",
+                "float borderCoverage = max(shapeCoverage - fillCoverage, 0.0);")) {
+            check(eager.contains(fragment) && batched.contains(fragment), "both shaders preserve final SDF stroke step: " + fragment);
+        }
+        check(!eager.contains("smoothstep(thickness - 2.0, thickness, abs(distance))")
+                && !batched.contains("smoothstep(thickness - 2.0, thickness, abs(distance))"), "old thin-stroke fade band is gone");
+        String rectangle = Files.readString(Path.of("src/main/java/vorga/phazeclient/api/system/shape/batched/BatchedRectangle.java"));
+        check(rectangle.contains("Math.max(1, softness) / pixelScale"), "zero-softness/downscaled geometry keeps physical AA padding");
+        String bounds = Files.readString(Path.of("src/main/java/vorga/phazeclient/base/util/render/ScissorBounds.java"));
+        check(bounds.contains("Math.floor(y * scale)") && bounds.contains("Math.ceil((y + height) * scale)"),
+                "fractional clip boundaries round outward after physical scaling");
+    }
+
+    private static void nativeMixedStream() throws Exception {
+        for (String name : List.of("vorga/phazeclient/api/system/shape/batched/NativeGuiStream",
+                "vorga/phazeclient/api/system/shape/batched/GuiBatch", "vorga/phazeclient/api/system/draw/GpuDraw")) {
+            for (MethodNode method : read(name).methods) {
+                check(calls(method).stream().noneMatch(call -> call.owner.startsWith("org/lwjgl/opengl/")
+                                || call.name.startsWith("glGet") || call.name.equals("mapBuffer") || call.name.equals("awaitCompletion")),
+                        name + "." + method.name + " has no raw GL path or blocking GPU readback");
+            }
+        }
+        var pipeline = JsonParser.parseString(Files.readString(Path.of(
+                "src/main/resources/assets/phaze/shaders/core/gui_batched.json"))).getAsJsonObject();
+        check(pipeline.getAsJsonArray("samplers").size() == 8, "eight explicit texture slots are packaged");
+        check(pipeline.getAsJsonArray("attributes").size() == 9, "native pipeline uses nine vertex attributes");
+        String shader = Files.readString(Path.of("src/main/resources/assets/phaze/shaders/core/gui_batched.fsh"));
+        check(shader.contains("flat in vec4 vClip;") && shader.contains("flat in vec4 vEffects;"), "clip/effects belong to each primitive");
+        check(shader.indexOf("fwidth(vTexCoord)") < shader.lastIndexOf("discard;"), "derivatives precede pixel-dependent clipping");
     }
 
     private static void linear(String png) throws Exception {

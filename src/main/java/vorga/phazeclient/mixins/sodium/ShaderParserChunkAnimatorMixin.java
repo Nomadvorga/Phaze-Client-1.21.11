@@ -10,11 +10,12 @@ import vorga.phazeclient.base.util.shader.ChunkAnimatorShaderPatcher;
 public abstract class ShaderParserChunkAnimatorMixin {
 
     @ModifyReturnValue(
-            method = "parseShader(Ljava/lang/String;Lnet/caffeinemc/mods/sodium/client/gl/shader/ShaderConstants;)Ljava/lang/String;",
+            method = "parseShader(Ljava/lang/String;Lnet/caffeinemc/mods/sodium/client/gl/shader/ShaderConstants;)Lnet/caffeinemc/mods/sodium/client/gl/shader/ShaderParser$ParsedShader;",
             at = @At("RETURN"),
             remap = false
     )
-    private static String phaze$injectChunkAnim(String original) {
-        return ChunkAnimatorShaderPatcher.patch(original);
+    private static ShaderParser.ParsedShader phaze$injectChunkAnim(ShaderParser.ParsedShader original) {
+        String patched = ChunkAnimatorShaderPatcher.patch(original.src());
+        return patched.equals(original.src()) ? original : new ShaderParser.ParsedShader(patched, original.includeIds());
     }
 }

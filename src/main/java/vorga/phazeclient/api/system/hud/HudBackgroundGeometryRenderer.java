@@ -85,13 +85,13 @@ public final class HudBackgroundGeometryRenderer {
             boolean uniform = first == second || direction == HudBackgroundGeometryGradients.PULSE;
             int pulse = direction == HudBackgroundGeometryGradients.PULSE
                     ? HudBackgroundGeometryGradients.sample(first, second, direction, 0, 0, offset, animated) : first;
-            int[] palette = uniform || animated ? null : mesh.colors(first, second, direction);
+            int[] palette = uniform ? null : mesh.colors(first, second, direction, offset, animated);
             for (int i = 0; i < mesh.points() - 1; i++) {
                 float x0 = mesh.innerX(i), x1 = mesh.innerX(i + 1), y0 = mesh.innerY(i), y1 = mesh.innerY(i + 1);
-                int tl = uniform ? pulse : palette != null ? palette[i * 2] : color(x0, y0);
-                int bl = uniform ? pulse : palette != null ? palette[i * 2 + 1] : color(x0, mesh.height - y0);
-                int tr = uniform ? pulse : palette != null ? palette[(i + 1) * 2] : color(x1, y1);
-                int br = uniform ? pulse : palette != null ? palette[(i + 1) * 2 + 1] : color(x1, mesh.height - y1);
+                int tl = uniform ? pulse : palette[i * 2];
+                int bl = uniform ? pulse : palette[i * 2 + 1];
+                int tr = uniform ? pulse : palette[(i + 1) * 2];
+                int br = uniform ? pulse : palette[(i + 1) * 2 + 1];
                 if (i == mesh.capSegments && animated && !uniform
                         && (HudBackgroundGeometryGradients.horizontal(direction) || HudBackgroundGeometryGradients.diagonal(direction))) {
                     float from = x0;

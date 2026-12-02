@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "package": "vorga.phazeclient.mixins.test",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "WorldRenderBenchmarkTestMixins$ClientLoop",
+    "WorldRenderBenchmarkTestMixins$Predictions",
+    "WorldRenderBenchmarkTestMixins$PredictionGeometry",
+    "WorldRenderBenchmarkTestMixins$GpuSubmissions",
+    "WorldRenderBenchmarkTestMixins$PredictionOutputs",
+    "WorldRenderBenchmarkTestMixins$Circles",
+    "WorldRenderBenchmarkTestMixins$Hitboxes",
+    "WorldRenderBenchmarkTestMixins$VisibleEntities",
+    "WorldRenderBenchmarkTestMixins$VanillaInventory",
+    "WorldRenderBenchmarkTestMixins$Inventory",
+    "WorldRenderBenchmarkTestMixins$InventoryDisplay",
+    "WorldRenderBenchmarkTestMixins$Shulker",
+    "WorldRenderBenchmarkTestMixins$GuiSubmissions"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

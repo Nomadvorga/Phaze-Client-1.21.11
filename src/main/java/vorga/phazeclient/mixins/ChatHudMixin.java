@@ -34,12 +34,7 @@ import vorga.phazeclient.implement.features.modules.other.MentionHighlight;
 import vorga.phazeclient.implement.features.modules.other.NickHider;
 import vorga.phazeclient.implement.features.modules.other.Translator;
 
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 @Mixin(ChatHud.class)
 public abstract class ChatHudMixin implements ChatAnimationFrameAccess {
@@ -61,11 +56,6 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess {
     @Unique private float phaze$frameDx = 0.0F;
     @Unique private float phaze$frameDy = 0.0F;
     @Unique private boolean phaze$frameActive = false;
-    @Unique private boolean phaze$pendingBadgeForNextLine = false;
-    @Unique private boolean phaze$pendingCodeBadgeForNextLine = false;
-    @Unique private final Set<Integer> phaze$badgedChatTicks = new LinkedHashSet<>();
-    @Unique private final Map<Integer, Boolean> phaze$codeBadgeChatTicks = new LinkedHashMap<>();
-    @Unique private final Set<Integer> phaze$drawnBadgeTicksThisFrame = new HashSet<>();
 
     @ModifyVariable(
             method = "addMessage(Lnet/minecraft/text/Text;Lnet/minecraft/network/message/MessageSignatureData;Lnet/minecraft/client/gui/hud/MessageIndicator;)V",
@@ -73,12 +63,7 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess {
             argsOnly = true
     )
     private Text phaze$mentionThenHide(Text original) {
-        phaze$pendingBadgeForNextLine = false;
-        phaze$pendingCodeBadgeForNextLine = false;
-        if (PhazeBadgeUtil.hasBadgePadding(original)) {
-            phaze$pendingBadgeForNextLine = true;
-            String paddedSender = PhazeBadgeUtil.extractChatSender(original.getString());
-            phaze$pendingCodeBadgeForNextLine = PhazeBadgeUtil.isCodeBadgeUser(paddedSender);
+        if (PhazeBadgeUtil.hasBadge(original)) {
             return original;
         }
 
@@ -92,9 +77,7 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess {
         Text result = hider == null ? afterMention : hider.rewrite(afterMention);
 
         if (sender != null && PhazeBadgeUtil.isPhazeUser(sender)) {
-            phaze$pendingBadgeForNextLine = true;
-            phaze$pendingCodeBadgeForNextLine = PhazeBadgeUtil.isCodeBadgeUser(sender);
-            return PhazeBadgeUtil.withBadgePadding(result);
+            return PhazeBadgeUtil.withChatBadge(result, sender, PhazeBadgeUtil.isCodeBadgeUser(sender));
         }
         return result;
     }
@@ -193,12 +176,6 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess {
         if (translatorForTick != null && line != null) {
             translatorForTick.captureStoredLine(line.creationTick());
         }
-        if (phaze$pendingBadgeForNextLine && line != null) {
-            phaze$rememberBadgedChatTick(line.creationTick(), phaze$pendingCodeBadgeForNextLine);
-        }
-        phaze$pendingBadgeForNextLine = false;
-        phaze$pendingCodeBadgeForNextLine = false;
-
         ExordiumAnimationBridge.requestImmediateCapture(ExordiumAnimationBridge.CHAT);
     }
 
@@ -209,7 +186,6 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess {
     private void phaze$prepareFrame(DrawContext context, TextRenderer textRenderer, int currentTick,
                                     int mouseX, int mouseY, boolean interactable, boolean insertMode,
                                     CallbackInfo ci) {
-        phaze$drawnBadgeTicksThisFrame.clear();
         phaze$tickAnimationFrame();
     }
 
@@ -321,27 +297,13 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess {
         original.call(backend, x1 + dx, y1 + dy, x2 + dx, y2 + dy, color);
     }
 
-    @Unique
-    private void phaze$rememberBadgedChatTick(int tick, boolean codeBadge) {
-        phaze$badgedChatTicks.add(tick);
-        phaze$codeBadgeChatTicks.put(tick, codeBadge);
-        while (phaze$badgedChatTicks.size() > 512) {
-            Integer oldest = phaze$badgedChatTicks.iterator().next();
-            phaze$badgedChatTicks.remove(oldest);
-            phaze$codeBadgeChatTicks.remove(oldest);
-        }
-    }
-
-    @Unique
     @Override
     public boolean phaze$shouldDrawChatBadge(ChatHudLine.Visible visible) {
-        return visible != null
-                && phaze$badgedChatTicks.contains(visible.addedTime())
-                && phaze$drawnBadgeTicksThisFrame.add(visible.addedTime());
+        return visible != null && PhazeBadgeUtil.badgeAt(visible.content()) != PhazeBadgeUtil.NO_BADGE;
     }
 
     @Override
     public boolean phaze$isCodeBadge(ChatHudLine.Visible visible) {
-        return visible != null && Boolean.TRUE.equals(phaze$codeBadgeChatTicks.get(visible.addedTime()));
+        return visible != null && PhazeBadgeUtil.badgeAt(visible.content()) == PhazeBadgeUtil.CODE_BADGE;
     }
 }

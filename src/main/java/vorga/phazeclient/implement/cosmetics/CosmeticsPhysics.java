@@ -23,11 +23,15 @@ final class CosmeticsPhysics {
         return INSTANCE;
     }
 
+    static double previewSeconds(long now) {
+        return (now - PREVIEW_EPOCH_NANOS) / 1_000_000_000.0D;
+    }
+
     Pose sample(PlayerEntity player, PlayerEntityRenderState state,
                 boolean preview, float idleAmplitude) {
         if (preview) {
 
-            double time = (System.nanoTime() - PREVIEW_EPOCH_NANOS) / 1_000_000_000.0D;
+            double time = previewSeconds(System.nanoTime());
             return new Pose(
                     0.0F, 0.0F,
                     (float) Math.sin(time * 1.7D) * idleAmplitude * 0.38F,
@@ -105,8 +109,7 @@ final class CosmeticsPhysics {
             boolean preview,
             float intensity
     ) {
-        double time = (System.nanoTime() - PREVIEW_EPOCH_NANOS)
-                / 1_000_000_000.0D;
+        double time = previewSeconds(System.nanoTime());
         if (preview) {
             return new CompanionPose(
                     0.72F,

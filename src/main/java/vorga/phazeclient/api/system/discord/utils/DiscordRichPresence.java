@@ -1,13 +1,14 @@
 package vorga.phazeclient.api.system.discord.utils;
 
-import com.sun.jna.Structure;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-public class DiscordRichPresence extends Structure {
+public class DiscordRichPresence {
     public String largeImageKey;
     public String largeImageText;
     public String smallImageText;
@@ -29,12 +30,56 @@ public class DiscordRichPresence extends Structure {
     public String button_url_2;
     public String button_label_2;
 
-    public DiscordRichPresence() {
-        this.setStringEncoding("UTF-8");
+    public JsonObject toJson() {
+        JsonObject activity = new JsonObject();
+        put(activity, "details", details);
+        put(activity, "state", state);
+        if (startTimestamp > 0 || endTimestamp > 0) {
+            JsonObject timestamps = new JsonObject();
+            if (startTimestamp > 0) timestamps.addProperty("start", startTimestamp);
+            if (endTimestamp > 0) timestamps.addProperty("end", endTimestamp);
+            activity.add("timestamps", timestamps);
+        }
+        JsonObject assets = new JsonObject();
+        put(assets, "large_image", largeImageKey);
+        put(assets, "large_text", largeImageText);
+        put(assets, "small_image", smallImageKey);
+        put(assets, "small_text", smallImageText);
+        if (!assets.isEmpty()) activity.add("assets", assets);
+        if (partyId != null) {
+            JsonObject party = new JsonObject();
+            put(party, "id", partyId);
+            if (partyMax > 0) {
+                JsonArray size = new JsonArray();
+                size.add(partySize);
+                size.add(partyMax);
+                party.add("size", size);
+            }
+            activity.add("party", party);
+        }
+        JsonObject secrets = new JsonObject();
+        put(secrets, "join", joinSecret);
+        put(secrets, "spectate", spectateSecret);
+        put(secrets, "match", matchSecret);
+        if (!secrets.isEmpty()) activity.add("secrets", secrets);
+        JsonArray buttons = new JsonArray();
+        button(buttons, button_label_1, button_url_1);
+        button(buttons, button_label_2, button_url_2);
+        if (!buttons.isEmpty()) activity.add("buttons", buttons);
+        activity.addProperty("instance", instance != 0);
+        return activity;
     }
 
-    protected List<String> getFieldOrder() {
-        return Arrays.asList("state", "details", "startTimestamp", "endTimestamp", "largeImageKey", "largeImageText", "smallImageKey", "smallImageText", "partyId", "partySize", "partyMax", "partyPrivacy", "matchSecret", "joinSecret", "spectateSecret", "button_label_1", "button_url_1", "button_label_2", "button_url_2", "instance");
+    private static void put(JsonObject target, String key, String value) {
+        if (value != null && !value.isEmpty()) target.addProperty(key, value);
+    }
+
+    private static void button(JsonArray buttons, String label, String url) {
+        if (label == null || label.isEmpty() || url == null || url.isEmpty()) return;
+        JsonObject button = new JsonObject();
+        button.addProperty("label", label);
+        button.addProperty("url", url);
+        buttons.add(button);
     }
 
     public static class Builder {

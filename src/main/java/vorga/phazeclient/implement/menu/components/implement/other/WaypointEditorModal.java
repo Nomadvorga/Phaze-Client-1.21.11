@@ -1,7 +1,18 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.ScreenRect;
+import net.minecraft.client.gui.render.state.SimpleGuiElementRenderState;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.texture.Sprite;
+import net.minecraft.client.texture.SpriteAtlasTexture;
+import net.minecraft.client.texture.TextureSetup;
+import org.joml.Matrix3x2f;
+import org.joml.Matrix3x2fc;
 import org.joml.Matrix3x2fStack;
 import vorga.phazeclient.base.util.render.GuiMatrix;
 import net.minecraft.util.Identifier;
@@ -14,7 +25,10 @@ import vorga.phazeclient.api.system.cursor.CursorManager;
 import vorga.phazeclient.api.system.font.msdf.MsdfFont;
 import vorga.phazeclient.api.system.font.msdf.MsdfFonts;
 import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
+import vorga.phazeclient.api.system.hud.HudRoundedContour;
 import vorga.phazeclient.api.system.shape.ShapeProperties;
+import vorga.phazeclient.api.system.shape.batched.BatchedRectangle;
+import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.implement.features.modules.client.Theme;
@@ -64,6 +78,9 @@ public class WaypointEditorModal extends AbstractComponent {
     private static final float ARROW_HIT = 14.0F;
     private static final float ARROW_SIZE = 7.0F;
     private static final float DIMENSION_TEXT = 6.1F;
+    private static final float DIMENSION_ICON_SIZE = 9.0F;
+    private static final float DIMENSION_ICON_RADIUS = 1.8F;
+    private static final float DIMENSION_ICON_GAP = 4.0F;
     private static final float DIMENSION_SLIDE = 6.0F;
     private static final int DIMENSION_SLIDE_MS = 180;
 
@@ -71,12 +88,16 @@ public class WaypointEditorModal extends AbstractComponent {
     private static final Identifier CHECK_ICON = Identifier.of("phaze", "textures/menu/check.png");
     private static final Identifier NAME_ICON = Identifier.ofVanilla("textures/edit.png");
     private static final Identifier COORDS_ICON = Identifier.of("phaze", "textures/modules/coordinates_hud.png");
-    private static final Identifier PIN_ICON = Identifier.of("phaze", "textures/modules/death_coords.png");
-    private static final Identifier DIMENSION_ICON = Identifier.of("phaze", "textures/menu/cube.png");
+    private static final Identifier PIN_ICON = Identifier.of("phaze", "textures/menu/location_filled.png");
+    private static final Identifier DIMENSION_ICON = Identifier.of("phaze", "textures/menu/globe_filled.png");
     private static final Identifier DISPLAY_ICON = Identifier.of("phaze", "textures/modules/block_overlay.png");
     private static final Identifier BRUSH_ICON = Identifier.of("phaze", "textures/menu/paintbrush.png");
     private static final Identifier TRASH_ICON = Identifier.ofVanilla("textures/trash.png");
     private static final Identifier SHARE_ICON = Identifier.ofVanilla("textures/share.png");
+    private static final Identifier GRASS_SIDE = Identifier.ofVanilla("block/grass_block_side");
+    private static final Identifier GRASS_OVERLAY = Identifier.ofVanilla("block/grass_block_side_overlay");
+    private static final Identifier NETHERRACK = Identifier.ofVanilla("block/netherrack");
+    private static final Identifier END_STONE = Identifier.ofVanilla("block/end_stone");
     private static final String[] DIMENSIONS = {"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"};
 
     private final Animation openAnimation = new DecelerateAnimation().setMs(200).setValue(1);
@@ -115,6 +136,9 @@ public class WaypointEditorModal extends AbstractComponent {
     private CardSubmit onSubmit;
     private Runnable onDelete;
     private boolean sending;
+    /** Presentation state survives releasing the chat callbacks during the closing fade. */
+    private boolean editingCard;
+    private boolean cardDeletable;
 
     @FunctionalInterface
     public interface CardSubmit {
@@ -167,15 +191,17 @@ public class WaypointEditorModal extends AbstractComponent {
         nameField.setFocused(false);
         onSubmit = onSave;
         onDelete = onRemove;
+        editingCard = true;
+        cardDeletable = onRemove != null;
         sending = false;
     }
 
     private boolean chatCard() {
-        return onSubmit != null && !sending;
+        return editingCard;
     }
 
     private boolean deletable() {
-        return id != 0L || onDelete != null;
+        return id != 0L || cardDeletable;
     }
 
     /** {@code existing} marks a stored waypoint: the title says Edit and Delete is offered. */
@@ -185,6 +211,8 @@ public class WaypointEditorModal extends AbstractComponent {
         this.onSubmit = null;
         this.onDelete = null;
         this.sending = false;
+        this.editingCard = false;
+        this.cardDeletable = false;
         this.realm = null;
         this.serverLabel = serverLabel;
         this.worldKey = worldKey;
@@ -227,6 +255,10 @@ public class WaypointEditorModal extends AbstractComponent {
         return open;
     }
 
+    public boolean shouldRender() {
+        return open || openAnimation.getOutputFloat() > 0.001F;
+    }
+
     private float modalX() {
         return x + (width - W) / 2.0F;
     }
@@ -239,7 +271,7 @@ public class WaypointEditorModal extends AbstractComponent {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        if (!open && openAnimation.getOutputFloat() <= 0.001F) return;
+        if (!shouldRender()) return;
         Theme.getInstance().syncLanguage();
         float progress = openAnimation.getOutputFloat();
         alpha = progress * globalAlpha;
@@ -339,7 +371,7 @@ public class WaypointEditorModal extends AbstractComponent {
         divider(context, mx + PAD, my + 116.0F, W - PAD * 2.0F);
     }
 
-    /** "<  Overworld  >" like the module mode settings: the arrows at the edges cycle, the name slides. */
+    /** The arrows at the edges cycle; the centered block icon and name slide together. */
     private void renderDimensionSelector(DrawContext context, float[] box, int mouseX, int mouseY) {
         Matrix3x2fStack matrices = context.getMatrices();
         rectangle.render(ShapeProperties.create(matrices, box[0], box[1], box[2], box[3])
@@ -349,32 +381,134 @@ public class WaypointEditorModal extends AbstractComponent {
         float arrowY = MenuStyle.centerMsdfTextY(ARROW_SIZE, box[1], box[3]);
         float left = hover("dim:prev", inside(mouseX, mouseY, previousArrow(box)));
         float right = hover("dim:next", inside(mouseX, mouseY, nextArrow(box)));
-        text(context, MsdfFonts.bold(), "<", ARROW_SIZE, box[0] + 5.0F, arrowY,
+        MsdfFont font = MsdfFonts.bold();
+        float leftArrowX = box[0] + 5.0F;
+        float rightArrowX = box[0] + box[2] - 5.0F - font.getWidth(">", ARROW_SIZE);
+        text(context, font, "<", ARROW_SIZE, leftArrowX, arrowY,
                 MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, 0.7F + 0.3F * left));
-        text(context, MsdfFonts.bold(), ">", ARROW_SIZE, box[0] + box[2] - 5.0F - MsdfFonts.bold().getWidth(">", ARROW_SIZE),
+        text(context, font, ">", ARROW_SIZE, rightArrowX,
                 arrowY, MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, 0.7F + 0.3F * right));
 
-        float areaX = box[0] + ARROW_HIT;
-        float areaW = box[2] - ARROW_HIT * 2.0F;
+        // Center between the arrows' visible edges, not their padded advance boxes.
+        float areaX = leftArrowX + font.getInkRight("<", ARROW_SIZE);
+        float areaW = rightArrowX + font.getInkLeft(">", ARROW_SIZE) - areaX;
+        float iconY = box[1] + (box[3] - DIMENSION_ICON_SIZE) / 2.0F;
         float textY = MenuStyle.centerMsdfTextY(DIMENSION_TEXT, box[1], box[3]);
         float progress = dimensionSlide.getOutputFloat();
         if (previousDimension != null && progress < 1.0F) {
-            dimensionLabelAt(context, previousDimension, areaX, areaW, textY,
+            dimensionLabelAt(context, previousDimension, areaX, areaW, iconY, textY,
                     progress * DIMENSION_SLIDE * slideDirection, 1.0F - progress);
-            dimensionLabelAt(context, dimension, areaX, areaW, textY,
+            dimensionLabelAt(context, dimension, areaX, areaW, iconY, textY,
                     (1.0F - progress) * DIMENSION_SLIDE * -slideDirection, progress);
         } else {
             previousDimension = null;
-            dimensionLabelAt(context, dimension, areaX, areaW, textY, 0.0F, 1.0F);
+            dimensionLabelAt(context, dimension, areaX, areaW, iconY, textY, 0.0F, 1.0F);
         }
     }
 
-    private void dimensionLabelAt(DrawContext context, String value, float areaX, float areaW, float textY,
+    private void dimensionLabelAt(DrawContext context, String value, float areaX, float areaW, float iconY,
+                                  float textY,
                                   float slide, float opacity) {
-        String label = fitBold(dimensionLabel(value), areaW, DIMENSION_TEXT);
-        float labelX = areaX + (areaW - MsdfFonts.bold().getWidth(label, DIMENSION_TEXT)) / 2.0F + slide;
-        text(context, MsdfFonts.bold(), label, DIMENSION_TEXT, labelX, textY,
+        if (opacity <= 0.0F) return;
+        MsdfFont font = MsdfFonts.bold();
+        String label = fitBold(dimensionLabel(value),
+                areaW - DIMENSION_ICON_SIZE - DIMENSION_ICON_GAP - 8.0F, DIMENSION_TEXT);
+        float contentW = DIMENSION_ICON_SIZE + DIMENSION_ICON_GAP + font.getInkWidth(label, DIMENSION_TEXT);
+        float iconX = areaX + (areaW - contentW) / 2.0F + slide;
+        dimensionIconAt(context, value, iconX, iconY, opacity);
+        float labelX = iconX + DIMENSION_ICON_SIZE + DIMENSION_ICON_GAP - font.getInkLeft(label, DIMENSION_TEXT);
+        text(context, font, label, DIMENSION_TEXT, labelX, textY,
                 MenuStyle.withAlpha(MenuStyle.TEXT_PRIMARY, opacity));
+    }
+
+    private void dimensionIconAt(DrawContext context, String value, float iconX, float iconY, float opacity) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        SpriteAtlasTexture atlas = client.getAtlasManager().getAtlasTexture(SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE);
+        Identifier texture = switch (value) {
+            case "minecraft:the_nether" -> NETHERRACK;
+            case "minecraft:the_end" -> END_STONE;
+            default -> GRASS_SIDE;
+        };
+        Matrix3x2fc matrix = context.getMatrices();
+        float scale = (float) client.getWindow().getScaleFactor();
+        HudRoundedContour contour = HudRoundedContour.get(DIMENSION_ICON_SIZE, DIMENSION_ICON_SIZE,
+                DIMENSION_ICON_RADIUS, (float) Math.hypot(matrix.m00(), matrix.m01()) * scale,
+                (float) Math.hypot(matrix.m10(), matrix.m11()) * scale);
+        BatchedRectangle.flushIfBatching();
+        GuiBatch.use(context);
+        TextureSetup textures = TextureSetup.of(atlas.getGlTextureView(), atlas.getSampler());
+        dimensionSprite(context, atlas.getSprite(texture), textures, contour, iconX, iconY,
+                MenuStyle.withAlpha(0xFFFFFFFF, alpha * opacity));
+        if (texture.equals(GRASS_SIDE)) {
+            int tint = client.getBlockColors().getColor(Blocks.GRASS_BLOCK.getDefaultState(), null, null, 0);
+            dimensionSprite(context, atlas.getSprite(GRASS_OVERLAY), textures, contour, iconX, iconY,
+                    MenuStyle.withAlpha(opaque(tint), alpha * opacity));
+        }
+    }
+
+    /** Deferred native GUI geometry keeps rounded UVs and the contour's one-pixel AA fringe. */
+    private static void dimensionSprite(DrawContext context, Sprite sprite, TextureSetup textures,
+                                        HudRoundedContour contour, float x, float y, int color) {
+        context.state.addSimpleElement(new DimensionSpriteState(new Matrix3x2f(context.getMatrices()),
+                context.scissorStack.peekLast(), sprite, textures, contour, x, y, color));
+    }
+
+    private record DimensionSpriteState(Matrix3x2f pose, ScreenRect scissorArea, Sprite sprite,
+                                         TextureSetup textureSetup, HudRoundedContour contour,
+                                         float x, float y, int color) implements SimpleGuiElementRenderState {
+        @Override public RenderPipeline pipeline() { return RenderPipelines.GUI_TEXTURED; }
+
+        @Override public ScreenRect bounds() {
+            float margin = 1.0F / Math.min(contour.scaleX, contour.scaleY);
+            int left = (int) Math.floor(x - margin), top = (int) Math.floor(y - margin);
+            ScreenRect bounds = new ScreenRect(left, top,
+                    (int) Math.ceil(x + contour.width + margin) - left,
+                    (int) Math.ceil(y + contour.height + margin) - top).transformEachVertex(pose);
+            return scissorArea == null ? bounds : scissorArea.intersection(bounds);
+        }
+
+        @Override public void setupVertices(VertexConsumer vertices) {
+            int clear = color & 0x00FFFFFF;
+            for (int i = 0; i < contour.points() - 1; i++) {
+                float x0 = contour.innerX(i), x1 = contour.innerX(i + 1);
+                float y0 = contour.innerY(i), y1 = contour.innerY(i + 1);
+                float ox0 = contour.outerX(i), ox1 = contour.outerX(i + 1);
+                float oy0 = contour.outerY(i), oy1 = contour.outerY(i + 1);
+                vertex(vertices, x0, y0, color);
+                vertex(vertices, x0, contour.height - y0, color);
+                vertex(vertices, x1, contour.height - y1, color);
+                vertex(vertices, x1, y1, color);
+                vertex(vertices, x0, y0, color);
+                vertex(vertices, x1, y1, color);
+                vertex(vertices, ox1, oy1, clear);
+                vertex(vertices, ox0, oy0, clear);
+                vertex(vertices, x1, contour.height - y1, color);
+                vertex(vertices, x0, contour.height - y0, color);
+                vertex(vertices, ox0, contour.height - oy0, clear);
+                vertex(vertices, ox1, contour.height - oy1, clear);
+                if (i == 0 || i == contour.points() - 2) {
+                    int edge = i == 0 ? i : i + 1;
+                    float edgeX = contour.innerX(edge), edgeY = contour.innerY(edge);
+                    float outerX = contour.outerX(edge);
+                    // Match the winding of the filled strips on both side fringes.
+                    boolean left = i == 0;
+                    float firstX = left ? outerX : edgeX, secondX = left ? edgeX : outerX;
+                    int firstColor = left ? clear : color, secondColor = left ? color : clear;
+                    vertex(vertices, firstX, edgeY, firstColor);
+                    vertex(vertices, firstX, contour.height - edgeY, firstColor);
+                    vertex(vertices, secondX, contour.height - edgeY, secondColor);
+                    vertex(vertices, secondX, edgeY, secondColor);
+                }
+            }
+        }
+
+        private void vertex(VertexConsumer vertices, float localX, float localY, int tint) {
+            float u = Math.max(0.0F, Math.min(1.0F, localX / DIMENSION_ICON_SIZE));
+            float v = Math.max(0.0F, Math.min(1.0F, localY / DIMENSION_ICON_SIZE));
+            vertices.vertex(pose, x + localX, y + localY)
+                    .texture(sprite.getMinU() + (sprite.getMaxU() - sprite.getMinU()) * u,
+                            sprite.getMinV() + (sprite.getMaxV() - sprite.getMinV()) * v).color(tint);
+        }
     }
 
     private static float[] previousArrow(float[] box) {
@@ -526,9 +660,9 @@ public class WaypointEditorModal extends AbstractComponent {
 
     private static String fitBold(String value, float maxWidth, float size) {
         if (value == null) return "";
-        if (MsdfFonts.bold().getWidth(value, size) <= maxWidth) return value;
+        if (MsdfFonts.bold().getInkWidth(value, size) <= maxWidth) return value;
         String cut = value;
-        while (cut.length() > 1 && MsdfFonts.bold().getWidth(cut + "...", size) > maxWidth) cut = cut.substring(0, cut.length() - 1);
+        while (cut.length() > 1 && MsdfFonts.bold().getInkWidth(cut + "...", size) > maxWidth) cut = cut.substring(0, cut.length() - 1);
         return cut + "...";
     }
 
@@ -603,10 +737,12 @@ public class WaypointEditorModal extends AbstractComponent {
 
         if (inside(mouseX, mouseY, currentButton(mx, my))) {
             setToCurrent();
-        } else if (inside(mouseX, mouseY, dimensionBox(mx, my))) {
-            // Like the module selectors: the left arrow goes back, anywhere else forward.
+        } else if (inside(mouseX, mouseY, previousArrow(dimensionBox(mx, my)))) {
             playButtonClickSound();
-            cycleDimension(inside(mouseX, mouseY, previousArrow(dimensionBox(mx, my))) ? -1 : 1);
+            cycleDimension(-1);
+        } else if (inside(mouseX, mouseY, nextArrow(dimensionBox(mx, my)))) {
+            playButtonClickSound();
+            cycleDimension(1);
         } else if (inside(mouseX, mouseY, swatch(mx, my)) || inside(mouseX, mouseY, changeButton(mx, my))) {
             playButtonClickSound();
             toggleColorPicker(swatch(mx, my));

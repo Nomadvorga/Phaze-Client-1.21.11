@@ -154,18 +154,24 @@ public final class MsdfRenderer {
             return;
         }
         if (MsdfBatch.canDefer()) {
+            com.mojang.blaze3d.textures.GpuTextureView texture;
             try {
-                GuiBatch.Run run = MsdfBatch.begin(font.getTextureView(), font.getAtlas().range(), thickness, smoothness, effects, x);
-                font.applyGlyphs(matrix, run, text, size, thickness * 0.5F * size, 0,
-                        x - MsdfTextMetrics.PEN_OFFSET_X, y + size * MsdfTextMetrics.BASELINE_EM, z, color);
-                Matrix4f pose = new Matrix4f(matrix);
-                MsdfBatch.fallbackOnFailure(() -> fallback(font, text, size, thickness, color, pose, x, y, z));
-                return;
+                texture = font.getTextureView();
             } catch (Exception failure) {
-                MsdfBatch.discard();
+                // Font-resource failures retain the existing fallback, after preceding primitives.
+                GuiBatch.flush();
                 reportFailure(failure);
                 fallback(font, text, size, thickness, color, matrix, x, y, z);
                 return;
+            }
+            try {
+                GuiBatch.Run run = MsdfBatch.begin(texture, font.getAtlas().range(), thickness, smoothness, effects, x);
+                font.applyGlyphs(matrix, run, text, size, thickness * 0.5F * size, 0,
+                        x - MsdfTextMetrics.PEN_OFFSET_X, y + size * MsdfTextMetrics.BASELINE_EM, z, color);
+                return;
+            } catch (RuntimeException | Error failure) {
+                MsdfBatch.discard();
+                throw failure;
             }
         }
         vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();

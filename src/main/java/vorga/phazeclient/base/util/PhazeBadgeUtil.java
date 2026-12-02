@@ -1,5 +1,6 @@
 package vorga.phazeclient.base.util;
 
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
@@ -7,12 +8,21 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.text.CharacterVisitor;
 import net.minecraft.text.MutableText;
+import net.minecraft.text.OrderedText;
+import net.minecraft.text.StringVisitable;
+import net.minecraft.text.Style;
+import net.minecraft.text.StyleSpriteSource;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
+import org.joml.Matrix3x2fStack;
 import org.joml.Matrix4f;
+import org.joml.Vector2f;
 
 import java.util.Locale;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 public final class PhazeBadgeUtil {
@@ -20,9 +30,29 @@ public final class PhazeBadgeUtil {
             Identifier.of("phaze", "textures/gui/phaze_user_badge.png");
     public static final Identifier CODE_BADGE_ICON =
             Identifier.of("phaze", "textures/gui/phaze_code_badge.png");
-    private static final int CODE_BADGE_RGB = 0xFF0000;
-    private static final String BADGE_PADDING = "  ";
+    public static final float TAB_BADGE_SIZE = 8.0F;
+    private static final BadgeTexture[] USER_TEXTURES = {
+            new BadgeTexture(BADGE_ICON, 16),
+            new BadgeTexture(Identifier.of("phaze", "textures/gui/phaze_user_badge_small.png"), 12)
+    };
+    private static final BadgeTexture[] CODE_TEXTURES = {
+            new BadgeTexture(CODE_BADGE_ICON, 16),
+            new BadgeTexture(Identifier.of("phaze", "textures/gui/phaze_code_badge_small.png"), 12)
+    };
+    // 1.21.11 represents the font as a StyleSpriteSource, rather than a bare identifier.
+    public static final StyleSpriteSource.Font BADGE_FONT =
+            new StyleSpriteSource.Font(Identifier.of("phaze", "badge"));
+    public static final int NO_BADGE = 0;
+    public static final int USER_BADGE = 1;
+    public static final int CODE_BADGE = 2;
+    private static final char USER_MARK = '\uE000';
+    private static final char CODE_MARK = '\uE001';
     private static final Pattern LEADING_TAGS = Pattern.compile("^(?:\\[[^\\]]*]\\s*)+");
+    private static int firstMark;
+    private static final CharacterVisitor FIRST_MARK = (index, style, codePoint) -> {
+        firstMark = BADGE_FONT.equals(style.getFont()) ? markBadge(codePoint) : NO_BADGE;
+        return false;
+    };
 
     private PhazeBadgeUtil() {
     }
@@ -37,25 +67,76 @@ public final class PhazeBadgeUtil {
                 || "nomadvorga".equalsIgnoreCase(username));
     }
 
+    public static boolean hasBadge(Text text) {
+        return text != null && text.visit(
+                (style, part) -> BADGE_FONT.equals(style.getFont()) ? StringVisitable.TERMINATE_VISIT : Optional.empty(),
+                Style.EMPTY
+        ).isPresent();
+    }
+
+    /** Compatibility for the 1.21.11 label renderer; spaces no longer count as a badge. */
     public static boolean hasBadgePadding(Text text) {
-        return text != null && hasBadgePadding(text.getString());
+        return hasBadge(text);
     }
 
-    public static boolean hasBadgePadding(String text) {
-        return text != null && text.startsWith(BADGE_PADDING);
+    /** A visible wrapped line identifies its own badge, without ticks or per-frame bookkeeping. */
+    public static int badgeAt(OrderedText line) {
+        firstMark = NO_BADGE;
+        if (line != null) line.accept(FIRST_MARK);
+        return firstMark;
     }
 
-    public static Text withBadgePadding(Text text) {
-        return withBadgePadding(text, BADGE_PADDING.length());
+    public static Text withBadge(Text text, boolean codeBadge) {
+        return withBadge(text, codeBadge, 0);
     }
 
-    public static Text withBadgePadding(Text text, int spaces) {
-        if (text == null || hasBadgePadding(text)) {
+    public static Text withBadge(Text text, boolean codeBadge, int extraSpaces) {
+        if (text == null || hasBadge(text)) {
             return text;
         }
-        MutableText prefixed = Text.literal(" ".repeat(Math.max(1, spaces)));
-        prefixed.append(text.copy());
-        return prefixed;
+        MutableText prefixed = Text.empty().append(badgeSlot(codeBadge));
+        if (extraSpaces > 0) prefixed.append(Text.literal(" ".repeat(extraSpaces)));
+        return prefixed.append(text);
+    }
+
+    /** Keep decorative/blank opening lines above the slot beside the actual sender. */
+    public static Text withChatBadge(Text text, String sender, boolean codeBadge) {
+        if (text == null || hasBadge(text)) return text;
+        int lineStart = senderLineStart(text.getString(), sender);
+        if (lineStart <= 0) return withBadge(text, codeBadge);
+        MutableText out = Text.empty();
+        int[] offset = {0};
+        text.visit((style, part) -> {
+            int start = offset[0];
+            offset[0] += part.length();
+            if (lineStart >= start && lineStart < offset[0]) {
+                int cut = lineStart - start;
+                if (cut > 0) out.append(Text.literal(part.substring(0, cut)).setStyle(style));
+                out.append(badgeSlot(codeBadge));
+                out.append(Text.literal(part.substring(cut)).setStyle(style));
+            } else if (!part.isEmpty()) {
+                out.append(Text.literal(part).setStyle(style));
+            }
+            return Optional.empty();
+        }, Style.EMPTY);
+        return out;
+    }
+
+    static int senderLineStart(String flat, String sender) {
+        String needle = sender == null || sender.isBlank() ? null : sender.toLowerCase(Locale.ROOT);
+        int firstContent = -1;
+        int start = 0;
+        while (start <= flat.length()) {
+            int end = flat.indexOf('\n', start);
+            if (end < 0) end = flat.length();
+            String line = Formatting.strip(flat.substring(start, end));
+            if (line != null && !line.isBlank()) {
+                if (firstContent < 0) firstContent = start;
+                if (needle != null && line.toLowerCase(Locale.ROOT).contains(needle)) return start;
+            }
+            start = end + 1;
+        }
+        return Math.max(firstContent, 0);
     }
 
     public static String extractChatSender(String flat) {
@@ -118,13 +199,6 @@ public final class PhazeBadgeUtil {
         return direct;
     }
 
-    public static float guiBadgeSize(TextRenderer renderer) {
-        if (renderer == null) {
-            return 12.0F;
-        }
-        return Math.max(8.0F, renderer.fontHeight - 1.0F) * 1.5F;
-    }
-
     public static int alphaWhite(int color) {
         return (color & 0xFF000000) | 0x00FFFFFF;
     }
@@ -134,22 +208,38 @@ public final class PhazeBadgeUtil {
     }
 
     public static void drawGuiBadge(DrawContext context, float x, float y, float size, int color, boolean codeBadge) {
-        int drawSize = Math.max(1, Math.round(size));
-        context.drawTexture(
-                RenderPipelines.GUI_TEXTURED,
-                badgeIcon(codeBadge),
-                Math.round(x),
-                Math.round(y),
-                0.0F,
-                0.0F,
-                drawSize,
-                drawSize,
-                64,
-                64,
-                64,
-                64,
-                badgeColor(color, codeBadge)
-        );
+        MinecraftClient client = MinecraftClient.getInstance();
+        float guiScale = client == null ? 1.0F : (float) client.getWindow().getScaleFactor();
+        Matrix3x2fStack matrices = context.getMatrices();
+        float poseScale = (float) Math.hypot(matrices.m00(), matrices.m01());
+        float wantedPixels = size * poseScale * guiScale;
+        BadgeTexture texture = USER_TEXTURES[0];
+        int texelPixels = 1;
+        float bestError = Float.MAX_VALUE;
+        for (BadgeTexture candidate : codeBadge ? CODE_TEXTURES : USER_TEXTURES) {
+            int scale = Math.max(1, Math.round(wantedPixels / candidate.size()));
+            float error = Math.abs(scale * candidate.size() - wantedPixels);
+            if (error < bestError) {
+                bestError = error;
+                texture = candidate;
+                texelPixels = scale;
+            }
+        }
+        int drawPixels = texture.size() * texelPixels;
+        Vector2f center = matrices.transformPosition(x + size / 2.0F, y + size / 2.0F, new Vector2f());
+        int left = Math.round(center.x * guiScale - drawPixels / 2.0F);
+        int top = Math.round(center.y * guiScale - drawPixels / 2.0F);
+
+        // DrawContext snapshots the 2D pose into the new GUI draw state at submission.
+        matrices.pushMatrix();
+        try {
+            matrices.identity().scale(1.0F / guiScale, 1.0F / guiScale);
+            context.drawTexture(RenderPipelines.GUI_TEXTURED, texture.id(), left, top, 0.0F, 0.0F,
+                    drawPixels, drawPixels, texture.size(), texture.size(), texture.size(), texture.size(),
+                    alphaWhite(color));
+        } finally {
+            matrices.popMatrix();
+        }
     }
 
     public static void drawChatBadgeAsText(DrawContext context, TextRenderer renderer, float x, float y, int color) {
@@ -175,7 +265,7 @@ public final class PhazeBadgeUtil {
             boolean codeBadge
     ) {
         VertexConsumer vertexConsumer = vertexConsumers.getBuffer(resolveTextRenderLayer(layerType, codeBadge));
-        int badgeColor = badgeColor(color, codeBadge);
+        int badgeColor = alphaWhite(color);
         vertexConsumer.vertex(matrix, x, y, 0.0F).color(badgeColor).texture(0.0F, 0.0F).light(light);
         vertexConsumer.vertex(matrix, x, y + size, 0.0F).color(badgeColor).texture(0.0F, 1.0F).light(light);
         vertexConsumer.vertex(matrix, x + size, y + size, 0.0F).color(badgeColor).texture(1.0F, 1.0F).light(light);
@@ -183,10 +273,19 @@ public final class PhazeBadgeUtil {
     }
 
     private static String stripBadgePadding(String text) {
-        if (text == null) {
-            return null;
+        if (text == null || (text.indexOf(USER_MARK) < 0 && text.indexOf(CODE_MARK) < 0)) {
+            return text;
         }
-        return text.startsWith(BADGE_PADDING) ? text.substring(BADGE_PADDING.length()) : text;
+        return text.replace(String.valueOf(USER_MARK), "").replace(String.valueOf(CODE_MARK), "");
+    }
+
+    private static MutableText badgeSlot(boolean codeBadge) {
+        return Text.literal(String.valueOf(codeBadge ? CODE_MARK : USER_MARK))
+                .setStyle(Style.EMPTY.withFont(BADGE_FONT));
+    }
+
+    private static int markBadge(int codePoint) {
+        return codePoint == CODE_MARK ? CODE_BADGE : codePoint == USER_MARK ? USER_BADGE : NO_BADGE;
     }
 
     private static int findHeaderSeparator(String text, int maxChars) {
@@ -240,10 +339,6 @@ public final class PhazeBadgeUtil {
         return codeBadge ? CODE_BADGE_ICON : BADGE_ICON;
     }
 
-    private static int badgeColor(int color, boolean codeBadge) {
-        return codeBadge ? (color & 0xFF000000) | CODE_BADGE_RGB : color;
-    }
-
     private static RenderLayer resolveTextRenderLayer(TextRenderer.TextLayerType layerType, boolean codeBadge) {
 
         return switch (layerType) {
@@ -251,5 +346,8 @@ public final class PhazeBadgeUtil {
             case POLYGON_OFFSET -> RenderLayers.textPolygonOffset(badgeIcon(codeBadge));
             case NORMAL -> RenderLayers.text(badgeIcon(codeBadge));
         };
+    }
+
+    private record BadgeTexture(Identifier id, int size) {
     }
 }

@@ -1,0 +1,136 @@
+package vorga.phazeclient.api.system.cache;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.zip.CRC32;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+
+/** Bounded, disposable data cache. Never stores executable objects or GPU handles. */
+public final class StartupCache {
+    private static final int MAGIC = 0x50485A43, VERSION = 1;
+    public static final int MAX_ENTRY_BYTES = 32 * 1024 * 1024;
+    public static final long DEFAULT_BUDGET = 64L * 1024 * 1024;
+    private final Path directory;
+    private final String build;
+    private final long budget;
+    private long hits, misses, writes;
+
+    public StartupCache(Path directory, String build) {
+        this(directory, build, DEFAULT_BUDGET);
+    }
+
+    public StartupCache(Path directory, String build, long budget) {
+        this.directory = directory;
+        this.build = build;
+        this.budget = Math.max(0, budget);
+    }
+
+    public Path directory() { return directory; }
+    public String build() { return build; }
+    public synchronized long hits() { return hits; }
+    public synchronized long misses() { return misses; }
+    public synchronized long writes() { return writes; }
+
+    public Path file(String name) {
+        return directory.resolve(hash(name.getBytes(StandardCharsets.UTF_8)) + ".phc");
+    }
+
+    public synchronized byte[] read(String name, String source) {
+        Path path = file(name);
+        try {
+            long fileSize = Files.size(path);
+            if (fileSize <= 0 || fileSize > MAX_ENTRY_BYTES + 65536L) throw new IOException("Cache size");
+            try (var input = new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))) {
+                if (input.readInt() != MAGIC || input.readInt() != VERSION
+                        || !input.readUTF().equals(build) || !input.readUTF().equals(source)) {
+                    misses++;
+                    return null;
+                }
+                int length = input.readInt();
+                long checksum = input.readLong();
+                if (length < 0 || length > MAX_ENTRY_BYTES) throw new IOException("Cache payload size");
+                try (var gzip = new GZIPInputStream(input)) {
+                    byte[] bytes = gzip.readNBytes(length);
+                    if (bytes.length != length || gzip.read() != -1 || crc(bytes) != checksum) {
+                        throw new IOException("Cache checksum");
+                    }
+                    hits++;
+                    return bytes;
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // A corrupt/unwritable cache is never a startup failure.
+            misses++;
+            return null;
+        }
+    }
+
+    public synchronized void write(String name, String source, byte[] bytes) {
+        if (bytes.length > MAX_ENTRY_BYTES || budget == 0) return;
+        Path temporary = null;
+        try {
+            Files.createDirectories(directory);
+            temporary = Files.createTempFile(directory, "entry-", ".tmp");
+            try (var output = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(temporary)))) {
+                output.writeInt(MAGIC);
+                output.writeInt(VERSION);
+                output.writeUTF(build);
+                output.writeUTF(source);
+                output.writeInt(bytes.length);
+                output.writeLong(crc(bytes));
+                try (var gzip = new GZIPOutputStream(output)) { gzip.write(bytes); }
+            }
+            if (Files.size(temporary) > budget) return;
+            try {
+                Files.move(temporary, file(name), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(temporary, file(name), StandardCopyOption.REPLACE_EXISTING);
+            }
+            writes++;
+            trim();
+        } catch (IOException | RuntimeException ignored) {
+            // The caller already has the freshly prepared data.
+        } finally {
+            if (temporary != null) try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
+        }
+    }
+
+    /** Includes our compact panorama thumbnails in the same disk budget. */
+    public synchronized void trim() {
+        try (var paths = Files.walk(directory, 2)) {
+            List<Path> files = paths.filter(Files::isRegularFile)
+                    .filter(path -> path.toString().endsWith(".phc") || path.toString().endsWith(".png"))
+                    .sorted(Comparator.comparingLong(StartupCache::modified)).toList();
+            long total = 0;
+            for (Path path : files) total += Files.size(path);
+            for (Path path : files) {
+                if (total <= budget) break;
+                long size = Files.size(path);
+                if (Files.deleteIfExists(path)) total -= size;
+            }
+        } catch (IOException | RuntimeException ignored) { }
+    }
+
+    private static long modified(Path path) {
+        try { return Files.getLastModifiedTime(path).toMillis(); }
+        catch (IOException ignored) { return Long.MIN_VALUE; }
+    }
+
+    private static long crc(byte[] bytes) {
+        CRC32 crc = new CRC32();
+        crc.update(bytes);
+        return crc.getValue();
+    }
+
+    public static String hash(byte[] bytes) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
+        catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+    }
+}

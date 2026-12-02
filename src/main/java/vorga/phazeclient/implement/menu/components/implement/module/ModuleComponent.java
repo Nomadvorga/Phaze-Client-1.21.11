@@ -609,8 +609,7 @@ public class ModuleComponent extends AbstractComponent {
                 return;
             }
 
-            long windowHandle = client.getWindow().getHandle();
-            String jsonString = GLFW.glfwGetClipboardString(windowHandle);
+            String jsonString = client.keyboard.getClipboard();
 
             if (jsonString == null || jsonString.trim().isEmpty()) {
                 return;

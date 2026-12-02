@@ -43,6 +43,7 @@ import net.minecraft.client.render.entity.EntityRenderer;
 import net.minecraft.client.render.entity.state.EntityRenderState;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.Perspective;
+import net.minecraft.client.option.KeyBinding;
 import net.minecraft.entity.player.HungerManager;
 import net.minecraft.entity.player.ItemCooldownManager;
 import net.minecraft.entity.player.PlayerEntity;
@@ -84,6 +85,7 @@ import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 import vorga.phazeclient.implement.features.modules.hud.ScoreboardHud;
 import vorga.phazeclient.implement.features.modules.hud.ScoreboardSidebarEntry;
 import vorga.phazeclient.implement.features.modules.hud.SessionTimeHud;
+import vorga.phazeclient.implement.features.modules.hud.TabEditor;
 import vorga.phazeclient.implement.features.modules.hud.SprintHud;
 import vorga.phazeclient.implement.features.modules.hud.MemoryHud;
 import vorga.phazeclient.implement.features.modules.hud.ComboCounterHud;
@@ -442,6 +444,7 @@ public class InGameHudMixin {
 
     @Inject(method = "render", at = @At("HEAD"))
     private void phaze$tabSlideTick(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+        TabEditor.getInstance().pollToggle(this.client);
         Animations module = Animations.getInstance();
         if (module == null || !module.isTabSlideEnabled()) {
             phaze$tabWasOpenedThisCycle = false;
@@ -457,7 +460,7 @@ public class InGameHudMixin {
             return;
         }
 
-        boolean keyPressed = this.client.options.playerListKey.isPressed();
+        boolean keyPressed = TabEditor.isListKeyDown(this.client);
         module.tickTabSlide(keyPressed);
 
         if (keyPressed) {
@@ -481,7 +484,7 @@ public class InGameHudMixin {
             return;
         }
 
-        boolean keyPressed = this.client.options.playerListKey.isPressed();
+        boolean keyPressed = TabEditor.isListKeyDown(this.client);
         if (keyPressed) {
             return;
         }
@@ -501,6 +504,12 @@ public class InGameHudMixin {
                 : scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.LIST);
         this.playerListHud.render(context, context.getScaledWindowWidth(), scoreboard, objective);
         this.playerListHud.setVisible(false);
+    }
+
+    @WrapOperation(method = "renderPlayerList", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/option/KeyBinding;isPressed()Z"))
+    private boolean phaze$tabToggle(KeyBinding key, Operation<Boolean> operation) {
+        return TabEditor.isListKeyDown(this.client);
     }
 
     @Unique

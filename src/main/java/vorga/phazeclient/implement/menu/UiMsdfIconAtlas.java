@@ -31,7 +31,7 @@ public final class UiMsdfIconAtlas {
     public static final Identifier BACK_ARROW_ICON_ID = Identifier.ofVanilla("textures/back_arrow.png");
     private static final float BACK_ARROW_INK_HEIGHT = 14.7972F / 24.0F;
     private static final float DEFAULT_DISTANCE_RANGE = 12.0F;
-    private static final float SMOOTHNESS = 0.42F;
+    private static final float SMOOTHNESS = 0.30F;
     private static final float THICKNESS = 0.0F;
     private static final float UV_INSET = 1.0F;
 
@@ -101,6 +101,22 @@ public final class UiMsdfIconAtlas {
         float quadWidth = quadHeight * resolveAspectRatio(icon);
         return renderIcon(context, icon, centerX - quadWidth * ink.centerX(), centerY - quadHeight * ink.centerY(),
                 quadWidth, quadHeight, color, true);
+    }
+
+    /** Source v1.2 API: fit and centre the visible ink, retaining the normal atlas orientation. */
+    public static boolean renderIconInkFitted(MatrixStack matrix, Identifier icon, float centerX, float centerY,
+                                             float maxInkWidth, float maxInkHeight, int color,
+                                             float thickness, float smoothness) {
+        AtlasIcon atlasIcon = ensureIconReady(icon);
+        if (atlasIcon == null) return false;
+        float aspect = atlasIcon.aspectRatio > 0 ? atlasIcon.aspectRatio : 1;
+        float scale = Math.min(maxInkWidth / Math.max(0.0001F, aspect * atlasIcon.ink.width()),
+                maxInkHeight / Math.max(0.0001F, atlasIcon.ink.height()));
+        float quadWidth = Math.max(1, scale * aspect);
+        float x = centerX - quadWidth * atlasIcon.ink.centerX();
+        float y = centerY - scale * atlasIcon.ink.centerY();
+        return renderQuad(matrix.peek().getPositionMatrix(), atlasIcon, x, y, x + quadWidth, y + scale,
+                color, false, thickness, smoothness);
     }
 
     public static boolean renderIcon(
@@ -382,6 +398,7 @@ public final class UiMsdfIconAtlas {
 
     private static boolean renderQuad(Matrix4f matrix, AtlasIcon atlasIcon, float x1, float y1, float x2, float y2,
                                       int color, boolean legacyImageOrientation, float thickness, float smoothness) {
+        float iconSmoothness = Math.min(smoothness, SMOOTHNESS);
         if (!filterApplied && atlasTexture != null && RenderSystem.isOnRenderThread()) {
             atlasTexture.sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
             filterApplied = true;
@@ -389,7 +406,7 @@ public final class UiMsdfIconAtlas {
 
         com.mojang.blaze3d.textures.GpuTextureView view = atlasTexture == null ? null : atlasTexture.getGlTextureView();
         if (view != null && MsdfBatch.canDefer()) {
-            GuiBatch.Run run = MsdfBatch.beginIcon(view, distanceRange, thickness, smoothness);
+            GuiBatch.Run run = MsdfBatch.beginIcon(view, distanceRange, thickness, iconSmoothness);
             float width = x2 - x1;
             float height = y2 - y1;
             if (legacyImageOrientation) {
@@ -405,7 +422,7 @@ public final class UiMsdfIconAtlas {
         MsdfRenderer.drawAtlasQuad(
                 view, matrix, x1, y1, x2, y2,
                 atlasIcon.minU, atlasIcon.minV, atlasIcon.maxU, atlasIcon.maxV,
-                color, distanceRange, thickness, smoothness,
+                color, distanceRange, thickness, iconSmoothness,
                 legacyImageOrientation);
 
         return true;

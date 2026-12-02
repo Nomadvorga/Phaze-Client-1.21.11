@@ -40,27 +40,25 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class CosmeticsRenderer {
-    public static final Identifier PHAZE_CAPE_TEXTURE =
-            Identifier.of("phaze", "textures/cosmetics/phaze_cape.png");
     private static final Logger LOG = LoggerFactory.getLogger("PhazeCosmetics");
     private static final Map<ModelKey, CachedModel> MODELS = new HashMap<>();
     private static final Map<ModelKey, Long> FAILED_MODELS = new HashMap<>();
-    private static final Map<ModelKey, CompletableFuture<PreparedModel>> PREPARING_MODELS = new HashMap<>();
     private static final Map<Path, CachedCape> CAPES = new HashMap<>();
-    private static final Map<Path, CompletableFuture<PreparedCape>> PREPARING_CAPES = new HashMap<>();
-
-    private static final Map<String, Identifier> RESOLVED_CAPE_PREVIEW = new HashMap<>();
     private static final ExecutorService MODEL_PRELOADER = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "Phaze cosmetic preloader");
         thread.setDaemon(true);
         thread.setPriority(Thread.MIN_PRIORITY);
         return thread;
     });
+    private static final CosmeticPrewarmQueue<Object, PreparedAsset> PREWARMED =
+            new CosmeticPrewarmQueue<>(MODEL_PRELOADER);
+    private static boolean catalogPrewarmActive;
+    private static long textureSequence;
+    private static long previewAssetRevision;
     private static final ThreadLocal<String> PREVIEW_SELECTION = new ThreadLocal<>();
     private static final ThreadLocal<Float> PREVIEW_ALPHA = new ThreadLocal<>();
     private static final ThreadLocal<Float> PREVIEW_BODY_YAW = new ThreadLocal<>();
@@ -72,6 +70,25 @@ public final class CosmeticsRenderer {
     private static final long FILE_STAMP_REFRESH_NS = 1_000_000_000L;
 
     private CosmeticsRenderer() { }
+
+    public static double previewSeconds(long now) { return CosmeticsPhysics.previewSeconds(now); }
+    public static long previewAssetRevision() { return previewAssetRevision; }
+
+    /** A stable identity until the selected asset is replaced; resolving this does not decode/upload it. */
+    public static synchronized Object previewAssetKey(String selection) {
+        CosmeticsState.CosmeticEntry entry = CosmeticsState.getInstance().resolveEntry(selection);
+        if (entry == null) return null;
+        Path file = entry.file().toAbsolutePath().normalize();
+        if (CosmeticsState.isCape(selection)) return CAPES.get(file);
+        CachedModel cached = MODELS.get(new ModelKey(file,
+                entry.textureVariant() == null ? "" : entry.textureVariant(), CosmeticsState.typeOf(selection)));
+        return cached == null ? null : cached.model;
+    }
+
+    public static synchronized Identifier previewCapeFrame(String selection, long now) {
+        Object asset = previewAssetKey(selection);
+        return asset instanceof CachedCape cape ? cape.textureAt(now, true) : null;
+    }
 
     public static void renderLocalPlayer(MatrixStack matrices, VertexConsumerProvider consumers,
                                          PlayerEntityRenderState state, int light,
@@ -340,12 +357,8 @@ public final class CosmeticsRenderer {
                                              float alpha, long frameId) {
         if (CosmeticsState.isCape(selection)) {
 
-            Identifier texture = RESOLVED_CAPE_PREVIEW.get(selection);
-            if (texture == null) {
-                texture = capePreviewTextureIfReady(selection);
-                if (texture == null) return false;
-                RESOLVED_CAPE_PREVIEW.put(selection, texture);
-            }
+            Identifier texture = capePreviewTextureIfReady(selection);
+            if (texture == null) return false;
             int drawHeight = Math.max(1, Math.round(height * 0.88F));
             int drawWidth = Math.max(1, Math.round(drawHeight * (10.0F / 16.0F)));
             int drawX = Math.round(x + (width - drawWidth) * 0.5F);
@@ -498,7 +511,67 @@ public final class CosmeticsRenderer {
         return resolveCapeTexture(selection, false);
     }
 
+    /** Queues CPU parsing/decoding only; native GUI thumbnails remain owned by 1.21.11. */
+    public static synchronized void prewarmCatalog(List<String> selections) {
+        catalogPrewarmActive = true;
+        for (String selection : selections) {
+            if (selection == null || selection.isBlank()) continue;
+            if (CosmeticsState.isCape(selection)) requestCapeWarmup(selection);
+            else requestModelWarmup(selection);
+        }
+    }
+
+    /** Render-thread handoff with one shared budget for both model and cape assets. */
+    public static synchronized int uploadPrewarmed(int budget) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null || budget <= 0) return 0;
+        int uploaded = 0;
+        for (PreparedAsset asset : PREWARMED.takeReady(budget)) {
+            boolean installed = false;
+            try {
+                if (asset instanceof PreparedModel prepared) {
+                    ModelKey key = prepared.key();
+                    CachedModel existing = MODELS.get(key);
+                    if ((existing != null && existing.stamp == prepared.stamp())
+                            || Files.getLastModifiedTime(key.file()).toMillis() != prepared.stamp()) {
+                        continue;
+                    }
+                    prepared.model().registerTextures(Integer.toUnsignedString(key.hashCode(), 16));
+                    MODELS.put(key, new CachedModel(prepared.model(), prepared.stamp(), System.nanoTime()));
+                    installed = true;
+                    if (existing != null) existing.model.close();
+                    FAILED_MODELS.remove(key);
+                } else if (asset instanceof PreparedCape prepared) {
+                    Path file = prepared.file();
+                    CachedCape existing = CAPES.get(file);
+                    if ((existing != null && existing.stamp() == prepared.stamp())
+                            || Files.getLastModifiedTime(file).toMillis() != prepared.stamp()) {
+                        continue;
+                    }
+                    List<CapeFrame> frames = registerCapeFrames(client, prepared.frames(), prepared.textureToken());
+                    if (frames.isEmpty()) continue;
+                    CAPES.put(file, new CachedCape(frames, prepared.stamp(), System.nanoTime()));
+                    installed = true;
+                    if (existing != null) existing.destroy(client);
+                }
+                if (installed) { uploaded++; previewAssetRevision++; }
+            } catch (Throwable error) {
+                LOG.error("Failed to upload prewarmed cosmetic {}", asset, error);
+            } finally {
+                if (!installed) asset.close();
+            }
+        }
+        return uploaded;
+    }
+
+    /** Also closes CPU assets whose background decode finishes after this call. */
+    public static synchronized void discardPrewarmed() {
+        catalogPrewarmActive = false;
+        PREWARMED.discard();
+    }
+
     public static synchronized void requestCapeWarmup(String selection) {
+        if (!catalogPrewarmActive) return;
         try {
             CosmeticsState.CosmeticEntry entry = CosmeticsState.getInstance().resolveEntry(selection);
             if (entry == null || !CosmeticsState.isCape(selection)) return;
@@ -506,18 +579,18 @@ public final class CosmeticsRenderer {
             long stamp = Files.getLastModifiedTime(file).toMillis();
             CachedCape cached = CAPES.get(file);
             if (cached != null && cached.stamp() == stamp) return;
-            if (PREPARING_CAPES.containsKey(file)) return;
+            if (PREWARMED.contains(file)) return;
             String token = Integer.toUnsignedString(file.toString().hashCode(), 16);
-            PREPARING_CAPES.put(file, CompletableFuture.supplyAsync(() -> {
+            PREWARMED.request(file, () -> {
                 try {
                     List<DecodedCapeFrame> decoded = isGif(file)
                             ? readGifFrames(file) : readStaticCapeFrame(file);
-                    return new PreparedCape(decoded, stamp, token);
+                    return new PreparedCape(file, decoded, stamp, token);
                 } catch (Throwable error) {
                     LOG.error("Failed to prepare cape '{}' from {}", selection, file, error);
                     return null;
                 }
-            }, MODEL_PRELOADER));
+            });
         } catch (Throwable error) {
             LOG.error("Failed to queue cape '{}' for preparation", selection, error);
         }
@@ -535,24 +608,9 @@ public final class CosmeticsRenderer {
                 cached.checkedAtNanos = now;
                 return cached.textureAt(now, false);
             }
-            CompletableFuture<PreparedCape> future = PREPARING_CAPES.get(file);
-            if (future == null) {
-                requestCapeWarmup(selection);
-                return null;
-            }
-            if (!future.isDone()) return null;
-            PREPARING_CAPES.remove(file);
-            PreparedCape prepared = future.getNow(null);
-            if (prepared == null || prepared.stamp() != stamp) return null;
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client == null) return null;
-            if (cached != null) cached.destroy(client);
-            List<CapeFrame> frames = registerCapeFrames(
-                    client, prepared.frames(), prepared.textureToken());
-            if (frames.isEmpty()) return null;
-            cached = new CachedCape(frames, stamp, now);
-            CAPES.put(file, cached);
-            return cached.textureAt(now, false);
+            // Only uploadPrewarmed may consume the shared per-frame upload budget.
+            requestCapeWarmup(selection);
+            return null;
         } catch (Throwable error) {
             LOG.error("Failed to finish prepared cape '{}'", selection, error);
             return null;
@@ -575,17 +633,17 @@ public final class CosmeticsRenderer {
                 cached.checkedAtNanos = now;
                 return cached.textureAt(now, animated);
             }
+            if (PREWARMED.contains(file) || isRenderingPreview()) return null;
 
             MinecraftClient client = MinecraftClient.getInstance();
             if (client == null) return null;
-            if (cached != null) {
-                cached.destroy(client);
-            }
             String token = Integer.toUnsignedString(file.toString().hashCode(), 16);
             List<CapeFrame> frames = loadCapeFrames(client, file, token);
             if (frames.isEmpty()) return null;
+            if (cached != null) cached.destroy(client);
             cached = new CachedCape(frames, stamp, now);
             CAPES.put(file, cached);
+            previewAssetRevision++;
             return cached.textureAt(now, animated);
         } catch (Throwable error) {
             LOG.error("Failed to load cape texture '{}'", selection, error);
@@ -606,14 +664,27 @@ public final class CosmeticsRenderer {
             MinecraftClient client, List<DecodedCapeFrame> decoded, String textureToken
     ) {
         List<CapeFrame> frames = new ArrayList<>(decoded.size());
+        String ownedToken = textureToken + "/" + Long.toUnsignedString(++textureSequence, 16);
         try {
             for (int index = 0; index < decoded.size(); index++) {
                 DecodedCapeFrame frame = decoded.get(index);
-                Identifier id = Identifier.of("phaze", "dynamic/capes/" + textureToken + "/" + index);
+                Identifier id = Identifier.of("phaze", "dynamic/capes/" + ownedToken + "/" + index);
                 String textureLabel = "Phaze cape frame " + index;
-                client.getTextureManager().destroyTexture(id);
-                client.getTextureManager().registerTexture(id,
-                        new NativeImageBackedTexture(() -> textureLabel, frame.image()));
+                NativeImage image = frame.takeImage();
+                NativeImageBackedTexture texture;
+                try {
+                    texture = new NativeImageBackedTexture(() -> textureLabel, image);
+                } catch (Throwable error) {
+                    image.close();
+                    throw error;
+                }
+                // The texture owns its NativeImage from this point, including failure cleanup.
+                try {
+                    client.getTextureManager().registerTexture(id, texture);
+                } catch (Throwable error) {
+                    texture.close();
+                    throw error;
+                }
                 frames.add(new CapeFrame(id, frame.durationNanos()));
             }
             return frames;
@@ -621,16 +692,16 @@ public final class CosmeticsRenderer {
             for (CapeFrame frame : frames) {
                 client.getTextureManager().destroyTexture(frame.id());
             }
-            for (int index = frames.size(); index < decoded.size(); index++) {
-                decoded.get(index).image().close();
-            }
+            closeDecoded(decoded);
             throw error;
         }
     }
 
     private static List<DecodedCapeFrame> readStaticCapeFrame(Path file) throws Exception {
         try (InputStream input = Files.newInputStream(file)) {
-            return List.of(new DecodedCapeFrame(NativeImage.read(input), 0L));
+            List<DecodedCapeFrame> frames = new ArrayList<>(1);
+            frames.add(new DecodedCapeFrame(NativeImage.read(input), 0L));
+            return frames;
         }
     }
 
@@ -671,7 +742,7 @@ public final class CosmeticsRenderer {
                     }
                     return frames;
                 } catch (Throwable error) {
-                    for (DecodedCapeFrame frame : frames) frame.image().close();
+                    closeDecoded(frames);
                     throw error;
                 } finally {
                     canvas.flush();
@@ -786,6 +857,7 @@ public final class CosmeticsRenderer {
     }
 
     public static synchronized void requestModelWarmup(String selection) {
+        if (!catalogPrewarmActive) return;
         try {
             CosmeticsState.CosmeticEntry entry = CosmeticsState.getInstance().resolveEntry(selection);
             if (entry == null || CosmeticsState.isCape(selection)
@@ -797,16 +869,18 @@ public final class CosmeticsRenderer {
             long stamp = Files.getLastModifiedTime(file).toMillis();
             CachedModel cached = MODELS.get(key);
             if (cached != null && cached.stamp == stamp) return;
-            if (PREPARING_MODELS.containsKey(key)) return;
-            PREPARING_MODELS.put(key, CompletableFuture.supplyAsync(() -> {
+            Long failed = FAILED_MODELS.get(key);
+            if (failed != null && failed == stamp) return;
+            if (PREWARMED.contains(key)) return;
+            PREWARMED.request(key, () -> {
                 try {
-                    return new PreparedModel(
+                    return new PreparedModel(key,
                             BlockbenchWingModel.load(file, variant, type), stamp);
                 } catch (Throwable error) {
                     LOG.error("Failed to prepare cosmetic '{}' from {}", selection, file, error);
                     return null;
                 }
-            }, MODEL_PRELOADER));
+            });
         } catch (Throwable error) {
             LOG.error("Failed to queue cosmetic '{}' for preparation", selection, error);
         }
@@ -825,21 +899,8 @@ public final class CosmeticsRenderer {
             CachedModel cached = MODELS.get(key);
             if (cached != null && cached.stamp == stamp) return cached.model;
 
-            CompletableFuture<PreparedModel> future = PREPARING_MODELS.get(key);
-            if (future == null) {
-                requestModelWarmup(selection);
-                return null;
-            }
-            if (!future.isDone()) return null;
-            PREPARING_MODELS.remove(key);
-            PreparedModel prepared = future.getNow(null);
-            if (prepared == null || prepared.stamp != stamp) return null;
-            prepared.model.registerTextures(Integer.toUnsignedString(key.hashCode(), 16));
-            if (cached != null) cached.model.close();
-            CachedModel installed = new CachedModel(prepared.model, stamp, System.nanoTime());
-            MODELS.put(key, installed);
-            FAILED_MODELS.remove(key);
-            return installed.model;
+            requestModelWarmup(selection);
+            return null;
         } catch (Throwable error) {
             LOG.error("Failed to finish prepared cosmetic '{}'", selection, error);
             return null;
@@ -862,8 +923,10 @@ public final class CosmeticsRenderer {
             }
             long stamp = Files.getLastModifiedTime(file).toMillis();
             if (cached == null || stamp != cached.stamp) {
+                if (PREWARMED.contains(key) || isRenderingPreview()) return null;
+                BlockbenchWingModel loaded = null;
                 try {
-                    BlockbenchWingModel loaded = BlockbenchWingModel.load(file, variant, type);
+                    loaded = BlockbenchWingModel.load(file, variant, type);
                     String textureKey = Integer.toUnsignedString(key.hashCode(), 16);
                     loaded.registerTextures(textureKey);
                     if (cached != null) {
@@ -871,8 +934,10 @@ public final class CosmeticsRenderer {
                     }
                     cached = new CachedModel(loaded, stamp, now);
                     MODELS.put(key, cached);
+                    previewAssetRevision++;
                     FAILED_MODELS.remove(key);
                 } catch (Throwable error) {
+                    if (loaded != null) loaded.close();
                     Long failedStamp = FAILED_MODELS.put(key, stamp);
                     if (failedStamp == null || failedStamp != stamp) {
                         LOG.error("Failed to load cosmetic '{}' from {} (variant '{}')",
@@ -902,10 +967,22 @@ public final class CosmeticsRenderer {
         }
     }
 
-    private record PreparedModel(BlockbenchWingModel model, long stamp) { }
+    private interface PreparedAsset extends AutoCloseable {
+        @Override
+        void close();
+    }
 
-    private record PreparedCape(List<DecodedCapeFrame> frames, long stamp,
-                                String textureToken) { }
+    private record PreparedModel(ModelKey key, BlockbenchWingModel model, long stamp)
+            implements PreparedAsset {
+        @Override
+        public void close() { model.close(); }
+    }
+
+    private record PreparedCape(Path file, List<DecodedCapeFrame> frames, long stamp,
+                                String textureToken) implements PreparedAsset {
+        @Override
+        public void close() { closeDecoded(frames); }
+    }
 
     private static final class CachedCape {
         private final List<CapeFrame> frames;
@@ -949,7 +1026,30 @@ public final class CosmeticsRenderer {
 
     private record CapeFrame(Identifier id, long durationNanos) { }
 
-    private record DecodedCapeFrame(NativeImage image, long durationNanos) { }
+    private static void closeDecoded(List<DecodedCapeFrame> frames) {
+        for (DecodedCapeFrame frame : frames) {
+            NativeImage image = frame.takeImage();
+            if (image != null) image.close();
+        }
+    }
+
+    private static final class DecodedCapeFrame {
+        private NativeImage image;
+        private final long durationNanos;
+
+        private DecodedCapeFrame(NativeImage image, long durationNanos) {
+            this.image = image;
+            this.durationNanos = durationNanos;
+        }
+
+        private NativeImage takeImage() {
+            NativeImage owned = image;
+            image = null;
+            return owned;
+        }
+
+        private long durationNanos() { return durationNanos; }
+    }
 
     private record GifFrameInfo(int x, int y, int width, int height,
                                 String disposalMethod, long durationNanos) { }

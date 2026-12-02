@@ -134,8 +134,8 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
                 if (!expected.add(id)) throw new AssertionError("Duplicate signed module: " + id);
                 if (!registered.contains(id)) throw new AssertionError("Signed module is not registered: " + id);
             }
-            if (expected.size() != 103) {
-                throw new AssertionError("Expected the complete 103-module source catalog");
+            if (expected.size() != 102) {
+                throw new AssertionError("Expected the complete 102-module final v1.2 catalog");
             }
             if (!registered.equals(expected)) throw new AssertionError("Runtime module catalog differs from the signed catalog");
         } catch (IOException exception) {

@@ -1,15 +1,14 @@
 package vorga.phazeclient.implement.features.modules.other;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.ItemStack;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.Rarity;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.base.util.PhazeAnnouncements;
+import vorga.phazeclient.base.util.ClientItemNames;
+import vorga.phazeclient.base.util.RuntimeMessages;
 public final class ItemPickupLogger extends Module {
     private static final ItemPickupLogger INSTANCE = new ItemPickupLogger();
     public final SectionSetting filterSection = new SectionSetting("Filter");
@@ -51,17 +50,14 @@ public final class ItemPickupLogger extends Module {
         if (mc == null || mc.inGameHud == null) {
             return;
         }
-        MutableText itemName = stack.getName().copy();
+        ClientItemNames.Name itemName = ClientItemNames.capture(stack);
         int count = amount;
         mc.execute(() -> {
             if (mc.inGameHud == null) {
                 return;
             }
-            Text message = Text.literal("Pickup · ")
-                    .formatted(Formatting.GRAY)
-                    .append(itemName)
-                    .append(Text.literal(" x" + count).formatted(Formatting.GRAY));
-            mc.inGameHud.getChatHud().addMessage(PhazeAnnouncements.systemMessage(message));
+            mc.inGameHud.getChatHud().addMessage(PhazeAnnouncements.systemMessage(
+                    RuntimeMessages.pickup(itemName, count)));
         });
     }
 }

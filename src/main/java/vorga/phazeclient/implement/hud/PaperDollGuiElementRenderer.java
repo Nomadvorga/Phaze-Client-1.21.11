@@ -9,7 +9,6 @@ import net.minecraft.client.render.command.RenderDispatcher;
 import net.minecraft.client.render.entity.EntityRenderManager;
 import net.minecraft.client.render.state.CameraRenderState;
 import net.minecraft.client.util.math.MatrixStack;
-import org.joml.Quaternionf;
 import vorga.phazeclient.api.system.hud.HudPassState;
 
 /** Registered with Fabric's SpecialGuiElementRegistry in ClientMain. */
@@ -26,7 +25,7 @@ public final class PaperDollGuiElementRenderer extends SpecialGuiElementRenderer
         EntityRenderManager entities = client.getEntityRenderDispatcher();
         RenderDispatcher dispatcher = client.gameRenderer.getEntityRenderDispatcher();
         CameraRenderState camera = new CameraRenderState();
-        camera.orientation = state.cameraAngle().conjugate(new Quaternionf()).rotateY((float) Math.PI);
+        state.cameraAngle().conjugate(camera.orientation).rotateY((float) Math.PI);
         matrices.translate(state.translation().x, state.translation().y, state.translation().z);
         matrices.multiply(state.rotation());
         PaperDollRenderer.setDrawing(true);

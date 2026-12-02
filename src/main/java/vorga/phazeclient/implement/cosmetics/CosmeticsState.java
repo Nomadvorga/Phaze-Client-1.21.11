@@ -12,7 +12,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -24,13 +23,13 @@ public final class CosmeticsState {
     public static final String NONE = "None";
     public static final String WIMGS = "Wimgs";
     public static final String FLUFFY_WINGS = "Fluffy Wings";
+    /** Legacy id retained for the 1.21.11 cape-render adapter only. Not available in the catalog. */
+    @Deprecated
     public static final String PHAZE_CAPE = "Phaze Cape";
     public static final String GOLDFISH_PET = "Goldfish Pet";
     public static final String BIRB_COMPANION = "Birb";
     public static final String TURTLE_HAT = "Turtle Pet";
-    public static final String PHAZE_CROWN_HAT = "Phaze Crown Hat";
     private static final List<BundledCape> BUNDLED_CAPES = List.of(
-            new BundledCape("Phaze Cape.png", "/assets/phaze/textures/cosmetics/phaze_cape.png"),
             new BundledCape("награда 15 лет+вишня.png", "/assets/phaze/cosmetics/capes/anniversary_cherry.png"),
             new BundledCape("Old Mogang Cape.png", "/assets/phaze/cosmetics/capes/old_mogang_cape.png"),
             new BundledCape("Unused Cape 1.png", "/assets/phaze/cosmetics/capes/unused_cape_1.png"),
@@ -74,12 +73,11 @@ public final class CosmeticsState {
 
     private String selectedWing = WIMGS;
     private String selectedCape = NONE;
-    private String selectedHat = PHAZE_CROWN_HAT;
+    private String selectedHat = NONE;
     private String selectedPet = NONE;
     private boolean wingEquipped = true;
     private boolean capeEquipped;
-    private boolean hatEquipped = true;
-    private boolean crownAutoEquipped;
+    private boolean hatEquipped;
     private boolean petEquipped;
     private boolean hideElytra = true;
     private float wingMotion = 5.5F;
@@ -242,6 +240,7 @@ public final class CosmeticsState {
                 files.filter(Files::isRegularFile)
                         .filter(CosmeticsState::isModelFile)
                         .filter(file -> !isSimpleWingsFile(file))
+                        .filter(file -> !isRetiredCosmetic(displayName(file.getFileName().toString())))
                         .forEach(file -> discoverEntries(file, discovered));
             }
         } catch (Throwable ignored) {
@@ -260,7 +259,7 @@ public final class CosmeticsState {
     }
 
     public synchronized CosmeticEntry resolveEntry(String cosmetic) {
-        if (cosmetic == null) return null;
+        if (cosmetic == null || isRetiredCosmetic(cosmetic)) return null;
         for (CosmeticEntry entry : catalog) {
             if (entry.name().equalsIgnoreCase(cosmetic) && fileExists(entry.file())) {
                 return entry;
@@ -289,14 +288,15 @@ public final class CosmeticsState {
     private void installBundledModels() {
         Path directory = cosmeticsDirectory();
 
-        try {
-            Files.deleteIfExists(directory.resolve("PhazeClient-cape-preview.png"));
-            Files.deleteIfExists(directory.resolve("Ally Companion.zip"));
-
-            Files.deleteIfExists(directory.resolve("Dreamy Snowy Fox Companion.zip"));
-            Files.deleteIfExists(directory.resolve("Dreamy Fox Companion.zip"));
-        } catch (Throwable ignored) {
-
+        for (String retired : List.of(
+                "PhazeClient-cape-preview.png", "Ally Companion.zip",
+                "Dreamy Snowy Fox Companion.zip", "Dreamy Fox Companion.zip",
+                "Phaze Cape.png", "Phaze Crown Hat.bbmodel")) {
+            try {
+                Files.deleteIfExists(directory.resolve(retired));
+            } catch (Throwable ignored) {
+                // One read-only legacy file must not prevent the other migrations.
+            }
         }
         for (String fileName : List.of(
                 "Wimgs.bbmodel",
@@ -307,35 +307,26 @@ public final class CosmeticsState {
                 "Turtle Pet.zip",
                 "Maple Witch Hat.bbmodel",
                 "Hat Kid Collection.bbmodel",
-                "Violet Witch Hat.bbmodel",
-                "Phaze Crown Hat.bbmodel"
+                "Violet Witch Hat.bbmodel"
         )) {
             Path target = directory.resolve(fileName);
-            boolean refreshBundledCrown = (PHAZE_CROWN_HAT + ".bbmodel").equalsIgnoreCase(fileName);
-            if (Files.isRegularFile(target) && !refreshBundledCrown) continue;
+            if (Files.isRegularFile(target)) continue;
             String resource = "/assets/phaze/cosmetics/models/" + fileName;
             try (InputStream input = CosmeticsState.class.getResourceAsStream(resource)) {
                 if (input == null) continue;
                 Files.createDirectories(directory);
-                if (refreshBundledCrown) Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
-                else Files.copy(input, target);
+                Files.copy(input, target);
             } catch (Throwable ignored) {
 
             }
         }
         for (BundledCape cape : BUNDLED_CAPES) {
             Path target = directory.resolve(cape.fileName());
-            boolean refreshBundledPhazeCape =
-                    "Phaze Cape.png".equalsIgnoreCase(cape.fileName());
-            if (Files.isRegularFile(target) && !refreshBundledPhazeCape) continue;
+            if (Files.isRegularFile(target)) continue;
             try (InputStream input = CosmeticsState.class.getResourceAsStream(cape.resource())) {
                 if (input == null) continue;
                 Files.createDirectories(directory);
-                if (refreshBundledPhazeCape) {
-                    Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
-                } else {
-                    Files.copy(input, target);
-                }
+                Files.copy(input, target);
             } catch (Throwable ignored) {
 
             }
@@ -350,11 +341,9 @@ public final class CosmeticsState {
         try {
             Path file = settingsFile();
             if (!Files.isRegularFile(file)) {
-                crownAutoEquipped = true;
                 return;
             }
             JsonObject object = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
-            crownAutoEquipped = object.has("crownAutoEquipped") && object.get("crownAutoEquipped").getAsBoolean();
             if (object.has("selectedWing") || object.has("selectedCape")) {
                 selectedWing = object.has("selectedWing") ? object.get("selectedWing").getAsString() : WIMGS;
                 selectedCape = object.has("selectedCape") ? object.get("selectedCape").getAsString() : NONE;
@@ -392,11 +381,13 @@ public final class CosmeticsState {
                 selectedPet = NONE;
                 petEquipped = false;
             }
-            if (!crownAutoEquipped) {
-                selectedHat = PHAZE_CROWN_HAT;
-                hatEquipped = true;
-                crownAutoEquipped = true;
-                save();
+            if (!NONE.equalsIgnoreCase(selectedHat) && !isAvailable(selectedHat)) {
+                selectedHat = NONE;
+                hatEquipped = false;
+            }
+            if (!NONE.equalsIgnoreCase(selectedCape) && !isAvailable(selectedCape)) {
+                selectedCape = NONE;
+                capeEquipped = false;
             }
         } catch (Throwable ignored) {
 
@@ -415,7 +406,6 @@ public final class CosmeticsState {
             object.addProperty("wingEquipped", wingEquipped);
             object.addProperty("capeEquipped", capeEquipped);
             object.addProperty("hatEquipped", hatEquipped);
-            object.addProperty("crownAutoEquipped", crownAutoEquipped);
             object.addProperty("petEquipped", petEquipped);
             object.addProperty("hideElytra", hideElytra);
             object.addProperty("wingMotion", wingMotion);
@@ -434,6 +424,11 @@ public final class CosmeticsState {
 
     private static boolean isSimpleWingsFile(Path file) {
         return file.getFileName().toString().toLowerCase(Locale.ROOT).contains("simplewings");
+    }
+
+    private static boolean isRetiredCosmetic(String cosmetic) {
+        return "Phaze Cape".equalsIgnoreCase(cosmetic)
+                || "Phaze Crown Hat".equalsIgnoreCase(cosmetic);
     }
 
     private static String displayName(String fileName) {
@@ -521,7 +516,6 @@ public final class CosmeticsState {
     private static int catalogPriority(String name) {
         if (WIMGS.equalsIgnoreCase(name)) return 0;
         if (FLUFFY_WINGS.equalsIgnoreCase(name)) return 1;
-        if (PHAZE_CAPE.equalsIgnoreCase(name)) return 2;
         return 3;
     }
 
@@ -587,13 +581,11 @@ public final class CosmeticsState {
             return switch (lower) {
                 case "wimgs" -> "Angel Wings";
                 case "fluffy wings" -> "Fluffy Wings";
-                case "phaze cape" -> "Phaze Cape";
                 case "goldfish pet" -> "Goldfish";
                 case "birb" -> "Birb Companion";
                 case "turtle pet" -> "Turtle Hat";
                 case "maple witch hat" -> "Maple Witch Hat";
                 case "violet witch hat" -> "Violet Witch Hat";
-                case "phaze crown hat" -> "Phaze Crown";
                 case "hat kid · kid's hat" -> "Kid's Hat";
                 case "hat kid · sprint hat" -> "Sprint Hat";
                 case "hat kid · brewing hat" -> "Brewing Hat";
@@ -640,13 +632,11 @@ public final class CosmeticsState {
         return switch (lower) {
             case "wimgs" -> "Ангельские крылья";
             case "fluffy wings" -> "Пушистые крылья";
-            case "phaze cape" -> "Плащ Phaze";
             case "goldfish pet" -> "Золотая рыбка";
             case "birb" -> "Птичка";
             case "turtle pet" -> "Черепашка";
             case "maple witch hat" -> "Шляпа ведьмы Мэйпл";
             case "violet witch hat" -> "Фиолетовая шляпа ведьмы";
-            case "phaze crown hat" -> "Корона Phaze";
             case "hat kid · kid's hat" -> "Шляпа Хэт Кид";
             case "hat kid · sprint hat" -> "Спринтерская шляпа";
             case "hat kid · brewing hat" -> "Зельеварская шляпа";
@@ -724,13 +714,11 @@ public final class CosmeticsState {
             return switch (lower) {
                 case "wimgs" -> "Перья, тронутые светом";
                 case "fluffy wings" -> "Мягкость в каждом взмахе";
-                case "phaze cape" -> "Фирменные цвета Phaze";
                 case "goldfish pet" -> "Маленький друг из глубин";
                 case "birb" -> "Верный пернатый спутник";
                 case "turtle pet" -> "Панцирь с характером";
                 case "maple witch hat" -> "Тёплая осенняя магия";
                 case "violet witch hat" -> "Колдовство фиолетовой ночи";
-                case "phaze crown hat" -> "Фирменная корона Phaze";
                 case "hat kid · kid's hat" -> "Для маленьких приключений";
                 case "hat kid · sprint hat" -> "Ветер всегда будет позади";
                 case "hat kid · brewing hat" -> "Идеальна для странных зелий";
@@ -782,13 +770,11 @@ public final class CosmeticsState {
         return switch (lower) {
             case "wimgs" -> "Feathers touched by light";
             case "fluffy wings" -> "Softness in every wingbeat";
-            case "phaze cape" -> "The signature colors of Phaze";
             case "goldfish pet" -> "A tiny friend from the deep";
             case "birb" -> "A loyal feathered companion";
             case "turtle pet" -> "A shell with extra attitude";
             case "maple witch hat" -> "Warm magic of the autumn woods";
             case "violet witch hat" -> "Witchcraft of the violet night";
-            case "phaze crown hat" -> "The signature crown of Phaze";
             case "hat kid · kid's hat" -> "Made for little adventures";
             case "hat kid · sprint hat" -> "Keep the wind behind you";
             case "hat kid · brewing hat" -> "Perfect for unusual potions";

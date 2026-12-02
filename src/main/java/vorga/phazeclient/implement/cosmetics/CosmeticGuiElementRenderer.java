@@ -9,6 +9,7 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.textures.TextureFormat;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.RenderPipelines;
+import net.minecraft.client.gl.ScissorState;
 import net.minecraft.client.gui.render.SpecialGuiElementRenderer;
 import net.minecraft.client.gui.render.state.GuiRenderState;
 import net.minecraft.client.gui.render.state.TexturedQuadGuiElementRenderState;
@@ -19,6 +20,7 @@ import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.texture.TextureSetup;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.math.RotationAxis;
+import vorga.phazeclient.api.system.hud.HudPassState;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -28,6 +30,7 @@ import java.util.Map;
 public final class CosmeticGuiElementRenderer
         extends SpecialGuiElementRenderer<CosmeticGuiElementState> {
     private static final int EVICT_AFTER_FRAMES = 600;
+    private static final int MAX_THUMBNAILS = 64;
     private static CosmeticGuiElementRenderer instance;
 
     private final Map<String, Thumbnail> thumbnails = new HashMap<>();
@@ -36,6 +39,8 @@ public final class CosmeticGuiElementRenderer
     private long frame;
     private long submittedFrameId = Long.MIN_VALUE;
     private long rasterFrame = Long.MIN_VALUE;
+    private long resourceRevision = Long.MIN_VALUE;
+    private long assetRevision = Long.MIN_VALUE;
 
     public CosmeticGuiElementRenderer(VertexConsumerProvider.Immediate vertexConsumers) {
         super(vertexConsumers);
@@ -45,6 +50,8 @@ public final class CosmeticGuiElementRenderer
     public static boolean hasCachedThumbnail(String selection) {
         CosmeticGuiElementRenderer renderer = instance;
         if (renderer == null || selection == null) return false;
+        if (renderer.resourceRevision != CosmeticPreviewResources.revision()
+                || renderer.assetRevision != CosmeticsRenderer.previewAssetRevision()) return false;
         String prefix = selection.toLowerCase(Locale.ROOT) + "@";
         for (Map.Entry<String, Thumbnail> entry : renderer.thumbnails.entrySet()) {
             if (entry.getKey().startsWith(prefix) && entry.getValue().populated) return true;
@@ -64,6 +71,8 @@ public final class CosmeticGuiElementRenderer
 
         if (width <= 0 || height <= 0 || state.alpha() <= 0.001F) return;
 
+        invalidateChangedAssets();
+
         if (submittedFrameId != state.frameId()) {
             submittedFrameId = state.frameId();
             frame++;
@@ -71,14 +80,28 @@ public final class CosmeticGuiElementRenderer
         }
         String key = state.selection().toLowerCase(Locale.ROOT) + "@" + width + "x" + height;
         Thumbnail thumbnail = thumbnails.get(key);
+        if (thumbnail != null && !thumbnail.populated) {
+            thumbnail.close();
+            thumbnails.remove(key);
+            thumbnail = null;
+        }
         if (thumbnail == null) {
 
             if (rasterFrame == frame) return;
             if (CosmeticsRenderer.thumbnailModel(state.selection()) == null) return;
             rasterFrame = frame;
+            evictOverflow();
             thumbnail = new Thumbnail(width, height);
+            thumbnail.selection = state.selection();
+            thumbnail.asset = CosmeticsRenderer.previewAssetKey(state.selection());
             thumbnails.put(key, thumbnail);
-            rasterise(state, thumbnail, width, height);
+            try {
+                rasterise(state, thumbnail, width, height);
+            } catch (RuntimeException | Error error) {
+                thumbnails.remove(key);
+                thumbnail.close();
+                throw error;
+            }
         }
         thumbnail.lastUsedFrame = frame;
         if (!thumbnail.populated || state.alpha() <= 0.0F) return;
@@ -96,20 +119,35 @@ public final class CosmeticGuiElementRenderer
                            int width, int height) {
         RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
                 thumbnail.color, 0, thumbnail.depth, 1.0D);
-        RenderSystem.setProjectionMatrix(projection.set(width, height), ProjectionType.ORTHOGRAPHIC);
-        RenderSystem.outputColorTextureOverride = thumbnail.colorView;
-        RenderSystem.outputDepthTextureOverride = thumbnail.depthView;
+        try (HudPassState ignored = HudPassState.capture()) {
+            RenderSystem.setProjectionMatrix(projection.set(width, height), ProjectionType.ORTHOGRAPHIC);
+            RenderSystem.outputColorTextureOverride = thumbnail.colorView;
+            RenderSystem.outputDepthTextureOverride = thumbnail.depthView;
+            rasteriseUnclipped(() -> {
+                MinecraftClient.getInstance().gameRenderer.getDiffuseLighting()
+                        .setShaderLights(DiffuseLighting.Type.ENTITY_IN_UI);
+                MatrixStack matrices = new MatrixStack();
+                matrices.translate(width / 2.0F, height / 2.0F, 0.0F);
+                if (!renderModel(state, matrices, width, height)) return;
+                vertexConsumers.draw();
+                thumbnail.populated = true;
+            });
+        }
+    }
+
+    static void rasteriseUnclipped(Runnable raster) {
+        ScissorState clip = RenderSystem.getScissorStateForRenderTypeDraws();
+        boolean enabled = clip.isEnabled();
+        int x = clip.getX(), y = clip.getY(), width = clip.getWidth(), height = clip.getHeight();
+        // GuiBatch may drain special elements while the catalog's screen scissor is active.
+        // RenderLayer.draw applies that box verbatim even to our small, texture-local target.
+        // Clip only the final GUI quad; otherwise an incomplete raster is cached as populated.
+        RenderSystem.disableScissorForRenderTypeDraws();
         try {
-            MinecraftClient.getInstance().gameRenderer.getDiffuseLighting()
-                    .setShaderLights(DiffuseLighting.Type.ENTITY_IN_UI);
-            MatrixStack matrices = new MatrixStack();
-            matrices.translate(width / 2.0F, height / 2.0F, 0.0F);
-            renderModel(state, matrices, width, height);
-            vertexConsumers.draw();
-            thumbnail.populated = true;
+            raster.run();
         } finally {
-            RenderSystem.outputColorTextureOverride = null;
-            RenderSystem.outputDepthTextureOverride = null;
+            if (enabled) RenderSystem.enableScissorForRenderTypeDraws(x, y, width, height);
+            else RenderSystem.disableScissorForRenderTypeDraws();
         }
     }
 
@@ -119,10 +157,10 @@ public final class CosmeticGuiElementRenderer
                 state.x2() - state.x1(), state.y2() - state.y1());
     }
 
-    private void renderModel(CosmeticGuiElementState state, MatrixStack matrices,
+    private boolean renderModel(CosmeticGuiElementState state, MatrixStack matrices,
                              float width, float height) {
         BlockbenchWingModel model = CosmeticsRenderer.thumbnailModel(state.selection());
-        if (model == null) return;
+        if (model == null) return false;
 
         matrices.push();
         try {
@@ -148,6 +186,7 @@ public final class CosmeticGuiElementRenderer
             matrices.translate(-bounds.centerX(), -bounds.centerY(), -bounds.centerZ());
             model.renderCatalog(matrices, vertexConsumers,
                     LightmapTextureManager.MAX_LIGHT_COORDINATE, null);
+            return true;
         } finally {
             matrices.pop();
         }
@@ -167,6 +206,35 @@ public final class CosmeticGuiElementRenderer
             thumbnail.close();
             iterator.remove();
         }
+    }
+
+    private void invalidateChangedAssets() {
+        long nextResources = CosmeticPreviewResources.revision();
+        long nextAssets = CosmeticsRenderer.previewAssetRevision();
+        if (resourceRevision == nextResources && assetRevision == nextAssets) return;
+        Iterator<Thumbnail> iterator = thumbnails.values().iterator();
+        while (iterator.hasNext()) {
+            Thumbnail thumbnail = iterator.next();
+            if (resourceRevision == nextResources
+                    && thumbnail.asset == CosmeticsRenderer.previewAssetKey(thumbnail.selection)) continue;
+            thumbnail.close();
+            iterator.remove();
+        }
+        resourceRevision = nextResources;
+        assetRevision = nextAssets;
+    }
+
+    private void evictOverflow() {
+        if (thumbnails.size() < MAX_THUMBNAILS) return;
+        String oldestKey = null;
+        long oldestFrame = Long.MAX_VALUE;
+        for (var entry : thumbnails.entrySet()) {
+            if (entry.getValue().lastUsedFrame < oldestFrame) {
+                oldestFrame = entry.getValue().lastUsedFrame;
+                oldestKey = entry.getKey();
+            }
+        }
+        if (oldestKey != null) thumbnails.remove(oldestKey).close();
     }
 
     @Override
@@ -190,6 +258,8 @@ public final class CosmeticGuiElementRenderer
         private final GpuTextureView depthView;
         private boolean populated;
         private long lastUsedFrame;
+        private String selection;
+        private Object asset;
 
         private Thumbnail(int width, int height) {
             GpuDevice device = RenderSystem.getDevice();

@@ -1,0 +1,319 @@
+package vorga.phazeclient.implement.menu;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
+import vorga.phazeclient.api.feature.module.setting.BraceCompletion;
+import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
+
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/** Headless v1.2 UI regressions; extracted production methods never open a window or load user config. */
+public final class MenuV12Checks {
+    private static final String MENU = "vorga/phazeclient/implement/menu/";
+    private static final String COMPONENTS = MENU + "components/implement/";
+    private static final String SETTINGS = COMPONENTS + "settings/";
+    private static final String WINDOWS = COMPONENTS + "window/";
+    private static int checks;
+
+    public static void main(String[] args) throws Exception {
+        nativeInputContracts();
+        modalAndSelectContracts();
+        startupAndSettingsContracts();
+        visibleWindowOrder();
+        textFocusAndCompletion();
+        clipboardContracts();
+        System.out.println("Menu v1.2 checks passed: " + checks);
+    }
+
+    private static void nativeInputContracts() throws Exception {
+        ClassNode menu = readClass(MENU + "MenuScreen");
+        for (String[] signature : new String[][]{
+                {"mouseClicked", "(Lnet/minecraft/client/gui/Click;Z)Z"},
+                {"mouseReleased", "(Lnet/minecraft/client/gui/Click;)Z"},
+                {"mouseDragged", "(Lnet/minecraft/client/gui/Click;DD)Z"},
+                {"keyPressed", "(Lnet/minecraft/client/input/KeyInput;)Z"},
+                {"keyReleased", "(Lnet/minecraft/client/input/KeyInput;)Z"},
+                {"charTyped", "(Lnet/minecraft/client/input/CharInput;)Z"}}) {
+            check(menu.methods.stream().anyMatch(method -> method.name.equals(signature[0])
+                    && method.desc.equals(signature[1])), "1.21.11 input contract: " + signature[0]);
+        }
+        ClassNode button = readClass(MENU + "MainMenuScreen$MainMenuButtonWidget");
+        check(method(button, "onPress").desc.equals("(Lnet/minecraft/client/input/AbstractInput;)V"),
+                "main-menu logging preserves the native button input contract");
+    }
+
+    private static void modalAndSelectContracts() throws Exception {
+        ClassNode menu = readClass(MENU + "MenuScreen");
+        String modal = COMPONENTS + "other/ConfigShareModalComponent";
+        for (String event : List.of("mouseClicked", "mouseReleased", "mouseDragged", "mouseScrolled",
+                "keyPressed", "keyReleased", "charTyped")) {
+            MethodNode handler = method(menu, event);
+            int guard = callIndex(handler, modal, "shouldRender");
+            check(guard >= 0, "visible modal owns input through fade-out: " + event);
+            for (String lowerLayer : List.of(WINDOWS + "WindowManager", COMPONENTS + "other/ModuleDetailComponent",
+                    COMPONENTS + "other/BackgroundComponent")) {
+                int lowerCall = firstOwnerIndex(handler, lowerLayer);
+                check(lowerCall < 0 || guard < lowerCall, "modal guard precedes lower-layer input: " + event);
+            }
+        }
+        ClassNode select = readClass(SETTINGS + "select/SelectComponent");
+        MethodNode selector = method(select, "renderArrowSelector");
+        check(callIndex(selector, SETTINGS + "SettingLabel", "renderMsdf") >= 0,
+                "long select values use the shared faded marquee");
+        check(calls(selector).stream().filter(call -> call.name.equals("renderSlidingValue")).count() == 2,
+                "both transition values are drawn inside the selector viewport");
+        check(callIndex(selector, "vorga/phazeclient/base/util/render/ScissorManager", "push") >= 0
+                        && callIndex(selector, "vorga/phazeclient/base/util/render/ScissorManager", "pop") >= 0
+                        && !selector.tryCatchBlocks.isEmpty(),
+                "select transition clipping restores its parent clip even on failure");
+        ClassNode windows = readClass(WINDOWS + "WindowManager");
+        check(callIndex(method(windows, "render"), WINDOWS + "AbstractWindow", "mouseReleased") >= 0,
+                "changing the interactive window releases the previous drag");
+        check(callIndex(method(windows, "renderWindowHoverDescriptions"), windows.name, "topVisibleWindow") >= 0,
+                "only the top visible window supplies hover descriptions");
+    }
+
+    private static void startupAndSettingsContracts() throws Exception {
+        ClassNode menu = readClass(MENU + "MenuScreen");
+        MethodNode open = method(menu, "openGui");
+        check(callIndex(open, "vorga/phazeclient/api/system/animation/Animation", "reset")
+                        > callIndex(open, "net/minecraft/client/MinecraftClient", "setScreen"),
+                "screen initialization cannot consume the first opening animation");
+        MethodNode warmup = method(menu, "prewarmCategory");
+        check(!warmup.tryCatchBlocks.isEmpty() && callIndex(warmup, menu.name, "render") >= 0,
+                "category warmup renders with exception-safe state restoration");
+        ClassNode category = readClass(COMPONENTS + "category/CategoryComponent");
+        check(category.methods.stream().anyMatch(method -> callIndex(method,
+                        "vorga/phazeclient/api/system/cache/ModuleOrderCache", "sorted") >= 0),
+                "category construction uses the shared module order cache");
+        check(callIndex(method(category, "render"), menu.name, "isStartupWarmup") >= 0,
+                "warmup includes offscreen module cards");
+        ClassNode detail = readClass(COMPONENTS + "other/ModuleDetailComponent");
+        for (String event : List.of("open", "closeDetail")) {
+            check(callIndex(method(detail, event), detail.name, "clearTextFocus") >= 0,
+                    "detail navigation clears text focus: " + event);
+        }
+        check(callIndex(method(detail, "mouseClicked"), SETTINGS + "TextComponent", "clearFocusIfOutside") >= 0,
+                "clicks outside an input clear its focus before another setting handles the click");
+        check(callIndex(method(detail, "renderHeader"), detail.name, "hasBackButton") >= 0
+                        && callIndex(method(detail, "mouseClicked"), detail.name, "hasBackButton") >= 0,
+                "Settings hides both the Back drawing and its hit target");
+        ClassNode ui = readClass(MENU + "MenuUiSettings");
+        check(ui.fields.stream().anyMatch(field -> field.name.equals("customLoadingScreenEnabled")
+                        && (field.access & Opcodes.ACC_VOLATILE) != 0),
+                "loading-screen bootstrap state is volatile");
+        check(calls(method(ui, "isCustomLoadingScreenEnabled")).isEmpty(),
+                "loading-screen bootstrap lookup cannot initialize modules or config");
+        check(ui.fields.stream().anyMatch(field -> field.name.equals("MAX_GUI_SCALE") && Float.valueOf(1.5F).equals(field.value)),
+                "GUI scale is capped at 1.5");
+        ClassNode group = readClass(SETTINGS + "GroupComponent");
+        check(group.methods.stream().flatMap(method -> calls(method).stream())
+                        .noneMatch(call -> call.owner.endsWith("WorldColorGroupWindow") || call.name.equals("isColorPickerStyleWindow")),
+                "generic groups no longer contain AdvancedWorldColor UI branches");
+    }
+
+    private static void visibleWindowOrder() throws Exception {
+        ClassNode manager = readClass(WINDOWS + "WindowManager");
+        manager.superName = "java/lang/Object";
+        manager.interfaces.clear();
+        manager.fields.removeIf(field -> !field.name.equals("windows"));
+        manager.methods.removeIf(method -> !Set.of("topVisibleWindow", "hasVisibleWindows").contains(method.name));
+        String originalWindow = WINDOWS + "AbstractWindow";
+        String stubWindow = WindowStub.class.getName().replace('.', '/');
+        for (MethodNode method : manager.methods) {
+            method.desc = method.desc.replace(originalWindow, stubWindow);
+            for (AbstractInsnNode instruction : method.instructions) {
+                if (instruction instanceof TypeInsnNode type && type.desc.equals(originalWindow)) type.desc = stubWindow;
+                if (instruction instanceof MethodInsnNode call) {
+                    if (call.owner.equals(originalWindow)) call.owner = stubWindow;
+                    call.desc = call.desc.replace(originalWindow, stubWindow);
+                }
+            }
+        }
+        manager.methods.add(constructor());
+        Class<?> type = new OfflineClasses().define(manager);
+        Object instance = type.getConstructor().newInstance();
+        List<WindowStub> windows = new ArrayList<>();
+        set(type, instance, "windows", windows);
+        Method top = type.getDeclaredMethod("topVisibleWindow");
+        top.setAccessible(true);
+        check(!(boolean) type.getMethod("hasVisibleWindows").invoke(instance), "empty window manager is not modal");
+        WindowStub lower = new WindowStub(false);
+        WindowStub fading = new WindowStub(false);
+        WindowStub finished = new WindowStub(true);
+        windows.add(lower);
+        windows.add(fading);
+        windows.add(finished);
+        check(top.invoke(instance) == fading, "finished windows are skipped, fading windows still own the top layer");
+        fading.finished = true;
+        check(top.invoke(instance) == lower, "the next visible window becomes top after fade completion");
+        lower.finished = true;
+        check(!(boolean) type.getMethod("hasVisibleWindows").invoke(instance), "finished fades no longer block the menu");
+    }
+
+    private static void textFocusAndCompletion() throws Exception {
+        ClassNode text = readClass(SETTINGS + "TextComponent");
+        String originalParent = text.superName;
+        text.superName = InputBase.class.getName().replace('.', '/');
+        text.interfaces.clear();
+        Set<String> retained = Set.of("hasTypingFocus", "isTyping", "clearFocus", "keyPressed", "charTyped",
+                "persistCompletionText", "hasSelection", "replaceText", "deleteSelectedText", "clearSelection",
+                "getStartOfSelection", "getEndOfSelection", "selectAllText", "handleTextModification", "moveCursor",
+                "updateSelectionAfterCursorMove");
+        text.methods.removeIf(method -> !retained.contains(method.name));
+        for (MethodNode method : text.methods) {
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (!(instruction instanceof MethodInsnNode call)) continue;
+                if (call.owner.equals(originalParent)) call.owner = text.superName;
+                if (call.owner.equals(text.name) && Set.of("pasteFromClipboard", "copyToClipboard").contains(call.name)) {
+                    method.instructions.set(call, new InsnNode(Opcodes.POP));
+                }
+            }
+        }
+        text.methods.add(constructor(text.superName));
+        Class<?> type = new OfflineClasses().define(text);
+        Method key = type.getMethod("keyPressed", int.class, int.class, int.class);
+        Method typed = type.getMethod("charTyped", char.class, int.class);
+        TextSetting setting = new TextSetting("test", "test") {
+            @Override public List<String> getTabCompletions() { return List.of("{player}", "{ping}"); }
+        }.setText("{p").setMax(30);
+        Object field = type.getConstructor().newInstance();
+        set(type, null, "ACTIVE_TEXT_COMPONENT_ID", 2);
+        set(type, field, "myActivationId", 2);
+        set(type, field, "setting", setting);
+        set(type, field, "completion", new BraceCompletion());
+        set(type, field, "typing", true);
+        set(type, field, "text", "{p");
+        set(type, field, "cursorPosition", 2);
+        set(type, field, "selectionStart", -1);
+        set(type, field, "selectionEnd", -1);
+        check((boolean) key.invoke(field, 258, 0, 0) && setting.getText().equals("{player}"),
+                "Tab completes and persists the focused template immediately");
+        check((boolean) key.invoke(field, 258, 0, 1) && setting.getText().equals("{ping}"),
+                "Shift+Tab cycles the same completion prefix backwards");
+        set(type, null, "ACTIVE_TEXT_COMPONENT_ID", 3);
+        check(!(boolean) typed.invoke(field, 'X', 0) && setting.getText().equals("{ping}"),
+                "a stale typing flag cannot edit a field after another input claims focus");
+        set(type, null, "ACTIVE_TEXT_COMPONENT_ID", 2);
+        check((boolean) key.invoke(field, 256, 0, 0) && !(boolean) type.getMethod("isTyping").invoke(field),
+                "Escape first clears template focus and consumes the event");
+        set(type, field, "typing", true);
+        set(type, field, "text", "abc");
+        set(type, field, "cursorPosition", 3);
+        set(type, field, "selectionStart", 0);
+        set(type, field, "selectionEnd", 3);
+        setting.setMax(3);
+        check((boolean) typed.invoke(field, 'Z', 0) && setting.getText().equals("Z"),
+                "typing replaces selected text even when the old value was at maximum length");
+        check(!(boolean) typed.invoke(field, '\n', 0) && setting.getText().equals("Z"),
+                "single-line text fields reject control characters");
+    }
+
+    private static void clipboardContracts() throws Exception {
+        for (String[] target : new String[][]{
+                {SETTINGS + "TextComponent", "pasteFromClipboard"},
+                {COMPONENTS + "other/SearchComponent", "keyPressed"},
+                {COMPONENTS + "module/ModuleComponent", "pasteModuleConfig"}}) {
+            ClassNode component = readClass(target[0]);
+            check(callIndex(method(component, target[1]), "net/minecraft/client/Keyboard", "getClipboard") >= 0,
+                    "paste uses Minecraft's format-unavailable handling: " + target[0]);
+            check(component.methods.stream().flatMap(method -> calls(method).stream()).noneMatch(call ->
+                            call.owner.equals("org/lwjgl/glfw/GLFW") && call.name.equals("glfwGetClipboardString")),
+                    "non-text clipboard cannot reach the raw GLFW error logger: " + target[0]);
+        }
+    }
+
+    public static class InputBase {
+        public boolean keyPressed(int key, int scan, int modifiers) { return false; }
+        public boolean charTyped(char character, int modifiers) { return false; }
+    }
+
+    public static final class WindowStub {
+        public boolean finished;
+        public WindowStub(boolean finished) { this.finished = finished; }
+        public boolean isCloseAnimationFinished() { return finished; }
+    }
+
+    private static MethodNode constructor() { return constructor("java/lang/Object"); }
+
+    private static MethodNode constructor(String parent) {
+        MethodNode constructor = new MethodNode(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        constructor.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        constructor.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, parent, "<init>", "()V", false));
+        constructor.instructions.add(new InsnNode(Opcodes.RETURN));
+        return constructor;
+    }
+
+    private static void set(Class<?> type, Object instance, String name, Object value) throws Exception {
+        Field field = type.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(instance, value);
+    }
+
+    private static ClassNode readClass(String name) throws Exception {
+        try (InputStream stream = MenuV12Checks.class.getClassLoader().getResourceAsStream(name + ".class")) {
+            if (stream == null) throw new AssertionError("Missing class: " + name);
+            ClassNode node = new ClassNode();
+            new ClassReader(stream).accept(node, ClassReader.SKIP_FRAMES);
+            return node;
+        }
+    }
+
+    private static MethodNode method(ClassNode type, String name) {
+        return type.methods.stream().filter(method -> method.name.equals(name)).findFirst().orElseThrow();
+    }
+
+    private static List<MethodInsnNode> calls(MethodNode method) {
+        List<MethodInsnNode> result = new ArrayList<>();
+        for (AbstractInsnNode instruction : method.instructions) {
+            if (instruction instanceof MethodInsnNode call) result.add(call);
+        }
+        return result;
+    }
+
+    private static int callIndex(MethodNode method, String owner, String name) {
+        List<MethodInsnNode> calls = calls(method);
+        for (int i = 0; i < calls.size(); i++) {
+            if (calls.get(i).owner.equals(owner) && calls.get(i).name.equals(name)) return i;
+        }
+        return -1;
+    }
+
+    private static int firstOwnerIndex(MethodNode method, String owner) {
+        List<MethodInsnNode> calls = calls(method);
+        for (int i = 0; i < calls.size(); i++) {
+            MethodInsnNode call = calls.get(i);
+            if (call.owner.equals(owner) && (call.name.startsWith("mouse") || call.name.startsWith("key")
+                    || call.name.equals("charTyped") || call.name.equals("closeAll"))) return i;
+        }
+        return -1;
+    }
+
+    private static void check(boolean condition, String message) {
+        checks++;
+        if (!condition) throw new AssertionError(message);
+    }
+
+    private static final class OfflineClasses extends ClassLoader {
+        OfflineClasses() { super(MenuV12Checks.class.getClassLoader()); }
+        Class<?> define(ClassNode node) {
+            ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+            node.accept(writer);
+            byte[] bytes = writer.toByteArray();
+            return defineClass(node.name.replace('/', '.'), bytes, 0, bytes.length);
+        }
+    }
+}

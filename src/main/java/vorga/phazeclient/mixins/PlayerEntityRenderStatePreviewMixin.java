@@ -5,12 +5,14 @@ import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import vorga.phazeclient.implement.cosmetics.PreviewMarker;
+import vorga.phazeclient.implement.cosmetics.CosmeticPreviewFrame;
 
 @Mixin(PlayerEntityRenderState.class)
 public abstract class PlayerEntityRenderStatePreviewMixin implements PreviewMarker {
     @Unique private @Nullable String phaze$previewSelection;
     @Unique private float phaze$previewYaw;
     @Unique private float phaze$previewAlpha = 1.0F;
+    @Unique private CosmeticPreviewFrame phaze$previewFrame;
 
     @Override
     public @Nullable String phaze$previewSelection() {
@@ -41,4 +43,10 @@ public abstract class PlayerEntityRenderStatePreviewMixin implements PreviewMark
     public void phaze$previewAlpha(float alpha) {
         phaze$previewAlpha = Math.max(0.0F, Math.min(1.0F, alpha));
     }
+
+    @Override
+    public CosmeticPreviewFrame phaze$previewFrame() { return phaze$previewFrame; }
+
+    @Override
+    public void phaze$previewFrame(CosmeticPreviewFrame frame) { phaze$previewFrame = frame; }
 }

@@ -19,7 +19,7 @@ public abstract class PlayerSkinTextureDownloaderMixin {
             at = @At("HEAD"),
             require = 1
     )
-    private static void phaze$onRegisterSkinTexture(
+    private void phaze$onRegisterSkinTexture(
             AssetInfo.TextureAsset asset,
             NativeImage image,
             CallbackInfoReturnable<CompletableFuture<AssetInfo.TextureAsset>> cir

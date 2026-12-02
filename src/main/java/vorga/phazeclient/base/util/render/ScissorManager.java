@@ -30,8 +30,6 @@ public class ScissorManager implements QuickImports {
 
     public void push(Matrix4f matrix4f, float x, float y, float width, float height) {
 
-        vorga.phazeclient.api.system.shape.batched.BatchedRectangle.flushIfBatching();
-
         Vector3f pos = matrix4f.transformPosition(x, y, 0, scratchPosition);
         Vector3f size = matrix4f.getScale(scratchSize).mul(width, height, 0);
 
@@ -60,8 +58,6 @@ public class ScissorManager implements QuickImports {
 
     public void pop() {
 
-        vorga.phazeclient.api.system.shape.batched.BatchedRectangle.flushIfBatching();
-
         if (!scissorStack.isEmpty()) {
             Scissor popped = scissorStack.pop();
             popVanilla(popped);
@@ -89,15 +85,13 @@ public class ScissorManager implements QuickImports {
     }
 
     private void setScissor(Scissor scissor) {
-        int scaleFactor = (int) window().getScaleFactor();
-        int x = scissor.x * scaleFactor;
-        int y = window().getHeight() - (scissor.y * scaleFactor + scissor.height * scaleFactor);
-        int width = scissor.width * scaleFactor;
-        int height = scissor.height * scaleFactor;
+        int fbHeight = (int) vorga.phazeclient.api.system.shape.batched.BatchedRectangle.getActiveFbHeight();
+        ScissorBounds bounds = ScissorBounds.physical(scissor.x, scissor.y, scissor.width, scissor.height,
+                window().getScaleFactor(), fbHeight);
 
         vorga.phazeclient.api.system.shape.batched.GuiDrawStats.scissorChanges++;
-        vorga.phazeclient.api.system.shape.batched.GuiClipState.onBox(x, y, width, height);
-        RenderSystem.enableScissorForRenderTypeDraws(x, y, width, height);
+        vorga.phazeclient.api.system.shape.batched.GuiClipState.onBox(bounds.x(), bounds.y(), bounds.width(), bounds.height());
+        RenderSystem.enableScissorForRenderTypeDraws(bounds.x(), bounds.y(), bounds.width(), bounds.height());
     }
 
     /** Vanilla DrawContext draws are clipped only by the context's own scissor stack, in GUI space. */
@@ -110,7 +104,9 @@ public class ScissorManager implements QuickImports {
         matrices.pushMatrix();
         try {
             matrices.identity();
-            context.enableScissor(scissor.x, scissor.y, scissor.x + scissor.width, scissor.y + scissor.height);
+            context.enableScissor((int) Math.floor(scissor.x), (int) Math.floor(scissor.y),
+                    scissor.width > 0 ? (int) Math.ceil(scissor.x + scissor.width) : (int) Math.floor(scissor.x),
+                    scissor.height > 0 ? (int) Math.ceil(scissor.y + scissor.height) : (int) Math.floor(scissor.y));
         } finally {
             matrices.popMatrix();
             syncingVanilla = false;
@@ -130,15 +126,15 @@ public class ScissorManager implements QuickImports {
     }
 
     private static class Scissor {
-        public int x, y;
-        public int width, height;
+        public double x, y;
+        public double width, height;
         DrawContext context;
 
         public void set(double x, double y, double width, double height) {
-            this.x = Math.max(0, (int) Math.round(x));
-            this.y = Math.max(0, (int) Math.round(y));
-            this.width = Math.max(0, (int) Math.round(width));
-            this.height = Math.max(0, (int) Math.round(height));
+            this.x = x;
+            this.y = y;
+            this.width = Math.max(0, width);
+            this.height = Math.max(0, height);
         }
     }
 }

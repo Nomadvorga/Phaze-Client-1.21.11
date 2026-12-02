@@ -7,6 +7,7 @@ import vorga.phazeclient.api.feature.module.setting.Setting;
 
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.List;
 
 @Getter
 @Setter
@@ -30,6 +31,11 @@ public class TextSetting extends Setting {
     public TextSetting onChange(Consumer<String> callback) {
         this.onChangeCallback = callback;
         return this;
+    }
+
+    /** Empty for normal text fields; subclasses can opt into brace-variable completion. */
+    public List<String> getTabCompletions() {
+        return List.of();
     }
 
     public TextSetting setText(String text) {

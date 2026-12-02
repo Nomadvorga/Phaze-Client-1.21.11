@@ -77,9 +77,8 @@ public class CategoryComponent extends AbstractComponent {
     }
 
     private void initialize() {
-        List<Module> modules = new ArrayList<>(Main.getInstance().getModuleProvider().getModules());
-
-        modules.sort((a, b) -> a.getVisibleName().compareToIgnoreCase(b.getVisibleName()));
+        List<Module> modules = vorga.phazeclient.api.system.cache.ModuleOrderCache.sorted(
+                Main.getInstance().getModuleProvider().getModules());
 
         for (Module module : modules) {
             moduleComponents.add(new ModuleComponent(module));
@@ -149,7 +148,7 @@ public class CategoryComponent extends AbstractComponent {
             float cardTop = component.y;
             float cardBottom = cardTop + component.height;
             boolean offscreen = cardBottom < gridY || cardTop > gridBottom;
-            if (!offscreen) {
+            if (!offscreen || menuScreen.isStartupWarmup()) {
                 component.globalAlpha = globalAlpha;
                 component.render(context, mouseX, mouseY, delta);
             }

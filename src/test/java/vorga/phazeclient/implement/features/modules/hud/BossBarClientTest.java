@@ -149,7 +149,6 @@ public final class BossBarClientTest implements FabricClientGameTest {
         context.runOnClient(client -> {
             resetBossBar();
             Animations.getInstance().setStateSilent(true);
-            Animations.getInstance().dynamicCursor.setValue(true);
             ScaleSnapOverlay.hide();
             MenuScreen.INSTANCE.openGui();
             MenuScreen.INSTANCE.openModuleDetail(MODULE);
@@ -598,7 +597,6 @@ public final class BossBarClientTest implements FabricClientGameTest {
                 resetBossBar();
                 MODULE.setHudPosition(80, 80, 1600, 900);
                 Animations.getInstance().setStateSilent(true);
-                Animations.getInstance().dynamicCursor.setValue(true);
                 client.setScreen(new ChatScreen("", false));
             });
             render(context, 5);
@@ -621,8 +619,8 @@ public final class BossBarClientTest implements FabricClientGameTest {
                 close(MODULE.getHudX(), 210, "drag preserves pointer X offset");
                 close(MODULE.getHudY(), 230, "drag preserves pointer Y offset");
                 check(!MODULE.isHudPositionAutomatic(), "a real drag switches to saved manual positioning");
-                check((int) BossBarProbe.field(CursorManager.class, "lastAppliedShape", null) == CursorManager.SHAPE_MOVE,
-                        "shared HUD drag relay supplies the move cursor");
+                check(!CursorManager.ownsCursor(client.currentScreen),
+                        "chat Boss Bar dragging leaves the cursor native-owned");
             });
             screenshot(context, "editor-drag-white-frame");
             mouse.release(context);
@@ -640,8 +638,8 @@ public final class BossBarClientTest implements FabricClientGameTest {
             render(context, 2);
             context.runOnClient(client -> {
                 check(interaction("RECT_RESIZING"), "the actual bottom-right corner starts shared resizing");
-                check((int) BossBarProbe.field(CursorManager.class, "lastAppliedShape", null) == CursorManager.SHAPE_HRESIZE,
-                        "shared corner resize relay supplies the resize cursor");
+                check(!CursorManager.ownsCursor(client.currentScreen),
+                        "chat Boss Bar resizing leaves the cursor native-owned");
             });
             context.getInput().setCursorPos(1550, 860);
             render(context, 3);
@@ -1015,7 +1013,7 @@ public final class BossBarClientTest implements FabricClientGameTest {
                 client.options.hudHidden = hudHidden;
                 client.options.pauseOnLostFocus = pause;
                 client.setScreen(screen);
-                CursorManager.forceArrow();
+                CursorManager.reset();
             } finally {
                 Setting.setGlobalChangeListener(settings);
                 Module.setGlobalStateChangeListener(modules);

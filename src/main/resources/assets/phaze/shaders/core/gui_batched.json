@@ -1,0 +1,16 @@
+{
+  "blend": {
+    "func": "add",
+    "srcrgb": "srcalpha",
+    "dstrgb": "1-srcalpha"
+  },
+  "vertex": "phaze:core/gui_batched",
+  "fragment": "phaze:core/gui_batched",
+  "attributes": ["Position", "UV0", "Color", "ShapeA", "ShapeB", "ShapeC", "OutlineColor", "Clip", "Effects"],
+  "samplers": [{"name":"Sampler0"},{"name":"Sampler1"},{"name":"Sampler2"},{"name":"Sampler3"},
+               {"name":"Sampler4"},{"name":"Sampler5"},{"name":"Sampler6"},{"name":"Sampler7"}],
+  "uniforms": [
+    { "name": "DynamicTransforms", "type": "uniform", "count": 1, "values": [ 0.0 ] },
+    { "name": "Projection", "type": "uniform", "count": 1, "values": [ 0.0 ] }
+  ]
+}

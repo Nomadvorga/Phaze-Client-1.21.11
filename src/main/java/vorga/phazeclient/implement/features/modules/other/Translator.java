@@ -25,6 +25,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.mixins.ChatHudAccessor;
+import vorga.phazeclient.base.util.Lang;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -501,7 +502,7 @@ public final class Translator extends Module {
             return null;
         }
         MutableText tooltip = Text.empty()
-                .append(Text.literal("Original message:").formatted(Formatting.GRAY, Formatting.ITALIC))
+                .append(Text.literal(Lang.t("alert.translator.original")).formatted(Formatting.GRAY, Formatting.ITALIC))
                 .append(Text.literal("\n"))
                 .append(original);
         return new HoverEvent.ShowText(tooltip);

@@ -1,0 +1,150 @@
+package vorga.phazeclient.implement.cosmetics;
+
+import net.minecraft.client.texture.NativeImage;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+
+import java.io.InputStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Source parity and real CPU-image ownership checks, without a GL device. */
+public final class CosmeticsLifecycleChecks {
+    private static final String ROOT = "vorga/phazeclient/implement/";
+    private static int checks;
+
+    public static void main(String[] args) throws Exception {
+        wiringAndRetirement();
+        decodedOwnership();
+        System.out.println("Cosmetics lifecycle checks passed: " + checks);
+    }
+
+    private static void wiringAndRetirement() throws Exception {
+        ClassNode renderer = readClass(ROOT + "cosmetics/CosmeticsRenderer");
+        for (String name : List.of("thumbnailModel", "capePreviewTextureIfReady")) {
+            List<String> calls = calls(method(renderer, name));
+            check(!calls.contains("registerTextures") && !calls.contains("registerCapeFrames")
+                            && !calls.contains("takeReady"),
+                    "preview lookups cannot bypass the shared upload budget: " + name);
+        }
+        check(calls(method(renderer, "uploadPrewarmed")).contains("takeReady"), "one shared model/cape handoff");
+        check(calls(method(renderer, "discardPrewarmed")).contains("discard"), "page cleanup owns late results");
+        for (MethodNode method : renderer.methods) {
+            if (!method.name.startsWith("lambda$request")) continue;
+            check(calls(method).stream().noneMatch(name -> name.equals("registerTextures")
+                            || name.equals("registerTexture") || name.equals("getTextureManager")),
+                    "background preparation has no GPU registration: " + method.name);
+        }
+        ClassNode view = readClass(ROOT + "menu/components/implement/other/CosmeticsViewComponent");
+        List<MethodNode> uploadSites = view.methods.stream()
+                .filter(candidate -> calls(candidate).contains("uploadPrewarmed")).toList();
+        check(uploadSites.size() == 1
+                        && calls(uploadSites.getFirst()).stream().filter("uploadPrewarmed"::equals).count() == 1
+                        && calls(method(view, "renderPlayerPreview")).contains("island")
+                        && !calls(method(view, "render")).contains("uploadPrewarmed"),
+                "only the live preview island advances the shared upload budget, including cached-menu frames");
+        AbstractInsnNode budget = uploadSites.getFirst().instructions.getFirst();
+        while (budget != null && !(budget instanceof MethodInsnNode call && call.name.equals("uploadPrewarmed"))) {
+            budget = budget.getNext();
+        }
+        AbstractInsnNode argument = budget == null ? null : budget.getPrevious();
+        while (argument != null && argument.getOpcode() < 0) argument = argument.getPrevious();
+        check(argument != null && argument.getOpcode() == Opcodes.ICONST_2,
+                "the one live upload site retains the exact two-upload budget");
+        check(calls(method(view, "open")).contains("prewarmCatalog")
+                        && calls(method(view, "close")).contains("discardPrewarmed"),
+                "opening and closing own the prewarm lifecycle");
+        ClassNode state = readClass(ROOT + "cosmetics/CosmeticsState");
+        check(state.fields.stream().noneMatch(field -> field.name.equals("crownAutoEquipped")
+                        || field.name.equals("PHAZE_CROWN_HAT")), "the crown cannot auto-equip again");
+        MethodNode constructor = method(state, "<init>");
+        check(constructor.instructions.iterator().hasNext() && writesString(constructor, "selectedHat", "None"),
+                "new installations start without an equipped crown");
+        List<String> loadCalls = calls(method(state, "load"));
+        check(loadCalls.stream().filter("isAvailable"::equals).count() == 2,
+                "loading validates both saved hat and cape selections");
+        check(writesString(method(state, "load"), "selectedHat", "None")
+                        && writesString(method(state, "load"), "selectedCape", "None"),
+                "unavailable legacy selections migrate to None");
+        check(calls(method(state, "resolveEntry")).contains("isRetiredCosmetic"),
+                "retired ids cannot resolve even when a read-only file survived cleanup");
+        ClassNode nativeGui = readClass(ROOT + "cosmetics/CosmeticGuiElementRenderer");
+        check(nativeGui.superName.equals("net/minecraft/client/gui/render/SpecialGuiElementRenderer"),
+                "1.21.11 native special-GUI rendering remains in place");
+    }
+
+    private static void decodedOwnership() throws Exception {
+        Class<?> frameType = Class.forName("vorga.phazeclient.implement.cosmetics.CosmeticsRenderer$DecodedCapeFrame");
+        Constructor<?> frame = frameType.getDeclaredConstructor(NativeImage.class, long.class);
+        frame.setAccessible(true);
+        Method takeImage = frameType.getDeclaredMethod("takeImage");
+        takeImage.setAccessible(true);
+        Class<?> preparedType = Class.forName("vorga.phazeclient.implement.cosmetics.CosmeticsRenderer$PreparedCape");
+        Constructor<?> prepared = preparedType.getDeclaredConstructor(Path.class, List.class, long.class, String.class);
+        prepared.setAccessible(true);
+        NativeImage transferred = new NativeImage(1, 1, false);
+        NativeImage unused = new NativeImage(1, 1, false);
+        Object first = frame.newInstance(transferred, 0L);
+        Object second = frame.newInstance(unused, 0L);
+        AutoCloseable cpuOwner = (AutoCloseable) prepared.newInstance(Path.of("fixture"), List.of(first, second), 1L, "fixture");
+        try {
+            check(takeImage.invoke(first) == transferred && takeImage.invoke(first) == null,
+                    "each decoded image transfers ownership only once");
+            cpuOwner.close();
+            check(transferred.pointer != 0L && unused.pointer == 0L,
+                    "discard closes unused CPU images while preserving transferred texture data");
+            cpuOwner.close();
+            check(unused.pointer == 0L, "cleanup after a partial upload is idempotent");
+        } finally {
+            transferred.close();
+            unused.close();
+        }
+    }
+
+    private static boolean writesString(MethodNode method, String fieldName, String value) {
+        for (AbstractInsnNode instruction : method.instructions) {
+            if (instruction instanceof FieldInsnNode field && field.getOpcode() == Opcodes.PUTFIELD
+                    && field.name.equals(fieldName)) {
+                AbstractInsnNode previous = instruction.getPrevious();
+                while (previous != null && previous.getOpcode() < 0) previous = previous.getPrevious();
+                if (previous instanceof LdcInsnNode constant && value.equals(constant.cst)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static ClassNode readClass(String name) throws Exception {
+        try (InputStream input = CosmeticsLifecycleChecks.class.getClassLoader().getResourceAsStream(name + ".class")) {
+            if (input == null) throw new AssertionError("Missing bytecode: " + name);
+            ClassNode node = new ClassNode();
+            new ClassReader(input).accept(node, 0);
+            return node;
+        }
+    }
+
+    private static MethodNode method(ClassNode node, String name) {
+        return node.methods.stream().filter(method -> method.name.equals(name)).findFirst().orElseThrow();
+    }
+
+    private static List<String> calls(MethodNode method) {
+        List<String> names = new ArrayList<>();
+        for (AbstractInsnNode instruction : method.instructions) {
+            if (instruction instanceof MethodInsnNode call) names.add(call.name);
+        }
+        return names;
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+        checks++;
+    }
+}

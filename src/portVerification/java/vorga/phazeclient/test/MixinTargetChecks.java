@@ -146,10 +146,12 @@ public final class MixinTargetChecks {
         List<String> targets = new ArrayList<>();
         for (Object value : list(value(definition, "value"))) targets.add(((Type) value).getInternalName());
         for (Object value : list(value(definition, "targets"))) targets.add(value.toString().replace('.', '/'));
+        Map<String, Integer> optionalMatches = new LinkedHashMap<>();
         for (String targetName : targets) {
             ClassNode target = read(targetName);
             if (target == null) {
-                if (targetName.startsWith("net/minecraft/") || targetName.startsWith("com/mojang/")) ERRORS.add(name + ": absent vanilla target " + targetName);
+                if (targetName.startsWith("net/minecraft/") || targetName.startsWith("com/mojang/")
+                        || targetName.startsWith("vorga/phazeclient/")) ERRORS.add(name + ": absent required target " + targetName);
                 else SKIPPED.add(name + ": optional target not on verification classpath: " + targetName);
                 continue;
             }
@@ -168,11 +170,20 @@ public final class MixinTargetChecks {
                     if (annotation.desc.equals(MIXIN + "gen/Accessor;")) accessor(name, target, method, annotation);
                     if (annotation.desc.equals(MIXIN + "gen/Invoker;")) invoker(name, target, method, annotation);
                     if (annotation.desc.startsWith(MIXIN + "injection/") || annotation.desc.startsWith("Lcom/llamalad7/mixinextras/injector/")) {
+                        boolean optionalAcrossTargets = targets.size() > 1
+                                && annotation.desc.equals(MIXIN + "injection/Inject;")
+                                && Integer.valueOf(0).equals(value(annotation, "require"));
                         for (Object selector : list(value(annotation, "method"))) {
                             List<MethodNode> selected = methods(target, selector.toString());
-                            check(!selected.isEmpty(), name, method.name + " injection selector " + selector);
+                            if (optionalAcrossTargets) {
+                                optionalMatches.merge(method.name + method.desc + " selector " + selector,
+                                        selected.size(), Integer::sum);
+                            } else {
+                                check(!selected.isEmpty(), name, method.name + " injection selector " + selector);
+                            }
                             if (annotation.desc.equals(MIXIN + "injection/Inject;") && !selected.isEmpty()) {
-                                check(selected.stream().anyMatch(host -> callbackMatches(method, host)), name,
+                                check(selected.stream().allMatch(host -> callbackMatches(method, host)
+                                                && ((method.access ^ host.access) & org.objectweb.asm.Opcodes.ACC_STATIC) == 0), name,
                                         method.name + " callback arguments for " + selector);
                             }
                             for (Object atValue : list(value(annotation, "at"))) {
@@ -183,6 +194,8 @@ public final class MixinTargetChecks {
                 }
             }
         }
+        optionalMatches.forEach((selector, count) -> check(count > 0, name,
+                selector + " matches at least one multi-target declaration"));
     }
 
     private static boolean callbackMatches(MethodNode handler, MethodNode host) {

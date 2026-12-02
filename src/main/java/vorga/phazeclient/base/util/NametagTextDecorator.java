@@ -14,12 +14,16 @@ public final class NametagTextDecorator {
     }
 
     public static Text decorate(Text original, float labelDistance) {
+        return decorate(original, labelDistance, true);
+    }
+
+    public static Text decorate(Text original, float labelDistance, boolean playerLabel) {
         if (original == null) {
             return null;
         }
         Text text = recolorSelfName(original);
         text = appendTotemSuffix(text);
-        Text decorated = prependBadgePadding(text);
+        Text decorated = playerLabel ? prependBadgePadding(text) : text;
 
         if (decorated != null) {
             NametagBlurStorage.recordLabelDistance(decorated, labelDistance);
@@ -66,6 +70,6 @@ public final class NametagTextDecorator {
         if (identity == null || !PhazeBadgeUtil.isPhazeUser(identity)) {
             return original;
         }
-        return PhazeBadgeUtil.withBadgePadding(original);
+        return PhazeBadgeUtil.withBadge(original, PhazeBadgeUtil.isCodeBadgeUser(identity));
     }
 }

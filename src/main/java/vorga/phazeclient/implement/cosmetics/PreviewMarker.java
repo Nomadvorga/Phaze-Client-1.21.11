@@ -14,4 +14,8 @@ public interface PreviewMarker {
     float phaze$previewAlpha();
 
     void phaze$previewAlpha(float alpha);
+
+    @Nullable CosmeticPreviewFrame phaze$previewFrame();
+
+    void phaze$previewFrame(@Nullable CosmeticPreviewFrame frame);
 }

@@ -269,13 +269,7 @@ vec3 sampleBlur() {
 }
 
 void main() {
-    vec3 blurred = sampleBlur();
-    if (FrameMix < 0.999) {
-        vec2 texCoord = screenUV();
-        blurred = mix(texture(Sampler1, texCoord).rgb, blurred, clamp(FrameMix, 0.0, 1.0));
-    }
-    vec3 tinted = mix(blurred, TintColor.rgb, clamp(TintColor.a, 0.0, 1.0));
-    vec4 color = vec4(tinted, 1.0) * FragColor;
+    float alpha = FragColor.a;
     // Rectangular consumers (especially world-space nametags) bypass the
     // rounded SDF explicitly. Inferring this from Radius alone is unsafe
     // when the same shader program is reused by menu and world draws:
@@ -285,12 +279,18 @@ void main() {
         vec2 halfSize = Size * 0.5;
         float distance = rdist(halfSize - FragCoord * Size, halfSize, Radius);
         float edgeWidth = max(1.0, Smoothness);
-        color.a *= 1.0 - smoothstep(-0.5 * edgeWidth, 0.5 * edgeWidth, distance);
+        alpha *= 1.0 - smoothstep(-0.5 * edgeWidth, 0.5 * edgeWidth, distance);
     }
 
-    if (color.a == 0.0) {
+    // Reject the identical zero-coverage fragments before the expensive blur taps.
+    if (alpha == 0.0) {
         discard;
     }
-
-    fragColor = color;
+    vec3 blurred = sampleBlur();
+    if (FrameMix < 0.999) {
+        vec2 texCoord = screenUV();
+        blurred = mix(texture(Sampler1, texCoord).rgb, blurred, clamp(FrameMix, 0.0, 1.0));
+    }
+    vec3 tinted = mix(blurred, TintColor.rgb, clamp(TintColor.a, 0.0, 1.0));
+    fragColor = vec4(tinted * FragColor.rgb, alpha);
 }

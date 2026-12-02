@@ -41,7 +41,7 @@ public final class GpuDraw {
                                         String uniformName,
                                         GpuBuffer uniformData) {
         drawInternal(pipeline, built, samplerName, textureView, filter, modelView, tint,
-                sampler1Name, texture1View, uniformName, uniformData, null);
+                sampler1Name, texture1View, uniformName, uniformData, null, null, null);
     }
 
     public static void draw(RenderPipeline pipeline,
@@ -52,7 +52,7 @@ public final class GpuDraw {
                             Matrix4f modelView,
                             Vector4f tint) {
         drawInternal(pipeline, built, samplerName, textureView, filter, modelView, tint,
-                null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     /** Metadata-only RenderLayer adapter: no entity phases or Iris wrapping. */
@@ -64,7 +64,15 @@ public final class GpuDraw {
     public static void drawWithTextures(RenderPipeline pipeline, BuiltBuffer built,
                                         Map<String, RenderSetup.Texture> textures, Matrix4f modelView, Vector4f tint) {
         drawInternal(pipeline, built, null, null, FilterMode.LINEAR, modelView,
-                tint, null, null, null, null, textures);
+                tint, null, null, null, null, textures, null, null);
+    }
+
+    /** Ordered GUI stream: views and samplers stay strongly referenced until this render pass ends. */
+    public static void drawTextureSlots(RenderPipeline pipeline, BuiltBuffer built,
+                                        GpuTextureView[] views, GpuSampler[] samplers, Matrix4f modelView) {
+        if (views.length != 8 || samplers.length != 8) throw new IllegalArgumentException("Eight GUI slots required");
+        drawInternal(pipeline, built, null, null, FilterMode.LINEAR, modelView,
+                WHITE, null, null, null, null, null, views, samplers);
     }
 
     private static final Vector4f WHITE = new Vector4f(1, 1, 1, 1);
@@ -82,7 +90,8 @@ public final class GpuDraw {
                                      GpuTextureView texture1View,
                                      String uniformName,
                                       GpuBuffer uniformData,
-                                      Map<String, RenderSetup.Texture> textures) {
+                                       Map<String, RenderSetup.Texture> textures,
+                                       GpuTextureView[] slotViews, GpuSampler[] slotSamplers) {
         RenderSystem.assertOnRenderThread();
         if (!vorga.phazeclient.api.system.render.WorldOverlayRenderer.isRecording()) {
             vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
@@ -161,10 +170,18 @@ public final class GpuDraw {
                     pass.bindTexture(entry.getKey(), texture.textureView(), texture.sampler());
                 }
             }
+            if (slotViews != null) {
+                for (int slot = 0; slot < 8; slot++) {
+                    pass.bindTexture(SLOT_NAMES[slot], slotViews[slot], slotSamplers[slot]);
+                }
+            }
             pass.setIndexBuffer(indexBuffer, indexType);
             pass.drawIndexed(0, 0, params.indexCount(), 1);
         }
     }
+
+    private static final String[] SLOT_NAMES = {"Sampler0", "Sampler1", "Sampler2", "Sampler3",
+            "Sampler4", "Sampler5", "Sampler6", "Sampler7"};
 
     public static void draw(RenderPipeline pipeline,
                             BuiltBuffer built,

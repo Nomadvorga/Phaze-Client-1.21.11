@@ -6,6 +6,8 @@ import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.base.util.Lang;
+import vorga.phazeclient.implement.features.modules.client.Theme;
+import vorga.phazeclient.implement.menu.MenuUiSettings;
 
 import java.util.List;
 
@@ -16,9 +18,10 @@ public final class MenuLocalizationChecks {
     public static void main(String[] args) {
         String previousLocale = Lang.getActive();
         try {
+            Theme settings = Theme.getInstance();
             for (String locale : new String[]{Lang.EN, Lang.RU}) {
                 Lang.setActive(locale);
-                for (String title : new String[]{"Pack Organizer", "Low HP Warning", "Auto Eat", "Custom Glint", "3D Skins", "Kill Sounds", "Themes"}) {
+                for (String title : new String[]{"Pack Organizer", "Low HP Warning", "Auto Eat", "Custom Glint", "3D Skins", "Kill Sounds", "Settings"}) {
                     Module module = new Module("test_module", title, ModuleCategory.OTHER);
                     check(module.getLocalizedName().equals(title), "module title stays English: " + title);
                     check(module.getVisibleName().equals(title), "canonical title unchanged");
@@ -27,8 +30,30 @@ public final class MenuLocalizationChecks {
                 for (ModuleCategory category : ModuleCategory.values()) {
                     check(category.getReadableName().equals(category.name()), "top-level GUI tab stays English");
                 }
+                check(settings.getName().equals("themes") && settings.getIdentifier().equals("themes")
+                                && settings.getVisibleName().equals("Settings"),
+                        "Settings keeps the legacy themes module ID and canonical visible title");
+                String expectedSettingsDescription = locale.equals(Lang.RU)
+                        ? "Настройки темы интерфейса, масштаба, языка, размытия и экрана загрузки"
+                        : "GUI themes, scale, language, blur, and loading screen settings";
+                check(settings.getDisplayDescription().equals(expectedSettingsDescription),
+                        "Settings description follows the active locale");
             }
             Lang.setActive(Lang.RU);
+            check(settings.fullLogs.getName().equals("Полные логи"), "full logging setting label is localized");
+            check(!settings.fullLogs.isValue(), "full diagnostic logging defaults to off");
+            check(settings.fullLogs.getRawName().equals("Full Logs") && settings.fullLogs.isSaveToConfig(),
+                    "full logs uses a persistent, language-independent config key");
+            check(settings.customLoadingScreen.getName().equals("Своя заставка загрузки"),
+                    "custom loading setting label is localized");
+            check(settings.customLoadingScreen.getDescription().equals(
+                            "Использовать заставку Phaze вместо стандартного экрана загрузки Minecraft"),
+                    "custom loading setting description is localized");
+            check(settings.customLoadingScreen.isValue() && MenuUiSettings.isCustomLoadingScreenEnabled(),
+                    "custom loading and bootstrap-safe state default to enabled");
+            settings.customLoadingScreen.setValue(false);
+            check(!MenuUiSettings.isCustomLoadingScreenEnabled(), "setting change updates bootstrap-safe state");
+            settings.customLoadingScreen.setValue(true);
             check(new SectionSetting("General").getName().equals("Общие"), "section inside settings is translated");
             SelectSetting mode = new SelectSetting("Mode", "Glint color mode")
                     .value("Custom", "Rainbow", "Turquoise", "Golden", "Ruby").selected("Turquoise");
@@ -39,7 +64,23 @@ public final class MenuLocalizationChecks {
             check(Lang.translate("Ruby").equals("Рубиновый"), "ruby preset is translated");
             check(mode.getRawName().equals("Mode") && mode.getSelected().equals("Turquoise"), "config keys/values remain English");
             check(mode.getRawDescription().equals("Glint color mode"), "raw description unchanged");
+            DiscordRpc discord = DiscordRpc.getInstance();
+            check(discord.settings().getFirst() == discord.generalSection
+                            && discord.generalSection.getRawName().equals("General"),
+                    "Discord template rows start with the native General section");
+            check(discord.generalSection.getName().equals("Общие"),
+                    "Discord General section follows the Russian locale");
+            check(discord.settings().subList(discord.settings().indexOf(discord.privacySection) + 1,
+                            discord.settings().indexOf(discord.timestampSection))
+                            .equals(List.of(discord.showServerName, discord.showWorldName, discord.showCoordinates)),
+                    "Discord Privacy contains exactly the three supported switches");
+            check(discord.showWorldName.getName().equals("Показывать название мира"),
+                    "world-name privacy has a Russian label");
+            check(discord.showWorldName.getRawName().equals("Show World Name"),
+                    "world-name privacy retains its existing config key");
             Lang.setActive(Lang.EN);
+            check(discord.showWorldName.getName().equals("Show World Name"),
+                    "world-name privacy keeps its English label in English");
             check(mode.getName().equals("Mode") && Lang.translate(mode.getSelected()).equals("Turquoise"), "English settings remain English");
             checkModuleGrouping();
             String lowHpDescription = "Warning vignette tint and intensity (alpha)";

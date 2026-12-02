@@ -14,12 +14,14 @@ import vorga.phazeclient.api.system.font.msdf.MsdfFont;
 import vorga.phazeclient.api.system.font.msdf.MsdfFonts;
 import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
 import vorga.phazeclient.api.system.shape.ShapeProperties;
-import vorga.phazeclient.api.system.shape.batched.BatchedRectangle;
+import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.MessengerPrefs;
 import vorga.phazeclient.base.util.MessengerService;
 import vorga.phazeclient.base.util.ServerUtil;
 import vorga.phazeclient.base.util.SkinAvatarService;
+import vorga.phazeclient.base.util.render.ScissorManager;
+import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.config.ConfigManager;
 import vorga.phazeclient.implement.menu.MenuLayout;
 import vorga.phazeclient.implement.menu.MenuScreen;
@@ -78,7 +80,13 @@ public final class MessengerViewComponent extends AbstractComponent {
     /** Wrapped text keeps this distance from the list's right (scissor) edge. */
     private static final float MESSAGE_TEXT_RIGHT_INSET = 2.0F;
     private static final int WRAP_CACHE_LIMIT = 512;
-    private static final float COMPACT_FRIEND_NAME_OFFSET = (18.0F - (7.0F + 4.8F)) / 2.0F;
+    private static final float COMPACT_FRIEND_ROW = 18.0F;
+    private static final float COMPACT_FRIEND_STEP = 20.0F;
+    private static final float COMPACT_FRIEND_HEADER = 11.0F;
+    private static final float COMPACT_FRIEND_AVATAR_SIZE = 15.0F;
+    private static final float COMPACT_FRIEND_AVATAR_INSET = (COMPACT_FRIEND_ROW - COMPACT_FRIEND_AVATAR_SIZE) / 2.0F;
+    private static final float COMPACT_FRIEND_TEXT_INSET = COMPACT_FRIEND_AVATAR_INSET + COMPACT_FRIEND_AVATAR_SIZE + 5.0F;
+    private static final float COMPACT_FRIEND_NAME_OFFSET = (COMPACT_FRIEND_ROW - (7.0F + 4.8F)) / 2.0F;
     private static final float COMPACT_FRIEND_STATUS_OFFSET = COMPACT_FRIEND_NAME_OFFSET + 7.0F;
     private static final float FRIEND_CARD_HEIGHT = AbstractSettingComponent.ROW_HEIGHT;
     private static final float DIRECT_CARD_HEIGHT = FRIEND_CARD_HEIGHT;
@@ -96,7 +104,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     private static final float REQUEST_ICON_SIZE = 7.0F;
     private static final Identifier ACCEPT_ICON = Identifier.of("phaze", "textures/menu/check.png");
     private static final Identifier DECLINE_ICON = Identifier.of("phaze", "textures/menu/cross.png");
-    private static final Identifier SETTINGS_ICON = Identifier.of("phaze", "textures/menu/settings.png");
+    private static final Identifier SETTINGS_ICON = Identifier.of("phaze", "textures/menu/settings_outline.png");
     private static final Identifier POINT_ICON = Identifier.of("phaze", "textures/modules/death_coords.png");
     private static final Identifier DEATH_ICON = Identifier.of("phaze", "textures/modules/skull-outline.png");
     private static final Identifier CONFIG_ICON = Identifier.ofVanilla("textures/file.png");
@@ -167,6 +175,8 @@ public final class MessengerViewComponent extends AbstractComponent {
     /** Scroll of the card lists and forms; messages keep their own bottom-anchored scroll. */
     private double listScroll;
     private double membersScroll;
+    /** The sidebar friend list; it used to stop at five and left the next card clickable but undrawn. */
+    private double friendsScroll;
     private final Map<Long, WrappedText> wrapCache = new LinkedHashMap<>(64, 0.75F, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, WrappedText> eldest) {
@@ -459,30 +469,66 @@ public final class MessengerViewComponent extends AbstractComponent {
                                      int mouseX, int mouseY) {
         drawText(context, Lang.t("messenger.friends"), listX + 2.0F, listY, 5.6F, MenuStyle.TEXT_PRIMARY, true);
         List<MessengerService.Friend> friends = service.getFriends();
-        float rowY = listY + 14.0F;
-        int shown = 0;
-        for (MessengerService.Friend friend : friends) {
-            if (rowY + 18.0F > bottom || shown++ >= 5) break;
-            renderCompactFriend(context, friend, listX, rowY, listW, mouseX, mouseY);
-            rowY += 20.0F;
-        }
+        float listTop = listY + COMPACT_FRIEND_HEADER;
         if (friends.isEmpty()) {
-            drawText(context, Lang.t("messenger.no_friends"), listX + 2.0F, rowY, 5.2F, MenuStyle.TEXT_MUTED, false);
+            drawText(context, Lang.t("messenger.no_friends"), listX + 2.0F, listTop, 5.2F, MenuStyle.TEXT_MUTED, false);
+            return;
         }
+        float offset = clampFriendsScroll(friends.size(), bottom - listTop);
+        listClipTop = listTop;
+        listClipBottom = bottom;
+        ScissorManager scissor = pushViewportClip(context, listX, listTop, listW, bottom);
+        try {
+            for (int index = 0; index < friends.size(); index++) {
+                float rowY = listTop - offset + index * COMPACT_FRIEND_STEP;
+                if (rowY + COMPACT_FRIEND_ROW < listTop || rowY > bottom) continue;
+                renderCompactFriend(context, friends.get(index), listX, rowY, listW, mouseX, mouseY);
+            }
+        } finally {
+            popViewportClip(scissor);
+        }
+    }
+
+    /** Keeps the sidebar list inside its viewport; shared by drawing, clicking and the wheel. */
+    private float clampFriendsScroll(int count, float viewport) {
+        float total = count == 0 ? 0.0F : (count - 1) * COMPACT_FRIEND_STEP + COMPACT_FRIEND_ROW;
+        friendsScroll = Math.max(0.0D, Math.min(Math.max(0.0D, total - viewport), friendsScroll));
+        return (float) friendsScroll;
+    }
+
+    /**
+     * The friend under the pointer, or -1. A card the viewport clips away has no hitbox:
+     * only the part that is actually on screen can be clicked.
+     */
+    private int friendPreviewIndex(double mouseX, double mouseY, float listX, float listTop,
+                                   float listW, float listBottom) {
+        float viewport = listBottom - listTop;
+        if (viewport <= 0.0F || !inside(mouseX, mouseY, listX, listTop, listW, viewport)) return -1;
+        List<MessengerService.Friend> friends = service.getFriends();
+        float offset = clampFriendsScroll(friends.size(), viewport);
+        int index = (int) ((mouseY - listTop + offset) / COMPACT_FRIEND_STEP);
+        if (index < 0 || index >= friends.size()) return -1;
+        float rowY = listTop - offset + index * COMPACT_FRIEND_STEP;
+        if (rowY >= listBottom || rowY + COMPACT_FRIEND_ROW <= listTop) return -1;
+        return inside(mouseX, mouseY, listX, rowY, listW, COMPACT_FRIEND_ROW) ? index : -1;
     }
 
     private void renderCompactFriend(DrawContext context, MessengerService.Friend friend,
                                       float rowX, float rowY, float rowW, int mouseX, int mouseY) {
-        boolean hovered = inside(mouseX, mouseY, rowX, rowY, rowW, 18.0F);
+        boolean hovered = insideList(mouseX, mouseY, rowX, rowY, rowW, COMPACT_FRIEND_ROW);
         float hover = animatedHover("compact:" + friend.id(), hovered);
-        if (hover > 0.0F) drawChatCard(context, rowX, rowY, rowW, 18.0F, hover, hover);
-        renderAvatar(context, rowX, rowY, 15.0F, friend.id(), friend.username());
+        if (hover > 0.0F) drawChatCard(context, rowX, rowY, rowW, COMPACT_FRIEND_ROW, hover, hover);
+        renderAvatar(context, rowX + COMPACT_FRIEND_AVATAR_INSET, rowY + COMPACT_FRIEND_AVATAR_INSET,
+                COMPACT_FRIEND_AVATAR_SIZE, friend.id(), friend.username());
+        float textX = rowX + COMPACT_FRIEND_TEXT_INSET;
+        // MSDF y is the cap top; centre both visible text lines on the avatar.
+        float nameY = rowY + (COMPACT_FRIEND_ROW - (7.0F + 4.8F * 0.7F)) / 2.0F;
         drawMarqueeLabel(context, "compact:" + friend.id(), friend.username(), 5.0F,
-                rowX + 20.0F, rowY + COMPACT_FRIEND_NAME_OFFSET, rowX + rowW, rowY, 12.0F,
+                textX, nameY, rowX + rowW, rowY, 12.0F,
                 MenuStyle.TEXT_PRIMARY, false,
-                inside(mouseX, mouseY, rowX + 18.0F, rowY, rowW - 18.0F, 18.0F));
-        drawStatus(context, rowX + 20.0F, rowY + COMPACT_FRIEND_STATUS_OFFSET, service.isUserOnline(friend.id()),
-                serverName(friend.id()), rowW - 21.0F);
+                insideList(mouseX, mouseY, textX, rowY, rowW - COMPACT_FRIEND_TEXT_INSET, COMPACT_FRIEND_ROW));
+        drawStatus(context, textX, nameY + 7.0F, service.isUserOnline(friend.id()),
+                serverName(friend.id()), rowW - COMPACT_FRIEND_TEXT_INSET - 1.0F);
     }
 
     private String serverName(String userId) {
@@ -529,18 +575,19 @@ public final class MessengerViewComponent extends AbstractComponent {
         float listBottom = listBottom(contentY, contentH, hasInput) - (hasInput ? inputErrorReserve() : 0.0F);
         listClipTop = listTop;
         listClipBottom = listBottom;
-        BatchedRectangle.flushIfBatching();
-        context.enableScissor((int) contentX, (int) listTop, (int) (contentX + contentW), (int) listBottom);
-        if (section == Section.GLOBAL) {
-            renderGlobalMessages(context, contentX, listTop, contentW, listBottom, mouseX, mouseY);
-        } else if (conversationOpen) {
-            renderConversationMessages(context, openConversationId(), group != null,
-                    contentX, listTop, contentW, listBottom, mouseX, mouseY);
-        } else {
-            renderSectionRows(context, contentX, listTop, contentW, listBottom, mouseX, mouseY);
+        ScissorManager scissor = pushViewportClip(context, contentX, listTop, contentW, listBottom);
+        try {
+            if (section == Section.GLOBAL) {
+                renderGlobalMessages(context, contentX, listTop, contentW, listBottom, mouseX, mouseY);
+            } else if (conversationOpen) {
+                renderConversationMessages(context, openConversationId(), group != null,
+                        contentX, listTop, contentW, listBottom, mouseX, mouseY);
+            } else {
+                renderSectionRows(context, contentX, listTop, contentW, listBottom, mouseX, mouseY);
+            }
+        } finally {
+            popViewportClip(scissor);
         }
-        BatchedRectangle.flushIfBatching();
-        context.disableScissor();
 
         if (hasInput) {
             renderInput(context, contentX, inputY, contentW, mouseX, mouseY);
@@ -786,6 +833,30 @@ public final class MessengerViewComponent extends AbstractComponent {
         return mouseY >= listClipTop && mouseY <= listClipBottom && inside(mouseX, mouseY, boxX, boxY, boxW, boxH);
     }
 
+    /**
+     * Vanilla's deferred GUI and the native text/avatar/card stream have separate clip state.
+     * Drain both before changing it, then mirror the transformed viewport into both paths.
+     * Fractional bounds reach ScissorManager unchanged for the final framebuffer conversion.
+     */
+    private static ScissorManager pushViewportClip(DrawContext context, float left, float top,
+                                                   float width, float bottom) {
+        GuiBatch.use(context);
+        GuiBatch.flush();
+        ScissorManager scissor = Main.getInstance().getScissorManager();
+        scissor.push(GuiMatrix.mat4(context.getMatrices()), left, top,
+                Math.max(0.0F, width), Math.max(0.0F, bottom - top));
+        return scissor;
+    }
+
+    private static void popViewportClip(ScissorManager scissor) {
+        try {
+            // Submit every clipped primitive before restoring the parent clip and drawing input.
+            GuiBatch.flush();
+        } finally {
+            scissor.pop();
+        }
+    }
+
     /** Clamps {@link #listScroll} for {@code count} rows and returns it. */
     private float clampListScroll(int count, float step, float height, float viewport) {
         float total = count == 0 ? 0.0F : (count - 1) * step + height;
@@ -835,26 +906,27 @@ public final class MessengerViewComponent extends AbstractComponent {
             renderAddFriendRow(context, contentX, listTop, contentW, mouseX, mouseY);
             float rowsTop = listTop + ADD_ROW_RESERVE;
             listClipTop = rowsTop;
-            BatchedRectangle.flushIfBatching();
-            context.enableScissor((int) contentX, (int) rowsTop, (int) (contentX + contentW), (int) listBottom);
-            List<MessengerService.FriendRequest> rows = requestTab == RequestTab.INCOMING
-                    ? service.getRequests() : service.getOutgoingRequests();
-            float offset = clampListScroll(rows.size(), REQUEST_ROW_STEP, REQUEST_CARD_HEIGHT, listBottom - rowsTop);
-            for (int index = 0; index < rows.size(); index++) {
-                float rowY = rowsTop - offset + index * REQUEST_ROW_STEP;
-                if (rowY + REQUEST_CARD_HEIGHT < rowsTop || rowY > listBottom) continue;
-                if (requestTab == RequestTab.INCOMING) {
-                    renderFriendRequestCard(context, rows.get(index), contentX, rowY, contentW, mouseX, mouseY);
-                } else {
-                    renderOutgoingRequestCard(context, rows.get(index), contentX, rowY, contentW, mouseX, mouseY);
+            ScissorManager scissor = pushViewportClip(context, contentX, rowsTop, contentW, listBottom);
+            try {
+                List<MessengerService.FriendRequest> rows = requestTab == RequestTab.INCOMING
+                        ? service.getRequests() : service.getOutgoingRequests();
+                float offset = clampListScroll(rows.size(), REQUEST_ROW_STEP, REQUEST_CARD_HEIGHT, listBottom - rowsTop);
+                for (int index = 0; index < rows.size(); index++) {
+                    float rowY = rowsTop - offset + index * REQUEST_ROW_STEP;
+                    if (rowY + REQUEST_CARD_HEIGHT < rowsTop || rowY > listBottom) continue;
+                    if (requestTab == RequestTab.INCOMING) {
+                        renderFriendRequestCard(context, rows.get(index), contentX, rowY, contentW, mouseX, mouseY);
+                    } else {
+                        renderOutgoingRequestCard(context, rows.get(index), contentX, rowY, contentW, mouseX, mouseY);
+                    }
                 }
+                if (rows.isEmpty()) {
+                    drawEmptyState(context, Lang.t(requestTab == RequestTab.INCOMING
+                            ? "messenger.no_requests" : "messenger.no_outgoing"), contentX, rowsTop, contentW, listBottom);
+                }
+            } finally {
+                popViewportClip(scissor);
             }
-            if (rows.isEmpty()) {
-                drawEmptyState(context, Lang.t(requestTab == RequestTab.INCOMING
-                        ? "messenger.no_requests" : "messenger.no_outgoing"), contentX, rowsTop, contentW, listBottom);
-            }
-            BatchedRectangle.flushIfBatching();
-            context.disableScissor();
         } else {
             List<MessengerService.Friend> blocked = service.getBlocked();
             float offset = clampListScroll(blocked.size(), BLOCKED_ROW_STEP, BLOCKED_ROW_HEIGHT, viewport);
@@ -1301,8 +1373,9 @@ public final class MessengerViewComponent extends AbstractComponent {
         float textX = inputX + 7.0F;
         float textOrigin = textX + 0.75F;
         float textY = MenuStyle.centerMsdfTextY(INPUT_TEXT_SIZE, inputY, INPUT_HEIGHT);
-        float lineY = textY - 1.0F;
         float lineHeight = INPUT_TEXT_SIZE + 2.0F;
+        // Centre the caret and selection without the MSDF text's optical offset.
+        float lineY = inputY + (INPUT_HEIGHT - lineHeight) / 2.0F;
         if (input.isEmpty() && !inputFocused) {
             drawText(context, value, textOrigin, textY, INPUT_TEXT_SIZE, MenuStyle.TEXT_MUTED, false);
         } else {
@@ -1716,7 +1789,9 @@ public final class MessengerViewComponent extends AbstractComponent {
         }
         ActionMessage message = actionMessage;
         if (form != Form.SETTINGS && message != null && System.currentTimeMillis() - message.shownAt() < MESSAGE_VISIBLE_MS) {
-            drawText(context, fitSingleLine(message.text(), contentW - 4.0F, 4.8F, "..."), contentX + 2.0F,
+            String line = fitSingleLine(message.text(), contentW - 4.0F, 4.8F, "...");
+            float lineW = MsdfFonts.medium().getWidth(line, 4.8F);
+            drawText(context, line, contentX + (contentW - lineW) / 2.0F,
                     bottom - FORM_BUTTON_HEIGHT - 4.0F - 4.8F, 4.8F, message.color(), false);
         }
     }
@@ -1726,19 +1801,20 @@ public final class MessengerViewComponent extends AbstractComponent {
         List<MessengerService.Friend> friends = pickableFriends();
         listClipTop = listTop;
         listClipBottom = listBottom;
-        BatchedRectangle.flushIfBatching();
-        context.enableScissor((int) listX, (int) listTop, (int) (listX + listW), (int) listBottom);
-        float offset = clampListScroll(friends.size(), DIRECT_ROW_STEP, DIRECT_CARD_HEIGHT, listBottom - listTop);
-        for (int index = 0; index < friends.size(); index++) {
-            float rowY = listTop - offset + index * DIRECT_ROW_STEP;
-            if (rowY + DIRECT_CARD_HEIGHT < listTop || rowY > listBottom) continue;
-            renderPickRow(context, friends.get(index), listX, rowY, listW, mouseX, mouseY);
+        ScissorManager scissor = pushViewportClip(context, listX, listTop, listW, listBottom);
+        try {
+            float offset = clampListScroll(friends.size(), DIRECT_ROW_STEP, DIRECT_CARD_HEIGHT, listBottom - listTop);
+            for (int index = 0; index < friends.size(); index++) {
+                float rowY = listTop - offset + index * DIRECT_ROW_STEP;
+                if (rowY + DIRECT_CARD_HEIGHT < listTop || rowY > listBottom) continue;
+                renderPickRow(context, friends.get(index), listX, rowY, listW, mouseX, mouseY);
+            }
+            if (friends.isEmpty()) {
+                drawEmptyState(context, Lang.t("messenger.no_friends_to_invite"), listX, listTop, listW, listBottom);
+            }
+        } finally {
+            popViewportClip(scissor);
         }
-        if (friends.isEmpty()) {
-            drawEmptyState(context, Lang.t("messenger.no_friends_to_invite"), listX, listTop, listW, listBottom);
-        }
-        BatchedRectangle.flushIfBatching();
-        context.disableScissor();
     }
 
     private void renderPickRow(DrawContext context, MessengerService.Friend friend, float rowX, float rowY, float rowW,
@@ -2121,7 +2197,7 @@ public final class MessengerViewComponent extends AbstractComponent {
             if (!confirm("group:leave")) return;
             service.leaveGroup(group.id(), success -> {
                 if (success) pendingCloseGroup = true;
-                else showActionError(actionErrorFor(service.getStatus()));
+                else showInputNotice(actionErrorFor(service.getStatus()));
             });
         }));
         if (mine != null && mine.isOwner()) {
@@ -2129,7 +2205,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                 if (!confirm("group:delete")) return;
                 service.deleteGroup(group.id(), success -> {
                     if (success) pendingCloseGroup = true;
-                    else showActionError(actionErrorFor(service.getStatus()));
+                    else showInputNotice(actionErrorFor(service.getStatus()));
                 });
             }));
         }
@@ -2143,6 +2219,14 @@ public final class MessengerViewComponent extends AbstractComponent {
         return panelY + panelH - buttons * DETAIL_BUTTON_STEP + (DETAIL_BUTTON_STEP - DETAIL_BUTTON_HEIGHT);
     }
 
+    private static float groupMembersBottom(float listTop, float buttonsTop) {
+        float available = Math.max(0.0F, buttonsTop - 6.0F - listTop);
+        if (available < MEMBER_ROW) return listTop + available;
+        // Whole rows keep the final scroll step from changing the top and bottom insets.
+        float steps = (float) Math.floor((available - MEMBER_ROW) / MEMBER_STEP);
+        return listTop + steps * MEMBER_STEP + MEMBER_ROW;
+    }
+
     private void renderGroupPanel(DrawContext context, MessengerService.Group group, float panelX, float panelY,
                                   float panelW, float panelH, int mouseX, int mouseY) {
         drawText(context, Lang.t("messenger.members") + " · " + group.members().size(), panelX + 2.0F, panelY + 2.0F,
@@ -2150,47 +2234,42 @@ public final class MessengerViewComponent extends AbstractComponent {
         List<DetailButton> buttons = groupButtons(group);
         float buttonsTop = groupButtonsTop(panelY, panelH, buttons.size());
         float listTop = panelY + 14.0F;
-        float listBottom = buttonsTop - 6.0F;
+        float listBottom = groupMembersBottom(listTop, buttonsTop);
         float total = group.members().isEmpty() ? 0.0F : (group.members().size() - 1) * MEMBER_STEP + MEMBER_ROW;
         membersScroll = Math.max(0.0D, Math.min(Math.max(0.0D, total - (listBottom - listTop)), membersScroll));
-        BatchedRectangle.flushIfBatching();
-        context.enableScissor((int) panelX, (int) listTop, (int) (panelX + panelW), (int) listBottom);
-        for (int index = 0; index < group.members().size(); index++) {
-            float rowY = listTop - (float) membersScroll + index * MEMBER_STEP;
-            if (rowY + MEMBER_ROW < listTop || rowY > listBottom) continue;
-            MessengerService.GroupMember member = group.members().get(index);
-            boolean hovered = mouseY >= listTop && mouseY <= listBottom
-                    && inside(mouseX, mouseY, panelX, rowY, panelW, MEMBER_ROW);
-            String memberKey = memberKeys.computeIfAbsent(member.id(), id -> "member:" + id);
-            float hover = animatedHover(memberKey, hovered);
-            if (hover > 0.0F) drawChatCard(context, panelX, rowY, panelW, MEMBER_ROW, hover, hover);
-            renderAvatar(context, panelX + 1.5F, rowY + 1.5F, 15.0F, member.id(), member.username());
-            drawMarqueeLabel(context, memberKey, member.username(), 5.0F,
-                    panelX + 20.0F, rowY + COMPACT_FRIEND_NAME_OFFSET, panelX + panelW, rowY, 12.0F,
-                    MessengerService.isAdmin(member.id()) ? ADMIN_NAME_COLOR
-                            : isMe(member.id()) ? MenuStyle.CHIP_ACTIVE : MenuStyle.TEXT_PRIMARY, false, hovered);
-            String role = member.isOwner() ? Lang.t("messenger.role_owner") : member.isAdmin() ? Lang.t("messenger.role_admin") : null;
-            boolean online = service.isUserOnline(member.id());
-            String status = Lang.t(online ? "messenger.online" : "messenger.offline");
-            String line = MessengerService.isAdmin(member.id()) ? role
-                    : role == null ? status : role + " · " + status;
-            drawText(context, fitSingleLine(line, panelW - 21.0F, 4.8F, "..."), panelX + 20.0F,
-                    rowY + COMPACT_FRIEND_STATUS_OFFSET, 4.8F,
-                    role != null ? MenuStyle.mix(MenuStyle.TEXT_MUTED, MenuStyle.CHIP_ACTIVE, 0.6F)
-                            : online ? MenuStyle.ACCENT_GREEN : MenuStyle.TEXT_MUTED, false);
+        ScissorManager scissor = pushViewportClip(context, panelX, listTop, panelW, listBottom);
+        try {
+            for (int index = 0; index < group.members().size(); index++) {
+                float rowY = listTop - (float) membersScroll + index * MEMBER_STEP;
+                if (rowY + MEMBER_ROW < listTop || rowY > listBottom) continue;
+                MessengerService.GroupMember member = group.members().get(index);
+                boolean hovered = mouseY >= listTop && mouseY <= listBottom
+                        && inside(mouseX, mouseY, panelX, rowY, panelW, MEMBER_ROW);
+                String memberKey = memberKeys.computeIfAbsent(member.id(), id -> "member:" + id);
+                float hover = animatedHover(memberKey, hovered);
+                if (hover > 0.0F) drawChatCard(context, panelX, rowY, panelW, MEMBER_ROW, hover, hover);
+                renderAvatar(context, panelX + 1.5F, rowY + 1.5F, 15.0F, member.id(), member.username());
+                drawMarqueeLabel(context, memberKey, member.username(), 5.0F,
+                        panelX + 20.0F, rowY + COMPACT_FRIEND_NAME_OFFSET, panelX + panelW, rowY, 12.0F,
+                        MessengerService.isAdmin(member.id()) ? ADMIN_NAME_COLOR
+                                : isMe(member.id()) ? MenuStyle.CHIP_ACTIVE : MenuStyle.TEXT_PRIMARY, false, hovered);
+                String role = member.isOwner() ? Lang.t("messenger.role_owner") : member.isAdmin() ? Lang.t("messenger.role_admin") : null;
+                boolean online = service.isUserOnline(member.id());
+                String status = Lang.t(online ? "messenger.online" : "messenger.offline");
+                String line = MessengerService.isAdmin(member.id()) ? role
+                        : role == null ? status : role + " · " + status;
+                drawText(context, fitSingleLine(line, panelW - 21.0F, 4.8F, "..."), panelX + 20.0F,
+                        rowY + COMPACT_FRIEND_STATUS_OFFSET, 4.8F,
+                        role != null ? MenuStyle.mix(MenuStyle.TEXT_MUTED, MenuStyle.CHIP_ACTIVE, 0.6F)
+                                : online ? MenuStyle.ACCENT_GREEN : MenuStyle.TEXT_MUTED, false);
+            }
+        } finally {
+            popViewportClip(scissor);
         }
-        BatchedRectangle.flushIfBatching();
-        context.disableScissor();
         for (int index = 0; index < buttons.size(); index++) {
             DetailButton button = buttons.get(index);
             renderActionButton(context, button.key(), armedLabel(button), panelX, buttonsTop + index * DETAIL_BUTTON_STEP,
                     panelW, mouseX, mouseY, button.style() == STYLE_ACTIVE, button.style() == STYLE_DESTRUCTIVE);
-        }
-        ActionMessage message = actionMessage;
-        if (message != null && System.currentTimeMillis() - message.shownAt() < MESSAGE_VISIBLE_MS) {
-            drawCentered(context, fitSingleLine(message.text(), panelW, ACTION_MESSAGE_SIZE, "..."), panelX,
-                    buttonsTop - 6.0F - ACTION_MESSAGE_SIZE - 2.0F, panelW, ACTION_MESSAGE_SIZE + 2.0F,
-                    ACTION_MESSAGE_SIZE, message.color(), false);
         }
     }
 
@@ -2405,14 +2484,13 @@ public final class MessengerViewComponent extends AbstractComponent {
             }
         }
 
-        float previewY = pageY + FRIEND_PREVIEW_TOP_OFFSET + 14.0F;
-        List<MessengerService.Friend> previewFriends = service.getFriends();
-        for (int index = 0; index < Math.min(5, previewFriends.size()); index++) {
-            if (inside(mouseX, mouseY, leftX, previewY + index * 20.0F,
-                    LEFT_WIDTH - PANEL_PAD * 2.0F, 18.0F)) {
-                selectProfile(previewFriends.get(index).id(), previewFriends.get(index).username());
-                return true;
-            }
+        float previewTop = pageY + FRIEND_PREVIEW_TOP_OFFSET + COMPACT_FRIEND_HEADER;
+        int friendIndex = friendPreviewIndex(mouseX, mouseY, leftX, previewTop,
+                LEFT_WIDTH - PANEL_PAD * 2.0F, pageY + pageH - PANEL_PAD);
+        if (friendIndex >= 0) {
+            MessengerService.Friend friend = service.getFriends().get(friendIndex);
+            selectProfile(friend.id(), friend.username());
+            return true;
         }
 
         if (clickDetails(mouseX, mouseY, rightX + PANEL_PAD, pageY + PANEL_PAD,
@@ -2625,7 +2703,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                 }
             }
             float listTop = panelY + 14.0F;
-            float listBottom = buttonsTop - 6.0F;
+            float listBottom = groupMembersBottom(listTop, buttonsTop);
             if (mouseY >= listTop && mouseY <= listBottom) {
                 int index = (int) ((mouseY - listTop + membersScroll) / MEMBER_STEP);
                 float rowY = listTop - (float) membersScroll + index * MEMBER_STEP;
@@ -2726,7 +2804,17 @@ public final class MessengerViewComponent extends AbstractComponent {
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
         if (!open) return false;
         float pageX = x + SIDE;
+        float pageY = y + TOP;
         float pageW = width - SIDE * 2.0F;
+        float pageH = height - TOP - SIDE;
+        float previewTop = pageY + FRIEND_PREVIEW_TOP_OFFSET + COMPACT_FRIEND_HEADER;
+        float previewBottom = pageY + pageH - PANEL_PAD;
+        if (inside(mouseX, mouseY, pageX + PANEL_PAD, previewTop, LEFT_WIDTH - PANEL_PAD * 2.0F,
+                Math.max(0.0F, previewBottom - previewTop))) {
+            friendsScroll = Math.max(0.0D, friendsScroll - amount * COMPACT_FRIEND_STEP);
+            clampFriendsScroll(service.getFriends().size(), previewBottom - previewTop);
+            return true;
+        }
         float rightX = pageX + pageW - RIGHT_WIDTH;
         if (mouseX >= rightX) {
             if (!groupPanelVisible()) return false;

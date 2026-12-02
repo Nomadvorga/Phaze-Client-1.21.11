@@ -35,18 +35,13 @@ public final class PhazeMixinPlugin implements IMixinConfigPlugin {
     private static final Set<String> SODIUM_ONLY = Set.of(
             "vorga.phazeclient.mixins.sodium.DefaultChunkRendererChunkAnimatorMixin",
             "vorga.phazeclient.mixins.sodium.ShaderParserChunkAnimatorMixin",
-            "vorga.phazeclient.mixins.sodium.SodiumGlShaderChunkAnimatorMixin",
-            "vorga.phazeclient.mixins.sodium.SodiumBlockRendererWorldColorMixin",
-            "vorga.phazeclient.mixins.sodium.SodiumFluidRendererWorldColorMixin",
-            "vorga.phazeclient.mixins.sodium.SodiumCloudRendererWorldColorMixin"
+            "vorga.phazeclient.mixins.sodium.SodiumGlShaderChunkAnimatorMixin"
     );
 
     private static final Set<String> REESES_ONLY = Set.of();
 
     private static final Set<String> IRIS_ONLY = Set.of(
             "vorga.phazeclient.mixins.iris.IrisGlShaderChunkAnimatorMixin",
-            "vorga.phazeclient.mixins.iris.IrisProgramWorldColorMixin",
-            "vorga.phazeclient.mixins.iris.IrisExtendedShaderWorldColorMixin",
             "vorga.phazeclient.mixins.iris.IrisSkyColorUniformMixin"
     );
 
@@ -78,27 +73,38 @@ public final class PhazeMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         if (SODIUM_LOADED && VANILLA_ONLY.contains(mixinClassName)) {
+            skipped(targetClassName, mixinClassName, "sodium replaces vanilla renderer");
             return false;
         }
         if (!SODIUM_LOADED && SODIUM_ONLY.contains(mixinClassName)) {
+            skipped(targetClassName, mixinClassName, "sodium not loaded");
             return false;
         }
         if (!IRIS_LOADED && IRIS_ONLY.contains(mixinClassName)) {
+            skipped(targetClassName, mixinClassName, "iris not loaded");
             return false;
         }
         if (!SODIUM_EXTRA_LOADED && SODIUM_EXTRA_ONLY.contains(mixinClassName)) {
+            skipped(targetClassName, mixinClassName, "sodium-extra not loaded");
             return false;
         }
         if (!EXORDIUM_LOADED && EXORDIUM_ONLY.contains(mixinClassName)) {
+            skipped(targetClassName, mixinClassName, "exordium not loaded");
             return false;
         }
         if (!REESES_LOADED && REESES_ONLY.contains(mixinClassName)) {
+            skipped(targetClassName, mixinClassName, "reeses-sodium-options not loaded");
             return false;
         }
         if (SCREENCOPY_MOD_LOADED && SKIP_IF_SCREENCOPY_MOD.contains(mixinClassName)) {
+            skipped(targetClassName, mixinClassName, "screencopy owns screenshot hook");
             return false;
         }
         return true;
+    }
+
+    private static void skipped(String target, String mixin, String reason) {
+        vorga.phazeclient.api.system.logging.FullLog.mixinSetup("SKIPPED " + mixin + " -> " + target + " reason=" + reason);
     }
 
     @Override
@@ -114,11 +120,13 @@ public final class PhazeMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
-
+        vorga.phazeclient.api.system.logging.FullLog.mixinSetup("APPLY_BEGIN " + mixinClassName + " -> " + targetClassName);
     }
 
     @Override
     public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
-
+        int traced = vorga.phazeclient.api.system.logging.MixinLogTransformer.instrument(targetClass, mixinClassName);
+        vorga.phazeclient.api.system.logging.FullLog.mixinSetup("APPLIED_OK " + mixinClassName + " -> "
+                + targetClassName + " tracedMethods=" + traced);
     }
 }

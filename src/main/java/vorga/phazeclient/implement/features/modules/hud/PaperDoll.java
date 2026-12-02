@@ -12,7 +12,7 @@ public final class PaperDoll extends RectHudModule {
     private static final PaperDoll INSTANCE = new PaperDoll();
     public final SectionSetting dollSection = new SectionSetting("Doll");
     public final SelectSetting headMode = new SelectSetting("Doll Head Locked", "How the doll's head reacts to your movement")
-            .value(HEAD_FLOATY, HEAD_STATIC, HEAD_LOCKED, HEAD_FLOATY_HORIZONTAL, HEAD_STATIC_HORIZONTAL).selected(HEAD_FLOATY);
+            .value(HEAD_FLOATY, HEAD_STATIC, HEAD_LOCKED, HEAD_FLOATY_HORIZONTAL, HEAD_STATIC_HORIZONTAL).selected(HEAD_STATIC);
     public final ValueSetting lookingSides = new ValueSetting("Looking Sides", "How far the doll is turned to the left/right")
             .range(-80, 80).step(1).setValue(20);
     public final ValueSetting lookingUpDown = new ValueSetting("Looking Up/Down", "How far the doll is tilted up/down")
@@ -31,6 +31,7 @@ public final class PaperDoll extends RectHudModule {
         colorBrightness.setVisible(() -> false); backgroundOpacity.setVisible(() -> false);
         backgroundBlurRadius.setVisible(() -> false); textShadow.setVisible(() -> false);
         showBrackets.setVisible(() -> false); mainSection.setVisible(() -> false); colorSection.setVisible(() -> false);
+        otherSection.setVisible(() -> false); cornerRounding.setVisible(() -> false);
         headMode.setFullWidth(true); lookingSides.setFullWidth(true); lookingUpDown.setFullWidth(true);
         setup(dollSection, headMode, lookingSides, lookingUpDown, behaviorSection, lockElytraRotation, lockSpinningRotation,
                 visibilitySection, autoHide, hideInF5, hideDuringF3, hideDuringScreens);

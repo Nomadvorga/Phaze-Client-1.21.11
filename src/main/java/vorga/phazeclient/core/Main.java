@@ -21,7 +21,7 @@ import vorga.phazeclient.implement.features.modules.hud.ScoreboardHud;
 import vorga.phazeclient.implement.features.modules.hud.ServerAddressHud;
 import vorga.phazeclient.implement.features.modules.hud.SessionTimeHud;
 import vorga.phazeclient.implement.features.modules.hud.SprintHud;
-import vorga.phazeclient.implement.features.modules.hud.TabHud;
+import vorga.phazeclient.implement.features.modules.hud.TabEditor;
 import vorga.phazeclient.implement.features.modules.hud.TimeHud;
 import vorga.phazeclient.implement.features.modules.hud.NametagHud;
 import vorga.phazeclient.implement.features.modules.hud.MemoryHud;
@@ -55,6 +55,11 @@ public class Main implements ModInitializer {
         if (instance == null) {
             instance = new Main();
         }
+        return instance;
+    }
+
+    /** Access the current initializer without creating it during settings loading. */
+    public static Main getExistingInstance() {
         return instance;
     }
 
@@ -105,8 +110,8 @@ public class Main implements ModInitializer {
         if (moduleProvider.get(DayCounterHud.class) == null) {
             moduleProvider.getModules().add(DayCounterHud.getInstance());
         }
-        if (moduleProvider.get(TabHud.class) == null) {
-            moduleProvider.getModules().add(TabHud.getInstance());
+        if (moduleProvider.get(TabEditor.class) == null) {
+            moduleProvider.getModules().add(TabEditor.getInstance());
         }
         if (moduleProvider.get(NametagHud.class) == null) {
             moduleProvider.getModules().add(NametagHud.getInstance());
@@ -346,9 +351,6 @@ public class Main implements ModInitializer {
         if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.LowHealthWarning.class) == null) {
             moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.LowHealthWarning.getInstance());
         }
-        if (moduleProvider.get(vorga.phazeclient.implement.features.modules.hud.KillStreakHud.class) == null) {
-            moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.hud.KillStreakHud.getInstance());
-        }
         if (moduleProvider.get(vorga.phazeclient.implement.features.modules.hud.PackDisplayHud.class) == null) {
             moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.hud.PackDisplayHud.getInstance());
         }
@@ -375,6 +377,11 @@ public class Main implements ModInitializer {
         }
 
         configManager.loadCurrentConfig();
+
+        vorga.phazeclient.api.system.logging.FullLogRuntime.setEnabled(Theme.getInstance().fullLogs.isValue());
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(
+                vorga.phazeclient.api.system.logging.FullLogRuntime::tick
+        );
 
         // Auto-save: every Setting.notifyChange() (BindSetting.setKey,
         // BooleanSetting.setValue, sliders, color pickers, ...) flips the
@@ -427,7 +434,16 @@ public class Main implements ModInitializer {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
                 client -> configManager.saveOnShutdown()
         );
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
+                client -> vorga.phazeclient.api.system.logging.FullLog.stop()
+        );
 
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register(
+                (handler, sender, client) -> discordManager.onWorldJoin()
+        );
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
+                (handler, client) -> discordManager.onWorldDisconnect()
+        );
         discordManager.init();
 
         // Kick off the remote-rules poller. It runs on a daemon thread,

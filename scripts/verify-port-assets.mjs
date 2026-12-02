@@ -1,8 +1,10 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../src/main/resources');
+const project = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = join(project, 'src/main/resources');
 let checks = 0;
 function check(condition, message) {
     checks++;
@@ -20,7 +22,34 @@ function pngSize(file) {
     check(width > 0 && height > 0, `Empty PNG: ${file}`);
     return { width, height };
 }
-for (const file of walk(join(root, 'assets'))) {
+const assetFiles = walk(join(root, 'assets'));
+// A local ignored resource can make a developer build pass while disappearing
+// from every fresh checkout. Check Git's ignore rules as well as file contents.
+if (existsSync(join(project, '.git'))) {
+    const runtimeAssets = assetFiles.filter(file => /\.(png|mcmeta|json|fsh|vsh|glsl|ogg|svg|ttf|otf|zip)$/i.test(file));
+    const ignored = spawnSync('git', ['check-ignore', '--stdin'], {
+        cwd: project,
+        input: runtimeAssets.map(file => relative(project, file).replaceAll('\\', '/')).join('\n') + '\n',
+        encoding: 'utf8',
+        windowsHide: true,
+    });
+    check(!ignored.error && (ignored.status === 0 || ignored.status === 1),
+        `Cannot verify resource ignore rules: ${ignored.error?.message ?? ignored.stderr}`);
+    check(!ignored.stdout.trim(), `Runtime assets are hidden by .gitignore:\n${ignored.stdout}`);
+}
+for (const path of [
+    'assets/phaze/shaders/core/gui_batched.fsh',
+    'assets/phaze/shaders/core/gui_batched.vsh',
+    'assets/phaze/shaders/core/gui_batched.json',
+    'assets/phaze/shaders/loading/msdf.fsh',
+    'assets/phaze/shaders/loading/quad.vsh',
+    'assets/phaze/shaders/loading/rounded.fsh',
+    'assets/phaze/sounds.json',
+    'assets/phaze/font/badge.json',
+    'assets/phaze/textures/gui/phaze_user_badge_small.png',
+    'assets/phaze/textures/gui/phaze_code_badge_small.png',
+]) check(existsSync(join(root, path)), `Missing required runtime resource: ${path}`);
+for (const file of assetFiles) {
     if (file.endsWith('.png')) pngSize(file);
     if (file.endsWith('.json') || file.endsWith('.mcmeta')) {
         try { JSON.parse(readFileSync(file, 'utf8')); }

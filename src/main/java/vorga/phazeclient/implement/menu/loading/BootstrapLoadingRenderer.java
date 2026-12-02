@@ -38,6 +38,10 @@ public final class BootstrapLoadingRenderer {
 
     /** Progress/alpha are clamped to [0, 1]; minimized targets are skipped. */
     public static void render(int framebufferWidth, int framebufferHeight, float progress, float alpha) {
+        render(framebufferWidth, framebufferHeight, progress, alpha, "Starting Phaze Client");
+    }
+
+    public static void render(int framebufferWidth, int framebufferHeight, float progress, float alpha, String status) {
         if (!Float.isFinite(progress) || !Float.isFinite(alpha)) {
             throw new IllegalArgumentException("Bootstrap loading progress and alpha must be finite");
         }
@@ -60,7 +64,7 @@ public final class BootstrapLoadingRenderer {
                     throw new IllegalStateException("Failed to initialize independent Phaze loading renderer", exception);
                 }
             }
-            instance.draw(framebufferWidth, framebufferHeight, clamp(progress, 0, 1), alpha);
+            instance.draw(framebufferWidth, framebufferHeight, clamp(progress, 0, 1), alpha, status);
         }
     }
 
@@ -98,7 +102,7 @@ public final class BootstrapLoadingRenderer {
         medium = LoadingFont.load("medium", "CLIENT");
     }
 
-    private void draw(int width, int height, float progress, float alpha) {
+    private void draw(int width, int height, float progress, float alpha, String status) {
         glBindVertexArray(vao);
         shapes.use(width, height);
         rectangle(0, 0, width, height, 0, 79 / 255.0F, 157 / 255.0F, 118 / 255.0F, alpha, 0, 0);
@@ -114,10 +118,14 @@ public final class BootstrapLoadingRenderer {
         word(bold, titleSize, width, logoTop, titleSize);
         word(medium, subtitleSize, width, logoTop + titleSize + gap, subtitleSize);
 
-        float barWidth = Math.min(width, Math.max(32, Math.min(width - 48, Math.max(220, width * 0.52F))));
+        float barWidth = barWidth(width);
         float barHeight = Math.min(height, clamp(height * 0.009F, 6, 12) + 4.0F);
         float barX = (width - barWidth) / 2;
         float barY = Math.min(height - barHeight, height * 0.82F);
+        float statusSize = clamp(height * 0.025F, 12, 24);
+        LoadingFont.Layout statusLayout = medium.layout(status);
+        statusSize = Math.min(statusSize, Math.max(1, width - 32) / Math.max(1, statusLayout.width()));
+        word(medium, statusLayout, statusSize, width, barY - statusSize - 14, statusSize);
         shapes.use(width, height);
         rectangle(barX, barY, barWidth, barHeight, barHeight / 2,
                 1, 1, 1, alpha * 0.20F, alpha * 0.75F, Math.min(1, barHeight / 4));
@@ -129,13 +137,22 @@ public final class BootstrapLoadingRenderer {
     }
 
     private void word(LoadingFont font, float size, int screenWidth, float boxTop, float boxHeight) {
-        float x = (screenWidth - font.width * size) / 2 - font.left * size;
-        float baseline = boxTop + (boxHeight - font.height * size) / 2 - font.top * size;
+        word(font, new LoadingFont.Layout(font.glyphs, font.left, font.top, font.width, font.height),
+                size, screenWidth, boxTop, boxHeight);
+    }
+
+    public static float barWidth(int width) {
+        return Math.min(width, Math.max(16, Math.min(width - 24, Math.max(110, width * 0.26F))));
+    }
+
+    private void word(LoadingFont font, LoadingFont.Layout layout, float size, int screenWidth, float boxTop, float boxHeight) {
+        float x = (screenWidth - layout.width() * size) / 2 - layout.left() * size;
+        float baseline = boxTop + (boxHeight - layout.height() * size) / 2 - layout.top() * size;
         GlStateManager._activeTexture(LoadingGlState.ATLAS_TEXTURE_UNIT);
         GlStateManager._bindTexture(font.texture());
         glUniform1f(text.uniform("DistanceRange"), font.range);
         glUniform2f(text.uniform("AtlasSize"), font.atlasWidth, font.atlasHeight);
-        for (LoadingFont.Glyph glyph : font.glyphs) {
+        for (LoadingFont.Glyph glyph : layout.glyphs()) {
             glUniform4f(text.rect, x + glyph.x() * size, baseline + glyph.y() * size,
                     glyph.width() * size, glyph.height() * size);
             glUniform4f(text.uniform("UvRect"), glyph.u(), glyph.v(), glyph.uw(), glyph.vh());

@@ -5,13 +5,12 @@ import vorga.phazeclient.api.system.shape.batched.BatchedRectangle;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 
 /**
- * Deferred MSDF text and icons. Quads join the single {@link GuiBatch} run, so a capture-target
- * change, scissor change, or failed capture flushes or drops them with the rest of that run.
+ * Deferred MSDF text and icons join rectangles/images in the single {@link GuiBatch} stream.
+ * Clip and text effects belong to each quad; foreign draws and capture boundaries drain the stream.
  */
 public final class MsdfBatch {
     private static boolean enabled = true;
     private static boolean flushing;
-    private static final java.util.ArrayList<Runnable> fallbacks = new java.util.ArrayList<>();
 
     private MsdfBatch() {}
 
@@ -26,13 +25,13 @@ public final class MsdfBatch {
         enabled = value;
     }
 
-    /** One string's glyphs. Outline, fadeout and label fade stay on the run key. */
+    /** One string's glyphs. Outline, fadeout and label fade are copied into each primitive. */
     static GuiBatch.Run begin(GpuTextureView view, float range, float thickness, float smoothness,
                               MsdfRenderer.TextEffects effects, float textX) {
         return GuiBatch.msdf(view, range, thickness, smoothness, effects, textX);
     }
 
-    /** Icon quads. They share the text run when the atlas and parameters match. */
+    /** Icon quads use one of eight retained native texture/sampler slots. */
     public static GuiBatch.Run beginIcon(GpuTextureView view, float range, float thickness, float smoothness) {
         if (!Float.isFinite(range) || !Float.isFinite(thickness) || !Float.isFinite(smoothness)) {
             throw new IllegalArgumentException("MSDF icon parameters must be finite");
@@ -40,35 +39,20 @@ public final class MsdfBatch {
         return GuiBatch.msdf(view, range, thickness, smoothness, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F);
     }
 
-    static void fallbackOnFailure(Runnable fallback) {
-        fallbacks.add(fallback);
-    }
-
     public static void flush() {
         if (flushing) return;
         flushing = true;
-        boolean failed = false;
         try {
+            // This submits rectangles and images as well as text. A stream/pipeline failure must
+            // reach the caller; the old MSDF-only fallback would silently lose those primitives.
             GuiBatch.flushMsdf();
-        } catch (Exception failure) {
-            MsdfRenderer.reportFailure(failure);
-            failed = true;
-            GuiBatch.discardMsdf();
         } finally {
-            try {
-                if (failed) {
-                    for (Runnable fallback : fallbacks) fallback.run();
-                }
-            } finally {
-                fallbacks.clear();
-                flushing = false;
-            }
+            flushing = false;
         }
     }
 
     public static void discard() {
         GuiBatch.discardMsdf();
-        fallbacks.clear();
     }
 
     public static void cleanup() {

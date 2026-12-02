@@ -30,23 +30,24 @@ vec4 createGradient(vec2 coords, vec4 color1, vec4 color2, vec4 color3, vec4 col
 
 void main() {
     float distance = roundedBoxSDF(gl_FragCoord.xy - location - (size / 2.0), size / 2.0, radius);
-    float smoothedAlpha = 1.0 - smoothstep(-1.0, thickness > 0. ? 1.0 : softness + 1.0, distance);
-    float smoothedBorderAlpha = 1.0 - smoothstep(-softness, softness, distance);
-    float borderAlpha = 1.0 - smoothstep(thickness - 2.0, thickness, abs(distance));
     vec4 gradient = createGradient((gl_FragCoord.xy - location) / size, color1, color2, color3, color4);
 
-    if (smoothedAlpha < 0.42 && thickness > 0.0) {
-        fragColor = vec4(outlineColor.rgb, outlineColor.a * smoothedBorderAlpha);
-    } else {
-        vec4 basicColor = vec4(gradient.rgb, gradient.a * smoothedAlpha);
-        vec4 strokeColor = thickness > 0.0
-                ? vec4(outlineColor.rgb, outlineColor.a * borderAlpha)
-                : basicColor;
-
-        basicColor.rgb *= basicColor.a;
-        strokeColor.rgb *= strokeColor.a;
-        vec4 blended = mix(basicColor, strokeColor, borderAlpha) * smoothedAlpha;
-        fragColor = vec4(blended.a > 0.0 ? blended.rgb / blended.a : vec3(0.0), blended.a);
+    if (thickness <= 0.0) {
+        float fillCoverage = 1.0 - smoothstep(-1.0, softness + 1.0, distance);
+        fragColor = vec4(gradient.rgb, gradient.a * fillCoverage);
+        return;
     }
-}
 
+    float distanceAA = length(vec2(dFdx(distance), dFdy(distance)));
+    float aa = max(max(distanceAA, softness), 1.0E-4);
+    float halfAa = aa * 0.5;
+    float shapeCoverage = 1.0 - smoothstep(-halfAa, halfAa, distance);
+    float strokeWidth = max(thickness - aa, 0.0);
+    float fillCoverage = 1.0 - smoothstep(-strokeWidth - halfAa, -strokeWidth + halfAa, distance);
+    float borderCoverage = max(shapeCoverage - fillCoverage, 0.0);
+    float borderAlpha = outlineColor.a * borderCoverage;
+    float fillAlpha = gradient.a * max(shapeCoverage - borderAlpha, 0.0);
+    float outputAlpha = borderAlpha + fillAlpha;
+    vec3 premultiplied = outlineColor.rgb * borderAlpha + gradient.rgb * fillAlpha;
+    fragColor = vec4(outputAlpha > 0.0 ? premultiplied / outputAlpha : vec3(0.0), outputAlpha);
+}

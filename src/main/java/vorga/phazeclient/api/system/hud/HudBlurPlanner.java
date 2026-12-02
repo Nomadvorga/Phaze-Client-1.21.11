@@ -8,6 +8,7 @@ public final class HudBlurPlanner {
     public static final int MAX_REQUESTS = 128;
     private List<Request> previous = new ArrayList<>(MAX_REQUESTS), current = new ArrayList<>(MAX_REQUESTS);
     private boolean rendered;
+    private List<Group> preparedGroups;
     public record Rect(int x, int y, int width, int height) {
         public boolean contains(Rect other) {
             return other.x >= x && other.y >= y && other.x + other.width <= x + width && other.y + other.height <= y + height;
@@ -25,11 +26,14 @@ public final class HudBlurPlanner {
     public void endFrame() {
         if (!rendered) return;
         rendered = false;
+        if (previous.equals(current)) { current.clear(); return; }
         List<Request> old = previous;
         previous = current; current = old; current.clear();
+        preparedGroups = null;
     }
-    public void reset() { previous.clear(); current.clear(); rendered = false; }
+    public void reset() { previous.clear(); current.clear(); rendered = false; preparedGroups = null; }
     public List<Group> groups() {
+        if (preparedGroups != null) return preparedGroups;
         List<Group> groups = new ArrayList<>();
         for (Request request : previous) {
             Group group = null;
@@ -41,7 +45,9 @@ public final class HudBlurPlanner {
             for (Rect rect : group.regions) if (rect.contains(request.region)) { covered = true; break; }
             if (!covered) { group.regions.removeIf(request.region::contains); group.regions.add(request.region); }
         }
-        return groups;
+        List<Group> immutable = new ArrayList<>(groups.size());
+        for (Group group : groups) immutable.add(new Group(group.radius, List.copyOf(group.regions)));
+        return preparedGroups = List.copyOf(immutable);
     }
     public static Rect scale(Rect rect, int sw, int sh, int tw, int th) { return map(rect, sw, sh, tw, th, 2); }
     public static Rect requiredSource(Rect target, int tw, int th, int sw, int sh, float offset, boolean downsample) {

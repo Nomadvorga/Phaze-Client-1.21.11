@@ -3,6 +3,7 @@ package vorga.phazeclient.implement.hud;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.render.LightmapTextureManager;
+import net.minecraft.client.render.entity.EntityRenderer;
 import net.minecraft.client.render.entity.state.EntityRenderState;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.entity.Entity;
@@ -14,6 +15,7 @@ import org.joml.Matrix3x2f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import vorga.phazeclient.implement.features.modules.hud.PaperDoll;
+import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.mixins.DrawContextStateAccessor;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,10 +54,15 @@ public final class PaperDollRenderer {
         float turn = (float) Math.atan(-doll.lookingSides.getValue() / 40);
         float tilt = (float) Math.atan(doll.lookingUpDown.getValue() / 40);
         float yaw = 180 + turn * 40, bodyYaw = 180 + turn * 20, fixedPitch = -tilt * 20;
-        float panelScale = size / PaperDoll.BASE_DOLL_SIZE;
-        // Keep panel bounds stable while lifting a horizontal body within it.
-        int x1 = Math.round(feetX - PaperDoll.FEET_X * panelScale), y1 = Math.round(feetY - PaperDoll.FEET_Y * panelScale);
-        int x2 = Math.round(x1 + PaperDoll.BASE_WIDTH * panelScale), y2 = Math.round(y1 + PaperDoll.BASE_HEIGHT * panelScale);
+        MinecraftClient client = MinecraftClient.getInstance();
+        // The native special-element texture must keep the same full frame as the drag cache.
+        // Panel-sized textures clip wide cosmetics before the outer HUD cache even sees them.
+        int x1 = 0, y1 = 0;
+        int x2 = client.getWindow().getScaledWidth(), y2 = client.getWindow().getScaledHeight();
+        if (x2 <= 0 || y2 <= 0) return;
+        // Drain older GUI submissions before extracting mutable entity render states.
+        GuiBatch.use(context);
+        GuiBatch.flush();
         if (subject instanceof LivingEntity living && (living.isGliding() || living.isUsingRiptide())) {
             float ticks = living.getGlidingTicks() + tickDelta;
             float progress = MathHelper.clamp(ticks * ticks / 100, 0, 1);
@@ -63,12 +70,12 @@ public final class PaperDollRenderer {
         }
         Entity root = subject.getRootVehicle();
         List<Snapshot> snapshots = collect(subject, root);
-        Vec3d rootPos = root.getLerpedPos(tickDelta), subjectPos = subject.getLerpedPos(tickDelta);
+        Vec3d rootPos = root.getLerpedPos(tickDelta);
+        Vec3d subjectPos = root == subject ? rootPos : subject.getLerpedPos(tickDelta);
         float realFacing = root instanceof LivingEntity living ? MathHelper.lerpAngleDegrees(tickDelta, living.lastBodyYaw, living.bodyYaw)
                 : root.getLerpedYaw(tickDelta);
         float turnBy = ((root instanceof LivingEntity ? bodyYaw : yaw) - realFacing) * RADIANS;
         float sin = MathHelper.sin(turnBy), cos = MathHelper.cos(turnBy);
-        MinecraftClient client = MinecraftClient.getInstance();
         List<PaperDollGuiElementState.Part> parts = new ArrayList<>(snapshots.size());
         drawing = true;
         try {
@@ -76,17 +83,9 @@ public final class PaperDollRenderer {
             for (Snapshot snapshot : snapshots) pose(snapshot, doll, yaw, bodyYaw, fixedPitch);
             for (Snapshot snapshot : snapshots) {
                 Entity entity = snapshot.entity;
-                Vec3d position = entity.getLerpedPos(tickDelta);
+                Vec3d position = entity == root ? rootPos : entity == subject ? subjectPos : entity.getLerpedPos(tickDelta);
                 double dx = position.x - rootPos.x, dz = position.z - rootPos.z;
-                EntityRenderState state = client.getEntityRenderDispatcher().getAndUpdateRenderState(entity, tickDelta);
-                state.light = LightmapTextureManager.MAX_LIGHT_COORDINATE;
-                state.shadowPieces.clear(); state.outlineColor = EntityRenderState.NO_OUTLINE;
-                state.displayName = null; state.leashDatas = null; state.positionOffset = null;
-                if (state instanceof PlayerEntityRenderState playerState) {
-                    // These are extracted cape motion/flying fields; never modify live client velocity history.
-                    playerState.field_53536 = 0; playerState.field_53537 = 0; playerState.field_53538 = 0;
-                    playerState.applyFlyingRotation = false; playerState.flyingRotation = 0;
-                }
+                EntityRenderState state = extractRenderState(client.getEntityRenderDispatcher().getRenderer(entity), entity, tickDelta);
                 parts.add(new PaperDollGuiElementState.Part(state, dx * cos - dz * sin, position.y - subjectPos.y, dx * sin + dz * cos));
             }
         } finally {
@@ -96,9 +95,29 @@ public final class PaperDollRenderer {
         Quaternionf cameraAngle = new Quaternionf().rotationX(-tilt * 20 * RADIANS);
         Quaternionf orientation = new Quaternionf().rotationZ((float) Math.PI).mul(cameraAngle);
         Vector3f translation = new Vector3f((feetX - (x1 + x2) * 0.5F) / size, (feetY - (y1 + y2) * 0.5F) / size, 0);
-        ((DrawContextStateAccessor) (Object) context).phaze$getGuiRenderState().addSpecialElement(
+        // Establish a native top layer after the earlier immediate/deferred HUD work.
+        // Keep SpecialGuiElementRenderer's premultiplied-alpha compositor and depth handling.
+        var guiState = ((DrawContextStateAccessor) (Object) context).phaze$getGuiRenderState();
+        guiState.createNewRootLayer();
+        guiState.addSpecialElement(
                 new PaperDollGuiElementState(parts, orientation, cameraAngle, translation, x1, y1, x2, y2,
                         size, new Matrix3x2f(context.getMatrices()), context.scissorStack.peekLast()));
+    }
+    static <T extends Entity, S extends EntityRenderState> S extractRenderState(EntityRenderer<? super T, S> renderer,
+                                                                              T entity, float tickDelta) {
+        // getAndUpdateRenderState also scans world blocks and allocates shadow pieces which this UI discards.
+        // Keep the renderer's factory and full update hooks, with a fresh state for every deferred submission.
+        S state = renderer.createRenderState();
+        renderer.updateRenderState(entity, state, tickDelta);
+        state.light = LightmapTextureManager.MAX_LIGHT_COORDINATE;
+        state.shadowPieces.clear(); state.outlineColor = EntityRenderState.NO_OUTLINE;
+        state.displayName = null; state.leashDatas = null; state.positionOffset = null;
+        if (state instanceof PlayerEntityRenderState playerState) {
+            // These are extracted cape motion/flying fields; never modify live client velocity history.
+            playerState.field_53536 = 0; playerState.field_53537 = 0; playerState.field_53538 = 0;
+            playerState.applyFlyingRotation = false; playerState.flyingRotation = 0;
+        }
+        return state;
     }
     private static List<Snapshot> collect(Entity subject, Entity root) {
         List<Snapshot> result = new ArrayList<>(MAX_ENTITIES);

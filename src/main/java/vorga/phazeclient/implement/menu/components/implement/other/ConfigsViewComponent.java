@@ -5,8 +5,8 @@ import vorga.phazeclient.base.util.render.GuiMatrix;
 import org.joml.Matrix3x2fc;
 import org.joml.Matrix3x2fStack;
 
-import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
@@ -33,34 +33,39 @@ import java.util.Map;
 
 public class ConfigsViewComponent extends AbstractComponent {
 
-    private static final float ROW_HEIGHT = 40.0F;
-    private static final float ROW_GAP = 6.0F;
-    private static final float ROW_RADIUS = 5.0F;
-    private static final float ROW_PAD_X = 12.0F;
-    private static final float TIMESTAMP_SIZE = 5.6F;
+    private static final float CARD_HEIGHT = 54.0F;
+    private static final float CARD_GAP = 4.0F;
+    private static final float CARD_RADIUS = 4.0F;
+    private static final int CARD_COLUMNS = 3;
+    private static final float CARD_PAD = 8.0F;
+    private static final float CARD_ICON_SIZE = 16.0F;
     private static final float NAME_SIZE = 7.0F;
     private static final float META_SIZE = 5.6F;
+    private static final Identifier ICON_TIME = Identifier.of("phaze", "textures/configs/time.png");
+    private static final Identifier ICON_FILE = Identifier.of("phaze", "textures/configs/file.png");
+    private static final Identifier ICON_FILE_IMPORT = Identifier.of("phaze", "textures/configs/file_import.png");
+    private static final Identifier ICON_SIZE = Identifier.of("phaze", "textures/configs/size.png");
+    private static final Identifier ICON_CLOUD = Identifier.of("phaze", "textures/configs/cloud.png");
 
-    private static final float ACTION_ICON_SIZE = 11.0F;
-    private static final float ACTION_BUTTON_W = 22.0F;
-    private static final float ACTION_BUTTON_GAP = 2.0F;
+    private static final float ACTION_BUTTON_SIZE = 14.0F;
+    private static final float ACTION_BUTTON_GAP = 3.0F;
+    private static final float ACTION_BUTTON_RADIUS = 3.5F;
+    private static final float ACTION_BUTTON_OUTLINE_THICKNESS = 1.5F;
+    private static final float ACTION_ICON_SIZE = 8.5F;
     private static final float ACTIONS_TRAIL_PAD = 6.0F;
-    private static final float DOT_SIZE = 1.6F;
-    private static final float DOT_GAP = 1.4F;
+    private static final float ACTIONS_BOTTOM_PAD = 6.0F;
 
-    private static final float NAME_DOT_SIZE = (16.7F * 44.0F / 256.0F) / 1.1F;
-    private static final float NAME_DOT_TEXT_GAP = 2.0F;
-
-    private static final float META_ICON_SIZE = 6.5F;
-    private static final float META_ICON_SIZE_LARGE = 7.8F;
-    private static final float META_ICON_GAP = 3.5F;
-    private static final float META_GROUP_GAP = 12.0F;
+    private static final float META_ICON_SIZE = 8.0F;
+    private static final float META_ICON_SMOOTHNESS = 0.30F;
+    private static final float META_ICON_GAP = 3.0F;
+    private static final float META_GROUP_GAP = 8.0F;
 
     private static final float TOP_MARGIN = 50.0F;
-    private static final float BOTTOM_MARGIN = 16.0F;
+    private static final float BOTTOM_MARGIN = 2.0F;
     private static final float SIDE_MARGIN = 12.0F;
 
     private final Animation openAnim = new DecelerateAnimation().setMs(1).setValue(1);
+    private final MatrixStack cardIconMatrices = new MatrixStack();
     private final Map<String, Animation> rowHoverAnims = new HashMap<>();
 
     private final Map<String, Animation> actionHoverAnims = new HashMap<>();
@@ -71,15 +76,15 @@ public class ConfigsViewComponent extends AbstractComponent {
 
     private boolean open = false;
 
-    private final Map<String, String> timestampCache = new LinkedHashMap<>();
     private final Map<String, String> sizeCache = new LinkedHashMap<>();
     private final Map<String, Long> modifiedTimeCache = new LinkedHashMap<>();
     private final Map<String, String> relativeModifiedCache = new LinkedHashMap<>();
     private final Map<String, Boolean> importedCache = new LinkedHashMap<>();
-    private final SimpleDateFormat tsFormat = new SimpleDateFormat("dd.MM HH:mm", Locale.ROOT);
+    private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.ROOT);
     private long nextRelativeRefreshMs = 0L;
 
     private float scrollOffset = 0.0F;
+    private float smoothScrollOffset = 0.0F;
     private float maxScrollOffset = 0.0F;
 
     public void open() {
@@ -88,6 +93,7 @@ public class ConfigsViewComponent extends AbstractComponent {
         if (this.popup != null) this.popup.close();
         this.popup = null;
         this.scrollOffset = 0.0F;
+        this.smoothScrollOffset = 0.0F;
         refreshMetadataCaches();
     }
 
@@ -106,7 +112,6 @@ public class ConfigsViewComponent extends AbstractComponent {
     public boolean shouldRender() { return isOpen(); }
 
     private void refreshMetadataCaches() {
-        timestampCache.clear();
         sizeCache.clear();
         modifiedTimeCache.clear();
         relativeModifiedCache.clear();
@@ -117,7 +122,6 @@ public class ConfigsViewComponent extends AbstractComponent {
             File file = mgr.getConfigFile(name);
             boolean exists = file.exists();
             long mtime = exists ? file.lastModified() : 0L;
-            timestampCache.put(name, mtime > 0 ? tsFormat.format(new Date(mtime)) : "—");
             sizeCache.put(name, exists ? humanReadableSize(file.length()) : "—");
             modifiedTimeCache.put(name, mtime);
             relativeModifiedCache.put(name, humanReadableModified(now, mtime));
@@ -167,14 +171,21 @@ public class ConfigsViewComponent extends AbstractComponent {
                             float listX, float listY, float listW, float listBottom,
                             float fadeAlpha) {
         Matrix3x2fStack matrix = context.getMatrices();
+        // Keep 1.21.11 GUI geometry native while using the final v1.2 atlas API.
+        cardIconMatrices.peek().getPositionMatrix().set(GuiMatrix.mat4(matrix));
         ConfigManager mgr = ConfigManager.getInstance();
         String[] names = mgr.getConfigList();
 
         float listH = listBottom - listY;
-        float contentH = names.length * (ROW_HEIGHT + ROW_GAP) - ROW_GAP;
+        int rowCount = (names.length + CARD_COLUMNS - 1) / CARD_COLUMNS;
+        float contentH = rowCount * (CARD_HEIGHT + CARD_GAP) - CARD_GAP;
         maxScrollOffset = Math.max(0.0F, contentH - listH);
         if (scrollOffset < 0.0F) scrollOffset = 0.0F;
         if (scrollOffset > maxScrollOffset) scrollOffset = maxScrollOffset;
+        smoothScrollOffset = (float) MathUtil.interpolateSmooth(3.2D, smoothScrollOffset, scrollOffset);
+        if (Math.abs(smoothScrollOffset - scrollOffset) < 0.01F) {
+            smoothScrollOffset = scrollOffset;
+        }
 
         BatchedRectangle.flushIfBatching();
         context.enableScissor((int) listX, (int) listY,
@@ -183,13 +194,18 @@ public class ConfigsViewComponent extends AbstractComponent {
                 vorga.phazeclient.core.Main.getInstance().getScissorManager();
         scissorManager.push(GuiMatrix.mat4(matrix), listX, listY, listW, listBottom - listY);
         try {
-            String authorLabel = resolveAuthorLabel();
-            float rowY = listY - scrollOffset;
-            for (String name : names) {
-                if (rowY + ROW_HEIGHT > listY && rowY < listBottom) {
-                    renderRow(matrix, mouseX, mouseY, listX, rowY, listW, name, authorLabel, fadeAlpha);
+            float cardW = (listW - CARD_GAP * (CARD_COLUMNS - 1)) / CARD_COLUMNS;
+            boolean withinViewport = MathUtil.isHovered(mouseX, mouseY, listX, listY, listW, listH);
+            for (int i = 0; i < names.length; i++) {
+                int column = i % CARD_COLUMNS;
+                int row = i / CARD_COLUMNS;
+                float cardX = listX + column * (cardW + CARD_GAP);
+                float cardY = listY + row * (CARD_HEIGHT + CARD_GAP) - smoothScrollOffset;
+                if (cardY + CARD_HEIGHT > listY && cardY < listBottom) {
+                    renderCard(matrix, withinViewport ? mouseX : Integer.MIN_VALUE,
+                            withinViewport ? mouseY : Integer.MIN_VALUE,
+                            cardX, cardY, cardW, names[i], fadeAlpha);
                 }
-                rowY += ROW_HEIGHT + ROW_GAP;
             }
         } finally {
             BatchedRectangle.flushIfBatching();
@@ -198,14 +214,10 @@ public class ConfigsViewComponent extends AbstractComponent {
         }
     }
 
-    private static final float ICON_AREA_W = 28.0F;
-
-    private static final float ICON_SIZE = 19.6875F;
-
-    private void renderRow(Matrix3x2fc matrix, int mouseX, int mouseY,
-                           float listX, float rowY, float listW,
-                           String name, String authorLabel, float fadeAlpha) {
-        boolean hovered = MathUtil.isHovered(mouseX, mouseY, listX, rowY, listW, ROW_HEIGHT);
+    private void renderCard(Matrix3x2fc matrix, int mouseX, int mouseY,
+                            float cardX, float cardY, float cardW,
+                            String name, float fadeAlpha) {
+        boolean hovered = MathUtil.isHovered(mouseX, mouseY, cardX, cardY, cardW, CARD_HEIGHT);
         if (hovered) {
             vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
         }
@@ -219,129 +231,86 @@ public class ConfigsViewComponent extends AbstractComponent {
                 k -> new DecelerateAnimation().setMs(300).setValue(1));
         activeAnim.setDirection(isActive ? Direction.FORWARDS : Direction.BACKWARDS);
         float activeT = activeAnim.getOutputFloat();
-        int baseOutline = MenuStyle.mix(MenuStyle.BORDER, MenuStyle.CHIP_ACTIVE, activeT * 0.75F);
-        int fill = MenuStyle.mix(MenuStyle.PANEL_CHIP, MenuStyle.CARD_OPTIONS, 0.30F + h * 0.10F);
-        int outline = MenuStyle.mix(baseOutline, MenuStyle.BORDER_LIGHT, h * 0.40F);
-        rectangle.render(ShapeProperties.create(matrix, listX, rowY, listW, ROW_HEIGHT)
-                .round(ROW_RADIUS).thickness(3.2F)
+        int selectedBorder = MenuStyle.mix(MenuStyle.BORDER_LIGHT, MenuStyle.CHIP_ACTIVE, 0.72F);
+        int outline = MenuStyle.mix(MenuStyle.BORDER, selectedBorder, activeT);
+        outline = MenuStyle.mix(outline, MenuStyle.BORDER_LIGHT, h * 0.55F);
+        int fill = MenuStyle.mix(MenuStyle.CARD_BG, MenuStyle.TEXT_PRIMARY, h * 0.10F);
+        rectangle.render(ShapeProperties.create(matrix, cardX, cardY, cardW, CARD_HEIGHT)
+                .round(CARD_RADIUS).thickness(1.5F + 0.7F * activeT)
                 .outlineColor(MenuStyle.withAlpha(outline, fadeAlpha))
                 .color(MenuStyle.withAlpha(fill, fadeAlpha * 0.92F))
                 .build());
 
         boolean imported = importedCache.getOrDefault(name, Boolean.FALSE);
-        String iconTexture = imported ? "textures/file_import.png" : "textures/file.png";
-        float iconWidth = resolveUiIconWidth(iconTexture, ICON_SIZE);
-        float iconX = listX + 9.0F + (ICON_AREA_W - 6.0F - iconWidth) * 0.5F;
-        float iconY = rowY + (ROW_HEIGHT - ICON_SIZE) * 0.5F;
-        renderUiIcon(matrix, iconTexture, iconX, iconY, iconWidth, ICON_SIZE,
+        UiMsdfIconAtlas.renderIcon(cardIconMatrices, imported ? ICON_FILE_IMPORT : ICON_FILE,
+                cardX + CARD_PAD, cardY + CARD_PAD, CARD_ICON_SIZE, CARD_ICON_SIZE,
                 MenuStyle.withAlpha(MenuStyle.TEXT_PRIMARY, fadeAlpha * 0.85F));
 
-        float textX = listX + ROW_PAD_X + ICON_AREA_W;
-        float lineGap = 1.6F;
-        float metaGap = 1.6F;
-        float blockHeight = TIMESTAMP_SIZE + lineGap + NAME_SIZE + metaGap + META_SIZE;
-        float timestampY = rowY + (ROW_HEIGHT - blockHeight) * 0.5F;
-        float nameY = timestampY + TIMESTAMP_SIZE + lineGap;
-        float metaY = nameY + NAME_SIZE + metaGap;
-
-        String ts = timestampCache.getOrDefault(name, "—");
+        float textX = cardX + CARD_PAD + CARD_ICON_SIZE + 6.0F;
+        float nameY = cardY + CARD_PAD + 1.0F;
+        float metaCenterY = nameY + NAME_SIZE + 5.5F;
+        float nameMaxW = cardW - (textX - cardX) - CARD_PAD;
         MsdfRenderer.renderText(
-                MsdfFonts.bold(), ts, TIMESTAMP_SIZE,
-                MenuStyle.withAlpha(MenuStyle.TEXT_MUTED, fadeAlpha * 0.85F),
-                GuiMatrix.mat4(matrix),
-                textX,
-                timestampY,
-                0.0F
-        );
-
-        int nameColor = MenuStyle.withAlpha(MenuStyle.TEXT_PRIMARY, fadeAlpha);
-        int authorColor = MenuStyle.withAlpha(MenuStyle.TEXT_PRIMARY, fadeAlpha * 0.85F);
-        MsdfRenderer.renderText(
-                MsdfFonts.bold(), name, NAME_SIZE,
-                nameColor,
+                MsdfFonts.bold(), fitLabel(name, nameMaxW), NAME_SIZE,
+                MenuStyle.withAlpha(MenuStyle.TEXT_PRIMARY, fadeAlpha),
                 GuiMatrix.mat4(matrix),
                 textX,
                 nameY,
                 0.0F
         );
-        float nameWidth = MsdfFonts.bold().getWidth(name, NAME_SIZE);
-        float dotX = textX + nameWidth + NAME_DOT_TEXT_GAP;
-
-        float dotY = nameY + NAME_SIZE * 0.42F - NAME_DOT_SIZE * 0.5F;
-        rectangle.render(ShapeProperties.create(matrix, dotX, dotY, NAME_DOT_SIZE, NAME_DOT_SIZE)
-                .round(NAME_DOT_SIZE * 0.5F)
-                .color(MenuStyle.withAlpha(MenuStyle.TEXT_MUTED, fadeAlpha * 0.85F))
-                .build());
-        float authorX = dotX + NAME_DOT_SIZE + NAME_DOT_TEXT_GAP;
-        if (authorLabel != null && !authorLabel.isEmpty()) {
-            MsdfRenderer.renderText(
-                    MsdfFonts.bold(), authorLabel, NAME_SIZE,
-                    authorColor,
-                    GuiMatrix.mat4(matrix),
-                    authorX,
-                    nameY,
-                    0.0F
-            );
-        }
-
-        renderRowMeta(matrix, textX, metaY, name, imported, fadeAlpha);
-
-        renderActionButtons(matrix, mouseX, mouseY, listX, rowY, listW, name, fadeAlpha);
+        renderRowMeta(matrix, cardX, textX, metaCenterY, cardW, name, imported, fadeAlpha);
+        renderActionButtons(matrix, mouseX, mouseY, cardX, cardY, cardW, name, fadeAlpha);
     }
 
-    private void renderRowMeta(Matrix3x2fc matrix, float startX, float metaY,
-                               String configName, boolean imported, float fadeAlpha) {
-        float cursorX = startX;
+    private static String fitLabel(String text, float maxWidth) {
+        if (MsdfFonts.bold().getWidth(text, NAME_SIZE) <= maxWidth) return text;
+        String ellipsis = "…";
+        float ellipsisWidth = MsdfFonts.bold().getWidth(ellipsis, NAME_SIZE);
+        StringBuilder builder = new StringBuilder(text);
+        while (builder.length() > 1
+                && MsdfFonts.bold().getWidth(builder.toString(), NAME_SIZE) + ellipsisWidth > maxWidth) {
+            builder.deleteCharAt(builder.length() - 1);
+        }
+        return builder.append(ellipsis).toString();
+    }
+
+    private void renderRowMeta(Matrix3x2fc matrix, float cardX, float textX, float metaCenterY,
+                               float cardW, String configName, boolean imported, float fadeAlpha) {
         int metaColor = MenuStyle.withAlpha(MenuStyle.TEXT_MUTED, fadeAlpha * 0.95F);
-
-        cursorX = renderMetaChip(matrix, cursorX, metaY,
-                "textures/size.png",
-                Lang.translate("Size") + ": " + sizeCache.getOrDefault(configName, "—"),
-                metaColor, fadeAlpha, 1.0F, META_ICON_SIZE);
+        String sizeLabel = sizeCache.getOrDefault(configName, "—");
+        String modifiedLabel = imported
+                ? Lang.translate("Cloud")
+                : relativeModifiedCache.getOrDefault(configName, "—");
+        Identifier modifiedIcon = imported ? ICON_CLOUD : ICON_TIME;
+        float startX = textX;
+        float available = cardX + cardW - CARD_PAD - startX;
+        float total = metaChipWidth(sizeLabel) + META_GROUP_GAP + metaChipWidth(modifiedLabel);
+        if (total > available) startX = cardX + CARD_PAD;
+        float cursorX = renderMetaChip(matrix, startX, metaCenterY,
+                ICON_SIZE, sizeLabel, metaColor, META_ICON_SIZE);
         cursorX += META_GROUP_GAP;
-
-        if (imported) {
-
-            renderMetaChip(matrix, cursorX, metaY,
-                    "textures/cloud.png",
-                    Lang.translate("Imported from cloud"),
-                    metaColor, fadeAlpha, 1.5F, META_ICON_SIZE_LARGE);
-        } else {
-            renderMetaChip(matrix, cursorX, metaY,
-                    "textures/clock.png",
-                    Lang.translate("Last modified") + ": " + relativeModifiedCache.getOrDefault(configName, "—"),
-                    metaColor, fadeAlpha, 1.5F, META_ICON_SIZE_LARGE);
-        }
+        renderMetaChip(matrix, cursorX, metaCenterY,
+                modifiedIcon, modifiedLabel, metaColor, META_ICON_SIZE);
     }
 
-    private float renderMetaChip(Matrix3x2fc matrix, float startX, float baselineY,
-                                 String iconTexture, String label,
-                                 int color, float fadeAlpha,
-                                 float labelDeltaY, float iconSize) {
-        float iconWidth = resolveUiIconWidth(iconTexture, iconSize);
-        float iconY = baselineY + (META_SIZE - iconSize) * 0.5F + 0.4F;
-        renderUiIcon(matrix, iconTexture, startX, iconY, iconWidth, iconSize, color);
-        float labelX = startX + iconWidth + META_ICON_GAP;
+    private static float metaChipWidth(String label) {
+        return META_ICON_SIZE + META_ICON_GAP + MsdfFonts.bold().getWidth(label, META_SIZE);
+    }
+
+    private float renderMetaChip(Matrix3x2fc matrix, float startX, float centerY,
+                                        Identifier icon, String label, int color, float iconSize) {
+        UiMsdfIconAtlas.renderIconInkFitted(cardIconMatrices, icon,
+                startX + iconSize * 0.5F, centerY,
+                iconSize, iconSize, color, 0.0F, META_ICON_SMOOTHNESS);
+        float labelX = startX + iconSize + META_ICON_GAP;
+        float labelY = MenuStyle.centerMsdfTextY(META_SIZE, centerY - iconSize * 0.5F, iconSize);
         MsdfRenderer.renderText(
                 MsdfFonts.bold(), label, META_SIZE,
                 color,
                 GuiMatrix.mat4(matrix),
-                labelX, baselineY + labelDeltaY, 0.0F
+                labelX, labelY, 0.0F
         );
         return labelX + MsdfFonts.bold().getWidth(label, META_SIZE);
-    }
-
-    private float resolveUiIconWidth(String iconTexture, float iconHeight) {
-        float aspectRatio = UiMsdfIconAtlas.resolveAspectRatio(Identifier.ofVanilla(iconTexture));
-        return iconHeight * Math.max(0.0001F, aspectRatio);
-    }
-
-    private void renderUiIcon(Matrix3x2fc matrix, String iconTexture, float x, float y, float width, float height, int color) {
-
-        image.setTexture(iconTexture)
-                .render(ShapeProperties.create(matrix, x, y, height, width)
-                        .color(color)
-                        .build());
     }
 
     private String humanReadableSize(long bytes) {
@@ -361,14 +330,27 @@ public class ConfigsViewComponent extends AbstractComponent {
         if (sec < 60L) return Lang.translate("just now");
         long min = sec / 60L;
         if (min < 60L) return formatRelativeAgo(min, "minute");
+        java.util.Calendar modified = java.util.Calendar.getInstance();
+        modified.setTimeInMillis(modifiedAt);
+        java.util.Calendar day = java.util.Calendar.getInstance();
+        day.setTimeInMillis(now);
+        boolean russian = Lang.RU.equals(Lang.getActive());
+        String clock = timeFormat.format(new Date(modifiedAt));
+        if (sameDay(modified, day)) return (russian ? "Сегодня, " : "Today, ") + clock;
+        day.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        if (sameDay(modified, day)) return (russian ? "Вчера, " : "Yesterday, ") + clock;
         long hr = min / 60L;
-        if (hr < 24L) return formatRelativeAgo(hr, "hour");
-        long day = hr / 24L;
-        if (day < 30L) return formatRelativeAgo(day, "day");
-        long mon = day / 30L;
+        long dayCount = hr / 24L;
+        if (dayCount < 30L) return formatRelativeAgo(dayCount, "day");
+        long mon = dayCount / 30L;
         if (mon < 12L) return formatRelativeAgo(mon, "month");
         long yr = mon / 12L;
         return formatRelativeAgo(yr, "year");
+    }
+
+    private static boolean sameDay(java.util.Calendar a, java.util.Calendar b) {
+        return a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR)
+                && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR);
     }
 
     private String formatRelativeAgo(long value, String unit) {
@@ -410,36 +392,24 @@ public class ConfigsViewComponent extends AbstractComponent {
     }
 
     private void renderActionButtons(Matrix3x2fc matrix, int mouseX, int mouseY,
-                                     float listX, float rowY, float listW,
+                                     float cardX, float cardY, float cardW,
                                      String configName, float fadeAlpha) {
         ActionKind[] kinds = ActionKind.values();
-        float totalW = kinds.length * ACTION_BUTTON_W
+        float totalW = kinds.length * ACTION_BUTTON_SIZE
                 + (kinds.length - 1) * ACTION_BUTTON_GAP;
-        float startX = listX + listW - totalW - ACTIONS_TRAIL_PAD;
-
-        float groupPadX = 2.0F;
-        float groupPadY = 10.0F;
-        float groupX = startX - groupPadX;
-        float groupY = rowY + groupPadY;
-        float groupW = totalW + groupPadX * 2.0F;
-        float groupH = ROW_HEIGHT - groupPadY * 2.0F;
-        rectangle.render(ShapeProperties.create(matrix, groupX, groupY, groupW, groupH)
-                .round(4.0F).thickness(1.0F)
-                .outlineColor(MenuStyle.withAlpha(MenuStyle.BORDER, fadeAlpha))
-                .color(MenuStyle.withAlpha(MenuStyle.PANEL_BG, fadeAlpha))
-                .build());
-
+        float startX = cardX + cardW - totalW - ACTIONS_TRAIL_PAD;
+        float btnY = cardY + CARD_HEIGHT - ACTION_BUTTON_SIZE - ACTIONS_BOTTOM_PAD;
         for (int i = 0; i < kinds.length; i++) {
             ActionKind kind = kinds[i];
-            float btnX = startX + i * (ACTION_BUTTON_W + ACTION_BUTTON_GAP);
-            renderActionButton(matrix, mouseX, mouseY, btnX, rowY, configName, kind, fadeAlpha);
+            float btnX = startX + i * (ACTION_BUTTON_SIZE + ACTION_BUTTON_GAP);
+            renderActionButton(matrix, mouseX, mouseY, btnX, btnY, configName, kind, fadeAlpha);
         }
     }
 
     private void renderActionButton(Matrix3x2fc matrix, int mouseX, int mouseY,
-                                    float btnX, float rowY, String configName,
+                                    float btnX, float btnY, String configName,
                                     ActionKind kind, float fadeAlpha) {
-        boolean hover = MathUtil.isHovered(mouseX, mouseY, btnX, rowY, ACTION_BUTTON_W, ROW_HEIGHT);
+        boolean hover = MathUtil.isHovered(mouseX, mouseY, btnX, btnY, ACTION_BUTTON_SIZE, ACTION_BUTTON_SIZE);
         if (hover) {
             vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
         }
@@ -449,11 +419,23 @@ public class ConfigsViewComponent extends AbstractComponent {
         a.setDirection(hover ? Direction.FORWARDS : Direction.BACKWARDS);
         float h = a.getOutputFloat();
 
-        int color = kind == ActionKind.DELETE
+        boolean delete = kind == ActionKind.DELETE;
+        int plateFill = delete
+                ? MenuStyle.mix(MenuStyle.PANEL_BG, 0xFFB55F73, 0.14F + h * 0.12F)
+                : MenuStyle.mix(MenuStyle.PANEL_CHIP, MenuStyle.CARD_OPTIONS, 0.35F + h * 0.15F);
+        int plateOutline = delete
+                ? MenuStyle.mix(0xFFB55F73, 0xFFFF9BAA, 0.25F + h * 0.50F)
+                : MenuStyle.mix(MenuStyle.BORDER, MenuStyle.BORDER_LIGHT, 0.20F + h * 0.60F);
+        rectangle.render(ShapeProperties.create(matrix, btnX, btnY, ACTION_BUTTON_SIZE, ACTION_BUTTON_SIZE)
+                .round(ACTION_BUTTON_RADIUS).thickness(ACTION_BUTTON_OUTLINE_THICKNESS)
+                .outlineColor(MenuStyle.withAlpha(plateOutline, fadeAlpha))
+                .color(MenuStyle.withAlpha(plateFill, fadeAlpha))
+                .build());
+        int color = delete
                 ? MenuStyle.mix(0xFFB55F73, 0xFFFF9BAA, 0.30F + h * 0.55F)
                 : MenuStyle.mix(MenuStyle.TEXT_MUTED, MenuStyle.TEXT_PRIMARY, 0.30F + h * 0.55F);
-        float iconX = btnX + (ACTION_BUTTON_W - ACTION_ICON_SIZE) * 0.5F;
-        float iconY = rowY + (ROW_HEIGHT - ACTION_ICON_SIZE) * 0.5F;
+        float iconX = btnX + (ACTION_BUTTON_SIZE - ACTION_ICON_SIZE) * 0.5F;
+        float iconY = btnY + (ACTION_BUTTON_SIZE - ACTION_ICON_SIZE) * 0.5F;
         image.setTexture(kind.texture)
                 .render(ShapeProperties.create(matrix, iconX, iconY, ACTION_ICON_SIZE, ACTION_ICON_SIZE)
                         .color(MenuStyle.withAlpha(color, fadeAlpha))
@@ -483,20 +465,25 @@ public class ConfigsViewComponent extends AbstractComponent {
 
         ConfigManager mgr = ConfigManager.getInstance();
         String[] names = mgr.getConfigList();
-        float rowY = listTop - scrollOffset;
+        float cardW = (listW - CARD_GAP * (CARD_COLUMNS - 1)) / CARD_COLUMNS;
         ActionKind[] kinds = ActionKind.values();
-        float actionsTotalW = kinds.length * ACTION_BUTTON_W
+        float actionsTotalW = kinds.length * ACTION_BUTTON_SIZE
                 + (kinds.length - 1) * ACTION_BUTTON_GAP;
-        float actionsStartX = listX + listW - actionsTotalW - ACTIONS_TRAIL_PAD;
-        float bodyEndX = actionsStartX - 2.0F;
-        for (String name : names) {
-            if (rowY + ROW_HEIGHT > listTop && rowY < listBottom) {
+        for (int i = 0; i < names.length; i++) {
+            String name = names[i];
+            int column = i % CARD_COLUMNS;
+            int row = i / CARD_COLUMNS;
+            float cardX = listX + column * (cardW + CARD_GAP);
+            float cardY = listTop + row * (CARD_HEIGHT + CARD_GAP) - smoothScrollOffset;
+            if (cardY + CARD_HEIGHT > listTop && cardY < listBottom) {
+                float actionsStartX = cardX + cardW - actionsTotalW - ACTIONS_TRAIL_PAD;
+                float btnY = cardY + CARD_HEIGHT - ACTION_BUTTON_SIZE - ACTIONS_BOTTOM_PAD;
 
                 ActionKind hit = null;
-                for (int i = 0; i < kinds.length; i++) {
-                    float btnX = actionsStartX + i * (ACTION_BUTTON_W + ACTION_BUTTON_GAP);
-                    if (MathUtil.isHovered(mouseX, mouseY, btnX, rowY, ACTION_BUTTON_W, ROW_HEIGHT)) {
-                        hit = kinds[i];
+                for (int k = 0; k < kinds.length; k++) {
+                    float btnX = actionsStartX + k * (ACTION_BUTTON_SIZE + ACTION_BUTTON_GAP);
+                    if (MathUtil.isHovered(mouseX, mouseY, btnX, btnY, ACTION_BUTTON_SIZE, ACTION_BUTTON_SIZE)) {
+                        hit = kinds[k];
                         break;
                     }
                 }
@@ -506,14 +493,13 @@ public class ConfigsViewComponent extends AbstractComponent {
                     return true;
                 }
 
-                if (MathUtil.isHovered(mouseX, mouseY, listX, rowY, bodyEndX - listX, ROW_HEIGHT)) {
+                if (MathUtil.isHovered(mouseX, mouseY, cardX, cardY, cardW, CARD_HEIGHT)) {
                     playButtonClickSound();
                     mgr.loadConfig(name);
                     refreshMetadataCaches();
                     return true;
                 }
             }
-            rowY += ROW_HEIGHT + ROW_GAP;
         }
         return false;
     }
@@ -536,20 +522,10 @@ public class ConfigsViewComponent extends AbstractComponent {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
         if (!open) return false;
-        scrollOffset -= (float) amount * (ROW_HEIGHT + ROW_GAP);
+        scrollOffset -= (float) amount * (CARD_HEIGHT + CARD_GAP);
         if (scrollOffset < 0.0F) scrollOffset = 0.0F;
         if (scrollOffset > maxScrollOffset) scrollOffset = maxScrollOffset;
         return true;
-    }
-
-    private static String resolveAuthorLabel() {
-        try {
-            MinecraftClient mc = MinecraftClient.getInstance();
-            if (mc != null && mc.getSession() != null && mc.getSession().getUsername() != null) {
-                return mc.getSession().getUsername();
-            }
-        } catch (Throwable ignored) {}
-        return "PHAZE";
     }
 
     private static String nextRename(String base) {

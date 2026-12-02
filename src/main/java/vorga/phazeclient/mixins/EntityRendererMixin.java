@@ -41,7 +41,6 @@ import java.util.Map;
 @Mixin(EntityRenderer.class)
 public abstract class EntityRendererMixin {
     private static boolean phaze$backgroundDrawnThisLabel = false;
-    private static boolean phaze$drawBadgeThisLabel = false;
     private static boolean phaze$depthPreparedThisLabel = false;
     private static boolean phaze$fallbackQueuedThisLabel = false;
     private static float phaze$currentLabelDistance = 0.0f;
@@ -110,7 +109,6 @@ public abstract class EntityRendererMixin {
             return;
         }
         phaze$backgroundDrawnThisLabel = false;
-        phaze$drawBadgeThisLabel = false;
         phaze$depthPreparedThisLabel = false;
         phaze$fallbackQueuedThisLabel = false;
     }
@@ -124,7 +122,8 @@ public abstract class EntityRendererMixin {
             index = 3
     )
     private Text phaze$decorateNametagText(Text original) {
-        Text decorated = NametagTextDecorator.decorate(original, phaze$currentLabelDistance);
+        Text decorated = NametagTextDecorator.decorate(original, phaze$currentLabelDistance,
+                (Object) this instanceof PlayerEntityRenderer);
         if (decorated == null || !((Object) this instanceof PlayerEntityRenderer)) return decorated;
         if (MessengerService.getInstance().getTeammates().isEmpty()) return decorated;
         String identity = PhazeBadgeUtil.extractNametagIdentity(decorated.getString());
@@ -166,21 +165,6 @@ public abstract class EntityRendererMixin {
         lastBackgroundInputColor = vanillaBackgroundColor;
         lastBackgroundResolvedColor = out;
         return out;
-    }
-
-    @SuppressWarnings("unused")
-    private static void phaze$drawNametagBadgeIfNeeded(
-            Matrix4f matrix,
-            VertexConsumerProvider vertexConsumers,
-            float x,
-            float y,
-            TextRenderer.TextLayerType layerType,
-            int light
-    ) {
-        if (!phaze$drawBadgeThisLabel) {
-            return;
-        }
-        PhazeBadgeUtil.drawWorldBadge(matrix, vertexConsumers, layerType, x - 2.0F, y - 1.0F, 10.0F, light, 0xFFFFFFFF, false);
     }
 
     @SuppressWarnings("unused")

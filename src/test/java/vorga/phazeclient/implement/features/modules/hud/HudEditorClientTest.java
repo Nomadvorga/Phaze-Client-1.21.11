@@ -63,6 +63,9 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         TestSingleplayerContext world = null;
         try (var mouse = new NativeMouseInput()) {
             context.runOnClient(client -> {
+                prepareNativeDepthState();
+                check(GL11C.glGetInteger(GL11C.GL_DEPTH_FUNC) == GL11C.GL_LEQUAL,
+                        "fixture synchronizes the native entity depth comparison");
                 Setting.setGlobalChangeListener(null);
                 Module.setGlobalStateChangeListener(null);
                 disableModules();
@@ -147,7 +150,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         render(context, 2);
         Frozen drag = context.computeOnClient(client -> {
             check(target.interaction(false) && selected() == target.index(), target.label() + ": native press starts cached drag");
-            check((int) field(CursorManager.class, "lastAppliedShape", null) == CursorManager.SHAPE_MOVE, "cached drag preserves the native move cursor");
+            check(!CursorManager.ownsCursor(client.currentScreen), "chat HUD dragging leaves the cursor native-owned");
             check(!hasAlpha(HudEditorProbe.batchFramebuffer, bounds(target)), "selected widget is removed from the shared texture");
             check(!hasAlpha(HudEditorProbe.batchFramebuffer, new float[]{0, 720, 420, 180}), "vanilla chat/input rows never enter the shared texture");
             Framebuffer child = HudEditorProbe.childFramebuffer;
@@ -177,7 +180,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         render(context, 2);
         Frozen resize = context.computeOnClient(client -> {
             check(target.interaction(true) && selected() == target.index(), target.label() + ": native corner starts cached resize");
-            check((int) field(CursorManager.class, "lastAppliedShape", null) == CursorManager.SHAPE_HRESIZE, "cached resize preserves the resize cursor");
+            check(!CursorManager.ownsCursor(client.currentScreen), "chat HUD resizing leaves the cursor native-owned");
             return Frozen.capture();
         });
         float reference = context.computeOnClient(client -> target.model() ? PaperDoll.BASE_WIDTH
@@ -365,6 +368,13 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         if (kind.equals("framebuffer")) context.getInput().resizeWindow(1600, 900);
     }
 
+    private static void prepareNativeDepthState() {
+        // MsdfTextClientTest seeds raw GL_GEQUAL without updating GlStateManager's cache.
+        // Cross another cached value so a stale LEQUAL cannot skip the native entity baseline.
+        GlStateManager._depthFunc(GL11C.GL_ALWAYS);
+        GlStateManager._depthFunc(GL11C.GL_LEQUAL);
+    }
+
     private static void configure(ClientGameTestContext context, Target target, int guiScale) {
         context.runOnClient(client -> {
             disableModules();
@@ -377,7 +387,6 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             optimizer.refreshRate.setValue(30);
             optimizer.blurBackgroundFps.setValue(120);
             Animations.getInstance().setStateSilent(true);
-            Animations.getInstance().dynamicCursor.setValue(true);
             CpsHud neighbour = CpsHud.getInstance();
             neighbour.setStateSilent(true);
             solid(neighbour);

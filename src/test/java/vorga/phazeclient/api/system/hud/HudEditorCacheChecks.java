@@ -4,6 +4,8 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
@@ -21,7 +23,9 @@ public final class HudEditorCacheChecks {
         cadence();
         policy();
         transformedReplay();
+        paperDollBounds();
         dispatch();
+        paperDollNativeComposition();
         captures();
         System.out.println("HUD editor cache checks passed: " + checks + " (no game FPS benchmark)");
     }
@@ -153,6 +157,70 @@ public final class HudEditorCacheChecks {
         MethodNode child = method(hud, "renderBufferedHudInternal");
         check(index(child, "shouldUpdate") < index(child, "openCapture"), "selected content has an independent clock");
         check(index(child, "draw") < index(child, "openCapture"), "neighbour draws are flushed before child capture");
+    }
+
+    private static void paperDollBounds() {
+        for (int[] frame : new int[][]{{320, 240}, {1920, 1080}, {2560, 1440}, {3440, 1440}}) {
+            int width = frame[0], height = frame[1];
+            for (float guiScale : new float[]{1, 2, 3, 4}) {
+                float x = width * 0.4F, y = height * 0.3F, scale = 1.5F * guiScale;
+                HudCachedTransform cached = HudCachedTransform.capture(x, y, 50 * scale, 60 * scale,
+                        scale, Math.max(width, height), width, height);
+                check(cached != null && cached.left() == 0 && cached.top() == 0
+                                && cached.right() == width && cached.bottom() == height,
+                        "PaperDoll retains the full frame for wings, vehicles and held items");
+                close(cached.mapX(x - 80 * scale, x + 17, scale * 1.25F), x + 17 - 100 * scale,
+                        "cosmetics outside the panel follow cached drag/scale");
+            }
+        }
+    }
+
+    private static void paperDollNativeComposition() throws Exception {
+        ClassNode hud = read("vorga/phazeclient/implement/hud/CustomHudRenderer");
+        check(hud.methods.stream().flatMap(m -> calls(m).stream()).noneMatch(c -> c.owner.endsWith("/KillStreakHud")),
+                "retired Kill Streak no longer participates in HUD rendering");
+        MethodNode capture = method(hud, "captureEditedHudTransform");
+        check(calls(capture).stream().anyMatch(c -> c.owner.equals("java/lang/Math") && c.name.equals("max")
+                        && c.desc.equals("(II)I")), "PaperDoll padding expands to the framebuffer dimensions");
+        ClassNode renderer = read("vorga/phazeclient/implement/hud/PaperDollRenderer");
+        MethodNode draw = method(renderer, "draw");
+        check(index(draw, "getScaledWidth") < index(draw, "addSpecialElement")
+                        && index(draw, "getScaledHeight") < index(draw, "addSpecialElement"),
+                "native special-element texture covers the viewport before the outer drag crop");
+        check(index(draw, "flush") < index(draw, "createNewRootLayer")
+                        && index(draw, "createNewRootLayer") < index(draw, "addSpecialElement"),
+                "native PaperDoll submission follows prior HUD work on a new root layer");
+        check(calls(draw).stream().noneMatch(c -> c.name.equals("beginCapture") || c.name.equals("drawEntity")),
+                "PaperDoll preserves the 1.21.11 special-element compositor");
+        MethodNode extract = method(renderer, "extractRenderState");
+        check(calls(draw).stream().anyMatch(c -> c.owner.equals(renderer.name) && c.name.equals(extract.name)),
+                "every deferred PaperDoll part uses the sanitized extraction path");
+        boolean suppressesName = false;
+        for (AbstractInsnNode instruction : extract.instructions) {
+            if (instruction instanceof FieldInsnNode field && field.name.equals("displayName")
+                    && field.getOpcode() == Opcodes.PUTFIELD && field.getPrevious().getOpcode() == Opcodes.ACONST_NULL) {
+                suppressesName = true;
+            }
+        }
+        check(suppressesName, "deferred entity state continues to suppress nametags");
+        ClassNode doll = read("vorga/phazeclient/implement/features/modules/hud/PaperDoll");
+        MethodNode constructor = method(doll, "<init>");
+        check(calls(constructor).stream().filter(c -> c.name.equals("selected"))
+                        .anyMatch(c -> c.getPrevious() instanceof LdcInsnNode value && "Static".equals(value.cst)),
+                "new PaperDoll profiles default to Static");
+        for (String hidden : List.of("otherSection", "cornerRounding")) {
+            boolean hidesSetting = false;
+            for (AbstractInsnNode instruction : constructor.instructions) {
+                if (!(instruction instanceof FieldInsnNode field) || !field.name.equals(hidden)) continue;
+                for (AbstractInsnNode next = instruction.getNext(); next != null; next = next.getNext()) {
+                    if (next instanceof MethodInsnNode call) {
+                        hidesSetting = call.name.equals("setVisible");
+                        break;
+                    }
+                }
+            }
+            check(hidesSetting, "PaperDoll hides inherited " + hidden);
+        }
     }
 
     private static void captures() throws Exception {

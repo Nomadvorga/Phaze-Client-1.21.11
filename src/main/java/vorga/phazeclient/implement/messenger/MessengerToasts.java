@@ -77,7 +77,8 @@ public final class MessengerToasts implements QuickImports {
             // Already reading that chat: the sound is enough.
             if (notice.conversationId() != null && notice.conversationId().equals(openConversation())) return;
         }
-        String name = notice.username() == null ? "Unknown" : notice.username();
+        String username = notice.username() == null ? "Unknown" : notice.username();
+        String name = notice.username() == null ? Lang.t("alert.unknown_player") : notice.username();
         String body = switch (notice.kind()) {
             case MESSAGE -> notice.text();
             case MENTION -> Lang.t("messenger.toast_mention") + ": " + notice.text();
@@ -94,7 +95,7 @@ public final class MessengerToasts implements QuickImports {
         String title = chat && notice.conversationId() != null ? titleFor(notice.conversationId(), name) : name;
         synchronized (queue) {
             if (queue.size() >= MAX_QUEUED) queue.pollFirst();
-            queue.addLast(new Toast(name, title, body == null ? "" : body, 0L));
+            queue.addLast(new Toast(username, title, body == null ? "" : body, 0L));
         }
     }
 

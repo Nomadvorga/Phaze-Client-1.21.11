@@ -9,6 +9,7 @@ import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BindSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.base.util.PhazeAnnouncements;
+import vorga.phazeclient.base.util.Lang;
 public final class AucHelper extends Module {
     private static final AucHelper INSTANCE = new AucHelper();
     public final SectionSetting generalSection = new SectionSetting("General");
@@ -58,7 +59,7 @@ public final class AucHelper extends Module {
         ItemStack stack = mc.player.getMainHandStack();
         if (stack == null || stack.isEmpty()) {
             mc.player.sendMessage(PhazeAnnouncements.systemMessage(
-                    Text.literal("Auc Helper · hand is empty").formatted(Formatting.RED)
+                    Text.literal(Lang.t("alert.auction.empty_hand")).formatted(Formatting.RED)
             ), true);
             return;
         }

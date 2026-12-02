@@ -429,7 +429,6 @@ public final class CustomHudRenderer {
         // draws and are deliberately not suppressed by F1: they are
         // the operator talking, not decoration.
         vorga.phazeclient.implement.menu.AnnouncementOverlay.render(context);
-        vorga.phazeclient.implement.features.modules.hud.KillStreakHud.getInstance().render(context);
 
         if (!renderedThisFrame) {
             // Capture the clean world/vanilla-HUD framebuffer at the one safe
@@ -743,7 +742,7 @@ public final class CustomHudRenderer {
                         chatEditing, mouseX, mouseY, mouseDown, getHudDelta(DayCounterHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
                         getTextHudBaseWidth(client, dayTextWrapped), BASE_HEIGHT));
         // Direction HUD temporarily disabled by request.
-        // TabHud/NametagHud now affect vanilla TAB list and world nametags directly via dedicated mixins.
+        // TabEditor/NametagHud affect vanilla TAB list and world nametags directly via dedicated mixins.
         String timeText = getTimeHudText(TimeHud.getInstance(), client);
         final String timeTextWrapped = wrapTextWithBrackets(timeText, TimeHud.getInstance());
         renderBufferedHud(context, TimeHud.getInstance(), chatEditing, () ->
@@ -918,7 +917,8 @@ public final class CustomHudRenderer {
                             bossBar.getBaseWidth(), bossBar.getBaseHeight()));
         }
 
-        // The model uses GUI coordinates, but its expensive entity renderer belongs in the same throttled cache.
+        // Submit the native special element last: the model stays above the other cached HUDs.
+        // Its expensive entity renderer still belongs in the same throttled cache.
         renderBufferedHud(context, PaperDoll.getInstance(), chatEditing, () -> renderPaperDollHud(context));
 
         if (lastCallThisFrame) {
@@ -1009,7 +1009,7 @@ public final class CustomHudRenderer {
      * <p>Filtering by {@code instanceof} restricts the walk to the two
      * HUD types that surface {@code hasActiveBackgroundBlur}
      * ({@link RectHudModule} + {@link ArmorHud}). Modules without a
-     * blur surface (e.g. {@code TabHud}, {@code NametagHud},
+     * blur surface (e.g. {@code TabEditor}, {@code NametagHud},
      * {@code Animations}) don't participate in the Pass split, so
      * skipping them costs nothing and keeps the per-frame walk cheap.
      */
@@ -1270,9 +1270,12 @@ public final class CustomHudRenderer {
     private static HudCachedTransform captureEditedHudTransform(MinecraftClient client) {
         int index = isolatedHudIndex;
         float scale = hudPixelScale(HUD_SNAP_OWNER[index], client);
-        float padding = Math.max(4, scale * (index == HUD_PAPER_DOLL ? 16 : 4));
+        int framebufferWidth = client.getWindow().getFramebufferWidth();
+        int framebufferHeight = client.getWindow().getFramebufferHeight();
+        // Wings, capes and held items can extend arbitrarily far past the editor panel.
+        float padding = index == HUD_PAPER_DOLL ? Math.max(framebufferWidth, framebufferHeight) : Math.max(4, scale * 4);
         return HudCachedTransform.capture(HUD_SNAP_X[index], HUD_SNAP_Y[index], HUD_SNAP_WIDTH[index], HUD_SNAP_HEIGHT[index],
-                scale, padding, client.getWindow().getFramebufferWidth(), client.getWindow().getFramebufferHeight());
+                scale, padding, framebufferWidth, framebufferHeight);
     }
 
     private static void drawIsolatedHud(MinecraftClient client) {
@@ -4363,17 +4366,6 @@ public final class CustomHudRenderer {
             return;
         }
 
-        // Snapshot the live inventory at most once per game tick.
-        // The 27 storage slots are a server-driven state - they
-        // only change when packets land - so re-querying them per
-        // frame plus re-evaluating cooldown / damage flags is
-        // wasted work at modern HUD rates. Refresh is a no-op when
-        // the tick counter hasn't advanced, so calling it every
-        // frame is essentially free on the hot path.
-        InventoryHud.refreshSnapshotIfStale(client);
-        ItemStack[] snapshot = InventoryHud.getSnapshotStacks();
-        boolean[] overlayFlags = InventoryHud.getSnapshotOverlayFlags();
-
         final int hudIndex = HUD_INVENTORY;
         module.setHudScale(MathHelper.clamp(module.getHudScale(), module.getMinHudScale(), module.getMaxHudScale()));
         float scale = module.getRenderHudScale();
@@ -4541,22 +4533,7 @@ public final class CustomHudRenderer {
                 (int) baseHeight,
                 0xFFFFFFFF
         );
-        boolean drawCounts = module.drawCounts.isValue();
-        for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 9; col++) {
-                int sx = PHAZE_INV_SLOT_OFFSET + col * PHAZE_INV_SLOT;
-                int sy = PHAZE_INV_SLOT_OFFSET + row * PHAZE_INV_SLOT;
-                int idx = row * 9 + col;
-                ItemStack stack = snapshot[idx];
-                if (stack == null || stack.isEmpty()) {
-                    continue;
-                }
-                context.drawItem(stack, sx, sy);
-                if (drawCounts && overlayFlags[idx]) {
-                    context.drawStackOverlay(client.textRenderer, stack, sx, sy);
-                }
-            }
-        }
+        module.renderItems(context, client, PHAZE_INV_SLOT_OFFSET, PHAZE_INV_SLOT, module.drawCounts.isValue());
         draw(context);
         context.getMatrices().popMatrix();
 

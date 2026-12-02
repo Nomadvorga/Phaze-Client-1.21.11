@@ -45,10 +45,6 @@ public class ClientMain implements ClientModInitializer {
             )
     );
 
-    private int preloadTimer = 0;
-    private boolean guiPreloaded = false;
-    private static final int PRELOAD_DELAY_TICKS = 40;
-
     @Override
     public void onInitializeClient() {
         MenuPanoramaRegistry.ensureDirectoryExists();
@@ -66,6 +62,7 @@ public class ClientMain implements ClientModInitializer {
         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
             @Override
             public void reload(ResourceManager manager) {
+                vorga.phazeclient.base.util.ClientItemNames.reload(manager);
                 MotionBlur.getInstance().shader.reload();
                 ColorCorrection.getInstance().shader.reload();
                 MsdfFonts.onResourcesReloaded();
@@ -75,6 +72,7 @@ public class ClientMain implements ClientModInitializer {
                 vorga.phazeclient.implement.features.modules.hud.PackDisplayHud.getInstance().onResourcesReloaded(MinecraftClient.getInstance());
                 vorga.phazeclient.implement.features.modules.hud.BossBarHud.getInstance().invalidateNameWidths();
                 ClientRenderResources.clear(MinecraftClient.getInstance());
+                vorga.phazeclient.implement.menu.loading.StartupPreloader.invalidate();
             }
 
             @Override
@@ -95,13 +93,6 @@ public class ClientMain implements ClientModInitializer {
         }
         vorga.phazeclient.implement.messenger.ChatWorld.tick(client, GROUP_PING_KEY);
 
-        if (!guiPreloaded) {
-            preloadTimer++;
-            if (preloadTimer >= PRELOAD_DELAY_TICKS) {
-                MenuScreen.preload();
-                guiPreloaded = true;
-            }
-        }
     }
 
     private void onClientStopping(MinecraftClient client) {

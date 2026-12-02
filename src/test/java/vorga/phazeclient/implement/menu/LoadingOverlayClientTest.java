@@ -1,5 +1,6 @@
 package vorga.phazeclient.implement.menu;
 
+import com.mojang.blaze3d.opengl.GlStateManager;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -24,6 +25,8 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         context.waitFor(client -> client.getOverlay() == null);
         Screen saved = context.computeOnClient(client -> client.currentScreen);
+        boolean customLoading = MenuUiSettings.isCustomLoadingScreenEnabled();
+        context.runOnClient(client -> MenuUiSettings.syncCustomLoadingScreenEnabled(true));
         TestReload reload = new TestReload();
         AtomicInteger callbacks = new AtomicInteger();
         SplashOverlay overlay = context.computeOnClient(client -> {
@@ -56,6 +59,7 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 reload.complete = true;
                 client.getOverlay().render(vorga.phazeclient.testsupport.ClientGpu.gameContext(client), 0, 0, 0);
+                overlay.tick(); // 1.21.11 owns completion in tick(), not render().
                 field(overlay, "reloadCompleteTime", Util.getMeasuringTimeMs() - 1000L);
             });
             context.waitFor(client -> client.getOverlay() == null);
@@ -66,6 +70,7 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 client.setOverlay(null);
                 client.setScreen(saved);
+                MenuUiSettings.syncCustomLoadingScreenEnabled(customLoading);
             });
         }
     }
@@ -93,11 +98,17 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
             }
             check(whiteLogo > 200 && upper > 100 && lower > 30, "PHAZE and CLIENT visible at progress " + progress);
             check(Math.abs((minX + maxX) / 2.0F - w / 2.0F) < 5, "MSDF logo horizontally centered");
-            float barWidth = Math.min(w, Math.max(32, Math.min(w - 48, Math.max(220, w * 0.52F))));
+            float barWidth = BootstrapLoadingRenderer.barWidth(w);
+            check(Math.abs(barWidth - w * 0.26F) <= 1.0F, "loading bar is half its old width");
             float barHeight = Math.min(h, Math.max(6, Math.min(12, h * 0.009F)) + 4.0F);
             float left = (w - barWidth) / 2;
             float top = Math.min(h - barHeight, h * 0.82F);
             int cy = (int) (top + barHeight / 2);
+            int statusPixels = 0;
+            for (int y = (int) (h * 0.72F); y < top - 3; y++) {
+                for (int x = 0; x < w; x++) if (white(pixels.getColorArgb(x, y))) statusPixels++;
+            }
+            check(statusPixels > 40, "current loading phase is visible above the bar");
             if (progress == 0) {
                 check(!white(pixels.getColorArgb(w / 2, cy)), "empty progress has no fabricated fill");
             } else {
@@ -122,23 +133,23 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
                 GL_BLEND_SRC_ALPHA, GL_BLEND_DST_ALPHA, GL_UNPACK_ALIGNMENT, GL_PIXEL_UNPACK_BUFFER_BINDING};
         int[] values = new int[enums.length];
         for (int i = 0; i < enums.length; i++) values[i] = glGetInteger(enums[i]);
-        glActiveTexture(GL_TEXTURE0);
+        GlStateManager._activeTexture(GL_TEXTURE0);
         int cachedTexture0 = glGetInteger(GL_TEXTURE_BINDING_2D);
-        glActiveTexture(GL_TEXTURE0 + BootstrapLoadingRenderer.ATLAS_TEXTURE_INDEX);
+        GlStateManager._activeTexture(GL_TEXTURE0 + BootstrapLoadingRenderer.ATLAS_TEXTURE_INDEX);
         int cachedAtlasTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
-        glActiveTexture(GL_TEXTURE0);
+        GlStateManager._activeTexture(values[3]);
         boolean depth = glIsEnabled(GL_DEPTH_TEST), blend = glIsEnabled(GL_BLEND);
         BootstrapLoadingRenderer.render(854, 480, 0, 1);
         for (int i = 0; i < enums.length; i++) {
             check(values[i] == glGetInteger(enums[i]), "loading renderer restores GL state " + enums[i]);
         }
-        glActiveTexture(GL_TEXTURE0);
+        GlStateManager._activeTexture(GL_TEXTURE0);
         check(glGetInteger(GL_TEXTURE_BINDING_2D) == cachedTexture0,
                 "loading renderer restores Minecraft's cached texture binding");
-        glActiveTexture(GL_TEXTURE0 + BootstrapLoadingRenderer.ATLAS_TEXTURE_INDEX);
+        GlStateManager._activeTexture(GL_TEXTURE0 + BootstrapLoadingRenderer.ATLAS_TEXTURE_INDEX);
         check(glGetInteger(GL_TEXTURE_BINDING_2D) == cachedAtlasTexture,
                 "loading renderer restores its reserved atlas texture binding");
-        glActiveTexture(GL_TEXTURE0);
+        GlStateManager._activeTexture(values[3]);
         check(depth == glIsEnabled(GL_DEPTH_TEST) && blend == glIsEnabled(GL_BLEND), "restores GL enables");
         check(glGetError() == GL_NO_ERROR, "no GL errors on first bootstrap render");
     }
@@ -157,6 +168,7 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
             }, false);
             client.setOverlay(original);
             original.render(vorga.phazeclient.testsupport.ClientGpu.gameContext(client), 0, 0, 0);
+            original.tick();
             check(errors.get() == 1, "failure callback fires once");
             check(client.getOverlay() == replacement, "recovery overlay is not cleared by old reload");
             client.setOverlay(null);
