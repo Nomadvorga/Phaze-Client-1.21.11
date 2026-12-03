@@ -327,6 +327,22 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
                 (intField(screen, "y") + slot.y + 8) * client.getWindow().getScaleFactor()};
     }
 
+    public void requireShulkerHover() {
+        if (!(client.currentScreen instanceof HandledScreen<?> screen)) throw new AssertionError("inventory not open");
+        try {
+            Field field = HandledScreen.class.getDeclaredField("focusedSlot");
+            field.setAccessible(true);
+            Slot slot = (Slot) field.get(screen);
+            boolean ready = slot != null && slot.inventory == client.player.getInventory() && slot.getIndex() == 9
+                    && ShulkerPreview.getInstance().extractContainer(slot.getStack()) != null;
+            check(ready, "shulker hover not established before measurement: cursor="
+                    + client.mouse.getScaledX(client.getWindow()) + "," + client.mouse.getScaledY(client.getWindow())
+                    + "; slot=" + (slot == null ? "none" : slot.getIndex())
+                    + "; stack=" + (slot == null ? "none" : slot.getStack())
+                    + "; container=" + (slot == null ? "none" : slot.getStack().get(DataComponentTypes.CONTAINER)));
+        } catch (ReflectiveOperationException e) { throw new AssertionError("named test environment focusedSlot", e); }
+    }
+
     private static int intField(Object owner, String name) {
         try {
             Field field = HandledScreen.class.getDeclaredField(name);

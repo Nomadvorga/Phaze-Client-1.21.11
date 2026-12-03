@@ -126,24 +126,10 @@ public abstract class HandledScreenMixin {
         if (container == null) {
             return;
         }
-        ci.cancel();
-    }
-
-    @Inject(method = "render", at = @At("TAIL"))
-    private void phaze$drawShulkerPreview(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
-        ShulkerPreview module = ShulkerPreview.getInstance();
-        if (module == null || !module.isEnabled() || !module.shouldShow()) {
-            return;
-        }
-        if (focusedSlot == null) {
-            return;
-        }
-        ItemStack stack = focusedSlot.getStack();
-        ContainerComponent container = module.extractContainer(stack);
-        if (container == null) {
-            return;
-        }
+        // RecipeBookScreen renders through renderMain in 1.21.11, bypassing
+        // HandledScreen.render. All handled inventories share this tooltip hook.
         module.renderPreview(context, mouseX, mouseY, container, stack);
+        ci.cancel();
     }
 
     @Inject(method = "render", at = @At("HEAD"))

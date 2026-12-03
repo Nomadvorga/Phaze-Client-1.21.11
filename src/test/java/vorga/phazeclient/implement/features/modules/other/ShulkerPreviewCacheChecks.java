@@ -25,6 +25,7 @@ public final class ShulkerPreviewCacheChecks {
     private static int checks;
 
     public static void main(String[] args) throws Exception {
+        tooltipDispatchContract();
         Class<?> probe = cacheProbe();
         Method refresh = probe.getMethod("refreshContents", Contents.class, Stack.class);
         Method resolve = probe.getMethod("resolveItemModels", Client.class);
@@ -76,6 +77,27 @@ public final class ShulkerPreviewCacheChecks {
         check(((ModelState[]) resolve.invoke(null, client)).length == 27 && Stack.copies == 27,
                 "Preview neither resolves nor copies beyond its 27-slot capacity");
         System.out.println("Shulker preview CPU cache checks passed: " + checks);
+    }
+
+    private static void tooltipDispatchContract() throws Exception {
+        ClassNode mixin = new ClassNode();
+        try (InputStream input = ShulkerPreviewCacheChecks.class.getClassLoader().getResourceAsStream(
+                "vorga/phazeclient/mixins/HandledScreenMixin.class")) {
+            if (input == null) throw new AssertionError("HandledScreenMixin bytecode missing");
+            new ClassReader(input).accept(mixin, 0);
+        }
+        int calls = 0;
+        for (MethodNode method : mixin.methods) {
+            for (var instruction : method.instructions) {
+                if (instruction instanceof org.objectweb.asm.tree.MethodInsnNode call
+                        && call.owner.equals(SOURCE) && call.name.equals("renderPreview")) {
+                    calls++;
+                    check(method.name.equals("phaze$suppressShulkerVanillaTooltip"),
+                            "Preview shares the native tooltip hook used by recipe-book inventories");
+                }
+            }
+        }
+        check(calls == 1, "Exactly one shared preview submission, without duplicate render-tail output");
     }
 
     private static void verifyBudget(Method refresh, Method resolve, Client client,

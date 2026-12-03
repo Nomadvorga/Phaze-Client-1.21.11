@@ -87,10 +87,23 @@ The Windows test-input helper now explicitly activates only its own native test
 window before checking foreground ownership and GLFW focus. Actual button-state
 and cleanup assertions remain enabled; production input behavior is unchanged.
 
+The normal-frame workload checks exposed a separate Shulker Preview dispatch bug:
+Minecraft 1.21.11 recipe-book screens call `HandledScreen.renderMain` directly,
+bypassing the former `HandledScreen.render` tail injection. Preview submission now
+uses the shared native tooltip hook, exactly once. Empty, 27-item and enchanted
+27-item previews passed actual inventory-screen diagnostics and proof screenshots;
+the CPU cache/dispatch contract passed 14,644 checks. The same dispatch correction
+is applied to both benchmark variants, outside the 19-path optimization delta.
+
 Paired 18-profile HUD / 17-case world normal-frame benchmarks remain pending.
-No new FPS result is claimed. Diamond armor disappearing before a resource reload
-remains an open investigation: native equipment metadata checks did not reproduce
-the defect, and no speculative cache-clearing workaround has been added.
+No new FPS result is claimed. A separate native diamond-armor first-load run
+passed before any requested resource reload: all four item icons and all four
+worn pieces rendered correctly. Each worn piece is compared against an unarmored
+pixel control, with proof screenshots and `latest-diamond-armor.log` retained.
+Use `runPackPreviewSmoke -PdiamondArmorOnly` to repeat that isolated check; it is
+also registered first in the ordinary suite. The reported disappearance remains
+unreproduced in this vanilla test environment; no speculative cache-clearing
+workaround has been added, and this is not a claim of a confirmed fix.
 
 ## Earlier client verification
 

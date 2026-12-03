@@ -166,6 +166,8 @@ tasks.named('processTestResources') {
     def roundedOutlineOnly = project.hasProperty('roundedOutlineOnly')
     def guiVisualOnly = project.hasProperty('guiVisualOnly')
     def cosmeticsPreviewOnly = project.hasProperty('cosmeticsPreviewOnly')
+    def diamondArmorOnly = project.hasProperty('diamondArmorOnly')
+    inputs.property 'diamondArmorOnly', diamondArmorOnly
     inputs.property 'cosmeticsPreviewOnly', cosmeticsPreviewOnly
     inputs.property 'worldRenderBenchOnly', worldRenderBenchOnly
     inputs.property 'hudEffectsBenchOnly', hudEffectsBenchOnly
@@ -205,8 +207,9 @@ tasks.named('processTestResources') {
                 return line
             }
         }
-    } else if (blurOnly || textureFilterOnly || hudEditorOnly || bossBarOnly || guiBenchOnly || paperDollOnly || fullLogsOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly) {
-        def selected = cosmeticsPreviewOnly ? ['CosmeticsPreviewCacheClientTest']
+    } else if (blurOnly || textureFilterOnly || hudEditorOnly || bossBarOnly || guiBenchOnly || paperDollOnly || fullLogsOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || diamondArmorOnly) {
+        def selected = diamondArmorOnly ? ['DiamondArmorClientTest']
+                : cosmeticsPreviewOnly ? ['CosmeticsPreviewCacheClientTest']
                 : guiVisualOnly ? ['NativeGuiStreamClientTest', 'MessengerViewportClientTest', 'CursorClientTest']
                 : roundedOutlineOnly ? ['RoundedOutlineClientTest']
                 : nativeGuiStreamOnly ? ['NativeGuiStreamClientTest']
@@ -224,7 +227,7 @@ tasks.named('processTestResources') {
                 : ['HudCachedReplayClientTest', 'RenderSafetyClientTest', 'HudBlurClientTest']
         filesMatching('fabric.mod.json') {
             filter { String line ->
-                if ((discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly) && line.trim().startsWith('"mixins"')) return '  "mixins": []'
+                if ((discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || diamondArmorOnly) && line.trim().startsWith('"mixins"')) return '  "mixins": []'
                 if (line.contains('"vorga.')) {
                     if (!selected.any { line.contains(it) }) return null
                     if (line.contains(selected.last())) return line.replaceFirst(/,\s*$/, '')

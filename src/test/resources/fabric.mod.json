@@ -5,6 +5,7 @@
   "environment": "client",
   "entrypoints": {
     "fabric-client-gametest": [
+      "vorga.phazeclient.implement.features.modules.hud.DiamondArmorClientTest",
       "vorga.phazeclient.implement.menu.StartupCacheClientTest",
       "vorga.phazeclient.implement.features.modules.other.ColorCorrectionClientTest",
       "vorga.phazeclient.implement.features.modules.other.HotbarSelectionClientTest",

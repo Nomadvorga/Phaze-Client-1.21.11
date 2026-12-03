@@ -90,8 +90,13 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                     context.runOnClient(client -> holder[0].setup(scene));
                     world.getClientWorld().waitForChunksRender();
                     if (scene.feature() == WorldRenderBenchmarkScenes.Feature.SHULKER) {
+                        // Opening the screen unlocks/warps the native cursor. Let that
+                        // callback settle before injecting the real hover event.
+                        context.waitTicks(2);
                         double[] hover = context.computeOnClient(client -> holder[0].hoverPosition());
                         context.getInput().setCursorPos(hover[0], hover[1]);
+                        context.waitTicks(2);
+                        context.runOnClient(client -> holder[0].requireShulkerHover());
                     } else if (scene.feature() == WorldRenderBenchmarkScenes.Feature.INVENTORY_SCREEN) {
                         context.getInput().setCursorPos(8, 8);
                     }
