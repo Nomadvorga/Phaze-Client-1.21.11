@@ -466,7 +466,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
     private static String pipelineState() {
         StringBuilder out = new StringBuilder();
         Class<?> batch = vorga.phazeclient.api.system.shape.batched.GuiBatch.class;
-        for (String name : new String[]{"flushing", "flushHold", "pending", "drawingMsdf"}) {
+        for (String name : new String[]{"flushing", "flushHold", "pending"}) {
             out.append(' ').append(name).append('=').append(field(batch, name, null));
         }
         Class<?> projection = vorga.phazeclient.api.system.draw.GuiProjection.class;

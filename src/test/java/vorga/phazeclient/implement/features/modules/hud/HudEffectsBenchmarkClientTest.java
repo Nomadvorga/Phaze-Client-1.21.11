@@ -165,14 +165,15 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
                 result.put("status", "sampling");
                 // Journal a started case too, so an interrupted profile cannot look like a completed run.
                 report.add(result);
-                HudEffectsBenchmarkProbe fps = new HudEffectsBenchmarkProbe(warmup, sample, capacity, false);
+                int expectedBatchHz = ((Number) result.get("expectedBatchRefreshHz")).intValue();
+                HudEffectsBenchmarkProbe fps = new HudEffectsBenchmarkProbe(warmup, sample, capacity, false, expectedBatchHz);
                 runWindow(context, fps, profile, scratchName, warmup + sample);
                 result.putAll(fps.frames().statistics());
                 context.runOnClient(client -> assertLoaded(client, profile, scratchName));
                 result.put("status", "sampled_diagnostics_pending");
                 report.flush();
 
-                HudEffectsBenchmarkProbe diagnostics = new HudEffectsBenchmarkProbe(0, diagnostic, 0, true);
+                HudEffectsBenchmarkProbe diagnostics = new HudEffectsBenchmarkProbe(0, diagnostic, 0, true, expectedBatchHz);
                 runWindow(context, diagnostics, profile, scratchName, diagnostic);
                 @SuppressWarnings("unchecked")
                 List<String> widgets = (List<String>) result.get("loadedEnabledWidgets");
@@ -273,6 +274,13 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         result.put("framebufferHeight", client.getWindow().getFramebufferHeight());
         result.put("guiScale", client.options.getGuiScale().getValue());
         result.put("contentRefreshHz", 10);
+        // The existing renderer promotes live blur/gradient compositions to 120 Hz.
+        // Keep the source's 10 Hz setting and verify the actual native cadence independently.
+        boolean liveBackground = Main.getInstance().getModuleProvider().getModules().stream()
+                .filter(Module::isEnabled).anyMatch(module -> module instanceof RectHudModule rect
+                        ? rect.hasActiveBackgroundBlur() || rect.hasActiveAnimatedBackground()
+                        : module instanceof ArmorHud armor && (armor.hasActiveBackgroundBlur() || armor.hasActiveAnimatedBackground()));
+        result.put("expectedBatchRefreshHz", liveBackground ? 120 : 10);
         result.put("blurBackgroundHz", 120);
         result.put("viewDistance", 2);
         result.put("simulationDistance", 5);

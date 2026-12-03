@@ -60,11 +60,37 @@ resolve standard item names independently of the Minecraft locale and preserve
 styled custom names. Cursor changes are scoped to Phaze screens; the removed
 global cursor/selection toggles are not restored.
 
-The new focused GUI/HUD/cosmetics client tests and paired 18-profile HUD / 17-case
-world normal-frame benchmarks are pending at this checkpoint. No new FPS result
-is claimed. Diamond armor disappearing before a resource reload remains an open
-investigation: native equipment metadata checks did not reproduce the defect,
-and no speculative cache-clearing workaround has been added.
+On 2026-12-03, the five existing remote `v1.2` commits were merged with their
+history preserved (`1009dec`). The merge retains native preview/cache composition,
+the mixed GUI stream and current GL-state cleanup, and brings in upstream caret,
+marquee and animated-gradient cache invalidation hooks.
+
+All 30 ordinary client fixtures then passed together with Java 21 / vanilla
+Fabric Indigo (`runPackPreviewSmoke`, 2 min 29 s). Focused GUI, HUD-editor and
+cosmetic-preview runs also passed. Durable logs are under
+`build/reports/port-v1.2/latest-{full-client-suite,gui-visual,hud-editor,cosmetics-preview}.log`.
+The combined run includes:
+
+- Native GUI order/clip/abort coverage and rounded-photo GPU pixel checks.
+- Messenger header/composer viewport clipping: 45 pixel checks.
+- Cosmetic preview: 128 unchanged compositions with zero new captures or
+  rasters, immediate invalidation and close/reopen resource checks.
+- Startup cache: 44 checks; hotbar selection: 241; module render parity: 1,707;
+  Discord RPC: 345; texture filtering and real resource reload: 3,627.
+- HUD editor: 1,176 checks, including drag/resize of five widgets at GUI scales
+  1/2/3; transformed cached replay: 4,919,059 checks; render-state safety.
+- MSDF failure cleanup and reload recovery; Boss Bar integration: 142,402 checks.
+- HUD blur: 25,715,642 GL checks, maximum channel difference 1, including rounded
+  coverage, direct-kernel comparisons, live tint, scissor and resource cleanup.
+
+The Windows test-input helper now explicitly activates only its own native test
+window before checking foreground ownership and GLFW focus. Actual button-state
+and cleanup assertions remain enabled; production input behavior is unchanged.
+
+Paired 18-profile HUD / 17-case world normal-frame benchmarks remain pending.
+No new FPS result is claimed. Diamond armor disappearing before a resource reload
+remains an open investigation: native equipment metadata checks did not reproduce
+the defect, and no speculative cache-clearing workaround has been added.
 
 ## Earlier client verification
 

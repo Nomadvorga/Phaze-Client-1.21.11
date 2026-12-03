@@ -185,7 +185,12 @@ final class NativeMouseInput implements AutoCloseable {
     /** Injectable native boundary for CPU checks; runtime uses only public GLFW APIs. */
     static class GlfwWindow {
         Pointer nativeWindow(long window) { return new Pointer(GLFWNativeWin32.glfwGetWin32Window(window)); }
-        void focusWindow(long window) { GLFW.glfwFocusWindow(window); }
+        void focusWindow(long window) {
+            // GLFW can already consider this window focused while another HWND
+            // owns the foreground. Request activation explicitly in that case.
+            loadMouse().SetForegroundWindow(nativeWindow(window));
+            GLFW.glfwFocusWindow(window);
+        }
         void pollEvents() { GLFW.glfwPollEvents(); }
         boolean focused(long window) { return GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE; }
         int cursorMode(long window) { return GLFW.glfwGetInputMode(window, GLFW.GLFW_CURSOR); }

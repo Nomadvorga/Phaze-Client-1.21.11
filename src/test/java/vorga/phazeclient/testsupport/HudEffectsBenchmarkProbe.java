@@ -18,6 +18,7 @@ public final class HudEffectsBenchmarkProbe {
     private static boolean frameHookSeen;
     private final HudEffectsBenchmarkData.Frames frames;
     private final boolean diagnostics;
+    private final int expectedBatchHz;
     private final Module[] owners = new Module[64];
     private final long[] layouts = new long[64];
     private final float[][] bounds = new float[64][4];
@@ -32,9 +33,11 @@ public final class HudEffectsBenchmarkProbe {
     private long blurSnapshots;
     private String failure;
 
-    public HudEffectsBenchmarkProbe(long warmup, long sample, int capacity, boolean diagnostics) {
+    public HudEffectsBenchmarkProbe(long warmup, long sample, int capacity, boolean diagnostics, int expectedBatchHz) {
         this.frames = new HudEffectsBenchmarkData.Frames(warmup, sample, capacity);
         this.diagnostics = diagnostics;
+        HudEffectsBenchmarkData.check(expectedBatchHz == 10 || expectedBatchHz == 120, "Unexpected benchmark batch cadence");
+        this.expectedBatchHz = expectedBatchHz;
     }
 
     public void start() {
@@ -66,8 +69,11 @@ public final class HudEffectsBenchmarkProbe {
         }
         HudOptimizer optimizer = HudOptimizer.getInstance();
         if (!optimizer.isEnabled() || optimizer.refreshRate.getInt() != 10 || optimizer.blurBackgroundFps.getInt() != 120
-                || BatchedHudBuffer.INSTANCE.getTargetFps() != 10 || Blur.INSTANCE.getHudBackgroundFps() != 120) {
-            probe.failure = "HUDOptimizer or its 10 Hz / 120 Hz contract changed";
+                || BatchedHudBuffer.INSTANCE.getTargetFps() != probe.expectedBatchHz || Blur.INSTANCE.getHudBackgroundFps() != 120) {
+            probe.failure = "HUDOptimizer cadence changed: enabled=" + optimizer.isEnabled()
+                    + ", configured=" + optimizer.refreshRate.getInt() + ", blurSetting=" + optimizer.blurBackgroundFps.getInt()
+                    + ", batch=" + BatchedHudBuffer.INSTANCE.getTargetFps() + ", expectedBatch=" + probe.expectedBatchHz
+                    + ", blur=" + Blur.INSTANCE.getHudBackgroundFps();
             return;
         }
         try {
