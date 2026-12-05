@@ -1,0 +1,23 @@
+// Opt-in CPU/allocation benchmark. Invoke with -I scripts/three-d-skins-benchmark.gradle.
+// This init script avoids changing the project's client-run matrix or ordinary check suite.
+gradle.projectsEvaluated {
+    def project = gradle.rootProject
+    project.tasks.register('benchmarkThreeDSkinsCpu', org.gradle.api.tasks.JavaExec) {
+        group = 'verification'
+        description = 'Compares the previous packed 3D Skins renderer with indexed point replay; no GPU/FPS claim'
+        dependsOn project.tasks.named('testClasses')
+        classpath = project.sourceSets.test.runtimeClasspath
+        mainClass = 'vorga.phazeclient.test.HeadlessMinecraftChecks'
+        args 'vorga.phazeclient.implement.features.modules.other.ThreeDSkinsCpuBenchmark'
+        minHeapSize = '512m'
+        maxHeapSize = '1g'
+        ['rounds', 'warmups', 'frames'].each { suffix ->
+            def value = project.findProperty('skinsBench' + suffix.capitalize())
+            if (value != null) systemProperty "phaze.skins.bench.${suffix}", value
+        }
+        def sandbox = project.layout.buildDirectory.dir('regression/benchmarkThreeDSkinsCpu').get().asFile
+        environment 'APPDATA', sandbox.absolutePath
+        systemProperty 'user.home', sandbox.absolutePath
+        doFirst { sandbox.mkdirs() }
+    }
+}

@@ -735,10 +735,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Background Opacity", "Прозрачность фона");
         SETTING_TRANSLATIONS.put("Background Preset", "Стиль фона");
         SETTING_TRANSLATIONS.put("Custom Background Color", "Свой цвет");
-        SETTING_TRANSLATIONS.put("Gradient Start Color", "Первый цвет градиента");
-        SETTING_TRANSLATIONS.put("Gradient End Color", "Второй цвет градиента");
-        SETTING_TRANSLATIONS.put("Gradient Speed", "Скорость градиента");
-        SETTING_TRANSLATIONS.put("Gradient Direction", "Направление градиента");
         SETTING_TRANSLATIONS.put("Base Color", "Базовый цвет");
         SETTING_TRANSLATIONS.put("Batches all 2D HUD elements into a single FBO and refreshes at a throttled rate", "Объединяет 2D-элементы HUD в один FBO и ограничивает частоту обновления");
         SETTING_TRANSLATIONS.put("Better Death", "Улучшенная смерть");
@@ -1018,14 +1014,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Lunar Blue", "Синий Лунар");
         SETTING_TRANSLATIONS.put("Mocha Gold", "Мокка с золотом");
         SETTING_TRANSLATIONS.put("Custom Color", "Свой цвет");
-        SETTING_TRANSLATIONS.put("Gradient", "Градиент");
-        SETTING_TRANSLATIONS.put("Left to Right", "Слева направо");
-        SETTING_TRANSLATIONS.put("Right to Left", "Справа налево");
-        SETTING_TRANSLATIONS.put("Top to Bottom", "Сверху вниз");
-        SETTING_TRANSLATIONS.put("Bottom to Top", "Снизу вверх");
-        SETTING_TRANSLATIONS.put("Diagonal Down", "По диагонали вниз");
-        SETTING_TRANSLATIONS.put("Diagonal Up", "По диагонали вверх");
-        SETTING_TRANSLATIONS.put("Pulse", "Пульсация");
         SETTING_TRANSLATIONS.put("Rose Quartz", "Розовый кварц");
         SETTING_TRANSLATIONS.put("Emerald Frost", "Изумрудный иней");
         SETTING_TRANSLATIONS.put("Arctic Mint", "Арктическая мята");

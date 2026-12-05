@@ -35,9 +35,8 @@ public final class HudRenderSafetyChecks {
             RuntimeException injected = new RuntimeException("injected " + mode);
             try {
                 state.run(mode, () -> {
-                    check(state.isBatchPass() == (mode == HudRenderModes.Mode.CAPTURE || mode == HudRenderModes.Mode.GRADIENT), "batch mode");
+                    check(state.isBatchPass() == (mode == HudRenderModes.Mode.CAPTURE), "batch mode");
                     check(state.includesBlur() == (mode == HudRenderModes.Mode.CAPTURE), "capture contains static blur HUDs");
-                    check(state.isGradientPass() == (mode == HudRenderModes.Mode.GRADIENT), "live gradient mode");
                     check(state.isLogicOnlyPass() == (mode == HudRenderModes.Mode.LOGIC), "logic-only mode");
                     throw injected;
                 });
@@ -45,12 +44,12 @@ public final class HudRenderSafetyChecks {
             } catch (RuntimeException e) {
                 check(e == injected, "preserves render exception");
             }
-            check(!state.isBatchPass() && !state.isGradientPass() && !state.isLogicOnlyPass(), "failure restores direct mode");
+            check(!state.isBatchPass() && !state.isLogicOnlyPass(), "failure restores direct mode");
         }
         state.run(HudRenderModes.Mode.CAPTURE, () -> {
-            try { state.run(HudRenderModes.Mode.GRADIENT, () -> { throw new IllegalArgumentException(); }); }
+            try { state.run(HudRenderModes.Mode.LOGIC, () -> { throw new IllegalArgumentException(); }); }
             catch (IllegalArgumentException ignored) {}
-            check(state.isBatchPass() && state.includesBlur() && !state.isGradientPass(), "nested failure restores parent capture");
+            check(state.isBatchPass() && state.includesBlur(), "nested failure restores parent capture");
         });
     }
 

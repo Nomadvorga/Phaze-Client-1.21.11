@@ -7,7 +7,8 @@
     "HudEffectsBenchmarkMixins$Batch",
     "HudEffectsBenchmarkMixins$Child",
     "HudEffectsBenchmarkMixins$WorldSnapshot",
-    "HudEffectsBenchmarkMixins$Layout"
+    "HudEffectsBenchmarkMixins$Layout",
+    "HudEffectsBenchmarkMixins$GuiSubmissions"
   ],
   "injectors": { "defaultRequire": 1 }
 }

@@ -626,6 +626,10 @@ public class ModuleComponent extends AbstractComponent {
             }
 
             JsonObject moduleData = rootObject.getAsJsonObject("config");
+            if (module instanceof vorga.phazeclient.implement.features.modules.hud.RectHudModule
+                    || module instanceof vorga.phazeclient.implement.features.modules.hud.ArmorHud) {
+                moduleData = vorga.phazeclient.api.system.hud.HudBackgroundSettings.migrate(moduleData);
+            }
 
             if (moduleData.has("enabled")) {
                 module.setStateSilent(moduleData.get("enabled").getAsBoolean());

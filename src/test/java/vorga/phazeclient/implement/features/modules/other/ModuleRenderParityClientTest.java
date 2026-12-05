@@ -17,6 +17,7 @@ import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.ContainerComponent;
@@ -45,6 +46,7 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
         context.runOnClient(client -> {
             checkPreview(client);
             checkSkins();
+            ThreeDSkinsGpuParity.run();
         });
         System.out.println("Module render parity client checks passed: " + checks);
     }
@@ -179,6 +181,7 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
             module.jacket3D.setValue(true);
             module.sleeves3D.setValue(true);
             module.pants3D.setValue(true);
+            checkSkinCache(module);
             try (NativeImage image = new NativeImage(64, 64, true)) {
                 image.fillRect(0, 0, 64, 64, 0xFFFFFFFF);
                 ThreeDSkinsVoxelizer.capture(SKIN, image);
@@ -191,21 +194,25 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
             PlayerEntityModel model = new PlayerEntityModel(TexturedModelData.of(
                     PlayerEntityModel.getTexturedModelData(Dilation.NONE, false), 64, 64).createModel(), false);
             ProbeProvider normal = render(model, state(false, false, false, 0));
-            ProbeConsumer cutout = normal.buffers.get(RenderLayers.entityCutoutNoCull(SKIN));
+            ProbeConsumer cutout = normal.buffers.get(RenderLayers.entityTranslucent(SKIN));
             check(normal.buffers.size() == 1 && cutout != null && cutout.vertices > 0,
-                    "Ordinary 3D skins render only in the cutout pipeline");
+                    "Ordinary 3D skins retain the reference translucent pipeline");
             check(cutout.colors.stream().allMatch(color -> color == 0xFFFFFFFF), "Normal skin vertices remain opaque");
+            check(!RenderLayers.entityTranslucent(SKIN).getRenderPipeline().isCull(),
+                    "Ordinary overlays retain native two-sided faces");
 
             ProbeProvider ghost = render(model, state(true, false, false, 0));
             ProbeConsumer translucent = ghost.buffers.get(RenderLayers.itemEntityTranslucentCull(SKIN));
             check(ghost.buffers.size() == 1 && translucent != null && translucent.vertices == cutout.vertices,
                     "Visible invisible players keep all voxels in the native translucent layer");
             check(translucent.colors.stream().allMatch(color -> color == 0x26FFFFFF), "Ghost alpha matches vanilla");
+            check(RenderLayers.itemEntityTranslucentCull(SKIN).getRenderPipeline().isCull(),
+                    "Ghost overlays retain the original native translucent culling rule");
             check(render(model, state(true, true, false, 0)).buffers.isEmpty(), "Fully hidden players emit no voxel vertices");
 
             PlayerEntityRenderState spectator = state(false, false, true, 0);
             ProbeProvider headOnly = render(model, spectator);
-            int headVertices = headOnly.buffers.get(RenderLayers.entityCutoutNoCull(SKIN)).vertices;
+            int headVertices = headOnly.buffers.get(RenderLayers.entityTranslucent(SKIN)).vertices;
             check(headVertices == ThreeDSkinsVoxelizer.get(SKIN).hat.size() * 4,
                     "Spectators draw exactly the voxel hat, without torso or limbs");
             check(spectator.jacketVisible && spectator.leftSleeveVisible && spectator.rightSleeveVisible
@@ -215,17 +222,54 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
             int outlineColor = 0xFF26A3E8;
             ProbeProvider outlinedInvisible = render(model, state(true, true, false, outlineColor));
             ProbeConsumer outline = outlinedInvisible.buffers.get(RenderLayers.outlineNoCull(SKIN));
-            check(outlinedInvisible.buffers.size() == 1 && outline != null && outline.vertices == cutout.vertices,
-                    "Invisible glowing players draw their complete voxel outline only");
-            check(outline.colors.stream().allMatch(color -> color == outlineColor), "Outline uses the entity's team color");
+            check(outlinedInvisible.buffers.size() == 1 && outline != null && outline.vertices == cutout.vertices * 2,
+                    "Invisible glowing players retain vanilla's primary and team-color outline passes");
+            check(outline.colors.subList(0, cutout.vertices).stream().allMatch(color -> color == -1)
+                            && outline.colors.subList(cutout.vertices, outline.colors.size()).stream().allMatch(color -> color == outlineColor),
+                    "Primary outline tint and explicit team color match vanilla");
+            check(!RenderLayers.outlineNoCull(SKIN).getRenderPipeline().isCull(), "Outlines retain native two-sided coverage");
             ProbeProvider outlinedVisible = render(model, state(false, false, false, outlineColor));
             check(outlinedVisible.buffers.size() == 2
                             && outlinedVisible.buffers.get(RenderLayers.outlineNoCull(SKIN)).vertices == cutout.vertices,
                     "Visible glowing players submit the extra outline required by deferred custom rendering");
             ProbeProvider outlinedGhost = render(model, state(true, false, false, outlineColor));
             check(outlinedGhost.buffers.containsKey(RenderLayers.itemEntityTranslucentCull(SKIN))
-                            && outlinedGhost.buffers.containsKey(RenderLayers.outlineNoCull(SKIN)),
-                    "Ghost players can retain their colored glowing outline");
+                            && outlinedGhost.buffers.containsKey(RenderLayers.itemEntityTranslucentCull(SKIN).getAffectedOutline().orElseThrow()),
+                    "Ghost outline inherits the native translucent layer's culling");
+            checkDeferredSkins(model);
+            for (boolean slim : new boolean[]{false, true}) {
+                PlayerEntityModel posedModel = new PlayerEntityModel(TexturedModelData.of(
+                        PlayerEntityModel.getTexturedModelData(Dilation.NONE, slim), 64, 64).createModel(), slim);
+                for (int pose = 0; pose < 4; pose++) {
+                    PlayerEntityRenderState posed = state(false, false, false, 0);
+                    posed.skinTextures = new SkinTextures(posed.skinTextures.body(), null, null,
+                            slim ? PlayerSkinType.SLIM : PlayerSkinType.WIDE, false);
+                    posed.isInSneakingPose = pose == 1;
+                    posed.isSwimming = pose == 2;
+                    posed.isGliding = pose == 3;
+                    posed.leaningPitch = pose == 2 ? 1f : 0f;
+                    ProbeProvider posedOutput = render(posedModel, posed);
+                    var geometry = ThreeDSkinsVoxelizer.get(SKIN);
+                    int expected = 4 * (geometry.hat.size() + geometry.jacket.size() + geometry.leftPants.size()
+                            + geometry.rightPants.size() + (slim ? geometry.leftSleeveSlim.size() + geometry.rightSleeveSlim.size()
+                            : geometry.leftSleeveWide.size() + geometry.rightSleeveWide.size()));
+                    check(posedOutput.buffers.get(RenderLayers.entityTranslucent(SKIN)).vertices == expected,
+                            "Every voxel survives wide/slim standing/crouch/swim/glide poses");
+                }
+            }
+            PlayerEntityRenderState toggled = state(false, false, false, 0);
+            toggled.hatVisible = false;
+            toggled.leftSleeveVisible = false;
+            toggled.rightPantsLegVisible = false;
+            int toggledVertices = render(model, toggled).buffers.get(RenderLayers.entityTranslucent(SKIN)).vertices;
+            check(toggledVertices == cutout.vertices - 4 * (baked.hat.size() + baked.leftSleeveWide.size() + baked.rightPants.size()),
+                    "Player skin-part choices remove only their selected voxel layers");
+            module.hat3D.setValue(false);
+            PlayerEntityRenderState flatHat = state(false, false, false, 0);
+            check(render(model, flatHat).buffers.get(RenderLayers.entityTranslucent(SKIN)).vertices
+                            == cutout.vertices - baked.hat.size() * 4 && flatHat.hatVisible,
+                    "Disabled part settings preserve the vanilla flat layer and all other voxels");
+            module.hat3D.setValue(true);
         } finally {
             module.hat3D.setValue(hat);
             module.jacket3D.setValue(jacket);
@@ -234,6 +278,115 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
             module.showOthers.setValue(others);
             module.setStateSilent(enabled);
         }
+    }
+
+    private static void checkSkinCache(ThreeDSkins module) {
+        float depth = module.voxelThickness.getValue();
+        Identifier cacheSkin = Identifier.of("phaze", "tests/voxel-cache");
+        try (NativeImage image = new NativeImage(64, 64, true)) {
+            image.fillRect(0, 0, 64, 64, 0xFF103060);
+            ThreeDSkinsVoxelizer.capture(cacheSkin, image);
+            var first = ThreeDSkinsVoxelizer.get(cacheSkin);
+            image.fillRect(0, 0, 64, 64, 0x7FEEA010);
+            ThreeDSkinsVoxelizer.capture(cacheSkin, image);
+            check(ThreeDSkinsVoxelizer.get(cacheSkin) != first,
+                    "Opaque-to-partial alpha changes invalidate the wall-culling source");
+            first = ThreeDSkinsVoxelizer.get(cacheSkin);
+            image.fillRect(0, 0, 64, 64, 0x01AA0010);
+            ThreeDSkinsVoxelizer.capture(cacheSkin, image);
+            check(ThreeDSkinsVoxelizer.get(cacheSkin) == first, "RGB and partial-alpha changes reuse equivalent geometry");
+            for (int skin = 0; skin < 256; skin++) {
+                Identifier id = Identifier.of("phaze", "tests/crowd-cache-" + skin);
+                ThreeDSkinsVoxelizer.capture(id, image);
+                check(ThreeDSkinsVoxelizer.get(id) == first, "Equal alpha masks share immutable geometry across skin IDs");
+            }
+            check(ThreeDSkinsVoxelizer.get(cacheSkin) == first,
+                    "A crowd exceeding the old 128-source limit retains downloaded alpha masks");
+            ThreeDSkinsVoxelizer.BakedSkinLayers firstUnique = null;
+            for (int skin = 0; skin < 256; skin++) {
+                image.fillRect(0, 0, 64, 64, 0);
+                image.setColorArgb(32 + skin % 32, 8 + skin / 32, 0xFFFFFFFF);
+                Identifier id = Identifier.of("phaze", "tests/unique-crowd-cache-" + skin);
+                ThreeDSkinsVoxelizer.capture(id, image);
+                var unique = ThreeDSkinsVoxelizer.get(id);
+                if (skin == 0) firstUnique = unique;
+                check(unique.hasAny(), "Every distinct crowd skin keeps its real overlay geometry");
+            }
+            check(ThreeDSkinsVoxelizer.get(Identifier.of("phaze", "tests/unique-crowd-cache-0")) == firstUnique,
+                    "A 256-shape crowd under the mesh memory budget does not rebake every frame");
+            image.fillRect(0, 0, 64, 64, 0x0EFFFFFF);
+            ThreeDSkinsVoxelizer.capture(cacheSkin, image);
+            var empty = ThreeDSkinsVoxelizer.get(cacheSkin);
+            check(empty.hasAny() && empty == first, "Alpha 14 retains reference voxel geometry and shares partial-alpha masks");
+            image.fillRect(0, 0, 64, 64, 0);
+            ThreeDSkinsVoxelizer.capture(cacheSkin, image);
+            var transparent = ThreeDSkinsVoxelizer.get(cacheSkin);
+            check(!transparent.hasAny() && ThreeDSkinsVoxelizer.get(cacheSkin) == transparent, "Fully transparent sources have cached empty visibility");
+            image.fillRect(0, 0, 64, 64, 0x0FFFFFFF);
+            ThreeDSkinsVoxelizer.capture(cacheSkin, image);
+            check(ThreeDSkinsVoxelizer.get(cacheSkin) == first, "Alpha 15 restores the exact occupancy geometry");
+            MatrixStack beforeDepth = new MatrixStack();
+            SkinLayerPose.apply(beforeDepth, SkinLayerPose.HEAD, false, false);
+            ProbeConsumer before = new ProbeConsumer();
+            first.hat.render(beforeDepth.peek(), before, 15728880, 655360, -1);
+            module.voxelThickness.setValue(depth < .8f ? 1.1f : .3f);
+            var changed = ThreeDSkinsVoxelizer.get(cacheSkin);
+            check(changed == first, "Changing depth reuses topology without rebaking any geometry");
+            MatrixStack afterDepth = new MatrixStack();
+            SkinLayerPose.apply(afterDepth, SkinLayerPose.HEAD, false, false);
+            ProbeConsumer after = new ProbeConsumer();
+            changed.hat.render(afterDepth.peek(), after, 15728880, 655360, -1);
+            check(before.signature != after.signature, "Depth changes the submitted coordinates through the captured pose");
+            check(ThreeDSkinsVoxelizer.get(Identifier.of("phaze", "tests/crowd-cache-0")) == changed,
+                    "All skin IDs resolve the updated depth consistently");
+        } finally {
+            module.voxelThickness.setValue(depth);
+        }
+        try (NativeImage unsupported = new NativeImage(32, 32, true)) {
+            ThreeDSkinsVoxelizer.capture(cacheSkin, unsupported);
+            check(ThreeDSkinsVoxelizer.get(cacheSkin) == null, "An unsupported replacement cannot retain stale geometry");
+        }
+        Identifier lateSkin = Identifier.of("phaze", "tests/voxel-late-dynamic");
+        check(ThreeDSkinsVoxelizer.get(lateSkin) == null, "A missing skin enters resource retry throttling");
+        NativeImage lateImage = new NativeImage(64, 64, true);
+        lateImage.fillRect(0, 0, 64, 64, 0xFFFFFFFF);
+        var textures = MinecraftClient.getInstance().getTextureManager();
+        textures.registerTexture(lateSkin, new NativeImageBackedTexture(() -> "3D Skins late image fixture", lateImage));
+        try {
+            var late = ThreeDSkinsVoxelizer.get(lateSkin);
+            check(late != null && late.hasAny(), "New client-owned images render immediately despite an earlier miss");
+            check(lateImage.getWidth() == 64 && lateImage.getColorArgb(0, 0) == 0xFFFFFFFF,
+                    "Voxel capture preserves texture-manager ownership of the live native image");
+        } finally {
+            textures.destroyTexture(lateSkin);
+        }
+    }
+
+    private static void checkDeferredSkins(PlayerEntityModel model) {
+        int outlineColor = 0xFF26A3E8;
+        ProbeProvider expected = render(model, state(true, false, false, outlineColor));
+        ThreeDSkinsReference.Queue queue = new ThreeDSkinsReference.Queue();
+        MatrixStack matrices = new MatrixStack();
+        PlayerEntityRenderState submitted = state(true, false, false, outlineColor);
+        ThreeDSkinsHelper.preRender(submitted);
+        model.setAngles(submitted);
+        ThreeDSkinsHelper.submit(model, submitted, matrices, queue.api, 15728880, OverlayTexture.DEFAULT_UV);
+        check(queue.size() == 2, "A deferred ghost with glow submits exactly its two native layers");
+        // Mutate everything the original submission no longer owns before executing it.
+        matrices.translate(100, 100, 100);
+        model.head.pitch = 1.2f;
+        model.body.yaw = -.7f;
+        submitted.outlineColor = 0xFFFF0000;
+        ThreeDSkinsVoxelizer.clearCache();
+        render(model, state(false, false, true, 0));
+        ProbeProvider actual = new ProbeProvider();
+        queue.replay(actual);
+        check(actual.buffers.size() == expected.buffers.size(), "Deferred render retains its original layer selection");
+        expected.buffers.forEach((layer, before) -> {
+            ProbeConsumer after = actual.buffers.get(layer);
+            check(after != null && after.vertices == before.vertices && after.signature == before.signature,
+                    "Queued mesh/pose/color/light/overlay/normal/UV output survives cache, model and state mutations");
+        });
     }
 
     private static PlayerEntityRenderState state(boolean invisible, boolean hidden, boolean spectator, int outline) {
@@ -259,6 +412,7 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
     private static ProbeProvider render(PlayerEntityModel model, PlayerEntityRenderState state) {
         ProbeProvider provider = new ProbeProvider();
         ThreeDSkinsHelper.preRender(state);
+        model.setAngles(state);
         ThreeDSkinsHelper.postRender(model, state, new MatrixStack(), provider, 15728880, OverlayTexture.DEFAULT_UV);
         return provider;
     }
@@ -272,17 +426,23 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
 
     private static final class ProbeConsumer implements VertexConsumer {
         private int vertices;
+        private long signature = 0xcbf29ce484222325L;
         private final List<Integer> colors = new ArrayList<>();
-        @Override public VertexConsumer vertex(float x, float y, float z) { vertices++; return this; }
+        @Override public VertexConsumer vertex(float x, float y, float z) {
+            vertices++; mix(Float.floatToRawIntBits(x)); mix(Float.floatToRawIntBits(y)); mix(Float.floatToRawIntBits(z)); return this;
+        }
         @Override public VertexConsumer color(int red, int green, int blue, int alpha) {
             return color(alpha << 24 | red << 16 | green << 8 | blue);
         }
-        @Override public VertexConsumer color(int argb) { colors.add(argb); return this; }
-        @Override public VertexConsumer texture(float u, float v) { return this; }
-        @Override public VertexConsumer overlay(int u, int v) { return this; }
-        @Override public VertexConsumer light(int u, int v) { return this; }
-        @Override public VertexConsumer normal(float x, float y, float z) { return this; }
+        @Override public VertexConsumer color(int argb) { colors.add(argb); mix(argb); return this; }
+        @Override public VertexConsumer texture(float u, float v) { mix(Float.floatToRawIntBits(u)); mix(Float.floatToRawIntBits(v)); return this; }
+        @Override public VertexConsumer overlay(int u, int v) { mix(u); mix(v); return this; }
+        @Override public VertexConsumer light(int u, int v) { mix(u); mix(v); return this; }
+        @Override public VertexConsumer normal(float x, float y, float z) {
+            mix(Float.floatToRawIntBits(x)); mix(Float.floatToRawIntBits(y)); mix(Float.floatToRawIntBits(z)); return this;
+        }
         @Override public VertexConsumer lineWidth(float width) { return this; }
+        private void mix(int value) { signature = (signature ^ value) * 0x100000001b3L; }
     }
 
     private static void check(boolean condition, String message) {

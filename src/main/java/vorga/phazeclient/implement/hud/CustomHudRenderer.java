@@ -253,7 +253,7 @@ public final class CustomHudRenderer {
     private static float hudHorizontalGuideLeft = 0.0f;
     private static float hudHorizontalGuideRight = 0.0f;
     private static final HudRenderModes PHAZE_HUD_PASS = new HudRenderModes();
-    /** Actual blur state, separate from animated-gradient high-refresh state. */
+    /** Actual blur state for this frame. */
     private static boolean hasActiveHudBlurThisFrame = false;
     /**
      * Last observed {@link RectHudModule#hasActiveBackgroundBlur()} value per
@@ -284,7 +284,6 @@ public final class CustomHudRenderer {
      * surface.
      */
     private static final Map<Object, Boolean> PHAZE_LAST_BLUR_STATE = new IdentityHashMap<>();
-    private static final Map<Object, Boolean> PHAZE_LAST_GRADIENT_STATE = new IdentityHashMap<>();
     private static float directionDisplayYaw = Float.NaN;
 
     public static void resetGuiRenderState() {
@@ -435,7 +434,7 @@ public final class CustomHudRenderer {
             // point shared by normal gameplay and open GUIs. Doing this before
             // any Phaze FBO capture prevents live HUD blur from sampling the
             // cleared/intermediate framebuffer used during Screen rendering.
-            boolean hasLiveHudAnimation = !hudHidden && prescanBlurStateFlips();
+            if (!hudHidden) prescanBlurStateFlips();
             if (!hudHidden && hasActiveHudBlurThisFrame) {
                 draw(context);
                 Blur.INSTANCE.captureBaseFrameForBlur();
@@ -471,11 +470,7 @@ public final class CustomHudRenderer {
                 // sampled, so the cache is rebuilt on this frame and
                 // blit shows fresh content matching what Pass 2 draws.
                 int configuredRefreshRate = HudOptimizer.getInstance().refreshRate.getInt();
-                // Animated HUDs keep native-resolution geometry/text together in the
-                // existing FBO. Rebuilding them once per 120 Hz animation sample avoids
-                // repeating all text, item and driver work at uncapped game FPS.
-                // Blur can request a higher cadence; never cap it at the data refresh.
-                int effectiveRefreshRate = HudRefreshPolicy.batch(configuredRefreshRate, hasLiveHudAnimation,
+                int effectiveRefreshRate = HudRefreshPolicy.batch(configuredRefreshRate,
                         hasActiveHudBlurThisFrame, HudOptimizer.getInstance().blurBackgroundFps.getInt());
                 BatchedHudBuffer.INSTANCE.setTargetFps(effectiveRefreshRate);
 
@@ -484,7 +479,7 @@ public final class CustomHudRenderer {
                 boolean shouldRefresh = BatchedHudBuffer.INSTANCE.shouldRefresh(false);
 
                 // Refresh frames only: draw all HUDs in their original order,
-                // including blur/gradient, into the native-resolution batched FBO.
+                // including blur, into the native-resolution batched FBO.
                 if (shouldRefresh) {
                     // Flush vanilla's pending deferred draws onto the
                     // REAL main framebuffer before we switch the bound
@@ -518,6 +513,7 @@ public final class CustomHudRenderer {
                         try {
                             try {
                                 renderHudInternal(context);
+                                prepareBatchedHudBlit(client);
                             } finally {
                                 // Drain partial deferred geometry before the capture restores the caller target.
                                 draw(context);
@@ -939,16 +935,8 @@ public final class CustomHudRenderer {
     }
 
     private static void renderBufferedHud(DrawContext context, RectHudModule module, boolean chatEditing, Runnable renderLogic) {
-        boolean liveBackground = module.hasActiveBackgroundBlur() || module.hasActiveAnimatedBackground();
         trackBlurStateChange(module, module.hasActiveBackgroundBlur());
-        trackGradientStateChange(module, module.hasActiveAnimatedBackground());
-        if (PHAZE_HUD_PASS.isGradientPass()) {
-            if (module.hasActiveAnimatedBackground()) {
-                renderBufferedHudInternal(context, module, renderLogic);
-            }
-            return;
-        }
-        if (shouldSkipForCurrentPass(liveBackground)) return;
+        if (PHAZE_HUD_PASS.isLogicOnlyPass()) return;
         renderBufferedHudInternal(context, module, renderLogic);
     }
 
@@ -968,13 +956,6 @@ public final class CustomHudRenderer {
     private static void trackBlurStateChange(Object module, boolean current) {
         Boolean prev = PHAZE_LAST_BLUR_STATE.put(module, current);
         if (prev != null && prev != current) {
-            invalidateHudContent(module);
-        }
-    }
-
-    private static void trackGradientStateChange(Object module, boolean current) {
-        Boolean previous = PHAZE_LAST_GRADIENT_STATE.put(module, current);
-        if (previous != null && previous != current) {
             invalidateHudContent(module);
         }
     }
@@ -1013,69 +994,40 @@ public final class CustomHudRenderer {
      * {@code Animations}) don't participate in the Pass split, so
      * skipping them costs nothing and keeps the per-frame walk cheap.
      */
-    private static boolean prescanBlurStateFlips() {
+    private static void prescanBlurStateFlips() {
         Main main = Main.getInstance();
         if (main == null) {
             hasActiveHudBlurThisFrame = false;
-            return false;
+            return;
         }
         var provider = main.getModuleProvider();
         if (provider == null) {
             hasActiveHudBlurThisFrame = false;
-            return false;
+            return;
         }
-        boolean anyLiveBackground = false;
         boolean anyActualBlur = false;
         for (Module module : provider.getModules()) {
             boolean current;
-            boolean animatedGradient;
             if (module instanceof RectHudModule rectModule) {
-                animatedGradient = rectModule.hasActiveAnimatedBackground();
                 current = rectModule.hasActiveBackgroundBlur();
             } else if (module instanceof ArmorHud armorModule) {
-                animatedGradient = armorModule.hasActiveAnimatedBackground();
                 current = armorModule.hasActiveBackgroundBlur();
             } else {
                 continue;
             }
             anyActualBlur |= module.isEnabled() && current;
-            anyLiveBackground |= module.isEnabled() && (current || animatedGradient);
             Boolean prev = PHAZE_LAST_BLUR_STATE.put(module, current);
             if (prev != null && prev != current) {
                 invalidateHudContent(module);
             }
-            Boolean previousGradient = PHAZE_LAST_GRADIENT_STATE.put(module, animatedGradient);
-            if (previousGradient != null && previousGradient != animatedGradient) {
-                invalidateHudContent(module);
-            }
         }
         hasActiveHudBlurThisFrame = anyActualBlur;
-        return anyLiveBackground;
     }
 
     private static void renderBufferedHud(DrawContext context, ArmorHud module, boolean chatEditing, Runnable renderLogic) {
-        boolean liveBackground = module.hasActiveBackgroundBlur() || module.hasActiveAnimatedBackground();
         trackBlurStateChange(module, module.hasActiveBackgroundBlur());
-        trackGradientStateChange(module, module.hasActiveAnimatedBackground());
-        if (PHAZE_HUD_PASS.isGradientPass()) {
-            if (module.hasActiveAnimatedBackground()) {
-                renderBufferedHudInternal(context, module, renderLogic);
-            }
-            return;
-        }
-        if (shouldSkipForCurrentPass(liveBackground)) return;
+        if (PHAZE_HUD_PASS.isLogicOnlyPass()) return;
         renderBufferedHudInternal(context, module, renderLogic);
-    }
-
-    /**
-     * Two-pass filter: blur HUDs are skipped during the batched FBO pass, and
-     * non-blur HUDs are skipped during the direct blur-only pass. In the
-     * normal (un-batched) path both passes are inactive and all HUDs render.
-     */
-    private static boolean shouldSkipForCurrentPass(boolean hasBlur) {
-        if (PHAZE_HUD_PASS.isLogicOnlyPass()) return true;
-        if (PHAZE_HUD_PASS.isBatchPass() && hasBlur && !PHAZE_HUD_PASS.includesBlur()) return true;
-        return false;
     }
 
     private static float getHudDelta(RectHudModule module, boolean chatEditing, float deltaSeconds) {
@@ -1093,11 +1045,9 @@ public final class CustomHudRenderer {
             renderLogic.run();
             return;
         }
-        boolean gradient = module instanceof RectHudModule rect ? rect.hasActiveAnimatedBackground()
-                : ((ArmorHud) module).hasActiveAnimatedBackground();
         boolean blur = module instanceof RectHudModule rect ? rect.hasActiveBackgroundBlur()
                 : ((ArmorHud) module).hasActiveBackgroundBlur();
-        int fps = HudRefreshPolicy.edited(HudOptimizer.getInstance().refreshRate.getInt(), gradient, blur,
+        int fps = HudRefreshPolicy.edited(HudOptimizer.getInstance().refreshRate.getInt(), blur,
                 HudOptimizer.getInstance().blurBackgroundFps.getInt());
         if (!PHAZE_EDITED_HUD_BUFFER.shouldUpdate(fps)) return;
 
@@ -1274,8 +1224,33 @@ public final class CustomHudRenderer {
         int framebufferHeight = client.getWindow().getFramebufferHeight();
         // Wings, capes and held items can extend arbitrarily far past the editor panel.
         float padding = index == HUD_PAPER_DOLL ? Math.max(framebufferWidth, framebufferHeight) : Math.max(4, scale * 4);
+        if (index == HUD_SERVER_ADDRESS && ServerAddressHud.getInstance().displayServerIcon.isValue()) {
+            padding = Math.max(padding, HUD_SNAP_HEIGHT[index] + 1);
+        }
         return HudCachedTransform.capture(HUD_SNAP_X[index], HUD_SNAP_Y[index], HUD_SNAP_WIDTH[index], HUD_SNAP_HEIGHT[index],
                 scale, padding, framebufferWidth, framebufferHeight);
+    }
+
+    private static void prepareBatchedHudBlit(MinecraftClient client) {
+        int width = client.getWindow().getFramebufferWidth(), height = client.getWindow().getFramebufferHeight();
+        var coverage = new vorga.phazeclient.api.system.hud.HudBlitRegions(width, height);
+        float sx = width / (float) client.getWindow().getWidth(), sy = height / (float) client.getWindow().getHeight();
+        for (int index = 0; index < HUD_SNAP_COUNT; index++) {
+            if (index == isolatedHudIndex || !HUD_SNAP_VALID[index]) continue;
+            Module owner = HUD_SNAP_OWNER[index];
+            if (owner == null || !owner.isEnabled()) continue;
+            if (index == HUD_PAPER_DOLL) {
+                // Cosmetics and held items can extend beyond the editor's model bounds.
+                coverage.add(0, 0, width, height, 0);
+                break;
+            }
+            float padding = Math.max(4, hudPixelScale(owner, client) * 4) * Math.max(sx, sy);
+            float leftExtension = index == HUD_SERVER_ADDRESS && ServerAddressHud.getInstance().displayServerIcon.isValue()
+                    ? HUD_SNAP_HEIGHT[index] : 0;
+            coverage.add((HUD_SNAP_X[index] - leftExtension) * sx, HUD_SNAP_Y[index] * sy,
+                    (HUD_SNAP_WIDTH[index] + leftExtension) * sx, HUD_SNAP_HEIGHT[index] * sy, padding);
+        }
+        BatchedHudBuffer.INSTANCE.setBlitRegions(coverage.snapshot());
     }
 
     private static void drawIsolatedHud(MinecraftClient client) {
@@ -1333,6 +1308,7 @@ public final class CustomHudRenderer {
     }
 
     private static String getCachedHudText(RectHudModule module, int hudIndex, boolean chatEditing, Supplier<String> supplier) {
+        if (!module.isEnabled()) return "";
         long now = System.currentTimeMillis();
         boolean throttledDue = now - HUD_TEXT_CACHE_TIME_MS[hudIndex] >= HUD_TEXT_THROTTLE_MS;
         if (HUD_TEXT_CACHE[hudIndex] == null || throttledDue) {
@@ -1574,34 +1550,22 @@ public final class CustomHudRenderer {
         }
 
         if (module.background.isValue()) {
-            if (module.isGradientPreset()) {
-                int hoverFill = chatEditing ? withAlpha(0xFFFFFF, (int) (30.0f * RECT_HOVER_PROGRESS[hudIndex])) : 0;
-                if (hudIndex != HUD_KEYSTROKES) {
-                    renderGradientRect(context, 0.0F, 0.0F, baseWidth, baseHeight, hoverFill,
-                            module.getResolvedGradientStartColor(), module.getResolvedGradientEndColor(),
-                            module.getGradientDirection(), module.getGradientAnimationOffset(System.currentTimeMillis()),
-                            module.hasActiveAnimatedBackground(), module.cornerRounding.getValue());
-                    draw(context);
-                }
+            int targetBgColor = module.getResolvedBackgroundColor(client);
+            if (!RECT_BG_COLOR_INITIALIZED[hudIndex]) {
+                RECT_BG_ANIMATED_COLOR[hudIndex] = targetBgColor;
+                RECT_BG_COLOR_INITIALIZED[hudIndex] = true;
             } else {
-                int targetBgColor = module.getResolvedBackgroundColor(client);
-                if (!RECT_BG_COLOR_INITIALIZED[hudIndex]) {
-                    RECT_BG_ANIMATED_COLOR[hudIndex] = targetBgColor;
-                    RECT_BG_COLOR_INITIALIZED[hudIndex] = true;
-                } else {
-                    RECT_BG_ANIMATED_COLOR[hudIndex] = approachColorExp(RECT_BG_ANIMATED_COLOR[hudIndex], targetBgColor, 12.0f, deltaSeconds);
-                }
+                RECT_BG_ANIMATED_COLOR[hudIndex] = approachColorExp(RECT_BG_ANIMATED_COLOR[hudIndex], targetBgColor, 12.0f, deltaSeconds);
+            }
 
-                int bgColor = RECT_BG_ANIMATED_COLOR[hudIndex];
-                if (chatEditing) {
-                    int hoverFill = withAlpha(0xFFFFFF, (int) (30.0f * RECT_HOVER_PROGRESS[hudIndex]));
-                    bgColor = blendARGB(bgColor, hoverFill);
-                }
-                if (hudIndex != HUD_KEYSTROKES) {
-                    renderSolidHudBackground(context, 0.0F, 0.0F, baseWidth, baseHeight, bgColor,
-                            module.cornerRounding.getValue());
-                    draw(context);
-                }
+            int bgColor = RECT_BG_ANIMATED_COLOR[hudIndex];
+            if (chatEditing) {
+                int hoverFill = withAlpha(0xFFFFFF, (int) (30.0f * RECT_HOVER_PROGRESS[hudIndex]));
+                bgColor = blendARGB(bgColor, hoverFill);
+            }
+            if (hudIndex != HUD_KEYSTROKES) {
+                renderSolidHudBackground(context, 0.0F, 0.0F, baseWidth, baseHeight, bgColor,
+                        module.cornerRounding.getValue());
             }
         }
 
@@ -1935,31 +1899,21 @@ public final class CustomHudRenderer {
         }
 
         if (module.background.isValue()) {
-            if (module.isGradientPreset()) {
-                int hoverFill = chatEditing ? withAlpha(0xFFFFFF, (int) (30.0f * armorHoverProgress)) : 0;
-                renderGradientRect(context, 0.0F, 0.0F, baseWidth, baseHeight, hoverFill,
-                        module.getResolvedGradientStartColor(), module.getResolvedGradientEndColor(),
-                        module.getGradientDirection(), module.getGradientAnimationOffset(System.currentTimeMillis()),
-                        module.hasActiveAnimatedBackground(), module.cornerRounding.getValue());
-                draw(context);
+            int targetBgColor = module.getResolvedBackgroundColor(client);
+            if (!armorBackgroundColorInitialized) {
+                armorAnimatedBackgroundColor = targetBgColor;
+                armorBackgroundColorInitialized = true;
             } else {
-                int targetBgColor = module.getResolvedBackgroundColor(client);
-                if (!armorBackgroundColorInitialized) {
-                    armorAnimatedBackgroundColor = targetBgColor;
-                    armorBackgroundColorInitialized = true;
-                } else {
-                    armorAnimatedBackgroundColor = approachColorExp(armorAnimatedBackgroundColor, targetBgColor, 12.0f, deltaSeconds);
-                }
-
-                int bgColor = armorAnimatedBackgroundColor;
-                if (chatEditing) {
-                    int hoverFill = withAlpha(0xFFFFFF, (int) (30.0f * armorHoverProgress));
-                    bgColor = blendARGB(bgColor, hoverFill);
-                }
-                renderSolidHudBackground(context, 0.0F, 0.0F, baseWidth, baseHeight, bgColor,
-                        module.cornerRounding.getValue());
-                draw(context);
+                armorAnimatedBackgroundColor = approachColorExp(armorAnimatedBackgroundColor, targetBgColor, 12.0f, deltaSeconds);
             }
+
+            int bgColor = armorAnimatedBackgroundColor;
+            if (chatEditing) {
+                int hoverFill = withAlpha(0xFFFFFF, (int) (30.0f * armorHoverProgress));
+                bgColor = blendARGB(bgColor, hoverFill);
+            }
+            renderSolidHudBackground(context, 0.0F, 0.0F, baseWidth, baseHeight, bgColor,
+                    module.cornerRounding.getValue());
         }
 
         for (int i = 0; i < stacks.size(); i++) {
@@ -2234,30 +2188,20 @@ public final class CustomHudRenderer {
         }
 
         if (module.background.isValue()) {
-            if (module.isGradientPreset()) {
-                int hoverFill = chatEditing ? withAlpha(0xFFFFFF, (int) (30.0f * RECT_HOVER_PROGRESS[hudIndex])) : 0;
-                renderGradientRect(context, 0.0F, 0.0F, baseWidth, baseHeight, hoverFill,
-                        module.getResolvedGradientStartColor(), module.getResolvedGradientEndColor(),
-                        module.getGradientDirection(), module.getGradientAnimationOffset(System.currentTimeMillis()),
-                        module.hasActiveAnimatedBackground(), module.cornerRounding.getValue());
-                draw(context);
+            int targetBgColor = module.getResolvedBackgroundColor(client);
+            if (!RECT_BG_COLOR_INITIALIZED[hudIndex]) {
+                RECT_BG_ANIMATED_COLOR[hudIndex] = targetBgColor;
+                RECT_BG_COLOR_INITIALIZED[hudIndex] = true;
             } else {
-                int targetBgColor = module.getResolvedBackgroundColor(client);
-                if (!RECT_BG_COLOR_INITIALIZED[hudIndex]) {
-                    RECT_BG_ANIMATED_COLOR[hudIndex] = targetBgColor;
-                    RECT_BG_COLOR_INITIALIZED[hudIndex] = true;
-                } else {
-                    RECT_BG_ANIMATED_COLOR[hudIndex] = approachColorExp(RECT_BG_ANIMATED_COLOR[hudIndex], targetBgColor, 12.0f, deltaSeconds);
-                }
-                int bgColor = RECT_BG_ANIMATED_COLOR[hudIndex];
-                if (chatEditing) {
-                    int hoverFill = withAlpha(0xFFFFFF, (int) (30.0f * RECT_HOVER_PROGRESS[hudIndex]));
-                    bgColor = blendARGB(bgColor, hoverFill);
-                }
-                renderSolidHudBackground(context, 0.0F, 0.0F, baseWidth, baseHeight, bgColor,
-                        module.cornerRounding.getValue());
-                draw(context);
+                RECT_BG_ANIMATED_COLOR[hudIndex] = approachColorExp(RECT_BG_ANIMATED_COLOR[hudIndex], targetBgColor, 12.0f, deltaSeconds);
             }
+            int bgColor = RECT_BG_ANIMATED_COLOR[hudIndex];
+            if (chatEditing) {
+                int hoverFill = withAlpha(0xFFFFFF, (int) (30.0f * RECT_HOVER_PROGRESS[hudIndex]));
+                bgColor = blendARGB(bgColor, hoverFill);
+            }
+            renderSolidHudBackground(context, 0.0F, 0.0F, baseWidth, baseHeight, bgColor,
+                    module.cornerRounding.getValue());
         }
 
         // Icon pass: drawItem internally pushes its own
@@ -2613,7 +2557,6 @@ public final class CustomHudRenderer {
         float textX = 7.0F;
         float textY = (BASE_HEIGHT - 9.0F) * 0.5F;
         context.drawText(client.textRenderer, text, Math.round(textX), Math.round(textY), resolveHudTextColor(), module.textShadow.isValue());
-        draw(context);
         context.getMatrices().popMatrix();
         context.getMatrices().popMatrix();
     }
@@ -2653,7 +2596,6 @@ public final class CustomHudRenderer {
         float textX = (baseWidth - textWidth) * 0.5f;
         float textY = (baseHeight - 9.0f) * 0.5f;
         context.drawText(client.textRenderer, text, Math.round(textX), Math.round(textY), resolveHudTextColor(), module.textShadow.isValue());
-        draw(context);
         context.getMatrices().popMatrix();
         context.getMatrices().popMatrix();
     }
@@ -2788,7 +2730,6 @@ public final class CustomHudRenderer {
         int rightEdgeLocal = Math.round(baseWidth);
         int textLeftLocal = 2;
         int verticalPosLocal = entryCount * 9;
-        boolean gradientBackground = module.isGradientPreset();
 
         // Get colors
         int targetTitleBgColor;
@@ -2859,11 +2800,10 @@ public final class CustomHudRenderer {
                             .color(0xFFFFFFFF)
                             .build());
                 }
-                renderScoreboardBackground(module, context, gradientBackground, topInset, rightEdgeLocal, verticalPosLocal,
+                renderScoreboardBackground(module, context, topInset, rightEdgeLocal, verticalPosLocal,
                         titleBgColor, rowBgColor);
-                draw(context);
             } else {
-                renderScoreboardBackground(module, context, gradientBackground, topInset, rightEdgeLocal, verticalPosLocal,
+                renderScoreboardBackground(module, context, topInset, rightEdgeLocal, verticalPosLocal,
                         titleBgColor, rowBgColor);
             }
         }
@@ -2901,27 +2841,12 @@ public final class CustomHudRenderer {
     private static void renderScoreboardBackground(
             ScoreboardHud module,
             DrawContext context,
-            boolean gradientBackground,
             int topInset,
             int rightEdgeLocal,
             int verticalPosLocal,
             int titleBgColor,
             int rowBgColor
     ) {
-        if (gradientBackground) {
-            if (module.showTitle.isValue()) {
-                renderGradientRect(context, 0.0F, -topInset, rightEdgeLocal, topInset - 1.0F, 0,
-                        module.getResolvedGradientStartColor(), module.getResolvedGradientEndColor(),
-                        module.getGradientDirection(), module.getGradientAnimationOffset(System.currentTimeMillis()),
-                        module.hasActiveAnimatedBackground(), module.cornerRounding.getValue());
-            }
-            renderGradientRect(context, 0.0F, -1.0F, rightEdgeLocal, verticalPosLocal + 1.0F, 0,
-                    module.getResolvedGradientStartColor(), module.getResolvedGradientEndColor(),
-                    module.getGradientDirection(), module.getGradientAnimationOffset(System.currentTimeMillis()),
-                    module.hasActiveAnimatedBackground(), module.cornerRounding.getValue());
-            draw(context);
-            return;
-        }
         if (module.showTitle.isValue()) {
             renderSolidHudBackground(context, 0.0F, -topInset, rightEdgeLocal, topInset - 1.0F,
                     titleBgColor, module.cornerRounding.getValue());
@@ -3150,24 +3075,13 @@ public final class CustomHudRenderer {
         context.getMatrices().scale(scale, scale);
         renderKeystrokeButtonBlur(context, module, scale);
         float cachedProgressScale = PHAZE_HUD_PASS.isBatchPass() ? 0.0f : 1.0f;
-        if (module.background.isValue() && module.isGradientPreset()) {
-            renderGradientKeyButton(context, module, 20, 0, 16, 18, KEYSTROKE_PROGRESS[KEYSTROKE_W] * cachedProgressScale);
-            renderGradientKeyButton(context, module, 0, 19, 18, 18, KEYSTROKE_PROGRESS[KEYSTROKE_A] * cachedProgressScale);
-            renderGradientKeyButton(context, module, 19, 19, 16, 18, KEYSTROKE_PROGRESS[KEYSTROKE_S] * cachedProgressScale);
-            renderGradientKeyButton(context, module, 36, 19, 18, 18, KEYSTROKE_PROGRESS[KEYSTROKE_D] * cachedProgressScale);
-            renderGradientKeyButton(context, module, 0, 38, 54, 8, KEYSTROKE_PROGRESS[KEYSTROKE_SPACE] * cachedProgressScale);
-            renderGradientKeyButton(context, module, 0, 47, 26, 16, KEYSTROKE_PROGRESS[KEYSTROKE_LMB] * cachedProgressScale);
-            renderGradientKeyButton(context, module, 28, 47, 26, 16, KEYSTROKE_PROGRESS[KEYSTROKE_RMB] * cachedProgressScale);
-        } else {
-            renderKeyButton(context, module, 20, 0, 16, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_W] * cachedProgressScale);
-            renderKeyButton(context, module, 0, 19, 18, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_A] * cachedProgressScale);
-            renderKeyButton(context, module, 19, 19, 16, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_S] * cachedProgressScale);
-            renderKeyButton(context, module, 36, 19, 18, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_D] * cachedProgressScale);
-            renderKeyButton(context, module, 0, 38, 54, 8, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_SPACE] * cachedProgressScale);
-            renderKeyButton(context, module, 0, 47, 26, 16, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_LMB] * cachedProgressScale);
-            renderKeyButton(context, module, 28, 47, 26, 16, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_RMB] * cachedProgressScale);
-        }
-        draw(context);
+        renderKeyButton(context, module, 20, 0, 16, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_W] * cachedProgressScale);
+        renderKeyButton(context, module, 0, 19, 18, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_A] * cachedProgressScale);
+        renderKeyButton(context, module, 19, 19, 16, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_S] * cachedProgressScale);
+        renderKeyButton(context, module, 36, 19, 18, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_D] * cachedProgressScale);
+        renderKeyButton(context, module, 0, 38, 54, 8, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_SPACE] * cachedProgressScale);
+        renderKeyButton(context, module, 0, 47, 26, 16, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_LMB] * cachedProgressScale);
+        renderKeyButton(context, module, 28, 47, 26, 16, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_RMB] * cachedProgressScale);
         context.getMatrices().popMatrix();
 
         renderKeyLabel(context, client, "W", x, y, 20, 4, 16, KEYSTROKE_PROGRESS[KEYSTROKE_W] * cachedProgressScale, scale, module.textShadow.isValue());
@@ -3284,7 +3198,6 @@ public final class CustomHudRenderer {
                         InGameHud.getEffectTexture(effects.get(i).getEffectType()),
                         Math.round(paddingX), Math.round(rowY + 2.0f), Math.round(iconSize), Math.round(iconSize));
             }
-            draw(context);
             context.getMatrices().popMatrix();
         }
         for (int i = 0; i < rows; i++) {
@@ -3392,7 +3305,6 @@ public final class CustomHudRenderer {
         renderLiveKeystrokeButton(context, module, 0, 38, 54, 8, KEYSTROKE_PROGRESS[KEYSTROKE_SPACE]);
         renderLiveKeystrokeButton(context, module, 0, 47, 26, 16, KEYSTROKE_PROGRESS[KEYSTROKE_LMB]);
         renderLiveKeystrokeButton(context, module, 28, 47, 26, 16, KEYSTROKE_PROGRESS[KEYSTROKE_RMB]);
-        draw(context);
         context.getMatrices().popMatrix();
 
         boolean shadow = module.textShadow.isValue();
@@ -3480,21 +3392,6 @@ public final class CustomHudRenderer {
         renderSolidHudBackground(context, x, y, width, height, color, module.cornerRounding.getValue());
     }
 
-    private static void renderGradientKeyButton(
-            DrawContext context,
-            KeystrokesHud module,
-            int x,
-            int y,
-            int width,
-            int height,
-            float progress
-    ) {
-        renderGradientRect(context, x, y, width, height, withAlpha(0xFFFFFF, Math.round(185.0F * progress)),
-                module.getResolvedGradientStartColor(), module.getResolvedGradientEndColor(),
-                module.getGradientDirection(), module.getGradientAnimationOffset(System.currentTimeMillis()),
-                module.hasActiveAnimatedBackground(), module.cornerRounding.getValue());
-    }
-
     private static void renderKeyLabel(
             DrawContext context,
             MinecraftClient client,
@@ -3524,7 +3421,6 @@ public final class CustomHudRenderer {
         context.getMatrices().translate(hudX, hudY);
         context.getMatrices().scale(scale, scale);
         context.fill(Math.round(lx), Math.round(ly), Math.round(lx + lineWidth), Math.round(ly + lineThickness), lineColor);
-        draw(context);
         context.getMatrices().popMatrix();
     }
 

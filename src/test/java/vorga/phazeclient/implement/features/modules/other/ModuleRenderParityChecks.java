@@ -35,14 +35,22 @@ public final class ModuleRenderParityChecks {
         check(fieldReads(pre, "spectator") >= 5, "Spectators suppress each body voxel layer");
         check(calls(pre, "net/minecraft/client/render/entity/state/PlayerEntityRenderState", "hasOutline") == 1,
                 "Outlined invisible players pass the eligibility gate");
-        MethodNode post = method(skins, "postRender");
-        check(calls(post, "net/minecraft/client/render/RenderLayers", "entityCutoutNoCull") == 1,
-                "Ordinary skins keep the fast cutout path");
+        MethodNode post = skins.methods.stream().filter(value -> value.name.equals("postRender")
+                && value.desc.contains("OrderedRenderCommandQueue")).findFirst().orElseThrow();
+        check(calls(post, "net/minecraft/client/render/RenderLayers", "entityTranslucent") == 1,
+                "Ordinary skins retain reference partial-alpha blending");
         check(calls(post, "net/minecraft/client/render/RenderLayers", "itemEntityTranslucentCull") == 1,
                 "Visible invisible players use the native ghost layer");
-        check(calls(post, "net/minecraft/client/render/RenderLayers", "outlineNoCull") == 2,
-                "Invisible outlines and extra visible-player outlines are both submitted");
-        check(fieldReads(post, "outlineColor") >= 2, "Outline passes preserve the entity's team color");
+        check(calls(post, "net/minecraft/client/render/RenderLayers", "outlineNoCull") == 1
+                        && calls(post, "net/minecraft/client/render/RenderLayer", "getAffectedOutline") == 1,
+                "Glowing overlays preserve vanilla primary outlines and affected-outline culling");
+        check(fieldReads(post, "outlineColor") == 1, "Outline passes preserve the entity's team color");
+        ClassNode mixin = readResource("vorga/phazeclient/mixins/LivingEntityRendererMixin");
+        MethodNode submitSkins = method(mixin, "phaze$restoreThreeDSkins");
+        check(calls(submitSkins, ROOT + "ThreeDSkinsHelper", "submit") == 1,
+                "Production queues immutable meshes and limb poses directly");
+        check(calls(submitSkins, "vorga/phazeclient/api/system/render/QueuedVertexConsumers", "borrow") == 0,
+                "3D Skins never allocates/copies per-player staging vertex arrays");
         for (ClassNode node : new ClassNode[]{preview, skins}) {
             for (MethodNode value : node.methods) {
                 check(calls(value, "com/mojang/blaze3d/systems/RenderSystem", "enableBlend") == 0
@@ -72,7 +80,11 @@ public final class ModuleRenderParityChecks {
     }
 
     private static ClassNode read(String name) throws Exception {
-        try (InputStream input = ModuleRenderParityChecks.class.getClassLoader().getResourceAsStream(ROOT + name + ".class")) {
+        return readResource(ROOT + name);
+    }
+
+    private static ClassNode readResource(String name) throws Exception {
+        try (InputStream input = ModuleRenderParityChecks.class.getClassLoader().getResourceAsStream(name + ".class")) {
             if (input == null) throw new AssertionError("Missing " + name);
             ClassNode node = new ClassNode();
             new ClassReader(input).accept(node, 0);

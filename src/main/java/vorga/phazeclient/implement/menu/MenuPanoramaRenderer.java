@@ -6,7 +6,6 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.CubeMapRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.texture.CubemapTexture;
-import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.TextureManager;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.ColorHelper;
@@ -96,11 +95,7 @@ public final class MenuPanoramaRenderer {
         if (MenuPanoramaRegistry.isDynamicCubeMap(this.cubeMapBase)) {
 
             try {
-                NativeImage[] faces = MenuPanoramaRegistry.dynamicFacesFor(this.cubeMapBase);
-                if (faces != null) {
-                    textureManager.registerTexture(this.cubeMapBase, new PhazeCubeMapTexture(this.cubeMapBase, faces));
-                    ready = true;
-                }
+                ready = MenuPanoramaRegistry.prepareDynamicCubeMap(client, this.cubeMapBase);
             } catch (Throwable ignored) {
 
             }

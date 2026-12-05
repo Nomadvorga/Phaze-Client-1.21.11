@@ -10,6 +10,7 @@
     "BossBarTestMixins$Draws",
     "BossBarTestMixins$Widths",
     "BossBarTestMixins$Buffers",
+    "BossBarTestMixins$HudBuffers",
     "BossBarTestMixins$Images",
     "BossBarTestMixins$Textures"
   ],

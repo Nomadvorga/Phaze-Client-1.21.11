@@ -21,6 +21,17 @@ uniform sampler2D Sampler1;
 //   BlurMode   @56 (4)
 //   BlurScreenSize @64 (8)
 //   MaskPadding    @72 (8) = 80
+#ifdef PHAZE_GUI_BLUR
+flat in vec4 Radius;
+flat in vec2 Size;
+flat in float Smoothness;
+flat in float BlurRadius;
+flat in int BlurMode;
+flat in vec2 BlurScreenSize;
+const vec4 TintColor = vec4(0.0);
+const float FrameMix = 1.0;
+const int RectMask = 0;
+#else
 layout(std140) uniform BlurCompositeConfig {
     vec4 Radius;
     vec4 TintColor;
@@ -33,6 +44,7 @@ layout(std140) uniform BlurCompositeConfig {
     vec2 BlurScreenSize;
     vec2 MaskPadding;
 };
+#endif
 
 out vec4 fragColor;
 

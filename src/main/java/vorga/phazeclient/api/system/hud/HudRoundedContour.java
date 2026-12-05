@@ -7,10 +7,6 @@ public final class HudRoundedContour {
     public final float width, height, radius, scaleX, scaleY;
     public final int capSegments;
     private final float[] ix, ox, iy, oy;
-    private int[] palette;
-    private int firstColor, secondColor, colorDirection;
-    private boolean animatedColors;
-    private float colorOffset;
     private HudRoundedContour(float width, float height, float radius, float sx, float sy) {
         this.width = width; this.height = height; this.radius = radius; scaleX = sx; scaleY = sy;
         capSegments = Math.max(4, Math.min(64, (int) Math.ceil(2 * Math.sqrt(radius * Math.max(sx, sy)))));
@@ -49,24 +45,6 @@ public final class HudRoundedContour {
     }
     public static void cleanup() { java.util.Arrays.fill(CACHE, null); java.util.Arrays.fill(NEXT, 0); }
     public int points() { return ix.length; }
-    public int[] colors(int first, int second, int direction) {
-        return colors(first, second, direction, 0, false);
-    }
-    public int[] colors(int first, int second, int direction, float offset, boolean animated) {
-        if (palette == null || firstColor != first || secondColor != second || colorDirection != direction
-                || animatedColors != animated || animated && Float.floatToIntBits(colorOffset) != Float.floatToIntBits(offset)) {
-            if (palette == null) palette = new int[points() * 2];
-            firstColor = first; secondColor = second; colorDirection = direction;
-            animatedColors = animated; colorOffset = offset;
-            for (int i = 0; i < points(); i++) {
-                palette[i * 2] = HudBackgroundGeometryGradients.sample(first, second, direction, ix[i] / width, iy[i] / height, offset, animated);
-                // Preserve the two paths' original arithmetic, including float rounding.
-                float bottom = animated ? (height - iy[i]) / height : 1 - iy[i] / height;
-                palette[i * 2 + 1] = HudBackgroundGeometryGradients.sample(first, second, direction, ix[i] / width, bottom, offset, animated);
-            }
-        }
-        return palette;
-    }
     public float innerX(int i) { return ix[i]; }
     public float outerX(int i) { return ox[i]; }
     public float innerY(int i) { return iy[i]; }

@@ -46,15 +46,14 @@ public final class ArmorHud extends Module {
                     "Sunset",
                     "Violet",
                     "Ocean",
-                    "Custom Color",
-                    "Gradient"
+                    "Custom Color"
             )
             .selected("Vanilla")
             .visible(() -> background.isValue());
     public final ValueSetting colorBrightness = new ValueSetting("Color Brightness", "Adjust main color brightness")
             .range(0, 200)
             .setValue(100)
-            .visible(() -> background.isValue() && !isVanillaPreset() && !isCustomColorPreset() && !isGradientPreset());
+            .visible(() -> background.isValue() && !isVanillaPreset() && !isCustomColorPreset());
     public final ValueSetting backgroundOpacity = new ValueSetting("Background Opacity", "Custom background opacity")
             .range(0, 100)
             .setValue(30)
@@ -64,25 +63,6 @@ public final class ArmorHud extends Module {
             .noAlpha()
             .popupRow()
             .visible(() -> background.isValue() && isCustomColorPreset());
-    public final ColorSetting gradientStartColor = new ColorSetting("Gradient Start Color", "First color of the HUD gradient")
-            .value(0xFF1B4965)
-            .noAlpha()
-            .popupRow()
-            .visible(() -> background.isValue() && isGradientPreset());
-    public final ColorSetting gradientEndColor = new ColorSetting("Gradient End Color", "Second color of the HUD gradient")
-            .value(0xFF5FA8D3)
-            .noAlpha()
-            .popupRow()
-            .visible(() -> background.isValue() && isGradientPreset());
-    public final ValueSetting gradientSpeed = new ValueSetting("Gradient Speed", "How quickly the gradient flows between its colors")
-            .range(0.0f, 4.0f)
-            .step(0.05f)
-            .setValue(0.75f)
-            .visible(() -> background.isValue() && isGradientPreset());
-    public final SelectSetting gradientDirection = new SelectSetting("Gradient Direction", "Direction of the animated HUD gradient")
-            .value("Left to Right", "Right to Left", "Top to Bottom", "Bottom to Top", "Diagonal Down", "Diagonal Up", "Pulse")
-            .selected("Left to Right")
-            .visible(() -> background.isValue() && isGradientPreset());
     public final ValueSetting backgroundBlurRadius = new ValueSetting("Background Blur Radius", "Blur radius for HUD background")
             .range(0.0f, 32.0f)
             .step(0.25f)
@@ -106,8 +86,6 @@ public final class ArmorHud extends Module {
     ).setValue(false);
 
     private final HudBuffer hudBuffer = new HudBuffer();
-    private long gradientLastUpdateNanos = -1L;
-    private float gradientAnimationOffset = 0.0F;
 
     private float hudX = DEFAULT_HUD_X;
     private float hudY = DEFAULT_HUD_Y;
@@ -134,16 +112,12 @@ public final class ArmorHud extends Module {
         colorBrightness.setFullWidth(true);
         backgroundOpacity.setFullWidth(true);
         customBackgroundColor.setFullWidth(true);
-        gradientStartColor.setFullWidth(true);
-        gradientEndColor.setFullWidth(true);
-        gradientSpeed.setFullWidth(true);
-        gradientDirection.setFullWidth(true);
         backgroundBlurRadius.setFullWidth(true);
         cornerRounding.setFullWidth(true);
         durabilityMode.setFullWidth(true);
         colorByDurability.setFullWidth(true);
         setup(mainSection, textShadow, background, colorSection, backgroundPreset, colorBrightness, backgroundOpacity,
-                customBackgroundColor, gradientStartColor, gradientEndColor, gradientSpeed, gradientDirection, backgroundBlurRadius,
+                customBackgroundColor, backgroundBlurRadius,
                 otherSection, cornerRounding, durabilityMode, colorByDurability);
     }
 
@@ -253,9 +227,6 @@ public final class ArmorHud extends Module {
         if (isCustomColorPreset()) {
             return applyColorOptions(customBackgroundColor.getColor());
         }
-        if (isGradientPreset()) {
-            return getResolvedGradientStartColor();
-        }
         var palette = MenuPalettes.byName(backgroundPreset.getSelected());
         int presetColor = adjustBrightness(palette.chipActive(), colorBrightness.getValue() / 100.0f);
         int alpha = MathHelper.clamp(Math.round((backgroundOpacity.getValue() / 100.0f) * 255.0f), 0, 255);
@@ -270,84 +241,9 @@ public final class ArmorHud extends Module {
         return "Custom Color".equalsIgnoreCase(backgroundPreset.getSelected());
     }
 
-    public boolean isGradientPreset() {
-        return "Gradient".equalsIgnoreCase(backgroundPreset.getSelected());
-    }
-
-    public boolean hasActiveAnimatedBackground() {
-        return background.isValue() && isGradientPreset() && gradientSpeed.getValue() > 0.0F;
-    }
-
-    public int getResolvedGradientStartColor() {
-        return applyColorOptions(gradientStartColor.getColor());
-    }
-
-    public int getResolvedGradientEndColor() {
-        return applyColorOptions(gradientEndColor.getColor());
-    }
-
-    public String getGradientDirection() {
-        return gradientDirection.getSelected();
-    }
-
-    public float getGradientAnimationOffset(long nowMs) {
-        long nowNanos = System.nanoTime();
-        if (gradientLastUpdateNanos < 0L) {
-            gradientLastUpdateNanos = nowNanos;
-            return gradientAnimationOffset;
-        }
-        float deltaSeconds = MathHelper.clamp((nowNanos - gradientLastUpdateNanos) / 1_000_000_000.0F, 0.0F, 0.10F);
-        gradientLastUpdateNanos = nowNanos;
-        float speed = Math.max(0.0F, gradientSpeed.getValue());
-        gradientAnimationOffset = (gradientAnimationOffset + deltaSeconds * speed * 0.5F) % 1.0F;
-        return gradientAnimationOffset;
-    }
-
-    public void writeGradientColors(int[] colors, long nowMs) {
-        if (colors == null || colors.length < 4) {
-            return;
-        }
-        if (!isGradientPreset()) {
-            int color = getResolvedBackgroundColor(net.minecraft.client.MinecraftClient.getInstance());
-            colors[0] = color;
-            colors[1] = color;
-            colors[2] = color;
-            colors[3] = color;
-            return;
-        }
-        int first = getResolvedGradientStartColor();
-        int second = getResolvedGradientEndColor();
-        int midpoint = blend(first, second, 0.5F);
-        switch (gradientDirection.getSelected()) {
-            case "Right to Left" -> setGradientCorners(colors, second, second, first, first);
-            case "Top to Bottom" -> setGradientCorners(colors, first, second, first, second);
-            case "Bottom to Top" -> setGradientCorners(colors, second, first, second, first);
-            case "Diagonal Down" -> setGradientCorners(colors, first, midpoint, midpoint, second);
-            case "Diagonal Up" -> setGradientCorners(colors, midpoint, second, first, midpoint);
-            case "Pulse" -> setGradientCorners(colors, first, first, first, first);
-            default -> setGradientCorners(colors, first, first, second, second);
-        }
-    }
-
     private int applyColorOptions(int color) {
         int alpha = MathHelper.clamp(Math.round(((color >>> 24) & 0xFF) * (backgroundOpacity.getValue() / 100.0F)), 0, 255);
         return (alpha << 24) | (color & 0x00FFFFFF);
-    }
-
-    private static void setGradientCorners(int[] colors, int topLeft, int bottomLeft, int topRight, int bottomRight) {
-        colors[0] = topLeft;
-        colors[1] = bottomLeft;
-        colors[2] = topRight;
-        colors[3] = bottomRight;
-    }
-
-    private static int blend(int first, int second, float progress) {
-        float t = MathHelper.clamp(progress, 0.0F, 1.0F);
-        int a = Math.round(((first >>> 24) & 0xFF) + (((second >>> 24) & 0xFF) - ((first >>> 24) & 0xFF)) * t);
-        int r = Math.round(((first >>> 16) & 0xFF) + (((second >>> 16) & 0xFF) - ((first >>> 16) & 0xFF)) * t);
-        int g = Math.round(((first >>> 8) & 0xFF) + (((second >>> 8) & 0xFF) - ((first >>> 8) & 0xFF)) * t);
-        int b = Math.round((first & 0xFF) + ((second & 0xFF) - (first & 0xFF)) * t);
-        return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
     private static int adjustBrightness(int color, float multiplier) {

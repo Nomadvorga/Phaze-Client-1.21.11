@@ -16,26 +16,26 @@ final class PhazeCubeMapTexture extends AbstractTexture {
     private static final int[] FACE_TO_PANORAMA = {1, 3, 5, 4, 0, 2};
 
     PhazeCubeMapTexture(Identifier id, NativeImage[] facesByPanoramaIndex) {
-
+        RenderSystem.assertOnRenderThread();
         int size = commonFaceSize(facesByPanoramaIndex);
 
         GpuDevice device = RenderSystem.getDevice();
 
-        this.glTexture = device.createTexture(
-                id::toString,
-                GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_CUBEMAP_COMPATIBLE,
-                TextureFormat.RGBA8,
-                size,
-                size,
-                6,
-                1
-        );
-        this.glTextureView = device.createTextureView(this.glTexture);
-
-        this.sampler = RenderSystem.getSamplerCache()
-                .get(AddressMode.REPEAT, AddressMode.REPEAT, FilterMode.LINEAR, FilterMode.LINEAR, false);
-
         try {
+            this.glTexture = device.createTexture(
+                    id::toString,
+                    GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_CUBEMAP_COMPATIBLE,
+                    TextureFormat.RGBA8,
+                    size,
+                    size,
+                    6,
+                    1
+            );
+            this.glTextureView = device.createTextureView(this.glTexture);
+
+            this.sampler = RenderSystem.getSamplerCache()
+                    .get(AddressMode.REPEAT, AddressMode.REPEAT, FilterMode.LINEAR, FilterMode.LINEAR, false);
+
             CommandEncoder encoder = device.createCommandEncoder();
             for (int face = 0; face < 6; face++) {
                 NativeImage source = facesByPanoramaIndex[FACE_TO_PANORAMA[face]];
@@ -79,6 +79,10 @@ final class PhazeCubeMapTexture extends AbstractTexture {
         }
     }
 
+    boolean isUploaded() {
+        return this.glTexture != null && !this.glTexture.isClosed();
+    }
+
     private static int commonFaceSize(NativeImage[] facesByPanoramaIndex) {
         if (facesByPanoramaIndex == null || facesByPanoramaIndex.length != 6) {
             throw new IllegalArgumentException("panorama cube map needs exactly 6 faces");
@@ -100,14 +104,24 @@ final class PhazeCubeMapTexture extends AbstractTexture {
         int offsetX = Math.max(0, (source.getWidth() - size) / 2);
         int offsetY = Math.max(0, (source.getHeight() - size) / 2);
         NativeImage square = new NativeImage(source.getFormat(), size, size, false);
-        source.copyRect(square, offsetX, offsetY, 0, 0, size, size, false, false);
-        return square;
+        try {
+            source.copyRect(square, offsetX, offsetY, 0, 0, size, size, false, false);
+            return square;
+        } catch (Throwable failure) {
+            square.close();
+            throw failure;
+        }
     }
 
     private static NativeImage flipVertically(NativeImage source, int size) {
         NativeImage flipped = new NativeImage(source.getFormat(), size, size, false);
-        source.copyRect(flipped, 0, 0, 0, 0, size, size, false, true);
-        return flipped;
+        try {
+            source.copyRect(flipped, 0, 0, 0, 0, size, size, false, true);
+            return flipped;
+        } catch (Throwable failure) {
+            flipped.close();
+            throw failure;
+        }
     }
 
 }

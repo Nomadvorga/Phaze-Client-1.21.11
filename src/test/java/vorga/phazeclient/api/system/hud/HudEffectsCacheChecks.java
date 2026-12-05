@@ -12,7 +12,8 @@ public final class HudEffectsCacheChecks {
         planParity();
         cacheInvalidation();
         plannerReuse();
-        animatedPaletteParity();
+        backgroundSettings();
+        blitCoverage();
         resolveInvalidation();
         System.out.println("HUD effects cache checks passed: " + checks);
     }
@@ -132,27 +133,27 @@ public final class HudEffectsCacheChecks {
         check(planner.groups().isEmpty(), "reset drops grouped hints");
     }
 
-    private static void animatedPaletteParity() {
-        Random random = new Random(0xA1FA120L);
-        for (int layout : new int[]{1, 3}) for (float sx : new float[]{0.5F, 1, 1.5F, 2, 3, 4}) {
-            HudRoundedContour mesh = HudRoundedContour.get(160 * layout, 48 * layout, 10, sx, sx * 1.25F);
-            for (int direction = 0; direction <= 6; direction++) for (int frame = 0; frame < 80; frame++) {
-                int first = random.nextInt(), second = random.nextInt();
-                float offset = frame / 120.0F * 4;
-                for (boolean animated : new boolean[]{false, true}) {
-                    int[] palette = mesh.colors(first, second, direction, offset, animated);
-                    check(mesh.colors(first, second, direction, offset, animated) == palette, "palette storage is reused at exact phase");
-                    for (int i = 0; i < mesh.points(); i++) {
-                        float x = mesh.innerX(i), y = mesh.innerY(i);
-                        int top = HudBackgroundGeometryGradients.sample(first, second, direction, x / mesh.width, y / mesh.height, offset, animated);
-                        float bottomY = animated ? (mesh.height - y) / mesh.height : 1 - y / mesh.height;
-                        int bottom = HudBackgroundGeometryGradients.sample(first, second, direction, x / mesh.width, bottomY, offset, animated);
-                        check(palette[i * 2] == top && palette[i * 2 + 1] == bottom, "bit-exact ARGB at all shared strip/AA endpoints");
-                    }
-                }
-            }
-        }
-        HudRoundedContour.cleanup();
+    private static void backgroundSettings() {
+        var legacy = new com.google.gson.JsonObject();
+        legacy.addProperty("Background Preset", "Gradient");
+        legacy.addProperty("Gradient Start Color", 0xFF123456);
+        legacy.addProperty("Gradient End Color", 0xFFABCDEF);
+        legacy.addProperty("Gradient Speed", 4);
+        legacy.addProperty("Gradient Direction", "Pulse");
+        legacy.addProperty("Background Opacity", 37);
+        legacy.addProperty("Corner Rounding", 10);
+        var migrated = HudBackgroundSettings.migrate(legacy);
+        check(legacy.get("Background Preset").getAsString().equals("Gradient"), "migration leaves original profile untouched");
+        check(migrated.get("Background Preset").getAsString().equals("Custom Color"), "legacy gradient becomes solid custom color");
+        check(migrated.get("Custom Background Color").getAsInt() == 0xFF123456, "first gradient color is retained exactly");
+        check(migrated.get("Background Opacity").getAsInt() == 37, "opacity survives migration");
+        check(migrated.get("Corner Rounding").getAsInt() == 10, "displayed radius is unchanged");
+        check(migrated.keySet().stream().noneMatch(key -> key.startsWith("Gradient ")), "obsolete animation settings are removed");
+        check(HudBackgroundSettings.migrate(migrated) == migrated, "solid profiles need no copy or repeat conversion");
+        check(HudBackgroundSettings.cornerRadius(10, 80, 28) == 5, "displayed ten renders as five");
+        check(HudBackgroundSettings.cornerRadius(4, 80, 28) == 2, "radius is halved before contour clamping");
+        check(HudBackgroundSettings.cornerRadius(10, 4, 3) == 1.5F, "small buttons still clamp to half the shortest side");
+        check(HudBackgroundSettings.cornerRadius(0, 80, 28) == 0, "square background stays square");
     }
 
     private static void resolveInvalidation() {
@@ -179,6 +180,32 @@ public final class HudEffectsCacheChecks {
         Matrix4f saved = new Matrix4f(pose);
         pose.translate(50, 0, 0);
         check(key.matches(source, target, 12, 34, 32, 2, 10, 20, 100, 50, 1920, 1080, 960, 540, saved), "key owns an immutable matrix snapshot");
+    }
+
+    private static void blitCoverage() {
+        Random random = new Random(0x50A1D);
+        for (int trial = 0; trial < 100; trial++) {
+            var coverage = new HudBlitRegions(100, 70);
+            boolean[] expected = new boolean[7000];
+            for (int widget = 0; widget < 20; widget++) {
+                int x = random.nextInt(120) - 10, y = random.nextInt(90) - 10;
+                int w = 1 + random.nextInt(20), h = 1 + random.nextInt(14);
+                coverage.add(x, y, w, h, 2);
+                for (int py = Math.max(0, y - 2); py < Math.min(70, y + h + 2); py++)
+                    for (int px = Math.max(0, x - 2); px < Math.min(100, x + w + 2); px++) expected[py * 100 + px] = true;
+            }
+            int[] owners = new int[7000];
+            for (var region : coverage.snapshot()) {
+                check(region.x() >= 0 && region.y() >= 0 && region.x() + region.width() <= 100
+                        && region.y() + region.height() <= 70, "regions stay inside framebuffer");
+                for (int y = region.y(); y < region.y() + region.height(); y++)
+                    for (int x = region.x(); x < region.x() + region.width(); x++) owners[y * 100 + x]++;
+            }
+            for (int i = 0; i < owners.length; i++) {
+                check(owners[i] <= 1, "overlap never composites translucent cache twice");
+                check(!expected[i] || owners[i] == 1, "every occupied pixel survives merging");
+            }
+        }
     }
 
     private static void check(boolean success, String message) {

@@ -46,11 +46,9 @@ dependencies {
         modRuntimeOnly fileTree(dir: project.property('portCompatMods'), include: ['*.jar'])
     }
 
-    // Compile-only: optional renderer integration. Nothing from Sodium is
-    // bundled into Phaze; PhazeMixinPlugin loads these mixins only when the
-    // user's instance already has Sodium installed.
-    // An explicit file also supports CI and machines without PrismLauncher.
-    // These binaries remain compile-only and are never packed into PhazeClient.jar.
+    // Immutable Modrinth versions for Minecraft 1.21.11. Optional integrations
+    // remain compile-only; PhazeMixinPlugin gates them on installed mods.
+    // An explicit Sodium input is still available for compatibility checks.
     if (project.hasProperty('sodiumCompileJar')) {
         def sodiumCompileJar = file(project.property('sodiumCompileJar'))
         if (!sodiumCompileJar.isFile()) {
@@ -58,18 +56,16 @@ dependencies {
         }
         compileOnly files(sodiumCompileJar)
     } else {
-        compileOnly fileTree("${System.getenv('APPDATA')}/PrismLauncher/instances/1.21.11/minecraft/mods") {
-            include 'sodium-fabric-0.8.14*+mc1.21.11*.jar'
-            include 'sodium-fabric-0.8.14*+mc1.21.11*.jar.disabled'
-            include 'sodium-fabric-0.8.15*+mc1.21.11*.jar'
-            include 'sodium-fabric-0.8.15*+mc1.21.11*.jar.disabled'
-        }
+        compileOnly('maven.modrinth:sodium:rkdTcxoT') { transitive = false } // 0.8.14
     }
+    compileOnly('maven.modrinth:iris:ka9PDlsN') { transitive = false } // 1.10.8
+    compileOnly('maven.modrinth:reeses-sodium-options:ffpCc8nY') { transitive = false } // 2.2.4
 
     compileOnly 'org.projectlombok:lombok:1.18.30'
     annotationProcessor 'org.projectlombok:lombok:1.18.30'
 
-    libImpl fileTree(dir: 'libs', include: ['*.jar'])
+    libImpl('io.github.imurx:arboard:1.1.2') { transitive = false }
+    libImpl('com.github.ramanrajarathinam:native-utils:1.0.0') { transitive = false }
 
     configurations.libImpl.dependencies.each {
         implementation(it)
@@ -144,6 +140,27 @@ tasks.register('verifyPortAssets', Exec) {
 tasks.named('check') { dependsOn 'verifyPortAssets' }
 
 sourceSets.test.java.srcDir('scripts')
+def skinLayersFixturesDir = layout.buildDirectory.dir('generated/skin-layers-fixtures')
+sourceSets.test.resources.srcDir(skinLayersFixturesDir)
+tasks.register('generateSkinLayersFixtures') {
+    outputs.dir(skinLayersFixturesDir)
+    doLast {
+        for (int pattern = 0; pattern < 4; pattern++) {
+        def image = new java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) {
+            int alpha = pattern == 0 ? 255 : pattern == 1 ? ((x + y) % 2 == 0 ? 255 : 0)
+                    : pattern == 2 ? (((x * 73428767 ^ y * 912931) & 7) < 3 ? 255 : 0)
+                    : [0, 1, 14, 127, 254, 255][Math.floorMod(x * 73428767 ^ y * 912931, 6)]
+            image.setRGB(x, y, (alpha << 24) | (((x * 31 + y * 7) & 255) << 16)
+                    | (((y * 29 + 73) & 255) << 8) | ((x * 19 + 37) & 255))
+        }
+        def target = skinLayersFixturesDir.get().file("assets/phaze/tests/skinlayers-reference-${pattern}.png").asFile
+        target.parentFile.mkdirs()
+        javax.imageio.ImageIO.write(image, 'png', target)
+        }
+    }
+}
+tasks.named('processTestResources') { dependsOn 'generateSkinLayersFixtures' }
 
 // Dedicated GL runs select their fixtures without changing the normal client suite.
 // The filtered file is a test resource only; the production jar uses src/main/resources.
@@ -167,6 +184,9 @@ tasks.named('processTestResources') {
     def guiVisualOnly = project.hasProperty('guiVisualOnly')
     def cosmeticsPreviewOnly = project.hasProperty('cosmeticsPreviewOnly')
     def diamondArmorOnly = project.hasProperty('diamondArmorOnly')
+    def skinLayersOnly = project.hasProperty('skinLayersOnly')
+    inputs.property 'skinLayersOnly', skinLayersOnly
+    inputs.property 'skinLayersRuntime', project.hasProperty('skinLayersRuntime')
     inputs.property 'diamondArmorOnly', diamondArmorOnly
     inputs.property 'cosmeticsPreviewOnly', cosmeticsPreviewOnly
     inputs.property 'worldRenderBenchOnly', worldRenderBenchOnly
@@ -207,13 +227,14 @@ tasks.named('processTestResources') {
                 return line
             }
         }
-    } else if (blurOnly || textureFilterOnly || hudEditorOnly || bossBarOnly || guiBenchOnly || paperDollOnly || fullLogsOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || diamondArmorOnly) {
-        def selected = diamondArmorOnly ? ['DiamondArmorClientTest']
+    } else if (blurOnly || textureFilterOnly || hudEditorOnly || bossBarOnly || guiBenchOnly || paperDollOnly || fullLogsOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || diamondArmorOnly || skinLayersOnly) {
+        def selected = skinLayersOnly ? [project.hasProperty('skinLayersRuntime') ? 'SkinLayersRuntimeClientTest' : 'SkinLayersReferenceClientTest']
+                : diamondArmorOnly ? ['DiamondArmorClientTest']
                 : cosmeticsPreviewOnly ? ['CosmeticsPreviewCacheClientTest']
                 : guiVisualOnly ? ['NativeGuiStreamClientTest', 'MessengerViewportClientTest', 'CursorClientTest']
                 : roundedOutlineOnly ? ['RoundedOutlineClientTest']
                 : nativeGuiStreamOnly ? ['NativeGuiStreamClientTest']
-                : startupCacheOnly ? ['StartupCacheClientTest', 'TextureFilteringClientTest', 'LoadingOverlayClientTest']
+                : startupCacheOnly ? ['StartupCacheClientTest', 'PanoramaTextureClientTest', 'TextureFilteringClientTest', 'LoadingOverlayClientTest']
                 : colorCorrectionOnly ? ['ColorCorrectionClientTest', 'SettingsRowHeightClientTest']
                 : hotbarSelectionOnly ? ['HotbarSelectionClientTest', 'ModuleRenderParityClientTest']
                 : discordRpcOnly ? ['DiscordRpcClientTest']
@@ -227,7 +248,8 @@ tasks.named('processTestResources') {
                 : ['HudCachedReplayClientTest', 'RenderSafetyClientTest', 'HudBlurClientTest']
         filesMatching('fabric.mod.json') {
             filter { String line ->
-                if ((discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || diamondArmorOnly) && line.trim().startsWith('"mixins"')) return '  "mixins": []'
+                if (skinLayersOnly && line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-skin-layers-test.mixins.json"]'
+                if ((discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || diamondArmorOnly || skinLayersOnly) && line.trim().startsWith('"mixins"')) return '  "mixins": []'
                 if (line.contains('"vorga.')) {
                     if (!selected.any { line.contains(it) }) return null
                     if (line.contains(selected.last())) return line.replaceFirst(/,\s*$/, '')
@@ -237,7 +259,7 @@ tasks.named('processTestResources') {
         }
     } else {
         filesMatching('fabric.mod.json') {
-            filter { String line -> line.contains('BenchmarkClientTest') ? null : line }
+            filter { String line -> line.contains('BenchmarkClientTest') || line.contains('SkinLayersReferenceClientTest') || line.contains('SkinLayersRuntimeClientTest') ? null : line }
         }
     }
 }
@@ -359,6 +381,16 @@ loom {
         phazePreviewTests { sourceSet sourceSets.test }
     }
     runs {
+        skinLayersSmoke {
+            client()
+            vmArg '-Xmx1536m'
+            source sourceSets.test
+            runDir 'build/skin-layers-client-test'
+            vmArg '-Dfabric.client.gametest'
+            vmArg '-Dfabric.client.gametest.modid=phaze_preview_tests'
+            vmArg '-Dphaze.rules.api=http://127.0.0.1:1'
+            vmArg "-Dphaze.skins.referenceDir=${layout.buildDirectory.dir('reports/skin-layers').get().asFile.absolutePath}"
+        }
         worldRenderBench {
             client()
             source sourceSets.test
@@ -386,7 +418,7 @@ loom {
              hudEffectsPair: 'pair', hudEffectsProfiles: 'profiles',
              hudEffectsOrderSeed: 'orderSeed', hudEffectsWarmupSeconds: 'warmupSeconds',
              hudEffectsSampleSeconds: 'sampleSeconds', hudEffectsDiagnosticSeconds: 'diagnosticSeconds',
-             hudEffectsMaxFrames: 'maxFrames'].each { property, suffix ->
+             hudEffectsMaxFrames: 'maxFrames', hudEffectsWidgetsOff: 'widgetsOff'].each { property, suffix ->
                 if (project.hasProperty(property)) vmArg "-Dphaze.hudEffectsBench.${suffix}=${project.property(property)}"
             }
         }
@@ -496,6 +528,7 @@ loom {
 }
 [
         runWorldRenderBench: 'world-render-bench-client-test',
+        runSkinLayersSmoke: 'skin-layers-client-test',
         runHudEffectsBench: 'hud-effects-bench-client-test',
         runStartupCacheSmoke: 'startup-cache-client-test',
         runColorCorrectionSmoke: 'color-correction-client-test',
@@ -573,23 +606,159 @@ java {
     if (JavaVersion.current() < javaVersion) {
         toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
     }
-    withSourcesJar()
 }
 
-tasks.named('sourcesJar') {
-    dependsOn 'generateStartupFingerprint'
-    exclude 'assets/phazeclient/shaders/core/post/post.rar'
+// Keep desktop Windows/macOS and Linux x86-64/aarch64 natives byte-for-byte.
+// Exclude only these unsupported native targets; retain every JNA Java API class.
+def excludedJnaPlatforms = [
+    'aix-ppc', 'aix-ppc64', 'sunos-sparc', 'sunos-sparcv9', 'sunos-x86', 'sunos-x86-64',
+    'freebsd-x86', 'freebsd-x86-64', 'freebsd-aarch64', 'openbsd-x86', 'openbsd-x86-64',
+    'dragonflybsd-x86-64', 'linux-mips64el', 'linux-s390x', 'linux-ppc', 'linux-ppc64le',
+    'linux-arm', 'linux-armel', 'linux-loongarch64', 'linux-riscv64', 'linux-x86'
+]
+
+// Deleted integrations must also stay out of archives made from stale build outputs.
+tasks.withType(Jar).configureEach {
+    exclude 'assets/pulsecosmetics/**', 'assets/phazecosmetics/**'
+    exclude 'vorga/phazeclient/implement/cosmetics/bridge/**'
+    exclude 'vorga/phazeclient/implement/features/modules/other/ShinyPots*.class'
+    exclude 'vorga/phazeclient/mixins/ItemMixin*.class', 'vorga/phazeclient/mixins/ItemStackMixin*.class'
 }
 
 jar {
     from("LICENSE") {
         rename { "${it}_${project.base.archivesName.get()}" }
     }
+    from('THIRD_PARTY_LICENSES.md')
     from {
         configurations.libImpl.collect { it.isDirectory() ? it : zipTree(it) }
     }
+    from {
+        configurations.runtimeClasspath.findAll { it.name.startsWith('jna-') }.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+    exclude excludedJnaPlatforms.collect { "com/sun/jna/${it}/**" }
     duplicatesStrategy(DuplicatesStrategy.EXCLUDE)
 }
+
+tasks.register('verifyReleaseCosmetics', Exec) {
+    group = 'verification'
+    description = 'Audits preserved Phaze cosmetics and excluded imported content in the remapped release JAR.'
+    dependsOn tasks.named('remapJar')
+    doFirst {
+        commandLine 'node', 'scripts/verify-phaze-cosmetics.mjs', '--jar',
+                tasks.named('remapJar').get().archiveFile.get().asFile.absolutePath
+    }
+}
+
+tasks.register('verifyReleaseArtifact') {
+    group = 'verification'
+    description = 'Checks the actual remapped release JAR, signed catalog and unchanged bundled natives.'
+    dependsOn tasks.named('remapJar'), tasks.named('verifySignedModuleManifest'), tasks.named('verifyReleaseCosmetics')
+    def artifact = tasks.named('remapJar').flatMap { it.archiveFile }
+    inputs.file(artifact)
+    inputs.file('THIRD_PARTY_LICENSES.md')
+    inputs.files('src/main/resources/phaze/module-manifest.json', 'src/main/resources/phaze/module-manifest.sig')
+    inputs.dir('src/main/resources/META-INF/licenses')
+    inputs.files(configurations.libImpl)
+    inputs.files(provider { configurations.runtimeClasspath.findAll { it.name.startsWith('jna-') } })
+    doLast {
+        new java.util.zip.ZipFile(artifact.get().asFile).withCloseable { archive ->
+            def readEntry = { String name ->
+                def entry = archive.getEntry(name)
+                if (entry == null) throw new GradleException("Missing release entry: ${name}")
+                archive.getInputStream(entry).withCloseable { it.bytes }
+            }
+            def metadata = new groovy.json.JsonSlurper().parse(readEntry('fabric.mod.json'))
+            def sourceUrl = 'https://github.com/Nomadvorga/Phaze-Client-1.21.11'
+            if (metadata.environment != 'client' || metadata.depends.java != '>=21'
+                    || metadata.contact.sources != sourceUrl || metadata.contact.issues != "${sourceUrl}/issues"
+                    || metadata.version != project.version.toString()
+                    || metadata.depends.minecraft != "~${project.minecraft_version}") {
+                throw new GradleException('Release metadata is incomplete or does not match this port.')
+            }
+            def icon = javax.imageio.ImageIO.read(new ByteArrayInputStream(readEntry('assets/phaze/phaze.png')))
+            if (icon == null || icon.width != 256 || icon.height != 256) {
+                throw new GradleException('Release icon must be 256x256.')
+            }
+            if (!Arrays.equals(readEntry('THIRD_PARTY_LICENSES.md'), file('THIRD_PARTY_LICENSES.md').bytes)) {
+                throw new GradleException('Third-party notices differ from the source document.')
+            }
+            ['arboard/LICENSE-APACHE', 'arboard/LICENSE-MIT', 'native-utils/LICENSE',
+             'jna/LICENSE', 'jna/AL2.0', 'jna/LGPL2.1'].each { name ->
+                def path = "META-INF/licenses/${name}"
+                if (!Arrays.equals(readEntry(path), file("src/main/resources/${path}").bytes)) {
+                    throw new GradleException("Bundled license differs from its source: ${path}")
+                }
+            }
+            ['phaze.mixins.json', 'phaze.accesswidener', 'io/github/imurx/arboard/Clipboard.class',
+             'com/nativeutils/NativeUtils.class'].each { readEntry(it) }
+            ['phaze/module-manifest.json', 'phaze/module-manifest.sig'].each { name ->
+                if (!Arrays.equals(readEntry(name), file("src/main/resources/${name}").bytes)) {
+                    throw new GradleException("Release signed catalog differs from verified source: ${name}")
+                }
+            }
+            def manifest = new groovy.json.JsonSlurper().parse(readEntry('phaze/module-manifest.json'))
+            if (manifest.clientVersion != '1.2' || manifest.modules.size() != 101
+                    || manifest.modules.any { it.id == 'shiny_pots' }) {
+                throw new GradleException('Release must contain the 101-module catalog for client 1.2 without Shiny Pots.')
+            }
+            def mixins = new groovy.json.JsonSlurper().parse(readEntry('phaze.mixins.json'))
+            if (((mixins.mixins ?: []) + (mixins.client ?: []) + (mixins.server ?: [])).any {
+                    it in ['ItemMixin', 'ItemStackMixin'] }) {
+                throw new GradleException('Release still registers a Shiny Pots mixin.')
+            }
+            archive.entries().each { entry ->
+                def name = entry.name
+                if (name ==~ /(?i).+\.(java|jfr|hprof|log|ps1|gradle|key)/
+                        || name.startsWith('Phaze/') || name.contains('/src/test/')
+                        || (name.startsWith('vorga/phazeclient/') && name ==~ /.*(?:ClientTest|Checks|Probe)\$?.*\.class/)
+                        || name ==~ /vorga\/phazeclient\/implement\/features\/modules\/other\/ShinyPots[^\/]*\.class/
+                        || name ==~ /vorga\/phazeclient\/mixins\/Item(?:Stack)?Mixin[^\/]*\.class/
+                        || name.startsWith('assets/pulsecosmetics/') || name.startsWith('assets/phazecosmetics/')
+                         || name.startsWith('vorga/phazeclient/implement/cosmetics/bridge/')
+                         || name.startsWith('dev/tr7zw/')
+                         || name.startsWith('assets/phaze/tests/')
+                         || name.startsWith('vorga/phazeclient/testsupport/')
+                         || name.startsWith('vorga/phazeclient/mixins/test/')
+                         || name == 'phaze-skin-layers-test.mixins.json'
+                         || name ==~ /(?i)META-INF\/jars\/.*(?:skinlayers|trender|transition).*\.jar/
+                         || name.startsWith('net/caffeinemc/mods/sodium/') || name.startsWith('net/irisshaders/iris/')
+                        || name.startsWith('me/flashyreese/')
+                        || excludedJnaPlatforms.any { name.startsWith("com/sun/jna/${it}/") }) {
+                    throw new GradleException("Unexpected release entry: ${name}")
+                }
+            }
+            // Require every bundled API class and compare native bytes with the resolved dependencies.
+            int checkedJnaNatives = 0
+            def jnaDependencies = configurations.runtimeClasspath.findAll { it.name.startsWith('jna-') }
+            if (!jnaDependencies.any { it.name == 'jna-5.17.0.jar' }
+                    || !jnaDependencies.any { it.name == 'jna-platform-5.17.0.jar' }) {
+                throw new GradleException('Minecraft 1.21.11 release must retain JNA and JNA Platform 5.17.0.')
+            }
+            (configurations.libImpl.files + jnaDependencies).each { dependency ->
+                new java.util.zip.ZipFile(dependency).withCloseable { original ->
+                    original.entries().each { entry ->
+                        def name = entry.name
+                        if (!entry.directory && name.endsWith('.class')) readEntry(name)
+                        if (name ==~ /(?i).+\.(?:dll|so|jnilib|dylib|a)/
+                                && !excludedJnaPlatforms.any { name.startsWith("com/sun/jna/${it}/") }) {
+                            def bytes = original.getInputStream(entry).withCloseable { it.bytes }
+                            if (!Arrays.equals(readEntry(name), bytes)) {
+                                throw new GradleException("Bundled native changed: ${name}")
+                            }
+                            if (name.startsWith('com/sun/jna/')) checkedJnaNatives++
+                        }
+                    }
+                }
+            }
+            if (checkedJnaNatives != 7) {
+                throw new GradleException("Expected 7 retained desktop JNA natives, got ${checkedJnaNatives}.")
+            }
+            logger.lifecycle("Release artifact verified: client 1.2, 101 signed modules, 256x256 icon, licenses, clean contents, ${checkedJnaNatives} unchanged JNA natives.")
+        }
+    }
+}
+tasks.named('check') { dependsOn tasks.named('verifyReleaseArtifact') }
 
 // Features are ported as source against 1.21.11. Never overlay compiled
 // mixin classes from a different Minecraft version into the output jar.

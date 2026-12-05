@@ -16,11 +16,10 @@ final class HudTextDraw {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Float> entry) { return size() > HUD_TEXT_WIDTH_CACHE_MAX; }
     };
     static float getHudTextWidth(MinecraftClient client, String text, float textSize) {
-        String key = "V|" + textSize + "|" + text;
-        Float cached = HUD_TEXT_WIDTH_CACHE.get(key);
+        Float cached = HUD_TEXT_WIDTH_CACHE.get(text);
         if (cached != null) return cached;
         float width = client.textRenderer.getWidth(text);
-        HUD_TEXT_WIDTH_CACHE.put(key, width);
+        HUD_TEXT_WIDTH_CACHE.put(text, width);
         return width;
     }
     static float getTextHudBaseWidth(MinecraftClient client, String text) {

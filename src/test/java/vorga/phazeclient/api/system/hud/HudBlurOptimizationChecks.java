@@ -55,8 +55,6 @@ public final class HudBlurOptimizationChecks {
             for (float radius : new float[]{0.1F, 1, 8, 14}) {
                 HudRoundedContour mesh = HudRoundedContour.get(80, 28, radius, sx, sy);
                 check(mesh == HudRoundedContour.get(80, 28, radius, sx, sy), "warm contour lookup reuses geometry");
-                int[] colors = mesh.colors(0x502060A0, 0xB0FF8020, 4);
-                check(colors == mesh.colors(0x502060A0, 0xB0FF8020, 4), "warm static palette has no allocation");
                 float expectedWidth = Math.min(1, radius * Math.min(sx, sy) * Math.min(sx, sy) / Math.max(sx, sy));
                 for (int i = 0; i < mesh.points(); i++) {
                     float dx = (mesh.outerX(i) - mesh.innerX(i)) * sx;

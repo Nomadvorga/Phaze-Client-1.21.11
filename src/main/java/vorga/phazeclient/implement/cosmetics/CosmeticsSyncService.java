@@ -6,8 +6,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import vorga.phazeclient.base.util.RemoteRulesService;
@@ -34,7 +32,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 public final class CosmeticsSyncService {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeCosmeticsSync");
@@ -52,9 +49,6 @@ public final class CosmeticsSyncService {
     private static final long RATE_LIMITED_BACKOFF_MS = 65_000L;
     private static final String SLOT_SEPARATOR = "|";
 
-    private static final String LEGACY_SOURCE = "pu" + "lse";
-    private static final String LEGACY_REVISIONS_FIELD = LEGACY_SOURCE + "Revisions";
-
     private final ScheduledExecutorService io =
             Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread thread = new Thread(r, "phaze-cosmetics-sync");
@@ -62,17 +56,11 @@ public final class CosmeticsSyncService {
                 return thread;
             });
     private final Map<UUID, RemoteCosmetic> states = new ConcurrentHashMap<>();
-    private final Map<UUID, PhazeRemoteCosmetic> phazeStates = new ConcurrentHashMap<>();
-    // Each source is confirmed separately: a push from one must not hide the other.
     private final Map<UUID, Long> confirmedAt = new ConcurrentHashMap<>();
-    private final Map<UUID, Long> phazeConfirmedAt = new ConcurrentHashMap<>();
     private final Map<UUID, String> publishedPayloads = new ConcurrentHashMap<>();
     private final Set<UUID> cachedPlayers = new HashSet<>();
     private final AtomicInteger cacheEpoch = new AtomicInteger();
-    private final Map<String, PhazeGraffiti> phazeGraffiti = new ConcurrentHashMap<>();
     private final AtomicBoolean queryInFlight = new AtomicBoolean(false);
-    private final AtomicBoolean graffitiQueryInFlight = new AtomicBoolean(false);
-    private final AtomicReference<GraffitiQuery> pendingGraffitiQuery = new AtomicReference<>();
 
     private ScheduledFuture<?> pendingPublish;
     private UUID localPlayerUuid;
@@ -82,11 +70,6 @@ public final class CosmeticsSyncService {
     private volatile long failureBackoffMs = FAILURE_BACKOFF_MIN_MS;
     private volatile long nextPublishAllowedMs;
     private volatile boolean publishOnJoin = true;
-    private volatile String graffitiContext = "";
-    private volatile long lastGraffitiQueryMs;
-    private volatile long nextGraffitiQueryAllowedMs;
-    private volatile long lastPhazeCosmeticRevision;
-    private volatile long lastPhazeGraffitiRevision;
 
     private CosmeticsSyncService() {
     }
@@ -100,10 +83,6 @@ public final class CosmeticsSyncService {
                 || client.getNetworkHandler() == null) {
             localPlayerUuid = null;
             pendingSinceMs = 0L;
-            // Cosmetic presence is global; only world-local graffiti is discarded.
-            phazeGraffiti.clear();
-            pendingGraffitiQuery.set(null);
-            graffitiContext = "";
             publishOnJoin = true;
             return;
         }
@@ -132,21 +111,6 @@ public final class CosmeticsSyncService {
             if (now - pendingSinceMs >= BATCH_WINDOW_MS && now >= nextQueryAllowedMs
                     && query(unknown)) pendingSinceMs = 0L;
         }
-
-        String serverKey = vorga.phazeclient.implement.cosmetics.bridge.SharedWorldKey.get(client);
-        String dimension = vorga.phazeclient.implement.cosmetics.bridge.SharedWorldKey.dimension(client);
-        String context = String.valueOf(serverKey) + '|' + dimension;
-        if (!context.equals(graffitiContext)) {
-            phazeGraffiti.clear();
-            graffitiContext = context;
-            lastGraffitiQueryMs = 0L;
-        }
-        if (serverKey != null && dimension != null && now >= nextGraffitiQueryAllowedMs
-                && (!context.equals(graffitiContext)
-                || now - lastGraffitiQueryMs >= FALLBACK_REFRESH_MS)) {
-            graffitiContext = context;
-            queryGraffiti(serverKey, dimension);
-        }
     }
 
     public synchronized void publishLocalState() {
@@ -156,18 +120,17 @@ public final class CosmeticsSyncService {
 
     public void requestRefresh() {
         invalidatePresence();
-        lastGraffitiQueryMs = 0L;
     }
 
     private void invalidatePresence() {
         cacheEpoch.incrementAndGet();
         confirmedAt.clear();
-        phazeConfirmedAt.clear();
         // A stream reconnect must not bypass an active HTTP rate-limit backoff.
     }
 
     public void acceptEvent(JsonObject event) {
         try {
+            if (event.has("source") && !"phaze".equals(event.get("source").getAsString())) return;
             UUID uuid = UUID.fromString(event.get("playerUuid").getAsString());
             String cosmetic = event.get("cosmetic").getAsString();
             boolean equipped = event.get("equipped").getAsBoolean();
@@ -183,98 +146,6 @@ public final class CosmeticsSyncService {
         } catch (Throwable error) {
             LOG.debug("invalid cosmetic event: {}", error.toString());
         }
-    }
-
-    public void acceptPhazeEvent(JsonObject event) {
-        try {
-            notePhazeRevision(event, false);
-            UUID uuid = UUID.fromString(event.get("playerUuid").getAsString());
-            PhazeRemoteCosmetic decoded = decodePhaze(
-                    event.get("cosmetic").getAsString(),
-                    event.get("equipped").getAsBoolean(),
-                    event.get("updatedAt").getAsLong()
-            );
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client == null) return;
-            client.execute(() -> {
-                putPhazeIfNewer(uuid, decoded);
-                phazeConfirmedAt.put(uuid, System.currentTimeMillis());
-                trimCache(List.of());
-            });
-        } catch (Throwable error) {
-            LOG.debug("invalid phaze cosmetic event: {}", error.toString());
-        }
-    }
-
-    public void acceptPhazeGraffitiEvent(JsonObject event) {
-        notePhazeRevision(event, true);
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null) return;
-        client.execute(() -> {
-            try {
-                String serverKey = event.get("serverKey").getAsString();
-                String dimension = event.get("dimension").getAsString();
-                if (!(serverKey + '|' + dimension).equals(graffitiContext)) return;
-                BlockPos pos = new BlockPos(event.get("x").getAsInt(), event.get("y").getAsInt(), event.get("z").getAsInt());
-                Direction face = Direction.byId(event.get("face").getAsString());
-                if (face == null) return;
-                String key = graffitiKey(serverKey, dimension, pos, face);
-                if ("delete".equals(event.get("action").getAsString())) {
-                    phazeGraffiti.remove(key);
-                } else {
-                    int id = event.get("graffitiId").getAsInt();
-                    vorga.phazeclient.implement.cosmetics.bridge.CosmeticEntry entry = vorga.phazeclient.implement.cosmetics.bridge.CosmeticCatalog.byId(id);
-                    if (entry != null && entry.category() == vorga.phazeclient.implement.cosmetics.bridge.CosmeticCategory.GRAFFITI) {
-                        phazeGraffiti.put(key, new PhazeGraffiti(serverKey, dimension, pos, face, id));
-                    }
-                }
-                if (graffitiQueryInFlight.get()) queryGraffiti(serverKey, dimension);
-            } catch (Throwable error) {
-                LOG.debug("invalid shared graffiti event: {}", error.toString());
-            }
-        });
-    }
-
-    public List<PhazeGraffiti> phazeGraffiti() {
-        return List.copyOf(phazeGraffiti.values());
-    }
-
-    public void acceptPushCheckpoint(JsonObject payload) {
-        try {
-            JsonObject revisions = payload.getAsJsonObject(LEGACY_REVISIONS_FIELD);
-            if (revisions == null) return;
-            long cosmetic = revisions.get("cosmetic").getAsLong();
-            long graffiti = revisions.get("graffiti").getAsLong();
-            if (cosmetic > lastPhazeCosmeticRevision) {
-                lastPhazeCosmeticRevision = cosmetic;
-                invalidatePresence();
-            }
-            if (graffiti > lastPhazeGraffitiRevision) {
-                lastPhazeGraffitiRevision = graffiti;
-                lastGraffitiQueryMs = 0L;
-            }
-        } catch (Throwable error) {
-            LOG.debug("invalid push checkpoint: {}", error.toString());
-        }
-    }
-
-    private void notePhazeRevision(JsonObject event, boolean graffiti) {
-        if (!event.has("revision")) return;
-        long revision = event.get("revision").getAsLong();
-        if (graffiti) lastPhazeGraffitiRevision = Math.max(lastPhazeGraffitiRevision, revision);
-        else lastPhazeCosmeticRevision = Math.max(lastPhazeCosmeticRevision, revision);
-    }
-
-    public vorga.phazeclient.implement.cosmetics.bridge.CosmeticEntry phazeEntryFor(
-            UUID playerUuid,
-            vorga.phazeclient.implement.cosmetics.bridge.CosmeticCategory category
-    ) {
-        if (playerUuid == null) return null;
-        PhazeRemoteCosmetic state = phazeStates.get(playerUuid);
-        if (state == null || !state.equipped) return null;
-        int id = state.id(category);
-        vorga.phazeclient.implement.cosmetics.bridge.CosmeticEntry entry = vorga.phazeclient.implement.cosmetics.bridge.CosmeticCatalog.byId(id);
-        return entry != null && entry.category() == category ? entry : null;
     }
 
     public String selectionFor(UUID playerUuid) {
@@ -410,13 +281,11 @@ public final class CosmeticsSyncService {
                 body.add("playerUuids", ids);
                 JsonArray sources = new JsonArray();
                 sources.add("phaze");
-                sources.add(LEGACY_SOURCE);
                 body.add("sources", sources);
                 JsonObject response = request("/api/cosmetics/query", body);
                 JsonArray array = response.getAsJsonArray("states");
                 Set<UUID> requestedSet = new HashSet<>(requested);
                 Map<UUID, RemoteCosmetic> returned = new HashMap<>();
-                Map<UUID, PhazeRemoteCosmetic> phazeReturned = new HashMap<>();
                 if (array != null) {
                     for (JsonElement element : array) {
                         if (!element.isJsonObject()) continue;
@@ -424,13 +293,7 @@ public final class CosmeticsSyncService {
                         UUID uuid = UUID.fromString(value.get("playerUuid").getAsString());
                         if (!requestedSet.contains(uuid)) continue;
                         String source = value.has("source") ? value.get("source").getAsString() : "phaze";
-                        if (LEGACY_SOURCE.equals(source)) {
-                            phazeReturned.put(uuid, decodePhaze(
-                                    value.get("cosmetic").getAsString(),
-                                    value.get("equipped").getAsBoolean(),
-                                    value.get("updatedAt").getAsLong()
-                            ));
-                        } else if ("phaze".equals(source)) {
+                        if ("phaze".equals(source)) {
                             returned.put(uuid, decode(
                                     value.get("cosmetic").getAsString(),
                                     value.get("equipped").getAsBoolean(),
@@ -443,16 +306,12 @@ public final class CosmeticsSyncService {
                 if (client != null) client.execute(() -> {
                     if (cacheEpoch.get() != epoch) return;
                     returned.forEach(this::putIfNewer);
-                    phazeReturned.forEach(this::putPhazeIfNewer);
                     long confirmed = System.currentTimeMillis();
                     for (UUID uuid : requested) {
                         // Do not remove a push received after this query began.
                         if (!returned.containsKey(uuid)) states.computeIfPresent(uuid, (ignored, state) ->
                                 state.receivedAt < startedAt ? null : state);
-                        if (!phazeReturned.containsKey(uuid)) phazeStates.computeIfPresent(uuid, (ignored, state) ->
-                                state.receivedAt < startedAt ? null : state);
                         confirmedAt.put(uuid, confirmed);
-                        phazeConfirmedAt.put(uuid, confirmed);
                         cachedPlayers.add(uuid);
                     }
                     trimCache(requested);
@@ -468,7 +327,6 @@ public final class CosmeticsSyncService {
                         long confirmed = System.currentTimeMillis();
                         requested.forEach(uuid -> {
                             confirmedAt.put(uuid, confirmed);
-                            phazeConfirmedAt.put(uuid, confirmed);
                             cachedPlayers.add(uuid);
                         });
                         trimCache(requested);
@@ -491,82 +349,13 @@ public final class CosmeticsSyncService {
         nextQueryAllowedMs = System.currentTimeMillis() + delay;
     }
 
-    private void queryGraffiti(String serverKey, String dimension) {
-        if (System.currentTimeMillis() < nextGraffitiQueryAllowedMs) {
-            lastGraffitiQueryMs = 0L;
-            return;
-        }
-        pendingGraffitiQuery.set(new GraffitiQuery(serverKey, dimension, cacheEpoch.get()));
-        startGraffitiQueryDrain();
-    }
-
-    private void startGraffitiQueryDrain() {
-        if (!graffitiQueryInFlight.compareAndSet(false, true)) return;
-        io.execute(() -> {
-            try {
-                GraffitiQuery query;
-                while ((query = pendingGraffitiQuery.getAndSet(null)) != null) {
-                    try {
-                        GraffitiQuery currentQuery = query;
-                        lastGraffitiQueryMs = System.currentTimeMillis();
-                        JsonObject body = new JsonObject();
-                        body.addProperty("serverKey", currentQuery.serverKey());
-                        body.addProperty("dimension", currentQuery.dimension());
-                        JsonArray array = request("/api/graffiti/query", body).getAsJsonArray("graffiti");
-                        Map<String, PhazeGraffiti> next = new ConcurrentHashMap<>();
-                        if (array != null) for (JsonElement element : array) {
-                            JsonObject value = element.getAsJsonObject();
-                            int id = value.get("graffitiId").getAsInt();
-                            vorga.phazeclient.implement.cosmetics.bridge.CosmeticEntry entry = vorga.phazeclient.implement.cosmetics.bridge.CosmeticCatalog.byId(id);
-                            Direction face = Direction.byId(value.get("face").getAsString());
-                            if (entry == null || entry.category() != vorga.phazeclient.implement.cosmetics.bridge.CosmeticCategory.GRAFFITI || face == null) continue;
-                            BlockPos pos = new BlockPos(value.get("x").getAsInt(), value.get("y").getAsInt(), value.get("z").getAsInt());
-                            PhazeGraffiti graffiti = new PhazeGraffiti(currentQuery.serverKey(), currentQuery.dimension(), pos, face, id);
-                            next.put(graffitiKey(currentQuery.serverKey(), currentQuery.dimension(), pos, face), graffiti);
-                        }
-                        MinecraftClient client = MinecraftClient.getInstance();
-                        if (client != null) client.execute(() -> {
-                            if (cacheEpoch.get() != currentQuery.epoch()
-                                    || !(currentQuery.serverKey() + '|' + currentQuery.dimension()).equals(graffitiContext)) return;
-                            phazeGraffiti.entrySet().removeIf(entry ->
-                                    entry.getValue().serverKey.equals(currentQuery.serverKey())
-                                            && entry.getValue().dimension.equals(currentQuery.dimension()));
-                            phazeGraffiti.putAll(next);
-                        });
-                        lastGraffitiQueryMs = System.currentTimeMillis();
-                    } catch (HttpStatusException error) {
-                        nextGraffitiQueryAllowedMs = System.currentTimeMillis()
-                                + (error.status == 429 ? RATE_LIMITED_BACKOFF_MS : FAILURE_BACKOFF_MIN_MS);
-                        lastGraffitiQueryMs = 0L;
-                        pendingGraffitiQuery.set(null);
-                        LOG.debug("shared graffiti query rejected: HTTP {}", error.status);
-                        break;
-                    } catch (Throwable error) {
-                        nextGraffitiQueryAllowedMs = System.currentTimeMillis() + FAILURE_BACKOFF_MIN_MS;
-                        lastGraffitiQueryMs = 0L;
-                        pendingGraffitiQuery.set(null);
-                        LOG.debug("shared graffiti query failed: {}", error.toString());
-                        break;
-                    }
-                }
-            } finally {
-                graffitiQueryInFlight.set(false);
-                if (pendingGraffitiQuery.get() != null) startGraffitiQueryDrain();
-            }
-        });
-    }
-
-    private static String graffitiKey(String serverKey, String dimension, BlockPos pos, Direction face) {
-        return serverKey + '|' + dimension + '|' + pos.getX() + '|' + pos.getY()
-                + '|' + pos.getZ() + '|' + face.asString();
-    }
-
     private JsonObject request(String path, JsonObject body) throws Exception {
         String base = RemoteRulesService.getInstance().getApiBase();
         HttpURLConnection connection = (HttpURLConnection)
                 URI.create(base + path).toURL().openConnection();
         try {
             connection.setRequestMethod("POST");
+            connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
             connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setRequestProperty("Content-Type", "application/json");
@@ -618,9 +407,7 @@ public final class CosmeticsSyncService {
         List<UUID> result = new ArrayList<>();
         for (UUID uuid : loaded) {
             Long confirmed = confirmedAt.get(uuid);
-            Long phazeConfirmed = phazeConfirmedAt.get(uuid);
-            if (confirmed == null || phazeConfirmed == null || (!live
-                    && (now - confirmed >= FALLBACK_REFRESH_MS || now - phazeConfirmed >= FALLBACK_REFRESH_MS))) {
+            if (confirmed == null || (!live && now - confirmed >= FALLBACK_REFRESH_MS)) {
                 result.add(uuid);
             }
         }
@@ -631,16 +418,13 @@ public final class CosmeticsSyncService {
         if (cachedPlayers.size() <= MAX_CACHED_PLAYERS) return;
         Set<UUID> keep = new HashSet<>(loaded);
         List<UUID> oldest = new ArrayList<>(cachedPlayers);
-        oldest.sort(Comparator.comparingLong(uuid -> Math.max(
-                confirmedAt.getOrDefault(uuid, 0L), phazeConfirmedAt.getOrDefault(uuid, 0L))));
+        oldest.sort(Comparator.comparingLong(uuid -> confirmedAt.getOrDefault(uuid, 0L)));
         int remaining = cachedPlayers.size();
         for (UUID uuid : oldest) {
             if (remaining <= MAX_CACHED_PLAYERS) break;
             if (keep.size() <= MAX_CACHED_PLAYERS && keep.contains(uuid)) continue;
             confirmedAt.remove(uuid);
-            phazeConfirmedAt.remove(uuid);
             states.remove(uuid);
-            phazeStates.remove(uuid);
             cachedPlayers.remove(uuid);
             remaining--;
         }
@@ -650,22 +434,6 @@ public final class CosmeticsSyncService {
         cachedPlayers.add(uuid);
         states.compute(uuid, (ignored, current) ->
                 current == null || next.updatedAt >= current.updatedAt ? next : current);
-    }
-
-    private void putPhazeIfNewer(UUID uuid, PhazeRemoteCosmetic next) {
-        cachedPlayers.add(uuid);
-        phazeStates.compute(uuid, (ignored, current) ->
-                current == null || next.updatedAt >= current.updatedAt ? next : current);
-    }
-
-    private static PhazeRemoteCosmetic decodePhaze(String value, boolean equipped, long updatedAt) {
-        String[] slots = value == null ? new String[0] : value.split("\\|", -1);
-        int[] ids = {-1, -1, -1, -1, -1};
-        for (int i = 0; i < Math.min(ids.length, slots.length); i++) {
-            try { ids[i] = Integer.parseInt(slots[i]); }
-            catch (NumberFormatException ignored) { }
-        }
-        return new PhazeRemoteCosmetic(ids, equipped, updatedAt, System.currentTimeMillis());
     }
 
     private static RemoteCosmetic decode(String value, boolean equipped, long updatedAt) {
@@ -710,22 +478,6 @@ public final class CosmeticsSyncService {
     ) {
     }
 
-    private record PhazeRemoteCosmetic(int[] ids, boolean equipped, long updatedAt, long receivedAt) {
-        int id(vorga.phazeclient.implement.cosmetics.bridge.CosmeticCategory category) {
-            int index = switch (category) {
-                case WINGS -> 0;
-                case CAPE -> 1;
-                case HAT -> 2;
-                case BODYWEAR -> 3;
-                case PET -> 4;
-                default -> -1;
-            };
-            return index < 0 ? -1 : ids[index];
-        }
-    }
-
-    private record GraffitiQuery(String serverKey, String dimension, int epoch) { }
-
     private static final class HttpStatusException extends Exception {
         final int status;
 
@@ -734,12 +486,4 @@ public final class CosmeticsSyncService {
             this.status = status;
         }
     }
-
-    public record PhazeGraffiti(
-            String serverKey,
-            String dimension,
-            BlockPos pos,
-            Direction face,
-            int graffitiId
-    ) { }
 }

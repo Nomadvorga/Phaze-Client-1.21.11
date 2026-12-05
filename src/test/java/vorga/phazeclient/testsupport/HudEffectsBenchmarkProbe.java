@@ -31,18 +31,35 @@ public final class HudEffectsBenchmarkProbe {
     private long batchCaptures;
     private long childCaptures;
     private long blurSnapshots;
+    private long guiSubmissions;
+    private static final String[] CPU_SECTIONS = {"beginFrame", "renderFrame", "renderHudInternal", "batchBlit", "blurSnapshot", "guiRender"};
+    private final long[] cpuStarted = new long[CPU_SECTIONS.length];
+    private final long[] cpuElapsed = new long[CPU_SECTIONS.length];
+    private final long[] cpuCalls = new long[CPU_SECTIONS.length];
+    private final int[] cpuDepth = new int[CPU_SECTIONS.length];
+    private long diagnosticFrames;
     private String failure;
+    private Module[] checkedWidgets;
+    private boolean[] checkedWidgetStates;
 
     public HudEffectsBenchmarkProbe(long warmup, long sample, int capacity, boolean diagnostics, int expectedBatchHz) {
         this.frames = new HudEffectsBenchmarkData.Frames(warmup, sample, capacity);
         this.diagnostics = diagnostics;
-        HudEffectsBenchmarkData.check(expectedBatchHz == 10 || expectedBatchHz == 120, "Unexpected benchmark batch cadence");
+        HudEffectsBenchmarkData.check(expectedBatchHz == 0 || expectedBatchHz == 10 || expectedBatchHz == 120, "Unexpected benchmark batch cadence");
         this.expectedBatchHz = expectedBatchHz;
     }
 
     public void start() {
         HudEffectsBenchmarkData.check(frameHookSeen, "Benchmark frame mixin missing; register the test-only mixin config");
         HudEffectsBenchmarkData.check(active == null, "A benchmark probe is already active");
+        checkedWidgets = vorga.phazeclient.core.Main.getInstance().getModuleProvider().getModules().stream()
+                .filter(module -> module instanceof vorga.phazeclient.implement.features.modules.hud.RectHudModule
+                        || module instanceof vorga.phazeclient.implement.features.modules.hud.ArmorHud).toArray(Module[]::new);
+        checkedWidgetStates = new boolean[checkedWidgets.length];
+        for (int i = 0; i < checkedWidgets.length; i++) {
+            checkedWidgetStates[i] = checkedWidgets[i].isEnabled();
+            HudEffectsBenchmarkData.check(expectedBatchHz != 0 || !checkedWidgetStates[i], "HUD off control has an enabled widget");
+        }
         active = this;
     }
 
@@ -69,13 +86,20 @@ public final class HudEffectsBenchmarkProbe {
         }
         HudOptimizer optimizer = HudOptimizer.getInstance();
         if (!optimizer.isEnabled() || optimizer.refreshRate.getInt() != 10 || optimizer.blurBackgroundFps.getInt() != 120
-                || BatchedHudBuffer.INSTANCE.getTargetFps() != probe.expectedBatchHz || Blur.INSTANCE.getHudBackgroundFps() != 120) {
+                || (probe.expectedBatchHz != 0 && BatchedHudBuffer.INSTANCE.getTargetFps() != probe.expectedBatchHz)
+                || Blur.INSTANCE.getHudBackgroundFps() != 120) {
             probe.failure = "HUDOptimizer cadence changed: enabled=" + optimizer.isEnabled()
                     + ", configured=" + optimizer.refreshRate.getInt() + ", blurSetting=" + optimizer.blurBackgroundFps.getInt()
                     + ", batch=" + BatchedHudBuffer.INSTANCE.getTargetFps() + ", expectedBatch=" + probe.expectedBatchHz
                     + ", blur=" + Blur.INSTANCE.getHudBackgroundFps();
             return;
         }
+        for (int i = 0; i < probe.checkedWidgets.length; i++)
+            if (probe.checkedWidgets[i].isEnabled() != probe.checkedWidgetStates[i]) {
+                probe.failure = "HUD widget state changed during frame window";
+                return;
+            }
+        if (recordingDiagnostics()) probe.diagnosticFrames++;
         try {
             probe.frames.frame(now);
         } catch (IllegalArgumentException e) {
@@ -85,6 +109,22 @@ public final class HudEffectsBenchmarkProbe {
 
     public static boolean recordingDiagnostics() {
         return active != null && active.diagnostics && active.frames.sampling() && active.failure == null;
+    }
+
+    /** CPU wall time only in the separate diagnostic window; never timed during the FPS sample. */
+    public static void beginCpuSection(int section) {
+        if (!recordingDiagnostics()) return;
+        HudEffectsBenchmarkProbe p = active;
+        if (p.cpuDepth[section]++ == 0) p.cpuStarted[section] = System.nanoTime();
+    }
+
+    public static void endCpuSection(int section) {
+        HudEffectsBenchmarkProbe p = active;
+        if (p == null || p.cpuDepth[section] == 0) return;
+        if (--p.cpuDepth[section] == 0) {
+            p.cpuElapsed[section] += System.nanoTime() - p.cpuStarted[section];
+            p.cpuCalls[section]++;
+        }
     }
 
     public static void batchCapture() {
@@ -99,6 +139,10 @@ public final class HudEffectsBenchmarkProbe {
 
     public static void childCapture() {
         if (recordingDiagnostics()) active.childCaptures++;
+    }
+
+    public static void guiSubmission() {
+        if (recordingDiagnostics()) active.guiSubmissions++;
     }
 
     public static void blurSnapshot() {
@@ -124,6 +168,8 @@ public final class HudEffectsBenchmarkProbe {
     /** Diagnostic event counts are not FPS samples and never get merged with frame statistics. */
     public Map<String, Object> diagnosticResult(List<String> expectedWidgets, int width, int height) {
         verify();
+        HudEffectsBenchmarkData.check(expectedBatchHz != 0 || batchCaptures == 0 && childCaptures == 0 && blurSnapshots == 0,
+                "Widgets-off control captured HUD content or blur");
         double seconds = frames.sampleSeconds();
         List<Map<String, Object>> observed = new ArrayList<>();
         List<String> visible = new ArrayList<>();
@@ -147,6 +193,8 @@ public final class HudEffectsBenchmarkProbe {
         result.put("batchCapturesPerSecond", batchCaptures / seconds);
         result.put("batchCaptureIntervals", eventIntervals(batchIntervals, batchIntervalCount, batchCaptures));
         result.put("aggregateChildCaptures", childCaptures);
+        result.put("capturedGuiSubmissions", guiSubmissions);
+        result.put("guiSubmissionsPerBatchCapture", batchCaptures == 0 ? 0 : guiSubmissions / (double) batchCaptures);
         result.put("hudBlurWorldSnapshots", blurSnapshots);
         result.put("hudBlurWorldSnapshotsPerSecond", blurSnapshots / seconds);
         result.put("hudBlurWorldSnapshotIntervals", eventIntervals(blurIntervals, blurIntervalCount, blurSnapshots));
@@ -154,6 +202,17 @@ public final class HudEffectsBenchmarkProbe {
         result.put("observedWidgetCount", visible.size());
         result.put("missingOrOffscreenWidgets", missing);
         result.put("visibilityVerified", missing.isEmpty());
+        List<Map<String, Object>> cpu = new ArrayList<>();
+        for (int section = 0; section < CPU_SECTIONS.length; section++) {
+            Map<String, Object> timing = new LinkedHashMap<>();
+            timing.put("section", CPU_SECTIONS[section]);
+            timing.put("calls", cpuCalls[section]);
+            timing.put("meanCallUs", cpuCalls[section] == 0 ? 0 : cpuElapsed[section] / (double) cpuCalls[section] / 1e3);
+            timing.put("meanFrameUs", diagnosticFrames == 0 ? 0 : cpuElapsed[section] / (double) diagnosticFrames / 1e3);
+            cpu.add(timing);
+        }
+        result.put("cpuWallTime", cpu);
+        result.put("cpuTimingScope", "Nested CPU wall times during separate diagnostics only; includes scheduling/driver waits, not GPU execution time");
         result.put("scope", "Separate normal-frame diagnostic window; layout callbacks and capture events, not GPU timings or pixel proof");
         return result;
     }

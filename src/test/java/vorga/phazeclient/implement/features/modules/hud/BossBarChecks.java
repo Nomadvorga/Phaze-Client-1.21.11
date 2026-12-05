@@ -41,7 +41,11 @@ public final class BossBarChecks {
         check(module.mainSection.isFullWidth() && module.colorOptions.isFullWidth(), "section dividers span both columns");
         check(!module.renderHealth.isFullWidth() && !module.renderText.isFullWidth(), "health and text share one row");
         check(Boolean.TRUE.equals(module.renderHealth.getDefaultValue())
-                && Boolean.FALSE.equals(module.renderText.getDefaultValue()), "health on, text off by default");
+                && Boolean.TRUE.equals(module.renderText.getDefaultValue()), "health and text on by default");
+        module.renderText.setValue(false);
+        check(!module.renderText.isValue(), "a saved false text setting can override the new default");
+        module.renderText.reset();
+        check(module.renderHealth.isValue() && module.renderText.isValue(), "reset restores visible health and names");
         check(module.colorMode.getList().equals(List.of("Custom", "Rainbow"))
                 && module.colorMode.isSelected("Custom"), "arrow selector defaults to Custom");
         check(module.fillColor.getDefaultColor() == 0xFFAA55FF && module.fillColor.isPopupRow()
@@ -218,6 +222,11 @@ public final class BossBarChecks {
         for (int frame = 1; frame <= 1000; frame++) {
             check(!module.shouldRefreshExordium(now + frame * 1_000_000L), "unchanged Custom retains Exordium's normal data cache");
         }
+        module.invalidateNameWidths();
+        check(module.shouldRefreshExordium(now + 1_000_000_000L),
+                "server packets and resource reload refresh an already warmed Custom cache");
+        check(!module.shouldRefreshExordium(now + 1_000_000_000L),
+                "layout invalidation adds only one immediate refresh");
         module.fillColor.setColor(0xFF00FF88);
         check(module.shouldRefreshExordium(now + 1_000_000_001L), "picker changes invalidate Custom immediately");
         module.colorMode.setSelected("Rainbow");

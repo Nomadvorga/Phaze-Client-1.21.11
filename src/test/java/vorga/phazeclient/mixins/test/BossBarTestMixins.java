@@ -16,6 +16,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.injection.At;
@@ -136,6 +137,15 @@ public final class BossBarTestMixins {
         @Inject(method = "deferBufferedComponent", at = @At("RETURN"))
         private static void observeCache(Object buffer, CallbackInfoReturnable<Boolean> cir) {
             BossBarProbe.cached(buffer, cir.getReturnValueZ());
+        }
+    }
+
+    @Pseudo
+    @Mixin(targets = "dev.tr7zw.exordium.components.HudBuffer", remap = false)
+    public abstract static class HudBuffers {
+        @Inject(method = "prepare", at = @At("RETURN"), remap = false)
+        private void observeCapture(DrawContext context, CallbackInfoReturnable<Object> cir) {
+            BossBarProbe.hudBuffer(this, cir.getReturnValue());
         }
     }
 

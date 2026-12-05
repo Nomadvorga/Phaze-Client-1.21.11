@@ -288,6 +288,7 @@ public class Blur implements Shape {
     /** Reload/shutdown boundary; all targets here are owned, never the caller's framebuffer. */
     public void cleanup() {
         RenderSystem.assertOnRenderThread();
+        vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
         java.util.List<Framebuffer> targets = new java.util.ArrayList<>();
         java.util.Collections.addAll(targets, input, immediateInput, menuInput, hudHalfInput, nametagInput,
                 ping, pong, halfA, halfB, quarterA, quarterB, menuOverlayInput);
@@ -747,6 +748,9 @@ public class Blur implements Shape {
         float localPadY = padY / Math.max(0.001F, size.y);
         int color = ColorUtil.multAlpha(shape.getColor().x, alpha);
 
+        if (queueHudComposite(shape, preparedState, color, round, width, height, softness,
+                padX, padY, localPadX, localPadY)) return;
+
         BufferBuilder buffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
         drawEngine.quad(
                 matrix4f,
@@ -837,6 +841,9 @@ public class Blur implements Shape {
         float localPadY = padY / Math.max(0.001F, size.y);
         int color = ColorUtil.multAlpha(shape.getColor().x, alpha);
 
+        if (useHudCache && queueHudComposite(shape, preparedState, color, round, width, height, softness,
+                padX, padY, localPadX, localPadY)) return true;
+
         BufferBuilder buffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
         drawEngine.quad(
                 matrix4f,
@@ -864,6 +871,20 @@ public class Blur implements Shape {
                 true,
                 padX,
                 padY);
+        return true;
+    }
+
+    private boolean queueHudComposite(ShapeProperties shape, PreparedBlurState preparedState, int color, Vector4f round,
+                                       float width, float height, float softness, float padX, float padY,
+                                       float localPadX, float localPadY) {
+        var context = vorga.phazeclient.api.system.shape.batched.GuiBatch.currentContext();
+        if (!hudBatchMode || !vorga.phazeclient.api.system.hud.HudCapture.isActive() || context == null) return false;
+        var target = MinecraftClient.getInstance().getFramebuffer();
+        vorga.phazeclient.api.system.hud.HudBlurBackground.draw(context, shape.getMatrix(), context.scissorStack.peekLast(),
+                shape.getX(), shape.getY(), shape.getWidth(), shape.getHeight(), color, round,
+                width, height, softness, preparedState.blurRadius(), preparedState.blurMode(),
+                padX, padY, localPadX, localPadY, preparedState.sourceTexture(), input.getColorAttachmentView(),
+                target.textureWidth, target.textureHeight);
         return true;
     }
 
@@ -981,6 +1002,7 @@ public class Blur implements Shape {
 
             resized = true;
         } else if (input.textureWidth != framebufferWidth || input.textureHeight != framebufferHeight) {
+            vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
             clearHudPassPlans();
             input.resize(framebufferWidth, framebufferHeight);
             immediateInput.resize(framebufferWidth, framebufferHeight);
@@ -1109,6 +1131,7 @@ public class Blur implements Shape {
     }
 
     private void captureHudInput(MinecraftClient client, int framebufferWidth, int framebufferHeight) {
+        vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
         // Failed writes cannot expose old revision metadata over new pixels.
         hudInputValid = false;
         cachedFramePrepared = false;
@@ -1319,6 +1342,8 @@ public class Blur implements Shape {
     }
 
     private void runHudKawasePasses(Framebuffer output, float radius, List<HudBlurPlanner.Rect> regions) {
+        // Deferred masks may still sample a slot that this pass is about to overwrite.
+        vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
         int index = hudPassPlans.select(input.textureWidth, input.textureHeight, radius, regions);
         HudBlurPassPlan plan = hudPassPlans.get(index);
         CachedHudBlurPlan cached = hudGpuPlans[index];

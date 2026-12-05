@@ -81,20 +81,18 @@ public final class HudEditorCacheChecks {
     private static void policy() {
         for (int configured : new int[]{10, 30, 60, 120}) {
             for (int blurFps : new int[]{10, 60, 120, 180, 240, 360}) {
-                check(HudRefreshPolicy.batch(configured, false, false, blurFps) == configured,
+                check(HudRefreshPolicy.batch(configured, false, blurFps) == configured,
                         "idle chat/menu keep the configured budget");
-                check(HudRefreshPolicy.batch(configured, true, false, blurFps) == Math.max(configured, 120),
-                        "existing animated background minimum is preserved");
-                check(HudRefreshPolicy.batch(configured, true, true, blurFps) == Math.max(configured, Math.max(120, blurFps)),
+                check(HudRefreshPolicy.batch(configured, true, blurFps) == Math.max(configured, blurFps),
                         "shared blur budget is preserved");
-                for (boolean gradient : new boolean[]{false, true}) for (boolean blur : new boolean[]{false, true}) {
-                    int expected = Math.max(configured, Math.max(gradient ? 120 : 1, blur ? blurFps : 1));
-                    check(HudRefreshPolicy.edited(configured, gradient, blur, blurFps) == expected,
+                for (boolean blur : new boolean[]{false, true}) {
+                    int expected = Math.max(configured, blur ? blurFps : 1);
+                    check(HudRefreshPolicy.edited(configured, blur, blurFps) == expected,
                             "selected backgrounds use settings, not mouse/display FPS");
                 }
             }
         }
-        check(HudRefreshPolicy.edited(0, false, true, 999) == 360, "refresh settings have bounded safe limits");
+        check(HudRefreshPolicy.edited(0, true, 999) == 360, "refresh settings have bounded safe limits");
     }
 
     private static void transformedReplay() {

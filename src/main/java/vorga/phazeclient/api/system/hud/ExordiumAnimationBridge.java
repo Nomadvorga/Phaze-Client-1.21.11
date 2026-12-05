@@ -43,6 +43,7 @@ public final class ExordiumAnimationBridge {
     private static Field instanceBufferField;
     private static Field instancePacingField;
     private static Field instanceCapturingField;
+    private static Field hudCategoryField;
     private static Method registerUpdateListenerMethod;
     private static Method pacingSetCooldownMethod;
     private static Method bufferTextureMethod;
@@ -140,6 +141,25 @@ public final class ExordiumAnimationBridge {
     public static void requestImmediateCapture(String id) {
         if (id != null) {
             FORCE_CAPTURE.add(id);
+        }
+    }
+
+    /** Newer Exordium builds capture the queued GUI through HudBuffer instead of BufferInstance. */
+    public static boolean shouldRefreshHudBuffer(Object buffer) {
+        if (buffer == null || reflectionFailed) return false;
+        try {
+            if (hudCategoryField == null) {
+                hudCategoryField = buffer.getClass().getDeclaredField("category");
+                hudCategoryField.setAccessible(true);
+            }
+            Object category = hudCategoryField.get(buffer);
+            if (!(category instanceof Enum<?> value) || !"BOSSBAR".equals(value.name())) return false;
+            COMPONENT_BY_BUFFER.put(buffer, BOSS_BAR);
+            boolean requested = FORCE_CAPTURE.remove(BOSS_BAR);
+            return BossBarHud.getInstance().shouldRefreshExordium(System.nanoTime()) || requested;
+        } catch (ReflectiveOperationException ignored) {
+            reflectionFailed = true;
+            return false;
         }
     }
 

@@ -1,0 +1,322 @@
+package vorga.phazeclient.implement.menu;
+
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuTexture;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.texture.AbstractTexture;
+import net.minecraft.client.texture.GlTexture;
+import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.texture.TextureManager;
+import net.minecraft.util.Identifier;
+import org.lwjgl.system.MemoryUtil;
+
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import static org.lwjgl.opengl.GL11C.*;
+import static org.lwjgl.opengl.GL13C.*;
+import static org.lwjgl.opengl.GL15C.glBindBuffer;
+import static org.lwjgl.opengl.GL21C.*;
+
+/** Run only in an isolated game-test directory; this class owns and removes its ZIP fixture. */
+public final class PanoramaTextureClientTest implements FabricClientGameTest {
+    private static final int[] FACE_TO_PANORAMA = {1, 3, 5, 4, 0, 2};
+    private int checks;
+
+    @Override
+    public void runTest(ClientGameTestContext context) {
+        context.waitFor(client -> client.getOverlay() == null);
+        context.runOnClient(this::verifyImmutablePreview);
+        Path fixture = context.computeOnClient(client -> createFixture());
+        String id = "custom:" + fixture.getFileName().toString().toLowerCase(Locale.ROOT);
+        try {
+            Snapshot initial = context.computeOnClient(client -> {
+                MenuPanoramaRegistry.reload();
+                var panorama = MenuPanoramaRegistry.findById(id);
+                check(panorama.isCustom(), "fixture is discovered");
+                // Reproduce bootstrap discovery without a registered preview. Startup tasks
+                // must repair that state even if the descriptor already exists.
+                GpuTexture oldPreview = client.getTextureManager().getTexture(panorama.previewTexture()).getGlTexture();
+                client.getTextureManager().destroyTexture(panorama.previewTexture());
+                setField(panorama, "previewTexture", null);
+                MenuPanoramaRegistry.startupTextureTasks().forEach(Runnable::run);
+                check(oldPreview.isClosed(), "deferred preview replaces a disposed GPU allocation");
+                return snapshot(client, id, 0);
+            });
+            context.runOnClient(client -> {
+                MenuPanoramaRegistry.reload();
+                verifySame(client, id, initial, "unchanged archive scan");
+            });
+            for (int cycle = 0; cycle < 2; cycle++) {
+                var reload = context.computeOnClient(MinecraftClient::reloadResources);
+                context.waitFor(client -> reload.isDone() && client.getOverlay() == null);
+                check(!reload.isCompletedExceptionally(), "real pack reload succeeds");
+                context.runOnClient(client -> verifySame(client, id, initial, "resource-pack reload"));
+            }
+            Snapshot changed = context.computeOnClient(client -> {
+                rewriteFixture(fixture, 1, false);
+                MenuPanoramaRegistry.reload();
+                check(initial.previewGpu.isClosed() && initial.cubeGpu.isClosed(),
+                        "file changes release the previous preview and cubemap");
+                Snapshot replacement = snapshot(client, id, 1);
+                check(replacement.descriptor != initial.descriptor, "file changes replace the descriptor");
+                return replacement;
+            });
+            context.runOnClient(client -> {
+                rewriteFixture(fixture, 2, true);
+                MenuPanoramaRegistry.reload();
+                check(changed.previewGpu.isClosed() && changed.cubeGpu.isClosed(),
+                        "replacement closes the previous resources before a decode failure");
+                var broken = MenuPanoramaRegistry.findById(id);
+                broken.getRenderer().prepareTextures(client);
+                check(Boolean.TRUE.equals(field(broken, "faceLoadAttempted")), "failed face decode finishes its attempt");
+                check(Boolean.FALSE.equals(field(broken, "facesLoaded")) && field(broken, "cubeMapTexture") == null,
+                        "partial decode failure retains no cubemap");
+                assertNoCpuCopies(broken);
+                for (int retry = 0; retry < 3; retry++) {
+                    check(!MenuPanoramaRegistry.prepareDynamicCubeMap(client, (Identifier) field(broken, "cubeMapBase")),
+                            "unchanged invalid archive is not repeatedly decoded");
+                }
+                rewriteFixture(fixture, 3, false);
+                MenuPanoramaRegistry.reload();
+                Snapshot recovered = snapshot(client, id, 3);
+                var staleTasks = MenuPanoramaRegistry.startupTextureTasks();
+                try {
+                    Files.delete(fixture);
+                } catch (IOException error) { throw new AssertionError(error); }
+                MenuPanoramaRegistry.reload();
+                check(recovered.previewGpu.isClosed() && recovered.cubeGpu.isClosed(),
+                        "external file deletion closes all GPU resources");
+                check(!MenuPanoramaRegistry.findById(id).isCustom(), "external deletion removes the descriptor");
+                // A task captured before deletion cannot resurrect that archive's textures.
+                staleTasks.forEach(Runnable::run);
+                check(field(recovered.descriptor, "cubeMapTexture") == null,
+                        "closed descriptor cannot re-upload pixels");
+                check(glGetError() == GL_NO_ERROR, "panorama lifecycle leaves no GL errors");
+            });
+        } finally {
+            context.runOnClient(client -> {
+                try { Files.deleteIfExists(fixture); }
+                catch (IOException error) { throw new AssertionError(error); }
+                MenuPanoramaRegistry.reload();
+            });
+        }
+        System.out.println("Panorama texture lifecycle checks passed: " + checks);
+    }
+
+    private void verifyImmutablePreview(MinecraftClient client) {
+        Identifier id = Identifier.of("phaze", "test/panorama-preview");
+        NativeImage image = new NativeImage(8, 8, false);
+        image.fillRect(0, 0, 8, 8, 0xFF4F9D76);
+        image.setColorArgb(0, 0, 0xFF4F9D76);
+        PanoramaTexture texture = PanoramaTexture.upload(id, image);
+        GpuTexture gpu = texture.getGlTexture();
+        try {
+            assertImageClosed(image, "successful preview upload releases native pixels");
+            assertNoCpuCopies(texture);
+            check(texture.getSampler().getMinFilterMode() == FilterMode.NEAREST
+                            && texture.getSampler().getMagFilterMode() == FilterMode.NEAREST,
+                    "preview keeps NativeImageBackedTexture filtering");
+            check(!gpu.isClosed(), "releasing CPU pixels preserves the uploaded texture");
+            int previous = glGetInteger(GL_TEXTURE_BINDING_2D);
+            ByteBuffer pixels = MemoryUtil.memAlloc(8 * 8 * 4);
+            try (PixelPackState ignored = new PixelPackState()) {
+                glBindTexture(GL_TEXTURE_2D, ((GlTexture) gpu).getGlId());
+                glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+                check((pixels.get(0) & 255) == 0x4F && (pixels.get(1) & 255) == 0x9D
+                                && (pixels.get(2) & 255) == 0x76 && (pixels.get(3) & 255) == 0xFF,
+                        "GPU preview contains the pixels after its CPU image closes");
+            } finally {
+                glBindTexture(GL_TEXTURE_2D, previous);
+                MemoryUtil.memFree(pixels);
+            }
+        } finally { texture.close(); }
+        texture.close();
+        check(gpu.isClosed(), "double close safely releases a GPU-only preview");
+
+        NativeImage failed = new NativeImage(8, 8, false);
+        try {
+            PanoramaTexture.upload(null, failed);
+            throw new AssertionError("invalid texture id must fail");
+        } catch (NullPointerException expected) {
+            assertImageClosed(failed, "constructor failure releases native pixels");
+        }
+
+        // Exercise vanilla shutdown independently of the real client's TextureManager.
+        TextureManager manager = new TextureManager(client.getResourceManager());
+        PanoramaTexture managed = PanoramaTexture.upload(id, new NativeImage(8, 8, false));
+        GpuTexture managedGpu = managed.getGlTexture();
+        try {
+            manager.registerTexture(id, managed);
+        } finally { manager.close(); }
+        manager.close();
+        check(managedGpu.isClosed(), "TextureManager shutdown releases immutable panorama previews");
+    }
+
+    private Snapshot snapshot(MinecraftClient client, String id, int seed) {
+        var descriptor = MenuPanoramaRegistry.findById(id);
+        descriptor.getRenderer().prepareTextures(client);
+        Identifier cubeBase = (Identifier) field(descriptor, "cubeMapBase");
+        AbstractTexture cube = client.getTextureManager().getTexture(cubeBase);
+        AbstractTexture preview = client.getTextureManager().getTexture(descriptor.previewTexture());
+        check(cube instanceof PhazeCubeMapTexture && cube == field(descriptor, "cubeMapTexture"),
+                "renderer uses the descriptor's native cubemap");
+        check(preview instanceof PanoramaTexture && descriptor.hasPreviewTexture(), "preview is uploaded");
+        check(Boolean.TRUE.equals(field(descriptor, "facesLoaded")), "all six faces finish uploading");
+        check(cube.getSampler().getMinFilterMode() == FilterMode.LINEAR
+                        && cube.getSampler().getMagFilterMode() == FilterMode.LINEAR,
+                "cubemap keeps smooth filtering");
+        assertNoCpuCopies(descriptor);
+        assertNoCpuCopies(cube);
+        assertNoCpuCopies(preview);
+        verifyCubePixels(cube.getGlTexture(), seed);
+        return new Snapshot(descriptor, cube, preview, cube.getGlTexture(), preview.getGlTexture());
+    }
+
+    private void verifySame(MinecraftClient client, String id, Snapshot previous, String trigger) {
+        Snapshot current = snapshot(client, id, 0);
+        check(current.descriptor == previous.descriptor && current.cube == previous.cube
+                        && current.preview == previous.preview && current.cubeGpu == previous.cubeGpu
+                        && current.previewGpu == previous.previewGpu,
+                trigger + " preserves existing descriptors, textures and GPU allocations");
+        check(!previous.cubeGpu.isClosed() && !previous.previewGpu.isClosed(), trigger + " keeps GPU data live");
+        check(Boolean.TRUE.equals(field(current.descriptor.getRenderer(), "cubeMapReady")),
+                trigger + " keeps the renderer ready without CPU pixels");
+    }
+
+    private void verifyCubePixels(GpuTexture texture, int seed) {
+        check(texture.getWidth(0) == 24 && texture.getHeight(0) == 24 && texture.getDepthOrLayers() == 6,
+                "native cubemap preserves the common centered face size");
+        int previous = glGetInteger(GL_TEXTURE_BINDING_CUBE_MAP);
+        ByteBuffer pixels = MemoryUtil.memAlloc(24 * 24 * 4);
+        try (PixelPackState ignored = new PixelPackState()) {
+            glBindTexture(GL_TEXTURE_CUBE_MAP, ((GlTexture) texture).getGlId());
+            for (int layer = 0; layer < 6; layer++) {
+                pixels.clear();
+                glGetTexImage(GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+                int face = FACE_TO_PANORAMA[layer];
+                int offsetX = (32 + face * 2 - 24) / 2;
+                int offsetY = face;
+                for (int y : new int[]{0, 12, 23}) for (int x : new int[]{0, 12, 23}) {
+                    int offset = (y * 24 + x) * 4;
+                    int actual = (pixels.get(offset + 3) & 255) << 24 | (pixels.get(offset) & 255) << 16
+                            | (pixels.get(offset + 1) & 255) << 8 | pixels.get(offset + 2) & 255;
+                    check(actual == faceColor(face, offsetX + x, offsetY + 23 - y, seed),
+                            "face order, center crop and vertical orientation survive pixel release");
+                }
+            }
+        } finally {
+            glBindTexture(GL_TEXTURE_CUBE_MAP, previous);
+            MemoryUtil.memFree(pixels);
+        }
+    }
+
+    /** Screenshot/PBO reads can leave a row stride or buffer binding active. */
+    private static final class PixelPackState implements AutoCloseable {
+        private static final int[] PARAMETERS = {GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH,
+                GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS, GL_PACK_IMAGE_HEIGHT, GL_PACK_SKIP_IMAGES,
+                GL_PACK_SWAP_BYTES, GL_PACK_LSB_FIRST};
+        private final int[] values = new int[PARAMETERS.length];
+        private final int buffer = glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
+
+        private PixelPackState() {
+            for (int i = 0; i < PARAMETERS.length; i++) {
+                values[i] = glGetInteger(PARAMETERS[i]);
+                glPixelStorei(PARAMETERS[i], i == 0 ? 1 : 0);
+            }
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        }
+
+        @Override public void close() {
+            for (int i = 0; i < PARAMETERS.length; i++) glPixelStorei(PARAMETERS[i], values[i]);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+        }
+    }
+
+    private void assertNoCpuCopies(Object owner) {
+        for (Field member : owner.getClass().getDeclaredFields()) {
+            if (Modifier.isStatic(member.getModifiers())) continue;
+            Object value = field(owner, member.getName());
+            check(!(value instanceof NativeImage) && !(value instanceof NativeImage[]),
+                    owner.getClass().getSimpleName() + " retains no native image copies");
+        }
+    }
+
+    private void assertImageClosed(NativeImage image, String message) {
+        try {
+            image.getColorArgb(0, 0);
+            throw new AssertionError(message);
+        } catch (IllegalStateException expected) { checks++; }
+    }
+
+    private static Path createFixture() {
+        MenuPanoramaRegistry.ensureDirectoryExists();
+        try {
+            Path archive = Files.createTempFile(MenuPanoramaRegistry.getPanoramasDirectory(), "panorama-lifecycle-", ".zip");
+            rewriteFixture(archive, 0, false);
+            return archive;
+        } catch (IOException error) { throw new AssertionError(error); }
+    }
+
+    private static void rewriteFixture(Path archive, int seed, boolean corruptFace) {
+        try {
+            long previousStamp = Files.getLastModifiedTime(archive).toMillis();
+            Path png = Files.createTempFile(archive.getParent(), "panorama-lifecycle-face-", ".png");
+            try (ZipOutputStream output = new ZipOutputStream(Files.newOutputStream(archive))) {
+                for (int face = 0; face < 6; face++) {
+                    output.putNextEntry(new ZipEntry("panorama_" + face + ".png"));
+                    if (corruptFace && face == 3) output.write(new byte[]{0, 1, 2, 3});
+                    else {
+                        try (NativeImage image = new NativeImage(32 + face * 2, 24 + face * 2, false)) {
+                            for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++) {
+                                image.setColorArgb(x, y, faceColor(face, x, y, seed));
+                            }
+                            image.writeTo(png);
+                        }
+                        output.write(Files.readAllBytes(png));
+                    }
+                    output.closeEntry();
+                }
+            } finally { Files.deleteIfExists(png); }
+            Files.setLastModifiedTime(archive, FileTime.fromMillis(Math.max(System.currentTimeMillis(), previousStamp + 2000)));
+        } catch (IOException error) { throw new AssertionError(error); }
+    }
+
+    private static int faceColor(int face, int x, int y, int seed) {
+        return 0xFF000000 | (face * 32 + x) << 16 | (y * 5) << 8 | (seed * 40 + face);
+    }
+
+    private static Object field(Object owner, String name) {
+        try {
+            Field member = owner.getClass().getDeclaredField(name);
+            member.setAccessible(true);
+            return member.get(owner);
+        } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+    }
+
+    private static void setField(Object owner, String name, Object value) {
+        try {
+            Field member = owner.getClass().getDeclaredField(name);
+            member.setAccessible(true);
+            member.set(owner, value);
+        } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+    }
+
+    private void check(boolean result, String message) {
+        if (!result) throw new AssertionError(message);
+        checks++;
+    }
+
+    private record Snapshot(MenuUiSettings.PanoramaDescriptor descriptor, AbstractTexture cube, AbstractTexture preview,
+                            GpuTexture cubeGpu, GpuTexture previewGpu) { }
+}

@@ -24,7 +24,7 @@ public final class BossBarHud extends RectHudModule {
     public static final Text PREVIEW_NAME = Text.literal("Boss Bar");
     private static final long RAINBOW_CACHE_INTERVAL = 1_000_000_000L / 60;
     public final BooleanSetting renderHealth = new BooleanSetting("Render Health", "Show the boss health bar").setValue(true);
-    public final BooleanSetting renderText = new BooleanSetting("Render Text", "Show the boss bar name").setValue(false);
+    public final BooleanSetting renderText = new BooleanSetting("Render Text", "Show the boss bar name").setValue(true);
     public final SectionSetting colorOptions = new SectionSetting("Color");
     public final SelectSetting colorMode = new SelectSetting("Mode", "Boss bar color mode") {
         @Override public boolean isFullWidth() { return isSelected("Rainbow"); }
@@ -52,6 +52,14 @@ public final class BossBarHud extends RectHudModule {
         setup(mainSection, renderHealth, renderText, colorOptions, colorMode, fillColor, rainbowSpeed);
     }
     public static BossBarHud getInstance() { return INSTANCE; }
+    @Override
+    public void setState(boolean state) {
+        if (state && !isEnabled() && !isServerLocked()) {
+            // Apply before the state-change callback saves the newly enabled module.
+            resetAutomaticPosition();
+        }
+        super.setState(state);
+    }
     @Override public String getDescription() { return "Customizable boss bar"; }
     @Override public String getIcon() { return "scoreboard_hud.png"; }
     @Override public float getRenderHudScale() { return getHudScale() * guiScale(); }
@@ -106,7 +114,11 @@ public final class BossBarHud extends RectHudModule {
         for (int i = 0; i < layoutRows; i++) if (measuredNames[i] == name) return measuredWidths[i];
         return renderer.getWidth(name);
     }
-    public void invalidateNameWidths() { Arrays.fill(measuredNames, null); layoutDirty = true; }
+    public void invalidateNameWidths() {
+        Arrays.fill(measuredNames, null); layoutDirty = true; cacheInitialized = false;
+        vorga.phazeclient.api.system.hud.ExordiumAnimationBridge.requestImmediateCapture(
+                vorga.phazeclient.api.system.hud.ExordiumAnimationBridge.BOSS_BAR);
+    }
     public void applyTransform(DrawContext context) {
         float scale = guiScale();
         context.getMatrices().translate(getHudX() / scale, getHudY() / scale);

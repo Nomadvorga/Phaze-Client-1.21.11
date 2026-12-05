@@ -42,6 +42,9 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                 try (Render2DState state = Render2DState.capture()) {
                     for (int[] size : new int[][]{{320, 180}, {321, 181}, {127, 73}}) testSize(size[0], size[1]);
                     roundedEdges(client);
+                    capturedTextAndItems(client);
+                    solidBatchOrdering(client);
+                    deferredBlurComposite(client);
                     resolvedMenuBlur(client);
                     if (Boolean.getBoolean("phaze.hudBlur.benchmark")) benchmarkSubmissions();
                 }
@@ -311,23 +314,21 @@ public final class HudBlurClientTest implements FabricClientGameTest {
 
     private void roundedEdges(net.minecraft.client.MinecraftClient client) throws Exception {
         SimpleFramebuffer target = framebuffer(256, 192), source = framebuffer(256, 192);
-        String[] directions = {"Left to Right", "Right to Left", "Top to Bottom", "Bottom to Top", "Diagonal Down", "Diagonal Up", "Pulse"};
         try {
             ClientGpu.clear(source, 0xFFFFFFFF);
             for (float scale : new float[]{1, 1.5F, 3, 4}) {
                 float x = 14.25F, y = 12.375F, w = 40 * scale, h = 28 * scale, r = 8 * scale;
                 byte[] geometry = null;
-                for (boolean animated : new boolean[]{false, true}) for (String direction : directions) {
+                for (int color : new int[]{0xFFFFFFFF, 0xFF2060A0}) {
                     clearRoundedTarget(target);
                     float guiScale = (float) client.getWindow().getScaleFactor();
                     DrawContext draw = ClientGpu.gameContext(client);
-                    try (HudCapture capture = HudCapture.begin(target);
-                         GuiProjection.TargetSize ignored = GuiProjection.targetSize(256 / guiScale, 192 / guiScale)) {
+                    try (GuiProjection.TargetSize ignored = GuiProjection.targetSize(256 / guiScale, 192 / guiScale);
+                         HudCapture capture = HudCapture.begin(target)) {
                         draw.getMatrices().pushMatrix();
                         try {
                             draw.getMatrices().scale(scale / guiScale, scale / guiScale);
-                            HudBackgroundGeometryRenderer.roundedGradient(draw, x / scale, y / scale, (x + w) / scale, (y + h) / scale,
-                                    0xFFFFFFFF, 0xFF2060A0, direction, 0.37F, animated, 8);
+                            HudRoundedBackground.draw(draw, x / scale, y / scale, w / scale, h / scale, color, 8);
                         } finally {
                             draw.getMatrices().popMatrix();
                         }
@@ -349,8 +350,8 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                         float expected = Math.max(0, Math.min(1, 0.5F - d));
                         int alpha = pixels[(py * 256 + px) * 4 + 3] & 255;
                         check(Math.abs(alpha / 255.0F - expected) <= 0.17F,
-                                "rounded contour coverage " + scale + " " + direction + " at " + px + "," + py + " alpha=" + alpha + " expected=" + expected + extent);
-                        if (geometry != null) check(alpha == (geometry[(py * 256 + px) * 4 + 3] & 255), "gradient/animation preserves contour alpha");
+                                "rounded contour coverage " + scale + " at " + px + "," + py + " alpha=" + alpha + " expected=" + expected + extent);
+                        if (geometry != null) check(alpha == (geometry[(py * 256 + px) * 4 + 3] & 255), "solid tint preserves contour alpha");
                     }
                     if (geometry == null) geometry = pixels;
                 }
@@ -358,12 +359,12 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                 clearRoundedTarget(target);
                 float guiScale = (float) client.getWindow().getScaleFactor();
                 DrawContext solid = ClientGpu.gameContext(client);
-                try (HudCapture capture = HudCapture.begin(target);
-                     GuiProjection.TargetSize ignored = GuiProjection.targetSize(256 / guiScale, 192 / guiScale)) {
+                try (GuiProjection.TargetSize ignored = GuiProjection.targetSize(256 / guiScale, 192 / guiScale);
+                     HudCapture capture = HudCapture.begin(target)) {
                     solid.getMatrices().pushMatrix();
                     try {
                         solid.getMatrices().scale(scale / guiScale, scale / guiScale);
-                        HudBackgroundGeometryRenderer.solidRounded(solid, x / scale, y / scale, 40, 28, -1, 8);
+                        HudRoundedBackground.draw(solid, x / scale, y / scale, 40, 28, -1, 8);
                     } finally {
                         solid.getMatrices().popMatrix();
                     }
@@ -371,20 +372,87 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                 }
                 solid.state.clear();
                 byte[] solidPixels = read(target);
-                for (int i = 3; i < solidPixels.length; i += 4) check(solidPixels[i] == geometry[i], "solid and gradient have identical rounding");
+                for (int i = 3; i < solidPixels.length; i += 4) check(solidPixels[i] == geometry[i], "solid contours are repeatable");
                 for (int mode : new int[]{0, 4, 5}) for (float strength : new float[]{0.001F, 1, 24}) {
                     clearRoundedTarget(target);
                     contour(source, target, x, y, w, h, r, mode, strength);
                     byte[] pixels = read(target);
                     for (int i = 3; i < pixels.length; i += 4) {
-                        check(Math.abs((pixels[i] & 255) - (geometry[i] & 255)) <= 48, "blur/gradient contour alignment");
+                        check(Math.abs((pixels[i] & 255) - (geometry[i] & 255)) <= 48, "blur/solid contour alignment");
                         if (previous != null) check(pixels[i] == previous[i], "blur strength/mode cannot change rounding");
                     }
                     previous = pixels;
                 }
             }
-            System.out.println("Rounded HUD GL coverage passed: solid/7 gradients/animation, scales 1/1.5/3/4, 3 blur modes and strengths");
+            System.out.println("Rounded HUD GL coverage passed: solid tints, scales 1/1.5/3/4, 3 blur modes and strengths");
         } finally { target.delete(); source.delete(); }
+    }
+
+    /** A positive pixel control catches item-atlas preparation redirecting the entire final pass. */
+    private void capturedTextAndItems(net.minecraft.client.MinecraftClient client) {
+        SimpleFramebuffer target = framebuffer(256, 192);
+        try {
+            clearRoundedTarget(target);
+            float guiScale = client.getWindow().getScaleFactor();
+            DrawContext draw = ClientGpu.gameContext(client);
+            try (GuiProjection.TargetSize ignored = GuiProjection.targetSize(256 / guiScale, 192 / guiScale);
+                 HudCapture capture = HudCapture.begin(target)) {
+                draw.getMatrices().pushMatrix();
+                try {
+                    draw.getMatrices().scale(1 / guiScale, 1 / guiScale);
+                    draw.drawText(client.textRenderer, "HUD", 8, 8, -1, true);
+                    draw.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.DIAMOND_CHESTPLATE), 40, 8);
+                } finally { draw.getMatrices().popMatrix(); }
+                capture.commit();
+            }
+            byte[] pixels = read(target);
+            int textPixels = 0, itemPixels = 0;
+            for (int y = 8; y < 24; y++) for (int x = 8; x < 56; x++) {
+                int alpha = pixels[((191 - y) * 256 + x) * 4 + 3] & 255;
+                if (alpha == 0) continue;
+                if (x < 32) textPixels++;
+                if (x >= 40) itemPixels++;
+            }
+            check(textPixels > 20, "vanilla text reaches HUD capture with an item in the same queue");
+            check(itemPixels > 20, "actual diamond item reaches HUD capture after atlas preparation");
+            System.out.println("HUD capture positive pixel controls passed: vanilla text and actual diamond item");
+        } finally { target.delete(); }
+    }
+
+    /** Coalescing widgets must preserve text/items under later translucent backgrounds. */
+    private void solidBatchOrdering(net.minecraft.client.MinecraftClient client) {
+        SimpleFramebuffer target = framebuffer(256, 192);
+        try {
+            byte[] reference = null;
+            for (boolean batched : new boolean[]{false, true}) {
+                clearRoundedTarget(target);
+                DrawContext draw = ClientGpu.gameContext(client);
+                float guiScale = client.getWindow().getScaleFactor();
+                try (GuiProjection.TargetSize ignored = GuiProjection.targetSize(256 / guiScale, 192 / guiScale);
+                     HudCapture capture = HudCapture.begin(target)) {
+                    draw.getMatrices().pushMatrix();
+                    try {
+                        draw.getMatrices().scale(1 / guiScale, 1 / guiScale);
+                        for (int widget = 0; widget < 3; widget++) {
+                            int x = 12 + widget * 18, y = 14 + widget * 11;
+                            HudRoundedBackground.draw(draw, x, y, 112, 52, 0x90204080 + widget * 0x00102010, 5);
+                            if (!batched) vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+                            draw.drawText(client.textRenderer, "HUD 123", x + 7, y + 6, 0xFFFFFFFF, true);
+                            draw.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.DIAMOND_CHESTPLATE), x + 70, y + 19);
+                            if (!batched) vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+                        }
+                    } finally { draw.getMatrices().popMatrix(); }
+                    capture.commit();
+                }
+                byte[] pixels = read(target);
+                if (reference == null) reference = pixels;
+                else for (int i = 0; i < pixels.length; i++) {
+                    check(Math.abs((pixels[i] & 255) - (reference[i] & 255)) <= 1,
+                            "batched solid backgrounds preserve item/text overlap and premultiplied alpha at byte " + i);
+                }
+            }
+            System.out.println("Solid HUD batch ordering passed: overlapping translucent widgets, text and real diamond items");
+        } finally { target.delete(); }
     }
 
     private static void clearRoundedTarget(Framebuffer target) {
@@ -392,6 +460,87 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         RenderSystem.disableScissorForRenderTypeDraws();
         RenderSystem.getModelViewStack().identity();
         RenderSystem.setProjectionMatrix(ClientGpu.orthoYDown(256, 192), ProjectionType.ORTHOGRAPHIC);
+    }
+
+    /** Independent immediate kernel versus deferred masks, including overlap, transforms and two inputs. */
+    private void deferredBlurComposite(net.minecraft.client.MinecraftClient client) {
+        SimpleFramebuffer target = framebuffer(256, 192), source = framebuffer(256, 192), original = framebuffer(256, 192);
+        try {
+            pattern(source, 1); pattern(original, 2);
+            float guiScale = client.getWindow().getScaleFactor();
+            for (int mode : new int[]{0, 1, 2, 3, 4, 5}) for (float strength : new float[]{0.5F, 10}) {
+                byte[] reference = null;
+                for (int variant = 0; variant < 3; variant++) {
+                    boolean queued = variant > 0;
+                    clearRoundedTarget(target);
+                    DrawContext draw = ClientGpu.gameContext(client);
+                    try (GuiProjection.TargetSize ignored = GuiProjection.targetSize(256 / guiScale, 192 / guiScale);
+                         HudCapture capture = HudCapture.begin(target)) {
+                        for (int widget = 0; widget < 3; widget++) {
+                            var pose = new org.joml.Matrix3x2f().translate(12 + widget * 27, 14 + widget * 19)
+                                    .rotate(widget * 0.035F).scale(1 + widget * 0.15F, 1 + widget * 0.1F);
+                            float w = 112, h = 52, sx = (float) Math.hypot(pose.m00(), pose.m01()),
+                                    sy = (float) Math.hypot(pose.m10(), pose.m11());
+                            var radius = new Vector4f(5, 9, 2, 7).mul(sy);
+                            int color = 0x90204080 + widget * 0x00102010;
+                            var clip = widget == 1 ? new net.minecraft.client.gui.ScreenRect(18, 16, 79, 60) : null;
+                            if (queued) {
+                                HudBlurBackground.draw(draw, new org.joml.Matrix3x2f().scale(1 / guiScale).mul(pose), clip,
+                                        0, 0, w, h, color, radius, w * sx, h * sy, 1, strength, mode,
+                                        0.5F, 0.5F, 0.5F / sx, 0.5F / sy,
+                                        source.getColorAttachmentView(), original.getColorAttachmentView(), 256, 192);
+                                if (variant == 1) vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+                            } else {
+                                vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+                                RenderSystem.setProjectionMatrix(ClientGpu.orthoYDown(256 / guiScale, 192 / guiScale), ProjectionType.ORTHOGRAPHIC);
+                                if (clip != null) RenderSystem.enableScissorForRenderTypeDraws((int) (18 * guiScale),
+                                        192 - (int) (76 * guiScale), (int) (79 * guiScale), (int) (60 * guiScale));
+                                BufferBuilder vertices = Render2DBuffers.begin(VertexFormats.POSITION_COLOR);
+                                var guiPose = new org.joml.Matrix3x2f().scale(1 / guiScale).mul(pose);
+                                vertices.vertex(guiPose, -0.5F / sx, -0.5F / sy).color(color);
+                                vertices.vertex(guiPose, -0.5F / sx, h + 0.5F / sy).color(color);
+                                vertices.vertex(guiPose, w + 0.5F / sx, h + 0.5F / sy).color(color);
+                                vertices.vertex(guiPose, w + 0.5F / sx, -0.5F / sy).color(color);
+                                try (BuiltBuffer built = vertices.end()) {
+                                    ClientGpu.drawBlurComposite(built, source.getColorAttachmentView(), original.getColorAttachmentView(),
+                                            w * sx, h * sy, radius, 1, strength, mode, new Vector4f(0), 1, false, 0.5F, 0.5F, 256, 192);
+                                }
+                                RenderSystem.disableScissorForRenderTypeDraws();
+                            }
+                            draw.getMatrices().pushMatrix();
+                            try {
+                                draw.getMatrices().scale(1 / guiScale, 1 / guiScale).mul(pose);
+                                draw.drawText(client.textRenderer, "HUD 123", 7, 6, -1, true);
+                                draw.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.DIAMOND_CHESTPLATE), 70, 19);
+                            } finally { draw.getMatrices().popMatrix(); }
+                            if (variant < 2) vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+                        }
+                        capture.commit();
+                    }
+                    byte[] pixels = read(target);
+                    if (reference == null) reference = pixels;
+                    else {
+                        int[] maxima = new int[4], differences = new int[4];
+                        for (int i = 0; i < pixels.length; i++) {
+                            int difference = Math.abs((reference[i] & 255) - (pixels[i] & 255));
+                            maxima[i % 4] = Math.max(maxima[i % 4], difference);
+                            if (difference > 1) differences[i % 4]++;
+                        }
+                        if (Arrays.stream(maxima).anyMatch(value -> value > 1)) try {
+                            System.out.println("Deferred blur variant=" + variant + " mode=" + mode + " strength=" + strength
+                                    + " maxRGBA=" + Arrays.toString(maxima) + " differencesOverOne=" + Arrays.toString(differences));
+                            java.nio.file.Files.write(java.nio.file.Path.of("deferred-blur-reference.rgba"), reference);
+                            java.nio.file.Files.write(java.nio.file.Path.of("deferred-blur-actual.rgba"), pixels);
+                            java.nio.file.Files.write(java.nio.file.Path.of("deferred-blur-source.rgba"), read(source));
+                        } catch (java.io.IOException e) { throw new AssertionError(e); }
+                        compare(reference, pixels, 256, new HudBlurPlanner.Rect(0, 0, 256, 192), 1,
+                                "deferred blur matches immediate kernel and item/text ordering, mode " + mode + " variant " + variant);
+                    }
+                }
+            }
+            check(GL11C.glGetError() == GL11C.GL_NO_ERROR, "deferred blur leaves no GL error");
+            System.out.println("Deferred HUD blur passed: six kernels, asymmetric radii, transforms, scissor, alpha and real item/text overlap");
+        } finally { target.delete(); source.delete(); original.delete(); }
     }
 
     private static void mask(Framebuffer source, Framebuffer target, int width, int height, int mode, float radius) {
@@ -415,7 +564,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
             builder.vertex(width, height, 0).color(-1); builder.vertex(0, height, 0).color(-1);
             try (BuiltBuffer built = builder.end()) {
                 ClientGpu.drawBlurComposite(built, source.getColorAttachmentView(), original.getColorAttachmentView(),
-                        width, height, new Vector4f(), 0.0F, radius, mode, new Vector4f(), 1.0F, true, 0.0F, 0.0F, width, height);
+                        width, height, new Vector4f(0), 0.0F, radius, mode, new Vector4f(0), 1.0F, true, 0.0F, 0.0F, width, height);
             }
         } catch (AssertionError missing) {
             throw new AssertionError("mask shader missing", missing);
@@ -443,7 +592,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
             builder.vertex(x + w + 0.5F, y + h + 0.5F, 0).color(-1); builder.vertex(x + w + 0.5F, y - 0.5F, 0).color(-1);
             try (BuiltBuffer built = builder.end()) {
                 ClientGpu.drawBlurComposite(built, source.getColorAttachmentView(), source.getColorAttachmentView(),
-                        w, h, new Vector4f(r, r, r, r), 0.001F, strength, mode, new Vector4f(), 1.0F, false, 0.5F, 0.5F, 256, 192);
+                        w, h, new Vector4f(r, r, r, r), 0.001F, strength, mode, new Vector4f(0), 1.0F, false, 0.5F, 0.5F, 256, 192);
             }
         } finally {
             RenderSystem.getModelViewStack().popMatrix();

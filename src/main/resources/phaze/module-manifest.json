@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "manifestVersion": 17,
+  "manifestVersion": 18,
   "clientVersion": "1.2",
   "modules": [
     {
@@ -407,11 +407,6 @@
       "id": "shifttap",
       "name": "Shift Tap",
       "category": "UTILITIES"
-    },
-    {
-      "id": "shiny_pots",
-      "name": "Shiny Pots",
-      "category": "OTHER"
     },
     {
       "id": "shulker_preview",

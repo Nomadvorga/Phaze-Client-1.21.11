@@ -1,8 +1,26 @@
 # Third-Party Licenses
 
 This project bundles or adapts code from the following third-party
-software. The respective copyright notices and license texts are
-reproduced below in full, as required by their license terms.
+software. Copyright notices, license texts, and references to the
+bundled license files are provided below.
+
+## Bundled libraries
+
+- **Arboard Java 1.1.2** (`io.github.imurx:arboard:1.1.2`), by ImUrX:
+  <https://github.com/ImUrX/arboard-java>. The Apache-2.0 and MIT license
+  texts are included in `META-INF/licenses/arboard/LICENSE-APACHE` and
+  `META-INF/licenses/arboard/LICENSE-MIT`.
+- **Native Utils 1.0.0** (`com.github.ramanrajarathinam:native-utils:1.0.0`):
+  <https://github.com/raman-r-4978/native-utils>. The MIT license and
+  copyright notice are included in `META-INF/licenses/native-utils/LICENSE`.
+- **JNA and JNA Platform 5.17.0**, by Timothy Wall and contributors:
+  <https://github.com/java-native-access/jna/tree/5.17.0>. JNA is
+  dual-licensed under LGPL-2.1-or-later or Apache-2.0; the upstream
+  licensing notice and both texts are included in
+  `META-INF/licenses/jna/LICENSE`, `META-INF/licenses/jna/AL2.0`, and
+  `META-INF/licenses/jna/LGPL2.1`. Java classes are retained; only the
+  unused native binaries for the explicitly excluded operating-system
+  and architecture targets are omitted from this distribution.
 
 ---
 

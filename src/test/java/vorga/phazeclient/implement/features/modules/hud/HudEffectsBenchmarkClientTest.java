@@ -57,6 +57,7 @@ import static vorga.phazeclient.testsupport.HudEffectsBenchmarkData.check;
 public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest {
     private static final String SEED = "47450620261202";
     private static final String SCENE = "hud-effects-flat-platform-v1";
+    private static final boolean WIDGETS_OFF = Boolean.getBoolean(PREFIX + "widgetsOff");
 
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -107,6 +108,7 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         metadata.put("measurement", "Consecutive MinecraftClient.render(Z)V TAIL timestamps; normal full client frames");
         metadata.put("fpsFormula", "1000 / meanFrameMs");
         metadata.put("fabricGametestTickSynchronization", true);
+        metadata.put("hudWidgetsOffControl", WIDGETS_OFF);
         metadata.put("networkSynchronizerDisabled", System.getProperty("fabric.client.gametest.disableNetworkSynchronizer") != null);
         metadata.put("javaVersion", System.getProperty("java.version"));
         metadata.put("availableProcessors", Runtime.getRuntime().availableProcessors());
@@ -253,10 +255,17 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         client.getToastManager().clear();
         client.getInactivityFpsLimiter().onInput();
         BatchedHudBuffer.INSTANCE.invalidate();
+        assertLoaded(client, profile, scratchName, false);
+        if (WIDGETS_OFF) {
+            for (Module module : Main.getInstance().getModuleProvider().getModules())
+                if (isWidget(module)) module.setStateSilent(false);
+            BatchedHudBuffer.INSTANCE.invalidate();
+        }
         assertLoaded(client, profile, scratchName);
         List<String> source = sourceWidgets(profile);
         List<String> loaded = enabledWidgets();
-        List<String> absent = source.stream().filter(name -> !loaded.contains(name)).toList();
+        List<String> registry = Main.getInstance().getModuleProvider().getModules().stream().map(Module::getName).toList();
+        List<String> absent = source.stream().filter(name -> !registry.contains(name)).toList();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("profileFilename", profile.filename());
         result.put("profileSha256", profile.sha256());
@@ -268,20 +277,33 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         result.put("loadedEnabledWidgetCount", loaded.size());
         result.put("sourceWidgetsAbsentFromCurrentRegistry", absent);
         result.put("profileSettingsVerified", true);
+        result.put("hudWidgetsOffControl", WIDGETS_OFF);
         result.put("validForComparison", false);
         result.put("explicitlyDisabledNonHudOrPlayerModel", disabledNonHud);
         result.put("framebufferWidth", client.getWindow().getFramebufferWidth());
         result.put("framebufferHeight", client.getWindow().getFramebufferHeight());
         result.put("guiScale", client.options.getGuiScale().getValue());
         result.put("contentRefreshHz", 10);
-        // The existing renderer promotes live blur/gradient compositions to 120 Hz.
-        // Keep the source's 10 Hz setting and verify the actual native cadence independently.
+        // Verify the actual native cadence independently of the source's 10 Hz content setting.
+        boolean legacyGradients = FpsHud.getInstance().backgroundPreset.getList().contains("Gradient");
         boolean liveBackground = Main.getInstance().getModuleProvider().getModules().stream()
-                .filter(Module::isEnabled).anyMatch(module -> module instanceof RectHudModule rect
-                        ? rect.hasActiveBackgroundBlur() || rect.hasActiveAnimatedBackground()
-                        : module instanceof ArmorHud armor && (armor.hasActiveBackgroundBlur() || armor.hasActiveAnimatedBackground()));
-        result.put("expectedBatchRefreshHz", liveBackground ? 120 : 10);
+                .filter(Module::isEnabled).anyMatch(module -> {
+                    boolean blur = module instanceof RectHudModule rect ? rect.hasActiveBackgroundBlur()
+                            : module instanceof ArmorHud armor && armor.hasActiveBackgroundBlur();
+                    if (blur) return true;
+                    boolean gradient = legacyGradients && (module instanceof RectHudModule rect
+                            ? rect.background.isValue() && "Gradient".equals(rect.backgroundPreset.getSelected())
+                            : module instanceof ArmorHud armor && armor.background.isValue()
+                                    && "Gradient".equals(armor.backgroundPreset.getSelected()));
+                    return gradient && module.settings().stream().anyMatch(setting ->
+                            "Gradient Speed".equals(setting.getNameKey())
+                                    && setting instanceof vorga.phazeclient.api.feature.module.setting.implement.ValueSetting speed
+                                    && speed.getValue() > 0);
+                });
+        result.put("expectedBatchRefreshHz", WIDGETS_OFF ? 0 : liveBackground ? 120 : 10);
         result.put("blurBackgroundHz", 120);
+        result.put("hudBackgroundModel", legacyGradients ? "legacy-gradient" : "solid");
+        result.put("cornerRadiusMultiplier", legacyGradients ? 1.0 : 0.5);
         result.put("viewDistance", 2);
         result.put("simulationDistance", 5);
         result.put("vsync", false);
@@ -293,6 +315,10 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
     }
 
     private static void assertLoaded(MinecraftClient client, Profile profile, String scratchName) {
+        assertLoaded(client, profile, scratchName, WIDGETS_OFF);
+    }
+
+    private static void assertLoaded(MinecraftClient client, Profile profile, String scratchName, boolean widgetsOff) {
         assertScene(client, profile.scale());
         ConfigManager manager = ConfigManager.getInstance();
         check(manager.getCurrentConfigName().equals(scratchName), "Exact scratch profile did not load");
@@ -306,14 +332,24 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
                 continue;
             }
             JsonObject expected = source.has(module.getName()) ? source.getAsJsonObject(module.getName()) : null;
-            boolean enabled = expected != null && expected.has("enabled") && expected.get("enabled").getAsBoolean();
+            boolean enabled = (module == HudOptimizer.getInstance() || !widgetsOff)
+                    && expected != null && expected.has("enabled") && expected.get("enabled").getAsBoolean();
             check(module.state == enabled && module.isEnabled() == enabled, "Source widget state mismatch: " + module.getName());
             if (!enabled) continue;
             JsonObject loaded = actual.getAsJsonObject(module.getName());
             if (module != HudOptimizer.getInstance())
                 check(loaded.get("hud_scale").getAsFloat() == profile.scale(), "HUD scale mismatch: " + module.getName());
             JsonObject settings = loaded.getAsJsonObject("settings");
-            for (var setting : expected.getAsJsonObject("settings").entrySet()) {
+            boolean legacyGradients = module instanceof RectHudModule rect ? rect.backgroundPreset.getList().contains("Gradient")
+                    : module instanceof ArmorHud armor && armor.backgroundPreset.getList().contains("Gradient");
+            JsonObject expectedSettings = expected.getAsJsonObject("settings").deepCopy();
+            if (!legacyGradients && expectedSettings.has("Background Preset")
+                    && "Gradient".equals(expectedSettings.get("Background Preset").getAsString())) {
+                expectedSettings.addProperty("Background Preset", "Custom Color");
+                expectedSettings.add("Custom Background Color", expectedSettings.get("Gradient Start Color"));
+            }
+            for (var setting : expectedSettings.entrySet()) {
+                if (!legacyGradients && setting.getKey().startsWith("Gradient ")) continue;
                 check(settings.has(setting.getKey()) && equalSetting(setting.getValue(), settings.get(setting.getKey())),
                         "Source HUD setting failed to load: " + module.getName() + " / " + setting.getKey());
             }

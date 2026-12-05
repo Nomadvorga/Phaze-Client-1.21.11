@@ -278,6 +278,9 @@ public final class MenuProfileManager implements QuickImports {
             if (hasModuleData && module instanceof BossBarHud) {
                 moduleData = BossBarHud.migrateLegacyData(moduleData);
             }
+            if (hasModuleData && (module instanceof RectHudModule || module instanceof ArmorHud)) {
+                moduleData = vorga.phazeclient.api.system.hud.HudBackgroundSettings.migrate(moduleData);
+            }
 
             if (module.isShowEnable()) {
                 boolean enabled = hasModuleData && moduleData.has("enabled") && moduleData.get("enabled").getAsBoolean();

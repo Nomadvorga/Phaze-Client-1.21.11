@@ -49,8 +49,6 @@ public class ClientMain implements ClientModInitializer {
     public void onInitializeClient() {
         MenuPanoramaRegistry.ensureDirectoryExists();
         vorga.phazeclient.implement.messenger.MessengerToasts.install();
-        vorga.phazeclient.implement.cosmetics.bridge.PhazeCosmeticPetRenderer.register();
-        vorga.phazeclient.implement.cosmetics.bridge.PhazeCosmeticGraffitiRenderer.register();
         SpecialGuiElementRegistry.register(context ->
                 new vorga.phazeclient.implement.cosmetics.CosmeticGuiElementRenderer(
                         context.vertexConsumers()));
@@ -68,11 +66,9 @@ public class ClientMain implements ClientModInitializer {
                 MsdfFonts.onResourcesReloaded();
                 UiMsdfIconAtlas.onResourcesReloaded();
                 MenuPanoramaRenderer.onResourcesReloaded();
-                MenuPanoramaRegistry.onResourcesReloaded();
                 vorga.phazeclient.implement.features.modules.hud.PackDisplayHud.getInstance().onResourcesReloaded(MinecraftClient.getInstance());
                 vorga.phazeclient.implement.features.modules.hud.BossBarHud.getInstance().invalidateNameWidths();
                 ClientRenderResources.clear(MinecraftClient.getInstance());
-                vorga.phazeclient.implement.menu.loading.StartupPreloader.invalidate();
             }
 
             @Override

@@ -51,6 +51,7 @@ public final class PhazeMixinPlugin implements IMixinConfigPlugin {
 
     private static final Set<String> EXORDIUM_ONLY = Set.of(
             "vorga.phazeclient.mixins.exordium.ExordiumBufferInstanceMixin",
+            "vorga.phazeclient.mixins.exordium.ExordiumHudBufferMixin",
             "vorga.phazeclient.mixins.exordium.ExordiumBufferedComponentMixin",
             "vorga.phazeclient.mixins.exordium.ExordiumDelayedRenderCallManagerMixin"
     );

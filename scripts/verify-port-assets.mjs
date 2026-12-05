@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import './verify-phaze-cosmetics.mjs';
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const root = join(project, 'src/main/resources');

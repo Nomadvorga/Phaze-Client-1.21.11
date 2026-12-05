@@ -42,6 +42,16 @@ public final class BootstrapLoadingRenderer {
     }
 
     public static void render(int framebufferWidth, int framebufferHeight, float progress, float alpha, String status) {
+        render(framebufferWidth, framebufferHeight, progress, alpha, status, true);
+    }
+
+    /** Resource reloads use the same logo, a double-width bar and no startup phase label. */
+    public static void renderReload(int framebufferWidth, int framebufferHeight, float progress, float alpha) {
+        render(framebufferWidth, framebufferHeight, progress, alpha, null, false);
+    }
+
+    private static void render(int framebufferWidth, int framebufferHeight, float progress, float alpha,
+                               String status, boolean startup) {
         if (!Float.isFinite(progress) || !Float.isFinite(alpha)) {
             throw new IllegalArgumentException("Bootstrap loading progress and alpha must be finite");
         }
@@ -64,7 +74,7 @@ public final class BootstrapLoadingRenderer {
                     throw new IllegalStateException("Failed to initialize independent Phaze loading renderer", exception);
                 }
             }
-            instance.draw(framebufferWidth, framebufferHeight, clamp(progress, 0, 1), alpha, status);
+            instance.draw(framebufferWidth, framebufferHeight, clamp(progress, 0, 1), alpha, status, startup);
         }
     }
 
@@ -102,7 +112,7 @@ public final class BootstrapLoadingRenderer {
         medium = LoadingFont.load("medium", "CLIENT");
     }
 
-    private void draw(int width, int height, float progress, float alpha, String status) {
+    private void draw(int width, int height, float progress, float alpha, String status, boolean startup) {
         glBindVertexArray(vao);
         shapes.use(width, height);
         rectangle(0, 0, width, height, 0, 79 / 255.0F, 157 / 255.0F, 118 / 255.0F, alpha, 0, 0);
@@ -118,14 +128,16 @@ public final class BootstrapLoadingRenderer {
         word(bold, titleSize, width, logoTop, titleSize);
         word(medium, subtitleSize, width, logoTop + titleSize + gap, subtitleSize);
 
-        float barWidth = barWidth(width);
+        float barWidth = startup ? barWidth(width) : reloadBarWidth(width);
         float barHeight = Math.min(height, clamp(height * 0.009F, 6, 12) + 4.0F);
         float barX = (width - barWidth) / 2;
         float barY = Math.min(height - barHeight, height * 0.82F);
-        float statusSize = clamp(height * 0.025F, 12, 24);
-        LoadingFont.Layout statusLayout = medium.layout(status);
-        statusSize = Math.min(statusSize, Math.max(1, width - 32) / Math.max(1, statusLayout.width()));
-        word(medium, statusLayout, statusSize, width, barY - statusSize - 14, statusSize);
+        if (startup && status != null && !status.isEmpty()) {
+            float statusSize = clamp(height * 0.025F, 12, 24);
+            LoadingFont.Layout statusLayout = medium.layout(status);
+            statusSize = Math.min(statusSize, Math.max(1, width - 32) / Math.max(1, statusLayout.width()));
+            word(medium, statusLayout, statusSize, width, barY - statusSize - 14, statusSize);
+        }
         shapes.use(width, height);
         rectangle(barX, barY, barWidth, barHeight, barHeight / 2,
                 1, 1, 1, alpha * 0.20F, alpha * 0.75F, Math.min(1, barHeight / 4));
@@ -143,6 +155,10 @@ public final class BootstrapLoadingRenderer {
 
     public static float barWidth(int width) {
         return Math.min(width, Math.max(16, Math.min(width - 24, Math.max(110, width * 0.26F))));
+    }
+
+    public static float reloadBarWidth(int width) {
+        return Math.min(width, Math.max(16, Math.min(width - 24, 2.0F * barWidth(width))));
     }
 
     private void word(LoadingFont font, LoadingFont.Layout layout, float size, int screenWidth, float boxTop, float boxHeight) {

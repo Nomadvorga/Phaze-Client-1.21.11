@@ -85,16 +85,12 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
                 playerModel.body.applyTransform(matrices);
                 CosmeticsRenderer.renderLocalPlayer(
                         matrices, consumers, playerState, state.light, stableLightingEntry);
-                vorga.phazeclient.implement.cosmetics.bridge.PhazeCosmeticRenderer.renderBody(
-                        matrices, consumers, playerState, state.light);
                 matrices.pop();
 
                 matrices.push();
                 playerModel.head.applyTransform(matrices);
                 CosmeticsRenderer.renderHeadCosmetic(
                         matrices, consumers, playerState, state.light, stableLightingEntry);
-                vorga.phazeclient.implement.cosmetics.bridge.PhazeCosmeticRenderer.renderHead(
-                        matrices, consumers, playerState, state.light);
                 matrices.pop();
             } else {
                 CosmeticsRenderer.renderLocalPlayer(
@@ -252,16 +248,11 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
     ) {
         EntityModel<?> model = ((LivingEntityRenderer<?, ?, ?>) (Object) this).getModel();
         if (state instanceof PlayerEntityRenderState playerState && model instanceof PlayerEntityModel playerModel) {
-            QueuedVertexConsumers queued = QueuedVertexConsumers.borrow();
-            try {
-                ThreeDSkinsHelper.postRender(
-                        playerModel, playerState, matrices, queued,
-                        state.light,
-                        LivingEntityRenderer.getOverlay(playerState, this.getAnimationCounter(state))
-                );
-            } finally {
-                queued.flush(queue);
-            }
+            ThreeDSkinsHelper.submit(
+                    playerModel, playerState, matrices, queue,
+                    state.light,
+                    LivingEntityRenderer.getOverlay(playerState, this.getAnimationCounter(state))
+            );
         }
     }
 }

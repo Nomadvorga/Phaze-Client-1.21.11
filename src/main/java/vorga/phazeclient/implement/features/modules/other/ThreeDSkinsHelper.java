@@ -6,15 +6,12 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.entity.player.PlayerSkinType;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
-
-import java.util.List;
 import net.minecraft.client.model.ModelPart;
 
 /**
@@ -22,17 +19,76 @@ import net.minecraft.client.model.ModelPart;
  * 1. preRender: Hides the vanilla 2D second layers on the model so vanilla does not draw them.
  * 2. postRender: Renders clean extruded 3D voxels attached directly to the model's limb transforms.
  *
- * This completely avoids mutating ModelPart.cuboids lists, guaranteeing 100% compatibility
- * with Sodium, Iris, ImmediatelyFast, and Entity Culling.
+ * ModelPart.cuboids and the native entity pipelines remain under renderer ownership.
  */
 public final class ThreeDSkinsHelper {
 
     private static boolean activeForCurrentEntity = false;
     private static ThreeDSkinsVoxelizer.BakedSkinLayers currentBaked = null;
+    private static PlayerEntityRenderState currentState;
     private static boolean currentIsSlim = false;
     private static boolean drawHat, drawJacket, drawLeftSleeve, drawRightSleeve, drawLeftPants, drawRightPants;
+    private static final MatrixStack IDENTITY = new MatrixStack();
+    private static boolean headRenderActive;
 
     private ThreeDSkinsHelper() {}
+
+    public static boolean setHeadRenderActive(boolean active) {
+        boolean previous = headRenderActive;
+        headRenderActive = active;
+        return previous;
+    }
+
+    public static ThreeDSkinsMesh headMesh(RenderLayer layer) {
+        ThreeDSkins module = ThreeDSkins.getInstance();
+        if (!headRenderActive || !module.isEnabled() || !module.hat3D.isValue()) return null;
+        var setup = ((vorga.phazeclient.mixins.RenderLayerSetupAccessor) layer).phaze$getRenderSetup();
+        Object spec = ((vorga.phazeclient.mixins.RenderSetupTexturesAccessor)(Object)setup).phaze$getTextures().get("Sampler0");
+        if (!(spec instanceof vorga.phazeclient.mixins.RenderTextureSpecAccessor texture)) return null;
+        var baked = ThreeDSkinsVoxelizer.get(texture.phaze$getLocation());
+        return baked == null || !baked.hasAny() ? null : baked.hat;
+    }
+
+    public static void submitHead(MatrixStack matrices, OrderedRenderCommandQueue queue, RenderLayer layer,
+                                  int light, int overlay, int outlineColor, float yaw, ThreeDSkinsMesh mesh) {
+        matrices.push();
+        MatrixStack.Entry entry;
+        try {
+            matrices.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Y.rotationDegrees(yaw));
+            SkinLayerPose.apply(matrices, SkinLayerPose.SKULL, false, false);
+            entry = matrices.peek().copy();
+        } finally { matrices.pop(); }
+        queue.submitCustom(IDENTITY, layer, (ignored, consumer) -> mesh.render(entry, consumer, light, overlay, -1));
+        if (outlineColor != 0) {
+            RenderLayer outline = layer.isOutline() ? layer : layer.getAffectedOutline().orElse(null);
+            if (outline != null) queue.submitCustom(IDENTITY, outline,
+                    (ignored, consumer) -> mesh.render(entry, consumer, light, overlay, outlineColor));
+        }
+    }
+
+    public static ThreeDSkinsMesh firstPersonMesh(Identifier skin, PlayerEntityModel model, ModelPart arm) {
+        ThreeDSkins module = ThreeDSkins.getInstance();
+        if (!module.isEnabled() || !module.sleeves3D.isValue()) return null;
+        var baked = ThreeDSkinsVoxelizer.get(skin);
+        if (baked == null || !baked.hasAny()) return null;
+        boolean slim = ((vorga.phazeclient.mixins.PlayerEntityModelArmsAccessor) model).phaze$hasThinArms();
+        return arm == model.rightArm ? (slim ? baked.rightSleeveSlim : baked.rightSleeveWide)
+                : (slim ? baked.leftSleeveSlim : baked.leftSleeveWide);
+    }
+
+    public static void submitFirstPerson(MatrixStack matrices, OrderedRenderCommandQueue queue, int light,
+                                         Identifier skin, PlayerEntityModel model, ModelPart arm, ThreeDSkinsMesh mesh) {
+        boolean slim = ((vorga.phazeclient.mixins.PlayerEntityModelArmsAccessor) model).phaze$hasThinArms();
+        matrices.push();
+        MatrixStack.Entry entry;
+        try {
+            arm.applyTransform(matrices);
+            SkinLayerPose.apply(matrices, arm == model.rightArm ? SkinLayerPose.ARM_RIGHT : SkinLayerPose.ARM_LEFT, slim, true);
+            entry = matrices.peek().copy();
+        } finally { matrices.pop(); }
+        queue.submitCustom(IDENTITY, RenderLayers.entityTranslucent(skin), (ignored, consumer) ->
+                mesh.render(entry, consumer, light, net.minecraft.client.render.OverlayTexture.DEFAULT_UV, -1));
+    }
 
     /**
      * Must run before the model is submitted: the queued model draw calls setAngles(state) later,
@@ -41,6 +97,7 @@ public final class ThreeDSkinsHelper {
     public static void preRender(PlayerEntityRenderState state) {
         activeForCurrentEntity = false;
         currentBaked = null;
+        currentState = null;
 
         if (state == null || state.invisible && state.invisibleToPlayer && !state.hasOutline()) return;
 
@@ -52,14 +109,8 @@ public final class ThreeDSkinsHelper {
         boolean isLocal = player != null && state.id == player.getId();
         if (!isLocal && !module.showOthers.isValue()) return;
 
-        // Distance LOD check
-        if (player != null && !isLocal) {
-            double dx = player.getX() - state.x;
-            double dy = player.getY() - state.y;
-            double dz = player.getZ() - state.z;
-            double maxDist = module.maxDistance.getValue();
-            if (dx * dx + dy * dy + dz * dz > maxDist * maxDist) return;
-        }
+        double maxDist = module.maxDistance.getValue();
+        if (state.squaredDistanceToCamera > maxDist * maxDist) return;
 
         Identifier skinId = state.skinTextures != null ? state.skinTextures.body().texturePath() : null;
         if (skinId == null) return;
@@ -67,13 +118,12 @@ public final class ThreeDSkinsHelper {
         ThreeDSkinsVoxelizer.BakedSkinLayers baked = ThreeDSkinsVoxelizer.get(skinId);
         if (baked == null || !baked.hasAny()) return;
 
-        activeForCurrentEntity = true;
         currentBaked = baked;
         currentIsSlim = state.skinTextures != null && state.skinTextures.model() == PlayerSkinType.SLIM;
 
         // Replace vanilla flat 2D layers with 3D voxels, keeping the player's skin-part choices.
-        List<ThreeDSkinsVoxelizer.VoxelQuad> leftSleeve = currentIsSlim ? baked.leftSleeveSlim : baked.leftSleeveWide;
-        List<ThreeDSkinsVoxelizer.VoxelQuad> rightSleeve = currentIsSlim ? baked.rightSleeveSlim : baked.rightSleeveWide;
+        ThreeDSkinsMesh leftSleeve = currentIsSlim ? baked.leftSleeveSlim : baked.leftSleeveWide;
+        ThreeDSkinsMesh rightSleeve = currentIsSlim ? baked.rightSleeveSlim : baked.rightSleeveWide;
         drawHat = state.hatVisible && module.hat3D.isValue() && !baked.hat.isEmpty();
         // Vanilla spectators have a head only, regardless of their body skin toggles.
         drawJacket = !state.spectator && state.jacketVisible && module.jacket3D.isValue() && !baked.jacket.isEmpty();
@@ -87,6 +137,14 @@ public final class ThreeDSkinsHelper {
         if (drawRightSleeve) state.rightSleeveVisible = false;
         if (drawLeftPants) state.leftPantsLegVisible = false;
         if (drawRightPants) state.rightPantsLegVisible = false;
+        activeForCurrentEntity = drawHat || drawJacket || drawLeftSleeve || drawRightSleeve || drawLeftPants || drawRightPants;
+        currentState = state;
+    }
+
+    /** Production deferred path: capture six small poses, never an entity-sized vertex array. */
+    public static void submit(PlayerEntityModel model, PlayerEntityRenderState state, MatrixStack matrices,
+                              OrderedRenderCommandQueue queue, int light, int overlay) {
+        postRender(model, state, matrices, null, queue, light, overlay);
     }
 
     public static void postRender(
@@ -97,9 +155,16 @@ public final class ThreeDSkinsHelper {
             int light,
             int overlay
     ) {
-        if (!activeForCurrentEntity || currentBaked == null || model == null || state == null) {
+        postRender(model, state, matrices, vertexConsumers, null, light, overlay);
+    }
+
+    private static void postRender(PlayerEntityModel model, PlayerEntityRenderState state, MatrixStack matrices,
+                                   VertexConsumerProvider vertexConsumers, OrderedRenderCommandQueue queue,
+                                   int light, int overlay) {
+        if (!activeForCurrentEntity || currentBaked == null || currentState != state || model == null || state == null) {
             activeForCurrentEntity = false;
             currentBaked = null;
+            currentState = null;
             return;
         }
 
@@ -107,6 +172,7 @@ public final class ThreeDSkinsHelper {
         if (skinId == null) {
             activeForCurrentEntity = false;
             currentBaked = null;
+            currentState = null;
             return;
         }
 
@@ -117,74 +183,70 @@ public final class ThreeDSkinsHelper {
             boolean translucent = state.invisible && !state.invisibleToPlayer;
             RenderLayer layer = translucent ? RenderLayers.itemEntityTranslucentCull(skinId)
                     : state.invisible ? (state.hasOutline() ? RenderLayers.outlineNoCull(skinId) : null)
-                    : RenderLayers.entityCutoutNoCull(skinId);
+                    : RenderLayers.entityTranslucent(skinId);
             if (layer == null) return;
-            int color = translucent ? 0x26FFFFFF
-                    : state.invisible ? 0xFF000000 | state.outlineColor : 0xFFFFFFFF;
-            renderParts(model, matrices, vertexConsumers.getBuffer(layer), light, overlay, color);
+            int color = translucent ? 0x26FFFFFF : 0xFFFFFFFF;
+            SkinPose pose = capturePose(model, matrices);
+            if (pose.count == 0) return;
+            draw(pose, layer, vertexConsumers, queue, light, overlay, color);
 
             // submitCustom does not use vanilla's OutlineVertexConsumerProvider.
             // Submit the extra outline explicitly for visible/ghost glowing players.
-            if (state.hasOutline() && (!state.invisible || translucent)) {
-                renderParts(model, matrices, vertexConsumers.getBuffer(RenderLayers.outlineNoCull(skinId)),
-                        light, overlay, 0xFF000000 | state.outlineColor);
+            if (state.hasOutline()) {
+                RenderLayer outline = layer.isOutline() ? layer : layer.getAffectedOutline().orElse(null);
+                if (outline != null) draw(pose, outline, vertexConsumers, queue,
+                         light, overlay, 0xFF000000 | state.outlineColor);
             }
         } finally {
             activeForCurrentEntity = false;
             currentBaked = null;
+            currentState = null;
         }
     }
 
-    private static void renderParts(PlayerEntityModel model, MatrixStack matrices, VertexConsumer consumer,
-                                    int light, int overlay, int color) {
-        if (drawHat) renderPart(consumer, matrices, model.head, currentBaked.hat, light, overlay, color);
-        if (drawJacket) renderPart(consumer, matrices, model.body, currentBaked.jacket, light, overlay, color);
-        if (drawRightSleeve) renderPart(consumer, matrices, model.rightArm,
-                currentIsSlim ? currentBaked.rightSleeveSlim : currentBaked.rightSleeveWide, light, overlay, color);
-        if (drawLeftSleeve) renderPart(consumer, matrices, model.leftArm,
-                currentIsSlim ? currentBaked.leftSleeveSlim : currentBaked.leftSleeveWide, light, overlay, color);
-        if (drawRightPants) renderPart(consumer, matrices, model.rightLeg, currentBaked.rightPants, light, overlay, color);
-        if (drawLeftPants) renderPart(consumer, matrices, model.leftLeg, currentBaked.leftPants, light, overlay, color);
-    }
-
-    private static void renderPart(VertexConsumer consumer, MatrixStack matrices, ModelPart part,
-                                   List<ThreeDSkinsVoxelizer.VoxelQuad> quads, int light, int overlay, int color) {
-        if (!part.visible) return;
-        matrices.push();
-        try {
-            transformPart(matrices, part);
-            matrices.scale(1.0f / 16.0f, 1.0f / 16.0f, 1.0f / 16.0f);
-            renderQuads(consumer, matrices, quads, light, overlay, color);
-        } finally {
-            matrices.pop();
+    private static void draw(SkinPose pose, RenderLayer layer, VertexConsumerProvider consumers,
+                             OrderedRenderCommandQueue queue, int light, int overlay, int color) {
+        if (queue != null) {
+            queue.submitCustom(IDENTITY, layer, (ignored, consumer) -> pose.render(consumer, light, overlay, color));
+        } else {
+            pose.render(consumers.getBuffer(layer), light, overlay, color);
         }
     }
-    /** Vanilla applies the part origin in block units, then its orientation and scale. */
-    private static void transformPart(MatrixStack matrices, ModelPart part) {
-        part.applyTransform(matrices);
+
+    private static SkinPose capturePose(PlayerEntityModel model, MatrixStack matrices) {
+        SkinPose pose = new SkinPose();
+        if (drawHat) pose.add(matrices, model.head, currentBaked.hat, SkinLayerPose.HEAD);
+        if (drawJacket) pose.add(matrices, model.body, currentBaked.jacket, SkinLayerPose.BODY);
+        if (drawRightSleeve) pose.add(matrices, model.rightArm,
+                currentIsSlim ? currentBaked.rightSleeveSlim : currentBaked.rightSleeveWide, SkinLayerPose.ARM_RIGHT);
+        if (drawLeftSleeve) pose.add(matrices, model.leftArm,
+                currentIsSlim ? currentBaked.leftSleeveSlim : currentBaked.leftSleeveWide, SkinLayerPose.ARM_LEFT);
+        if (drawRightPants) pose.add(matrices, model.rightLeg, currentBaked.rightPants, SkinLayerPose.LEG);
+        if (drawLeftPants) pose.add(matrices, model.leftLeg, currentBaked.leftPants, SkinLayerPose.LEG);
+        return pose;
     }
 
-    private static void renderQuads(
-            VertexConsumer consumer,
-            MatrixStack matrices,
-            List<ThreeDSkinsVoxelizer.VoxelQuad> quads,
-            int light,
-            int overlay,
-            int color
-    ) {
-        MatrixStack.Entry entry = matrices.peek();
-        Matrix4f posMatrix = entry.getPositionMatrix();
+    /** Owned by the queue; no mutable model/state/cache entries are read during replay. */
+    private static final class SkinPose {
+        private final ThreeDSkinsMesh[] meshes = new ThreeDSkinsMesh[6];
+        private final MatrixStack.Entry[] entries = new MatrixStack.Entry[6];
+        private int count;
 
-        for (ThreeDSkinsVoxelizer.VoxelQuad quad : quads) {
-            Vector3f normal = quad.normal();
-            for (ThreeDSkinsVoxelizer.VoxelVertex v : quad.vertices()) {
-                consumer.vertex(posMatrix, v.x(), v.y(), v.z())
-                        .color(color)
-                        .texture(v.u(), v.v())
-                        .overlay(overlay)
-                        .light(light)
-                        .normal(entry, normal.x(), normal.y(), normal.z());
+        private void add(MatrixStack matrices, ModelPart part, ThreeDSkinsMesh mesh, int kind) {
+            if (!part.visible) return;
+            matrices.push();
+            try {
+                part.applyTransform(matrices);
+                SkinLayerPose.apply(matrices, kind, currentIsSlim, false);
+                meshes[count] = mesh;
+                entries[count++] = matrices.peek().copy();
+            } finally {
+                matrices.pop();
             }
+        }
+
+        private void render(VertexConsumer consumer, int light, int overlay, int color) {
+            for (int i = 0; i < count; i++) meshes[i].render(entries[i], consumer, light, overlay, color);
         }
     }
 }

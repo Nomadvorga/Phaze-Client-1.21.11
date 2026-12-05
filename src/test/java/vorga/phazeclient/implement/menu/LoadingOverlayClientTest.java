@@ -9,6 +9,8 @@ import net.minecraft.client.texture.NativeImage;
 import net.minecraft.resource.ResourceReload;
 import net.minecraft.util.Util;
 import vorga.phazeclient.implement.menu.loading.BootstrapLoadingRenderer;
+import vorga.phazeclient.implement.menu.loading.StartupPreloader;
+import vorga.phazeclient.testsupport.ClientGpu;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -38,6 +40,9 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
                 check(failure.isEmpty(), "successful reload callback");
                 callbacks.incrementAndGet();
             }, false);
+            check(!startupOverlay(result), "an overlay created after startup does not own the preloader");
+            // Replay startup artwork without resetting the process-wide preparation state.
+            field(result, "phaze$startupOverlay", true);
             client.setScreen(null);
             client.setOverlay(result);
             return result;
@@ -58,14 +63,19 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
             screenshot(context, "loading-full-rounded", 1);
             context.runOnClient(client -> {
                 reload.complete = true;
-                client.getOverlay().render(vorga.phazeclient.testsupport.ClientGpu.gameContext(client), 0, 0, 0);
+                client.getOverlay().render(ClientGpu.gameContext(client), 0, 0, 0);
                 overlay.tick(); // 1.21.11 owns completion in tick(), not render().
                 field(overlay, "reloadCompleteTime", Util.getMeasuringTimeMs() - 1000L);
             });
             context.waitFor(client -> client.getOverlay() == null);
             check(callbacks.get() == 1, "completion callback fires exactly once and overlay closes");
-            verifyFailureAndReplacement(context);
-            System.out.println("Loading overlay first-frame MSDF/rounded pixels/lifecycle checks PASSED");
+            verifyReloadOverlays(context);
+            for (boolean custom : new boolean[]{true, false}) {
+                for (boolean startup : new boolean[]{true, false}) {
+                    verifyFailureAndReplacement(context, custom, startup);
+                }
+            }
+            System.out.println("Loading overlay startup/reload MSDF/rounded pixels/phase visibility/lifecycle checks PASSED");
         } finally {
             context.runOnClient(client -> {
                 client.setOverlay(null);
@@ -76,6 +86,10 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
     }
 
     private static void screenshot(ClientGameTestContext context, String name, float progress) {
+        screenshot(context, name, progress, true);
+    }
+
+    private static void screenshot(ClientGameTestContext context, String name, float progress, boolean startup) {
         // setOverlay/progress changes run between frames; don't inspect the previous menu frame.
         context.waitTicks(2);
         Path screenshot = context.takeScreenshot(name);
@@ -98,8 +112,9 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
             }
             check(whiteLogo > 200 && upper > 100 && lower > 30, "PHAZE and CLIENT visible at progress " + progress);
             check(Math.abs((minX + maxX) / 2.0F - w / 2.0F) < 5, "MSDF logo horizontally centered");
-            float barWidth = BootstrapLoadingRenderer.barWidth(w);
-            check(Math.abs(barWidth - w * 0.26F) <= 1.0F, "loading bar is half its old width");
+            float barWidth = startup ? BootstrapLoadingRenderer.barWidth(w) : BootstrapLoadingRenderer.reloadBarWidth(w);
+            check(Math.abs(barWidth - w * (startup ? 0.26F : 0.52F)) <= 1.0F,
+                    "startup bar stays narrow and reload bar is twice its width");
             float barHeight = Math.min(h, Math.max(6, Math.min(12, h * 0.009F)) + 4.0F);
             float left = (w - barWidth) / 2;
             float top = Math.min(h - barHeight, h * 0.82F);
@@ -108,7 +123,11 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
             for (int y = (int) (h * 0.72F); y < top - 3; y++) {
                 for (int x = 0; x < w; x++) if (white(pixels.getColorArgb(x, y))) statusPixels++;
             }
-            check(statusPixels > 40, "current loading phase is visible above the bar");
+            check(startup ? statusPixels > 40 : statusPixels == 0,
+                    "startup phase is shown only during initial loading");
+            check(!white(pixels.getColorArgb((int) left - 3, cy))
+                            && !white(pixels.getColorArgb((int) (left + barWidth) + 3, cy)),
+                    "progress stays inside the expected bar width");
             if (progress == 0) {
                 check(!white(pixels.getColorArgb(w / 2, cy)), "empty progress has no fabricated fill");
             } else {
@@ -119,6 +138,9 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
                 check(((corner >>> 16) & 255) + 30 < ((center >>> 16) & 255), "rounded shader clips corner, not a rectangle");
                 if (progress < 1) {
                     check(!white(pixels.getColorArgb((int) (left + barWidth * 0.75F), cy)), "half progress leaves unfilled track");
+                } else {
+                    check(white(pixels.getColorArgb((int) (left + barWidth * 0.95F), cy)),
+                            "completed fill reaches the end of the startup/reload bar");
                 }
             }
             System.out.println("Loading overlay screenshot: " + screenshot);
@@ -139,23 +161,75 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
         int cachedAtlasTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
         GlStateManager._activeTexture(values[3]);
         boolean depth = glIsEnabled(GL_DEPTH_TEST), blend = glIsEnabled(GL_BLEND);
-        BootstrapLoadingRenderer.render(854, 480, 0, 1);
-        for (int i = 0; i < enums.length; i++) {
-            check(values[i] == glGetInteger(enums[i]), "loading renderer restores GL state " + enums[i]);
+        for (boolean startup : new boolean[]{true, false}) {
+            if (startup) BootstrapLoadingRenderer.render(854, 480, 0, 1);
+            else BootstrapLoadingRenderer.renderReload(854, 480, 0.5F, 1);
+            for (int i = 0; i < enums.length; i++) {
+                check(values[i] == glGetInteger(enums[i]), "loading renderer restores GL state " + enums[i]);
+            }
+            GlStateManager._activeTexture(GL_TEXTURE0);
+            check(glGetInteger(GL_TEXTURE_BINDING_2D) == cachedTexture0,
+                    "loading renderer restores Minecraft's cached texture binding");
+            GlStateManager._activeTexture(GL_TEXTURE0 + BootstrapLoadingRenderer.ATLAS_TEXTURE_INDEX);
+            check(glGetInteger(GL_TEXTURE_BINDING_2D) == cachedAtlasTexture,
+                    "loading renderer restores its reserved atlas texture binding");
+            GlStateManager._activeTexture(values[3]);
+            check(depth == glIsEnabled(GL_DEPTH_TEST) && blend == glIsEnabled(GL_BLEND), "restores GL enables");
+            check(glGetError() == GL_NO_ERROR, "no GL errors on bootstrap/reload render");
         }
-        GlStateManager._activeTexture(GL_TEXTURE0);
-        check(glGetInteger(GL_TEXTURE_BINDING_2D) == cachedTexture0,
-                "loading renderer restores Minecraft's cached texture binding");
-        GlStateManager._activeTexture(GL_TEXTURE0 + BootstrapLoadingRenderer.ATLAS_TEXTURE_INDEX);
-        check(glGetInteger(GL_TEXTURE_BINDING_2D) == cachedAtlasTexture,
-                "loading renderer restores its reserved atlas texture binding");
-        GlStateManager._activeTexture(values[3]);
-        check(depth == glIsEnabled(GL_DEPTH_TEST) && blend == glIsEnabled(GL_BLEND), "restores GL enables");
-        check(glGetError() == GL_NO_ERROR, "no GL errors on first bootstrap render");
     }
 
-    private static void verifyFailureAndReplacement(ClientGameTestContext context) {
+    private static void verifyReloadOverlays(ClientGameTestContext context) {
+        int generation = StartupPreloader.generation();
+        var timings = StartupPreloader.timings();
+        for (boolean reloading : new boolean[]{true, false}) {
+            TestReload reload = new TestReload();
+            AtomicInteger callbacks = new AtomicInteger();
+            SplashOverlay overlay = context.computeOnClient(client -> {
+                SplashOverlay result = new SplashOverlay(client, reload, failure -> {
+                    check(failure.isEmpty(), "ordinary reload succeeds");
+                    callbacks.incrementAndGet();
+                }, reloading);
+                check(!startupOverlay(result), "later overlays never own startup warmup");
+                // Simulate a mod changing vanilla's field after construction.
+                field(result, "reloading", !reloading);
+                check(!startupOverlay(result), "startup ownership retains the constructor flag");
+                client.setScreen(null);
+                client.setOverlay(result);
+                return result;
+            });
+            screenshot(context, "reload-" + reloading + "-zero-wide-no-phase", 0, false);
+            context.runOnClient(client -> {
+                reload.progress = 0.5F;
+                field(overlay, "progress", 0.5F);
+            });
+            screenshot(context, "reload-" + reloading + "-half-wide-no-phase", 0.5F, false);
+            check(callbacks.get() == 0, "ordinary incomplete reload does not invoke its callback");
+            context.runOnClient(client -> {
+                reload.progress = 1;
+                field(overlay, "progress", 1.0F);
+            });
+            screenshot(context, "reload-" + reloading + "-full-wide-no-phase", 1, false);
+            context.runOnClient(client -> {
+                reload.complete = true;
+                overlay.render(ClientGpu.gameContext(client), 0, 0, 0);
+                overlay.tick();
+                check(callbacks.get() == 1, "ordinary reload executes vanilla's tick completion once");
+                field(overlay, "reloadCompleteTime", Util.getMeasuringTimeMs() - 1000L);
+            });
+            context.waitFor(client -> client.getOverlay() == null);
+            check(callbacks.get() == 1, "ordinary reload closes without a second callback");
+            check(StartupPreloader.isComplete() && StartupPreloader.generation() == generation
+                            && StartupPreloader.timings().equals(timings),
+                    "ordinary reload artwork never restarts or re-times startup preparation");
+        }
+    }
+
+    private static void verifyFailureAndReplacement(ClientGameTestContext context, boolean custom, boolean startup) {
         context.runOnClient(client -> {
+            MenuUiSettings.syncCustomLoadingScreenEnabled(custom);
+            int generation = StartupPreloader.generation();
+            var timings = StartupPreloader.timings();
             TestReload failed = new TestReload();
             failed.failure = new IllegalStateException("Expected loading regression failure");
             failed.complete = true;
@@ -166,11 +240,21 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
                 errors.incrementAndGet();
                 client.setOverlay(replacement);
             }, false);
+            if (startup) field(original, "phaze$startupOverlay", true);
             client.setOverlay(original);
-            original.render(vorga.phazeclient.testsupport.ClientGpu.gameContext(client), 0, 0, 0);
+            original.render(ClientGpu.gameContext(client), 0, 0, 0);
             original.tick();
             check(errors.get() == 1, "failure callback fires once");
             check(client.getOverlay() == replacement, "recovery overlay is not cleared by old reload");
+            if (custom) {
+                original.render(ClientGpu.gameContext(client), 0, 0, 0);
+                check(client.getOverlay() == replacement, "old custom overlay leaves recovery ownership intact during fade");
+                field(original, "reloadCompleteTime", Util.getMeasuringTimeMs() - 1000L);
+                original.render(ClientGpu.gameContext(client), 0, 0, 0);
+                check(client.getOverlay() == replacement, "old custom overlay cannot close the recovery overlay");
+            }
+            check(StartupPreloader.generation() == generation && StartupPreloader.timings().equals(timings),
+                    "a resource failure does not run optional startup preparation");
             client.setOverlay(null);
         });
     }
@@ -192,6 +276,16 @@ public final class LoadingOverlayClientTest implements FabricClientGameTest {
             field.set(overlay, value);
         } catch (ReflectiveOperationException e) {
             throw new AssertionError("Cannot inspect overlay lifecycle: " + name, e);
+        }
+    }
+
+    private static boolean startupOverlay(SplashOverlay overlay) {
+        try {
+            Field flag = SplashOverlay.class.getDeclaredField("phaze$startupOverlay");
+            flag.setAccessible(true);
+            return flag.getBoolean(overlay);
+        } catch (ReflectiveOperationException error) {
+            throw new AssertionError(error);
         }
     }
 

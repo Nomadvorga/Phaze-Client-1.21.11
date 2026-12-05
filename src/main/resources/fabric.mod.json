@@ -11,11 +11,11 @@
     "Nomadvorga"
   ],
   "contact": {
-    "website": "none",
-    "repo": "none"
+    "sources": "https://github.com/Nomadvorga/Phaze-Client-1.21.11",
+    "issues": "https://github.com/Nomadvorga/Phaze-Client-1.21.11/issues"
   },
   "license": "MIT",
-  "environment": "*",
+  "environment": "client",
   "entrypoints": {
     "preLaunch": [
       "vorga.phazeclient.api.system.logging.FullLogBootstrap"
@@ -34,6 +34,7 @@
     "fabricloader": ">=${loader_version}",
     "fabric-resource-loader-v0": "*",
     "fabric": "*",
-    "minecraft": "~${minecraft_version}"
+    "minecraft": "~${minecraft_version}",
+    "java": ">=21"
   }
 }

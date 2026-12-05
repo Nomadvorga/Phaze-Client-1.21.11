@@ -119,6 +119,16 @@ public final class BossBarProbe {
         else cachedDraws++;
     }
 
+    public static void hudBuffer(Object buffer, Object session) {
+        if (!recording || !"BOSSBAR".equals(String.valueOf(field(buffer.getClass(), "category", buffer)))) return;
+        bufferCalls++;
+        try {
+            if ((boolean) session.getClass().getMethod("shouldCapture").invoke(session)) captures++;
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("Could not inspect the real Exordium capture session", e);
+        }
+    }
+
     private static boolean isBossBuffer(Object instance) {
         return ExordiumAnimationBridge.BOSS_BAR.equals(String.valueOf(field(instance.getClass(), "id", instance)));
     }

@@ -84,6 +84,7 @@ public final class HudCachedReplayClientTest implements FabricClientGameTest {
                     }
                     check(policy(source) == FilterMode.LINEAR, "replay does not mutate its own allocation policy");
                     check(GL11C.glGetError() == GL11C.GL_NO_ERROR, "cropped replay introduces no GL errors");
+                    regionalReplay(client);
                 } finally {
                     source.cleanup();
                     neighbour.cleanup();
@@ -98,6 +99,56 @@ public final class HudCachedReplayClientTest implements FabricClientGameTest {
 
     private static void clearRect(Framebuffer framebuffer, int x, int y, int width, int height, float r, float g, float b, float a) {
         ClientGpu.fillRect(framebuffer, x, y, width, height, r, g, b, a);
+    }
+
+    private static void regionalReplay(net.minecraft.client.MinecraftClient client) {
+        for (int[] size : new int[][]{{256, 192}, {321, 181}}) {
+            int width = size[0], height = size[1];
+            SimpleFramebuffer pixels = ClientGpu.framebuffer("hud-region-source", width, height, false);
+            SimpleFramebuffer target = ClientGpu.framebuffer("hud-region-target", width, height, false);
+            try (HudBlitMesh mesh = new HudBlitMesh(); Render2DState state = Render2DState.capture()) {
+                ClientGpu.clear(pixels, 0);
+                var draw = ClientGpu.gameContext(client);
+                float guiScale = client.getWindow().getScaleFactor();
+                try (HudCapture capture = HudCapture.begin(pixels);
+                     var ignored = vorga.phazeclient.api.system.draw.GuiProjection.targetSize(width / guiScale, height / guiScale)) {
+                    draw.getMatrices().pushMatrix();
+                    try {
+                        draw.getMatrices().scale(1 / guiScale, 1 / guiScale);
+                        draw.fill(13, 17, 53, 46, 0x80CC6633);
+                        draw.fill(31, 30, 81, 61, 0x99338055);
+                        draw.fill(width - 10, height - 11, width, height, 0x80FF0000);
+                    } finally { draw.getMatrices().popMatrix(); }
+                    capture.commit();
+                }
+                HudBlitRegions coverage = new HudBlitRegions(width, height);
+                coverage.add(13, 17, 40, 29, 2);
+                coverage.add(31, 30, 50, 31, 2);
+                coverage.add(width - 10, height - 11, 12, 13, 2);
+                mesh.update(width, height, coverage.snapshot());
+                for (int iteration = 0; iteration < 3; iteration++) {
+                    byte[] reference = null;
+                    for (boolean regional : new boolean[]{false, true}) {
+                        ClientGpu.clear(target, 0xFF203040);
+                        RenderSystem.outputColorTextureOverride = target.getColorAttachmentView();
+                        RenderSystem.outputDepthTextureOverride = null;
+                        if (regional) mesh.draw(pixels, FilterMode.NEAREST);
+                        else HudBlit.draw(pixels, FilterMode.NEAREST);
+                        byte[] actual = read(target);
+                        if (reference == null) reference = actual;
+                        else for (int i = 0; i < actual.length; i++) check(actual[i] == reference[i],
+                                "regional/fullscreen replay is pixel-exact for overlap, alpha and resize at " + width + " byte " + i
+                                        + ": " + (actual[i] & 255) + " vs " + (reference[i] & 255));
+                    }
+                    if (iteration == 1) {
+                        mesh.close();
+                        mesh.update(width, height, coverage.snapshot());
+                    }
+                }
+                check(GL11C.glGetError() == GL11C.GL_NO_ERROR, "persistent regional replay survives disposal/recreation");
+            } finally { pixels.delete(); target.delete(); }
+        }
+        System.out.println("Regional HUD replay passed: exact fullscreen pixels, overlapping alpha, clipped edges and recreated buffers");
     }
 
     private static FilterMode policy(HudBuffer buffer) {

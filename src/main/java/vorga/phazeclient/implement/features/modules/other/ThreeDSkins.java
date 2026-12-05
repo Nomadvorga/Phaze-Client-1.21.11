@@ -13,10 +13,9 @@ public class ThreeDSkins extends Module {
     public final SectionSetting visibleSection = new SectionSetting("Visible");
 
     public final ValueSetting voxelThickness = new ValueSetting("Voxel Depth", "Depth of extruded outer skin voxels")
-            .range(0.2f, 1.2f).step(0.05f).setValue(0.65f)
-            .onChange(v -> ThreeDSkinsVoxelizer.clearCache());
+            .range(0.2f, 1.2f).step(0.05f).setValue(0.65f);
     public final ValueSetting maxDistance = new ValueSetting("Max Distance", "Maximum distance to render 3D voxels (blocks)")
-            .range(12, 64).step(4).setValue(28);
+            .range(12, 64).step(2).setValue(14);
     public final BooleanSetting showOthers = new BooleanSetting("Show Others", "Apply 3D skin layer to other players")
             .setValue(true);
     public final BooleanSetting hat3D = new BooleanSetting("3D Hat", "Extrude hat and hair layer").setValue(true);

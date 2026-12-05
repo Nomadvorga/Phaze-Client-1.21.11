@@ -5,6 +5,7 @@ import net.minecraft.client.gui.DrawContext;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.system.cache.ClientAssetCache;
 import vorga.phazeclient.api.system.font.msdf.MsdfFonts;
+import vorga.phazeclient.api.system.logging.FullLog;
 import vorga.phazeclient.implement.menu.MenuPanoramaRegistry;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
@@ -16,7 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** Render-thread preparation, completed while the resource-loading overlay still owns the screen. */
+/** One-time render-thread preparation, completed before the initial loading overlay closes. */
 public final class StartupPreloader {
     private record Task(String label, Consumer<DrawContext> action) { }
     private static final ArrayDeque<Task> tasks = new ArrayDeque<>();
@@ -33,19 +34,6 @@ public final class StartupPreloader {
 
     private StartupPreloader() { }
 
-    public static void invalidate() {
-        tasks.clear();
-        timings.clear();
-        warmedCategories.clear();
-        started = false;
-        complete = false;
-        finished = total = 0;
-        failures = 0;
-        pending = null;
-        status = "Starting Phaze Client";
-        generation++;
-    }
-
     private static void add(String label, Runnable action) {
         add(label, ignored -> action.run());
     }
@@ -59,6 +47,7 @@ public final class StartupPreloader {
         if (complete) return true;
         if (!started) {
             started = true;
+            generation++;
             add("Font Loading", () -> {
                 MsdfFonts.medium();
                 MsdfFonts.bold();
@@ -101,9 +90,11 @@ public final class StartupPreloader {
             if (task == null) {
                 complete = true;
                 status = "Ready";
-                var cache = ClientAssetCache.get();
-                System.out.println("[Phaze] startup preparation " + timings + " ns; cache hits=" + cache.hits()
-                        + ", misses=" + cache.misses() + ", writes=" + cache.writes());
+                if (FullLog.isEnabled()) {
+                    var cache = ClientAssetCache.get();
+                    FullLog.event("STARTUP", "Preparation " + timings + " ns; cache hits=" + cache.hits()
+                            + ", misses=" + cache.misses() + ", writes=" + cache.writes());
+                }
                 return true;
             }
             status = task.label();

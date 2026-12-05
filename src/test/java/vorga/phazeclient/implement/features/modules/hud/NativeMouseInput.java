@@ -90,6 +90,7 @@ final class NativeMouseInput implements AutoCloseable {
 
     boolean pollFocused() {
         glfw.pollEvents();
+        if (!focused()) requestFocus(window);
         return focused();
     }
 
@@ -126,12 +127,15 @@ final class NativeMouseInput implements AutoCloseable {
         if (previousForeground == null || !mouse.IsWindow(previousForeground)
                 || !targetWindow.equals(mouse.GetForegroundWindow())) return false;
         if (!mouse.SetForegroundWindow(previousForeground)) {
-            throw new AssertionError("Could not restore the previous foreground window: " + nativeState());
+            glfw.restoreForeground(previousForeground);
         }
+        // Activation across GUI threads can finish after the native call returns.
+        // close() waits for observed ownership instead of trusting its return code.
         return true;
     }
 
     boolean foregroundRestored() {
+        glfw.pollEvents();
         return previousForeground.equals(mouse.GetForegroundWindow());
     }
 
@@ -182,14 +186,50 @@ final class NativeMouseInput implements AutoCloseable {
         boolean PostMessageW(Pointer window, int message, Pointer wParam, Pointer lParam);
     }
 
+    public interface FocusApi extends StdCallLibrary {
+        Pointer GetForegroundWindow();
+        boolean SetForegroundWindow(Pointer window);
+        int GetWindowThreadProcessId(Pointer window, Pointer processId);
+        boolean AttachThreadInput(int from, int to, boolean attach);
+    }
+
+    public interface ThreadApi extends StdCallLibrary {
+        int GetCurrentThreadId();
+    }
+
+    static void requestForeground(FocusApi api, int currentThread, Pointer target) {
+        Pointer foreground = api.GetForegroundWindow();
+        if (target.equals(foreground) || api.SetForegroundWindow(target)) return;
+        int foregroundThread = api.GetWindowThreadProcessId(foreground, Pointer.NULL);
+        // Cleanup runs on the test window's own foreground thread; in that case
+        // restoration needs the displaced target's queue, rather than our own.
+        int activationThread = foregroundThread == currentThread
+                ? api.GetWindowThreadProcessId(target, Pointer.NULL) : foregroundThread;
+        if (activationThread == 0 || activationThread == currentThread
+                || !api.AttachThreadInput(currentThread, activationThread, true)) return;
+        try {
+            api.SetForegroundWindow(target);
+        } finally {
+            if (!api.AttachThreadInput(currentThread, activationThread, false)) {
+                throw new AssertionError("Could not detach native test-window input queues");
+            }
+        }
+    }
+
     /** Injectable native boundary for CPU checks; runtime uses only public GLFW APIs. */
     static class GlfwWindow {
         Pointer nativeWindow(long window) { return new Pointer(GLFWNativeWin32.glfwGetWin32Window(window)); }
         void focusWindow(long window) {
             // GLFW can already consider this window focused while another HWND
-            // owns the foreground. Request activation explicitly in that case.
-            loadMouse().SetForegroundWindow(nativeWindow(window));
+            // owns the foreground. Temporarily join the foreground input queue
+            // when Windows rejects direct activation, and always detach again.
+            requestForeground(Native.load("user32", FocusApi.class),
+                    Native.load("kernel32", ThreadApi.class).GetCurrentThreadId(), nativeWindow(window));
             GLFW.glfwFocusWindow(window);
+        }
+        void restoreForeground(Pointer target) {
+            requestForeground(Native.load("user32", FocusApi.class),
+                    Native.load("kernel32", ThreadApi.class).GetCurrentThreadId(), target);
         }
         void pollEvents() { GLFW.glfwPollEvents(); }
         boolean focused(long window) { return GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE; }

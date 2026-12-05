@@ -98,6 +98,18 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 System.out.println("Cosmetics preview client checks passed: idle 128 quads, 0 captures, 0 rasters; immediate invalidation and close/reopen");
             });
             System.out.println("Cosmetics preview cache screenshot: " + context.takeScreenshot("cosmetics-preview-cache"));
+            long[] beforeWingChange = new long[2];
+            context.runOnClient(client -> {
+                require(cosmetics.isAvailable(CosmeticsState.FLUFFY_WINGS), "Missing bundled Fluffy Wings fixture");
+                CosmeticPreviewFrame frame = frame(view());
+                beforeWingChange[0] = frame.revision();
+                beforeWingChange[1] = frame.rasters();
+                set(view(), "previewSelection", CosmeticsState.FLUFFY_WINGS);
+            });
+            context.waitFor(client -> frame(view()).revision() > beforeWingChange[0]
+                    && frame(view()).rasters() > beforeWingChange[1]);
+            context.waitTicks(20);
+            System.out.println("Fluffy Wings preview screenshot: " + context.takeScreenshot("cosmetics-fluffy-wings"));
         } finally {
             context.runOnClient(client -> {
                 cosmetics.setWingMotion(motion);

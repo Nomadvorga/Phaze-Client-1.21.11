@@ -14,6 +14,8 @@ public final class BatchedHudBuffer {
     private static final int CAPTURE_ACTIVE = 1;
 
     private SimpleFramebuffer fbo;
+    private final HudBlitMesh blitMesh = new HudBlitMesh();
+    private boolean hasBlitRegions;
     private int lastWidth = -1;
     private int lastHeight = -1;
     private long lastRefreshMs = 0L;
@@ -96,6 +98,7 @@ public final class BatchedHudBuffer {
             }
 
             fbo = new SimpleFramebuffer("phaze/batched_hud", w, h, true);
+            blitMesh.close();
             lastWidth = w;
             lastHeight = h;
             hasContent = false;
@@ -131,6 +134,7 @@ public final class BatchedHudBuffer {
             MinecraftClient mc = MinecraftClient.getInstance();
             if (HudBuffer.activeCaptureTarget < 0) realMainFramebuffer = mc != null ? mc.getFramebuffer() : null;
             clear();
+            hasBlitRegions = false;
             long started = System.nanoTime();
             captureStartedNanos = started;
             capture = HudCapture.attach(state, fbo, successful -> {
@@ -202,7 +206,19 @@ public final class BatchedHudBuffer {
             return;
         }
 
-        HudBlit.draw(fbo, com.mojang.blaze3d.textures.FilterMode.NEAREST);
+        if (hasBlitRegions) blitMesh.draw(fbo, com.mojang.blaze3d.textures.FilterMode.NEAREST);
+        else HudBlit.draw(fbo, com.mojang.blaze3d.textures.FilterMode.NEAREST);
+    }
+
+    public void setBlitRegions(java.util.List<HudBlurPlanner.Rect> regions) {
+        if (!isCaptureActive()) throw new IllegalStateException("HUD coverage must match an active capture");
+        if (regions.size() == 1 && regions.getFirst().x() == 0 && regions.getFirst().y() == 0
+                && regions.getFirst().width() == lastWidth && regions.getFirst().height() == lastHeight) {
+            hasBlitRegions = false;
+            return;
+        }
+        blitMesh.update(lastWidth, lastHeight, regions);
+        hasBlitRegions = true;
     }
 
     public void cleanup() {
@@ -226,5 +242,7 @@ public final class BatchedHudBuffer {
         lastHeight = -1;
         realMainFramebuffer = null;
         refreshClock.reset();
+        blitMesh.close();
+        hasBlitRegions = false;
     }
 }

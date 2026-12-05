@@ -342,9 +342,6 @@ public class Main implements ModInitializer {
         if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.TntCountdown.class) == null) {
             moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.TntCountdown.getInstance());
         }
-        if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.ShinyPots.class) == null) {
-            moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.ShinyPots.getInstance());
-        }
         if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.KillSounds.class) == null) {
             moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.KillSounds.getInstance());
         }
