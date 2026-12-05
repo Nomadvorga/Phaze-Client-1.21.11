@@ -58,10 +58,10 @@ public final class ChunkAnimator extends Module {
     /**
      * Column keys ({@link ChunkPos#toLong(int, int)}) that the client
      * has been told about but which haven't started their animation
-     * yet. The set is populated <em>only</em> by Fabric's
+     * yet. The set is populated by Fabric's
      * {@link ClientChunkEvents#CHUNK_LOAD} event and the F3+A reload
-     * path. Spatial shader animations drain it one visible column at
-     * a time from {@link #writeRegionSectionYOffsets}.
+     * path. Render paths consume a key only when a section in that
+     * column actually enters the drawable list.
      *
      * <p>Why this and not a "last drawn timestamp" / "frustum gap"
      * heuristic: Sodium's drawable list excludes anything currently
@@ -83,18 +83,6 @@ public final class ChunkAnimator extends Module {
      * Sodium uses for its own per-section caches.
      */
     private final Set<Long> pendingAnimationKeys = ConcurrentHashMap.newKeySet();
-
-    /**
-     * The patched Sodium shader can address each drawable section independently,
-     * so spatial animations are dispatched one chunk column at a time instead of
-     * starting every freshly loaded column in the same 8x4x8 render region at
-     * once. These fields are only advanced by the render thread; unload/reset
-     * callbacks synchronize on the same lock before clearing the active key.
-     */
-    private final Object spatialDispatchLock = new Object();
-    private boolean spatialColumnActive;
-    private long activeSpatialColumnKey;
-    private long activeSpatialColumnStartedAt;
 
     /**
      * Wall-clock timestamp of the most recently registered first-seen
@@ -325,12 +313,6 @@ public final class ChunkAnimator extends Module {
             long key = ChunkPos.toLong(chunk.getPos().x, chunk.getPos().z);
             firstSeenMs.remove(key);
             pendingAnimationKeys.add(key);
-            synchronized (spatialDispatchLock) {
-                if (spatialColumnActive && activeSpatialColumnKey == key) {
-                    spatialColumnActive = false;
-                    activeSpatialColumnStartedAt = 0L;
-                }
-            }
         });
         // CHUNK_UNLOAD: drop every per-column cache so the next
         // CHUNK_LOAD on the same coords is treated as a brand-new
@@ -341,12 +323,6 @@ public final class ChunkAnimator extends Module {
             long key = ChunkPos.toLong(chunk.getPos().x, chunk.getPos().z);
             firstSeenMs.remove(key);
             pendingAnimationKeys.remove(key);
-            synchronized (spatialDispatchLock) {
-                if (spatialColumnActive && activeSpatialColumnKey == key) {
-                    spatialColumnActive = false;
-                    activeSpatialColumnStartedAt = 0L;
-                }
-            }
         });
     }
 
@@ -480,29 +456,15 @@ public final class ChunkAnimator extends Module {
         long total = Math.max(1L, (long) duration.getInt());
         int dist = distance.getInt();
 
-        Long start = firstSeenMs.get(key);
+        Long start = startColumnOnFirstDraw(key, now);
         if (start == null) {
-            // Mirror writeRegionSectionYOffsets: only animate when
-            // CHUNK_LOAD just told us about this column. Otherwise
-            // (frustum-cull return, render-distance fade-in for an
-            // already-loaded column, etc.) report 0 offset so the
-            // chunk renders at its final position without a fresh
-            // fall-in. Same exact gating as the per-section path so
-            // toggling between vanilla and Sodium chunk renderers
-            // gives consistent visual behaviour.
-            if (!pendingAnimationKeys.contains(key)) {
-                return 0.0F;
-            }
-            // Lazy eviction: amortise the cleanup cost against the
-            // first-touch latency instead of running a timer thread.
-            // Triggered only when the map gets fat enough to matter.
-            if (firstSeenMs.size() >= MAX_TRACKED) {
-                evictExpired(now, total);
-            }
-            pendingAnimationKeys.remove(key);
-            firstSeenMs.put(key, now);
-            lastAnimRegisterMs = now;
-            return (float) dist;
+            // A frustum return is not a fresh load. Pending load markers are
+            // consumed only by a section that is actually drawable.
+            return 0.0F;
+        }
+        // Lazy eviction: amortise cleanup against the first-touch latency.
+        if (firstSeenMs.size() >= MAX_TRACKED) {
+            evictExpired(now, total);
         }
 
         long elapsed = now - start;
@@ -595,25 +557,9 @@ public final class ChunkAnimator extends Module {
             evictExpired(now, total);
         }
 
-        // Start at most one fresh column globally. This uses the actual
-        // drawable-slot list, so a loaded column is not allowed to hold the
-        // dispatch turn until it enters a visible region. Its vertical sections
-        // still share the same timestamp when they appear later.
-        dispatchSpatialColumn(now, total, regionChunkX, regionChunkZ, drawableSlots, drawableCount);
-        long activeKey;
-        boolean hasActiveColumn;
-        synchronized (spatialDispatchLock) {
-            hasActiveColumn = spatialColumnActive;
-            activeKey = activeSpatialColumnKey;
-        }
-
-        // Iterate ONLY the sections actually being drawn this frame
-        // (Sodium's ChunkRenderList.sectionsWithGeometryIterator
-        // produces these slot indices). Sections without geometry
-        // - either not yet uploaded or unloaded - keep their slots
-        // at the array's default 0.0F. The scheduler admits one fresh
-        // column for the duration of its transition; later Y strata
-        // join the same clock instead of restarting on upload.
+        // Only inspect sections Sodium is drawing now. Every fresh visible
+        // column starts its own clock on this first drawable frame; do not
+        // serialize a queue behind one global animation timer.
         boolean hasNonZero = false;
         for (int i = 0; i < drawableCount; i++) {
             int slot = drawableSlots[i] & 0xFF;
@@ -640,36 +586,9 @@ public final class ChunkAnimator extends Module {
             // packs (x,y,z), so the map keying remains O(1).
             long key = ChunkPos.toLong(sx, sz);
 
-            Long start = firstSeenMs.get(key);
+            Long start = startColumnOnFirstDraw(key, now);
             float offset;
-            // Three states for a column's first frame in this iterator:
-            //   1. start != null     -> already animating or finished;
-            //                            fall through to the elapsed-time
-            //                            branch below.
-            //   2. start == null AND key in pendingAnimationKeys
-            //                          -> Fabric's CHUNK_LOAD just told
-            //                             us this chunk is fresh from the
-            //                             server. Register and animate.
-            //   3. start == null AND key NOT in pendingAnimationKeys
-            //                          -> column was already loaded but is
-            //                             only now becoming drawable
-            //                             (typically a frustum-cull
-            //                             return after the camera turned
-            //                             around). Skip animation entirely
-            //                             - no firstSeenMs entry, slot
-            //                             stays at the buffer's default 0.
-            // Case 3 is the whole point of the rewrite: turning around
-            // used to re-trigger the animation because the only "is this
-            // a re-appearance?" signal we had was a per-frame draw-gap
-            // heuristic, which couldn't tell frustum culling apart from
-            // genuine unload. CHUNK_LOAD is the precise per-chunk signal
-            // for "fresh data", so we bypass the heuristic entirely.
             if (start == null) {
-                continue;
-            }
-            // Timestamps left over from another render path must not allow a
-            // second spatial column to animate alongside the scheduled one.
-            if (!hasActiveColumn || key != activeKey) {
                 continue;
             }
             long elapsed = now - start;
@@ -689,39 +608,16 @@ public final class ChunkAnimator extends Module {
         return hasNonZero;
     }
 
-    /**
-     * Claims the next visible fresh column, or keeps the current one active
-     * until its configured duration ends. Offset and Scale section writers share
-     * this scheduler, keeping the column turn consistent across render paths.
-     */
-    private void dispatchSpatialColumn(long now, long total, int regionChunkX, int regionChunkZ,
-                                       int[] drawableSlots, int drawableCount) {
-        synchronized (spatialDispatchLock) {
-            if (spatialColumnActive) {
-                if (now - activeSpatialColumnStartedAt < total) {
-                    return;
-                }
-                spatialColumnActive = false;
-                activeSpatialColumnStartedAt = 0L;
-            }
-
-            for (int i = 0; i < drawableCount; i++) {
-                int slot = drawableSlots[i] & 0xFF;
-                int sx = regionChunkX + ((slot >> 5) & 7);
-                int sz = regionChunkZ + ((slot >> 2) & 7);
-                long key = ChunkPos.toLong(sx, sz);
-                if (!pendingAnimationKeys.remove(key)) {
-                    continue;
-                }
-
-                firstSeenMs.put(key, now);
-                lastAnimRegisterMs = now;
-                spatialColumnActive = true;
-                activeSpatialColumnKey = key;
-                activeSpatialColumnStartedAt = now;
-                return;
-            }
+    /** Starts a fresh column only when one of its drawable sections is visited. */
+    private Long startColumnOnFirstDraw(long key, long now) {
+        Long startedAt = firstSeenMs.get(key);
+        if (startedAt != null || !pendingAnimationKeys.remove(key)) return startedAt;
+        Long existing = firstSeenMs.putIfAbsent(key, now);
+        if (existing == null) {
+            lastAnimRegisterMs = now;
+            return now;
         }
+        return existing;
     }
 
     /**
@@ -812,8 +708,7 @@ public final class ChunkAnimator extends Module {
      *       animating or finished; compute elapsed / total and
      *       write the slot.</li>
      *   <li>A fresh column in {@link #pendingAnimationKeys} waits at identity
-     *       until the scheduler starts its turn, then emits {@code 0.0F}
-     *       on its first frame (fully collapsed).</li>
+     *       and emits {@code 0.0F} on that first frame (fully collapsed).</li>
      *   <li>Column has no timestamp and isn't pending (frustum
      *       return) - leave the slot at the default {@code 1.0F}
      *       so no animation plays.</li>
@@ -842,16 +737,6 @@ public final class ChunkAnimator extends Module {
             evictExpired(now, total);
         }
 
-        // Share the same spatial turn as offset modes so Scale also reveals
-        // one chunk column at a time under Sodium and in the vanilla fallback.
-        dispatchSpatialColumn(now, total, regionChunkX, regionChunkZ, drawableSlots, drawableCount);
-        long activeKey;
-        boolean hasActiveColumn;
-        synchronized (spatialDispatchLock) {
-            hasActiveColumn = spatialColumnActive;
-            activeKey = activeSpatialColumnKey;
-        }
-
         boolean hasNonOne = false;
         for (int i = 0; i < drawableCount; i++) {
             int slot = drawableSlots[i] & 0xFF;
@@ -868,8 +753,8 @@ public final class ChunkAnimator extends Module {
             int sz = regionChunkZ + relZ;
             long key = ChunkPos.toLong(sx, sz);
 
-            Long start = firstSeenMs.get(key);
-            if (start == null || !hasActiveColumn || key != activeKey) {
+            Long start = startColumnOnFirstDraw(key, now);
+            if (start == null) {
                 continue;
             }
             long elapsed = now - start;
@@ -888,25 +773,14 @@ public final class ChunkAnimator extends Module {
     }
 
     /**
-     * Region-level magnitude for the Sodium fallback path. Used when
-     * the per-section shader patch couldn't apply - typically because
-     * Iris is active with a shader pack and the chunk programs are
-     * compiled from the shader pack source instead of Sodium's
-     * default {@code block_layer_opaque.vsh}, so our injected
-     * {@code u_PhazeChunkAnimOffset} / {@code u_PhazeChunkAnimDir}
-     * uniforms aren't present.
+     * Region-level magnitude for shader sources that do not expose Sodium's
+     * per-draw section ID. The fallback begins only when a fresh chunk is
+     * actually drawable in this region.
      *
-     * <p>Returns the region's current offset magnitude based on
-     * {@link #regionFirstSeenMs} - the region animates from
-     * {@code distance} down to {@code 0} over {@code duration} ms
-     * once, starting the first time this method is called for the
-     * region. New sections appearing within the same region while
-     * its animation is already in progress (or already finished) do
-     * NOT extend or restart the animation; they appear at whatever
-     * the region's current offset is. This is the only way to avoid
-     * the region "snapping back to full distance" each time a new
-     * section first becomes drawable inside it, which is the bulk
-     * of what happens during sustained elytra flight.
+     * <p>This compatibility path moves a complete render region because the
+     * shader has no section ID. It cannot provide the per-chunk isolation of
+     * the patched Sodium path, but it must not start merely because a region
+     * was loaded or returned to the frustum.
      *
      * <p>Side-effect: registers first-seen time in
      * {@link #regionFirstSeenMs} for the region (not the section).
@@ -946,12 +820,8 @@ public final class ChunkAnimator extends Module {
             evictExpiredFrom(regionFirstSeenMs, now, total);
         }
 
-        Long start = regionFirstSeenMs.get(regionKey);
-        if (start == null) {
-            regionFirstSeenMs.put(regionKey, now);
-            lastAnimRegisterMs = now;
-            return (float) dist;
-        }
+        Long start = startVisibleRegion(regionKey, regionChunkX, regionChunkZ, drawableSlots, drawableCount, now);
+        if (start == null) return 0.0F;
 
         long elapsed = now - start;
         if (elapsed >= total) {
@@ -959,6 +829,48 @@ public final class ChunkAnimator extends Module {
         }
 
         return offsetMagnitude(dist, elapsed, total, Interpolations.getByName(easing.getSelected()));
+    }
+
+    /** Region-only shader fallback for Scale when an Iris shader omits Sodium's draw ID. */
+    public float getRegionScaleProgress(int regionOriginBlockX, int regionOriginBlockY, int regionOriginBlockZ,
+                                        int[] drawableSlots, int drawableCount) {
+        if (!isEnabled() || !isScaleMode() || drawableSlots == null || drawableCount <= 0) return 1.0F;
+        int regionChunkX = regionOriginBlockX >> 4;
+        int regionChunkZ = regionOriginBlockZ >> 4;
+        long regionKey = ChunkSectionPos.asLong(regionChunkX, regionOriginBlockY >> 4, regionChunkZ);
+        long now = System.currentTimeMillis();
+        Long start = startVisibleRegion(regionKey, regionChunkX, regionChunkZ, drawableSlots, drawableCount, now);
+        if (start == null) return 1.0F;
+        long elapsed = now - start;
+        long total = Math.max(1L, (long) duration.getInt());
+        if (elapsed >= total) return 1.0F;
+        return Math.max(0.0F, (float) elapsed / (float) total);
+    }
+
+    /**
+     * Region-only shaders cannot address individual section draw IDs. Start
+     * their compatibility transform only when a newly loaded section is
+     * drawable now, never merely because the render region got loaded or a
+     * previously seen region re-entered the frustum.
+     */
+    private Long startVisibleRegion(long regionKey, int regionChunkX, int regionChunkZ,
+                                    int[] drawableSlots, int drawableCount, long now) {
+        boolean hasFreshDrawableColumn = false;
+        for (int i = 0; i < drawableCount; i++) {
+            int slot = drawableSlots[i] & 0xFF;
+            long columnKey = ChunkPos.toLong(regionChunkX + ((slot >> 5) & 7),
+                    regionChunkZ + ((slot >> 2) & 7));
+            if (pendingAnimationKeys.remove(columnKey)) hasFreshDrawableColumn = true;
+        }
+        Long startedAt = regionFirstSeenMs.get(regionKey);
+        if (startedAt != null) return startedAt;
+        if (!hasFreshDrawableColumn) return null;
+        Long existing = regionFirstSeenMs.putIfAbsent(regionKey, now);
+        if (existing == null) {
+            lastAnimRegisterMs = now;
+            return now;
+        }
+        return existing;
     }
 
     /** Shared eviction primitive for both per-section and per-region trackers. */
@@ -999,10 +911,6 @@ public final class ChunkAnimator extends Module {
         // new world will fire its own CHUNK_LOAD batch as Minecraft
         // walks the freshly-received chunk packets.
         pendingAnimationKeys.clear();
-        synchronized (spatialDispatchLock) {
-            spatialColumnActive = false;
-            activeSpatialColumnStartedAt = 0L;
-        }
     }
 
     /**
@@ -1030,10 +938,6 @@ public final class ChunkAnimator extends Module {
     public void onF3AReload() {
         firstSeenMs.clear();
         regionFirstSeenMs.clear();
-        synchronized (spatialDispatchLock) {
-            spatialColumnActive = false;
-            activeSpatialColumnStartedAt = 0L;
-        }
         // No CHUNK_LOAD will fire on F3+A (the WorldChunk objects
         // aren't reloaded - only Sodium's GPU-side render data is
         // rebuilt), so we have to populate pendingAnimationKeys by

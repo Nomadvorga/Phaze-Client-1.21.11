@@ -122,6 +122,7 @@
     "HeldItemFeatureRendererPreviewAlphaMixin",
     "PlayerEntityRendererCapeStateMixin",
     "TntEntityRendererMixin",
+    "TntCountdownWorldRendererMixin",
     "GlintColorizerMixin",
     "GlintTextureTransformMixin"
   ],

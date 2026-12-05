@@ -3,9 +3,11 @@ package vorga.phazeclient.util;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.Opcodes;
 
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -18,7 +20,7 @@ public final class RenderBufferPathChecks {
     public static void main(String[] args) throws Exception {
         blockOverlayUsesBuffers();
         hitboxesUseShaderBackedBuffers();
-        tntLabelUsesQueuedConsumers();
+        tntLabelsUseLateOverlay();
         System.out.println("RenderBufferPathChecks: " + checks + " checks passed");
     }
 
@@ -62,21 +64,107 @@ public final class RenderBufferPathChecks {
                 "buffered surfaces and outlines select their shader programs");
     }
 
-    private static void tntLabelUsesQueuedConsumers() throws Exception {
+    private static void tntLabelsUseLateOverlay() throws Exception {
         ClassNode countdown = readClass("vorga/phazeclient/implement/features/modules/other/TntCountdown");
+        MethodNode capture = method(countdown, "captureTimer");
+        check(hasField(capture, "net/minecraft/client/render/entity/state/TntEntityRenderState", "x")
+                        && hasField(capture, "net/minecraft/client/render/entity/state/TntEntityRenderState", "y")
+                        && hasField(capture, "net/minecraft/client/render/entity/state/TntEntityRenderState", "z")
+                        && hasField(capture, "net/minecraft/client/render/entity/state/TntEntityRenderState", "fuse"),
+                "TNT labels snapshot interpolated entity positions and fuse during render-state extraction");
+
+        ClassNode entityMixin = readClass("vorga/phazeclient/mixins/TntEntityRendererMixin");
+        MethodNode captureHook = method(entityMixin, "phaze$captureTntCountdown");
+        check(calls(captureHook, "vorga/phazeclient/implement/features/modules/other/TntCountdown", "captureTimer") == 1
+                        && injectionMethodContains(captureHook, "updateRenderState(")
+                        && !injectionMethodContains(captureHook, "render(Lnet/minecraft/client/render/entity/state/TntEntityRenderState;"),
+                "TNT render state is captured before ordered entity commands rather than at renderer tail");
+
+        MethodNode renderCaptured = method(countdown, "renderCapturedTimers");
+        check(calls(renderCaptured, "vorga/phazeclient/api/system/render/WorldOverlayRenderer", "isRecording") == 1
+                        && calls(renderCaptured, "vorga/phazeclient/implement/features/modules/other/TntCountdown", "renderTimer") == 1,
+                "captured labels are recorded only while the late world overlay is active");
         MethodNode render = method(countdown, "renderTimer");
-        check(calls(render, "net/minecraft/client/font/TextRenderer", "draw") == 1,
-                "TNT countdown text is emitted by TextRenderer to a VertexConsumerProvider");
-        check(calls(render, "vorga/phazeclient/api/system/render/QueuedVertexConsumers", "borrow") == 1
-                        && calls(render, "vorga/phazeclient/api/system/render/QueuedVertexConsumers", "flush") >= 1,
-                "countdown background and glyph batches are queued as vertex consumers");
+        check(calls(render, "net/minecraft/client/font/TextRenderer", "draw") == 1
+                        && hasField(render, "vorga/phazeclient/api/system/render/WorldOverlayRenderer", "CONSUMERS"),
+                "TNT glyphs retain TextRenderer and VertexConsumerProvider rendering");
         check(hasField(render, "net/minecraft/client/font/TextRenderer$TextLayerType", "SEE_THROUGH")
                         && calls(render, "net/minecraft/client/render/command/OrderedRenderCommandQueue", "submitText") == 0,
-                "the full TNT label bypasses entity depth and avoids the ordered text convenience path");
-        ClassNode consumers = readClass("vorga/phazeclient/api/system/render/QueuedVertexConsumers");
-        check(calls(method(consumers, "flush"),
-                        "net/minecraft/client/render/command/OrderedRenderCommandQueue", "submitCustom") == 1,
-                "queued text geometry is replayed through custom vertex-consumer commands");
+                "TNT glyphs use the see-through text layer instead of entity-depth text commands");
+        check(calls(render, "net/minecraft/client/util/math/MatrixStack", "multiply") == 1
+                        && calls(render, "vorga/phazeclient/implement/features/modules/other/TntCountdown", "drawBackground") == 1,
+                "labels billboard to the active camera and record their background in the late pass");
+        check(opcodeCount(render, Opcodes.DSUB) == 3,
+                "captured world positions subtract the camera position exactly once on all axes");
+
+        MethodNode background = method(countdown, "drawBackground");
+        MethodInsnNode backgroundBatch = null;
+        for (var instruction : background.instructions) {
+            if (instruction instanceof MethodInsnNode call && call.owner.equals("vorga/phazeclient/api/system/render/WorldOverlayRenderer")
+                    && call.name.equals("buffer")) backgroundBatch = call;
+        }
+        check(backgroundBatch != null && hasField(background, "net/minecraft/client/render/VertexFormats", "POSITION_COLOR")
+                        && previousCode(backgroundBatch).getOpcode() == Opcodes.ICONST_0,
+                "the TNT background uses a dedicated no-depth color quad so the TNT model cannot occlude it");
+
+        ClassNode worldMixin = readClass("vorga/phazeclient/mixins/TntCountdownWorldRendererMixin");
+        MethodNode begin = method(worldMixin, "phaze$beginTntCountdownFrame");
+        MethodNode end = method(worldMixin, "phaze$recordTntCountdownLabels");
+        check(calls(begin, "vorga/phazeclient/implement/features/modules/other/TntCountdown", "beginOverlayFrame") == 1
+                        && calls(end, "vorga/phazeclient/implement/features/modules/other/TntCountdown", "renderCapturedTimers") == 1,
+                "the WorldRenderer captures one frame and records TNT labels before the generic overlay draw");
+        check(injectionAt(begin, "HEAD") && injectionAt(end, "TAIL"),
+                "TNT snapshots are cleared before extraction and labels enter the late pass after extraction");
+    }
+
+    private static boolean injectionAt(MethodNode method, String location) {
+        if (method.visibleAnnotations == null) return false;
+        for (AnnotationNode annotation : method.visibleAnnotations) {
+            if (!annotation.desc.equals("Lorg/spongepowered/asm/mixin/injection/Inject;")) continue;
+            if (annotation.values == null) continue;
+            for (int i = 0; i < annotation.values.size(); i += 2) {
+                if (!annotation.values.get(i).equals("at")) continue;
+                Object pointsValue = annotation.values.get(i + 1);
+                if (!(pointsValue instanceof List<?> points)) continue;
+                for (Object pointValue : points) {
+                    if (!(pointValue instanceof AnnotationNode point)) continue;
+                    if (point.values == null) continue;
+                    for (int j = 0; j < point.values.size(); j += 2) {
+                        if (point.values.get(j).equals("value") && location.equals(point.values.get(j + 1))) return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int opcodeCount(MethodNode method, int opcode) {
+        int count = 0;
+        for (var instruction : method.instructions) if (instruction.getOpcode() == opcode) count++;
+        return count;
+    }
+
+    private static org.objectweb.asm.tree.AbstractInsnNode previousCode(org.objectweb.asm.tree.AbstractInsnNode instruction) {
+        var previous = instruction.getPrevious();
+        while (previous != null && previous.getOpcode() < 0) previous = previous.getPrevious();
+        return previous;
+    }
+
+    private static boolean injectionMethodContains(MethodNode method, String fragment) {
+        List<AnnotationNode> annotations = new ArrayList<>();
+        if (method.visibleAnnotations != null) annotations.addAll(method.visibleAnnotations);
+        if (method.invisibleAnnotations != null) annotations.addAll(method.invisibleAnnotations);
+        for (AnnotationNode annotation : annotations) {
+            if (!annotation.desc.equals("Lorg/spongepowered/asm/mixin/injection/Inject;") || annotation.values == null) continue;
+            for (int i = 0; i < annotation.values.size(); i += 2) {
+                if (!annotation.values.get(i).equals("method")) continue;
+                Object value = annotation.values.get(i + 1);
+                if (value instanceof String methodName && methodName.contains(fragment)) return true;
+                if (value instanceof List<?> methods && methods.stream().anyMatch(name -> name instanceof String methodName
+                        && methodName.contains(fragment))) return true;
+            }
+        }
+        return false;
     }
 
     private static boolean hasConstant(MethodNode method, String value) {

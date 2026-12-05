@@ -10,10 +10,9 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Uploads the shared column clock. Sodium's native section timestamps are not the animation clock. */
+/** Uploads the per-draw chunk clock while Sodium's terrain program is bound. */
 public final class SodiumChunkAnimatorUniforms {
     private static final float[] DIRECTION = new float[3];
-    private static final float[] REGION_OFFSET = new float[3];
     private static final float[] VALUES = new float[256];
     private static final int[] SLOTS = new int[256];
     private static final Map<Integer, Locations> PROGRAMS = new HashMap<>();
@@ -28,7 +27,8 @@ public final class SodiumChunkAnimatorUniforms {
         Locations locations = PROGRAMS.computeIfAbsent(program, SodiumChunkAnimatorUniforms::findLocations);
         ChunkAnimator animator = ChunkAnimator.getInstance();
         int mode = animator != null && animator.isEnabled() ? animator.getAnimationModeIndex() : 0;
-        if (locations.mode() >= 0) GL20.glUniform1i(locations.mode(), mode);
+        if (locations.mode() < 0) return;
+        GL20.glUniform1i(locations.mode(), mode);
         if (animator == null || mode == 0) {
             if (locations.section() >= 0) {
                 Arrays.fill(VALUES, 0.0F);
@@ -48,14 +48,11 @@ public final class SodiumChunkAnimatorUniforms {
         int originY = region.getOriginY();
         int originZ = region.getOriginZ();
         if (locations.section() < 0) {
-            if (mode != 1 || locations.regionOffset() < 0) return;
-            float magnitude = animator.getRegionMagnitude(originX, originY, originZ, SLOTS, count);
-            if (magnitude == 0.0F) return;
-            GL20.glGetUniformfv(program, locations.regionOffset(), REGION_OFFSET);
-            GL20.glUniform3f(locations.regionOffset(),
-                    REGION_OFFSET[0] + DIRECTION[0] * magnitude,
-                    REGION_OFFSET[1] + DIRECTION[1] * magnitude,
-                    REGION_OFFSET[2] + DIRECTION[2] * magnitude);
+            if (locations.regionValue() < 0) return;
+            float value = mode == 2
+                    ? animator.getRegionScaleProgress(originX, originY, originZ, SLOTS, count)
+                    : animator.getRegionMagnitude(originX, originY, originZ, SLOTS, count);
+            GL20.glUniform1f(locations.regionValue(), value);
             return;
         }
 
@@ -81,9 +78,9 @@ public final class SodiumChunkAnimatorUniforms {
                 GL20.glGetUniformLocation(program, "u_PhazeChunkAnimMode"),
                 GL20.glGetUniformLocation(program, "u_PhazeSectionValue"),
                 GL20.glGetUniformLocation(program, "u_PhazeChunkAnimDirection"),
-                GL20.glGetUniformLocation(program, "u_RegionOffset")
+                GL20.glGetUniformLocation(program, "u_PhazeRegionValue")
         );
     }
 
-    private record Locations(int mode, int section, int direction, int regionOffset) { }
+    private record Locations(int mode, int section, int direction, int regionValue) { }
 }

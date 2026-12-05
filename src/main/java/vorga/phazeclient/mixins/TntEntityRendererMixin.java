@@ -1,10 +1,8 @@
 package vorga.phazeclient.mixins;
 
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.TntEntityRenderer;
 import net.minecraft.client.render.entity.state.TntEntityRenderState;
-import net.minecraft.client.render.state.CameraRenderState;
-import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.TntEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -16,18 +14,12 @@ import vorga.phazeclient.implement.features.modules.other.TntCountdown;
 public abstract class TntEntityRendererMixin {
 
     @Inject(
-            method = "render(Lnet/minecraft/client/render/entity/state/TntEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
+            method = "updateRenderState(Lnet/minecraft/entity/TntEntity;Lnet/minecraft/client/render/entity/state/TntEntityRenderState;F)V",
             at = @At("TAIL"),
             require = 1
     )
-    private void phaze$renderTntCountdown(
-            TntEntityRenderState state,
-            MatrixStack matrices,
-            OrderedRenderCommandQueue queue,
-            CameraRenderState camera,
-            CallbackInfo ci
-    ) {
+    private void phaze$captureTntCountdown(TntEntity entity, TntEntityRenderState state, float tickProgress, CallbackInfo ci) {
         if (IrisCompat.isShadowPass()) return;
-        TntCountdown.renderTimer(state, matrices, queue, camera);
+        TntCountdown.captureTimer(state);
     }
 }

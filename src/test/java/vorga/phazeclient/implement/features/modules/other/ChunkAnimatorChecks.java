@@ -43,7 +43,7 @@ public final class ChunkAnimatorChecks {
         directions(harness);
         columnOffsets(harness);
         lateSections(harness);
-        spatialDispatchGranularity(harness);
+        firstDrawableFrame(harness);
         shaderFallback(harness);
         vanillaScale(harness);
         disabledAndNonSpatial(harness);
@@ -79,6 +79,37 @@ public final class ChunkAnimatorChecks {
                         && patched.contains("mix(phazeChunkCenter, position, phazeValue)"),
                 "Scale shader branch is injected even when shader variants omit Sodium fade/time declarations");
         check(!patched.contains("v_PhazeChunkAnimFade"), "World Animator vertex patch has no Fade path");
+
+        String irisShader = "#version 330 core\n"
+                + "uint _draw_id;\n"
+                + "vec3 _vert_position;\n"
+                + "void main() {\n"
+                + "    _vert_init();\n"
+                + "    vec3 position = _vert_position + u_RegionOffset;\n"
+                + "}\n";
+        String irisPatched = ChunkAnimatorShaderPatcher.patch(irisShader);
+        check(irisPatched.contains("_vert_position = mix(vec3(8.0), _vert_position, phazeValue)")
+                        && irisPatched.indexOf("u_PhazeSectionValue[int(_draw_id) & 255]")
+                        < irisPatched.indexOf("vec3 position = _vert_position"),
+                "Iris terrain patch animates decoded local coordinates before shader-pack world transforms");
+
+        String regionShader = "#version 330 core\n"
+                + "void main() {\n"
+                + "    vec3 translation = vec3(0.0);\n"
+                + "    vec3 position = _vert_position + translation;\n"
+                + "}\n";
+        String regionPatched = ChunkAnimatorShaderPatcher.patch(regionShader);
+        check(regionPatched.contains("u_PhazeRegionValue")
+                        && regionPatched.contains("mix(phazeChunkCenter, position, u_PhazeRegionValue)"),
+                "Iris vertex sources without Sodium draw IDs receive the region Scale fallback");
+
+        String regionInitShader = "#version 330 core\n"
+                + "vec3 _vert_position;\n"
+                + "void main() { _vert_init(); }\n";
+        String regionInitPatched = ChunkAnimatorShaderPatcher.patch(regionInitShader);
+        check(regionInitPatched.contains("u_PhazeRegionValue")
+                        && regionInitPatched.contains("_vert_position = mix(vec3(8.0), _vert_position, phazeValue)"),
+                "Iris terrain fallback applies Scale at the shared vertex initialization point");
     }
 
     private static void integrationContract() throws Exception {
@@ -131,6 +162,9 @@ public final class ChunkAnimatorChecks {
                 "Sodium uniforms keep the shared entry-direction contract");
         check(hasCall(upload, SUBJECT, "writeRegionSectionScaleValues"),
                 "Sodium shader upload sends Scale progress to the patched vertex path");
+        check(hasCall(upload, SUBJECT, "getRegionScaleProgress")
+                        && hasCall(upload, "org/lwjgl/opengl/GL20", "glUniform1f"),
+                "shader programs without draw IDs upload the Scale fallback progress");
         check(hasCall(upload, SUBJECT, "writeRegionSectionYOffsets")
                         || hasCall(upload, SUBJECT, "getRegionMagnitude"),
                 "Sodium must consume the shared column clock/easing or Iris region fallback; native upload timestamps cannot replay late sections");
@@ -241,7 +275,7 @@ public final class ChunkAnimatorChecks {
         check(!harness.offsets(region, new int[]{slot(7, 0, 7), slot(7, 3, 7)}, out), "both early and late sections land together");
     }
 
-    private static void spatialDispatchGranularity(Harness harness) throws Exception {
+    private static void firstDrawableFrame(Harness harness) throws Exception {
         harness.configure("Bottom");
         Region region = new Region(0, -64, 0);
         int[] slots = {
@@ -254,51 +288,54 @@ public final class ChunkAnimatorChecks {
         long third = harness.freshColumn(region, 3, 1);
         float[] out = new float[256];
 
-        check(harness.offsets(region, slots, out), "first visible fresh column starts a spatial transition");
+        check(harness.offsets(region, slots, out), "fresh visible columns start on the first drawable frame");
         near(out[slots[0]], 8, "first column starts at Distance");
         near(out[slots[1]], 8, "all vertical sections of the first column start together");
-        near(out[slots[2]], 0, "second column waits while the first is animating");
-        near(out[slots[4]], 0, "third column waits while the first is animating");
-        check(harness.columns.containsKey(first) && !harness.columns.containsKey(second)
-                        && !harness.columns.containsKey(third),
-                "only one fresh spatial column receives a timestamp at a time");
-        check(harness.pending.contains(second) && harness.pending.contains(third),
-                "queued columns remain pending until their turn");
+        near(out[slots[2]], 8, "second fresh visible column starts without a global delay");
+        near(out[slots[4]], 8, "third fresh visible column starts in the same rendered frame");
+        check(harness.columns.containsKey(first) && harness.columns.containsKey(second)
+                        && harness.columns.containsKey(third),
+                "each visible fresh column gets a first-render timestamp");
+        check(harness.columns.get(first) == START && harness.columns.get(second) == START
+                        && harness.columns.get(third) == START,
+                "animation clocks use first visibility, not load queue order");
+        check(!harness.pending.contains(first) && !harness.pending.contains(second) && !harness.pending.contains(third),
+                "visible load markers are consumed on the first drawable frame");
 
         now = START + 300;
         check(harness.offsets(region, slots, out), "active column continues through its configured transition");
         near(out[slots[0]], 4, "active column follows the normal elapsed-time curve");
-        near(out[slots[2]], 0, "queued column does not overlap the active transition");
+        near(out[slots[2]], 4, "all visible columns advance from their own first-render time");
 
         now = START + 600;
-        check(harness.offsets(region, slots, out), "next column starts when the prior duration elapses");
+        check(!harness.offsets(region, slots, out), "all visible columns finish together at Duration");
         near(out[slots[0]], 0, "finished column returns to its home position");
-        near(out[slots[2]], 8, "second column starts at full Distance after the first completes");
-        near(out[slots[3]], 8, "second column keeps its vertical sections synchronized");
-        near(out[slots[4]], 0, "third column remains queued behind the second");
-        check(harness.columns.get(first) == START && harness.columns.get(second) == START + 600
-                        && !harness.columns.containsKey(third),
-                "column start timestamps are serialized without resetting earlier columns");
+        near(out[slots[2]], 0, "second visible column returns home with the first");
+        near(out[slots[3]], 0, "vertical sections of the second column settle together");
+        near(out[slots[4]], 0, "third visible column returns home with the first two");
+        check(harness.columns.get(first) == START && harness.columns.get(second) == START
+                        && harness.columns.get(third) == START,
+                "rendered column timestamps do not serialize or reset one another");
 
         now = START + 1_200;
-        check(harness.offsets(region, slots, out), "third column starts after the second transition completes");
-        near(out[slots[2]], 0, "second column is settled before the next starts");
-        near(out[slots[4]], 8, "third column starts at full Distance on its own turn");
+        check(!harness.offsets(region, slots, out), "settled columns do not replay on later draws");
+        near(out[slots[2]], 0, "second column remains settled");
+        near(out[slots[4]], 0, "third column remains settled");
 
         harness.configure("Scale");
         long scaleFirst = harness.freshColumn(region, 1, 1);
         long scaleSecond = harness.freshColumn(region, 2, 1);
         float[] scaleValues = new float[256];
-        check(harness.scales(region, slots, scaleValues), "Scale starts the first queued shader column");
+        check(harness.scales(region, slots, scaleValues), "Scale starts all fresh visible shader columns");
         near(scaleValues[slots[0]], 0, "Scale starts from a collapsed section");
         near(scaleValues[slots[1]], 0, "Scale keeps vertical sections on one shared clock");
-        near(scaleValues[slots[2]], 1, "Scale leaves the next fresh column at identity while queued");
-        check(harness.columns.containsKey(scaleFirst) && !harness.columns.containsKey(scaleSecond),
-                "Scale timestamps only the active column");
+        near(scaleValues[slots[2]], 0, "Scale starts the next visible column without a global delay");
+        check(harness.columns.containsKey(scaleFirst) && harness.columns.containsKey(scaleSecond),
+                "Scale timestamps every fresh visible column on its first drawn frame");
         now = START + 600;
-        check(harness.scales(region, slots, scaleValues), "Scale advances to the next column after Duration");
-        near(scaleValues[slots[0]], 1, "Scale settles the previous column before dispatching another");
-        near(scaleValues[slots[2]], 0, "the next Scale column starts collapsed on its own turn");
+        check(!harness.scales(region, slots, scaleValues), "Scale settles every visible column after Duration");
+        near(scaleValues[slots[0]], 1, "Scale restores the first column");
+        near(scaleValues[slots[2]], 1, "Scale restores the second column on the same clock");
 
         harness.configure("Bottom");
         Region adjacentRegion = new Region(128, -64, 0);
@@ -307,12 +344,12 @@ public final class ChunkAnimatorChecks {
         long west = harness.freshColumn(region, 7, 1);
         long east = harness.freshColumn(adjacentRegion, 0, 1);
         check(harness.offsets(region, westSlot, out), "first region claims its visible fresh column");
-        check(!harness.offsets(adjacentRegion, eastSlot, out), "adjacent region cannot start a parallel column");
-        check(harness.columns.containsKey(west) && !harness.columns.containsKey(east),
-                "spatial dispatch is shared across render-region boundaries");
+        check(harness.offsets(adjacentRegion, eastSlot, out), "adjacent visible region starts its fresh column immediately");
+        check(harness.columns.containsKey(west) && harness.columns.containsKey(east),
+                "render-region boundaries do not impose a global animation queue");
         now = START + 600;
-        check(harness.offsets(adjacentRegion, eastSlot, out), "adjacent region claims the next turn after completion");
-        near(out[eastSlot[0]], 8, "adjacent region's column starts independently at full Distance");
+        check(!harness.offsets(adjacentRegion, eastSlot, out), "adjacent region settles at its own start time");
+        near(out[eastSlot[0]], 0, "adjacent region does not receive a delayed animation");
     }
 
     private static void shaderFallback(Harness harness) throws Exception {
@@ -321,6 +358,7 @@ public final class ChunkAnimatorChecks {
                 harness.configure(type);
                 Region region = new Region(128, height, -128);
                 int[] slots = {0};
+                harness.freshColumn(region, 0, 0);
                 near(harness.fallback(region, slots), 8, "Iris fallback starts at Distance");
                 long key = ChunkSectionPos.asLong(8, height >> 4, -8);
                 now = START + 300;
@@ -332,6 +370,17 @@ public final class ChunkAnimatorChecks {
                 near(harness.fallback(region, slots), 0, "Iris fallback frustum return does not restart the region");
             }
         }
+
+        harness.configure("Scale");
+        Region scaleRegion = new Region(128, -64, -128);
+        int[] scaleSlots = {0, 1, 2, 3};
+        harness.freshColumn(scaleRegion, 0, 0);
+        near(harness.regionScale(scaleRegion, scaleSlots), 0,
+                "Iris region Scale starts when fresh geometry is first drawn");
+        now = START + 300;
+        near(harness.regionScale(scaleRegion, scaleSlots), 0.5F, "Iris region Scale advances linearly");
+        now = START + 600;
+        near(harness.regionScale(scaleRegion, scaleSlots), 1, "Iris region Scale reaches identity at Duration");
     }
 
     private static void sodiumPayload(Harness harness) throws Exception {
@@ -448,7 +497,7 @@ public final class ChunkAnimatorChecks {
         final ValueSetting distance, duration;
         final Map<Long, Long> columns, regions;
         final Set<Long> pending;
-        final Method reset, magnitude, direction, sectionDirection, offsets, vanilla, scale, fallback;
+        final Method reset, magnitude, direction, sectionDirection, offsets, vanilla, scale, fallback, regionScale;
         Method pack;
         int[] packedSlots;
         final OfflineClasses loader;
@@ -508,6 +557,8 @@ public final class ChunkAnimatorChecks {
             scale = typeClass.getMethod("writeRegionSectionScaleValues", int.class, int.class, int.class,
                     int[].class, int.class, float[].class);
             fallback = typeClass.getMethod("getRegionMagnitude", int.class, int.class, int.class, int[].class, int.class);
+            regionScale = typeClass.getMethod("getRegionScaleProgress", int.class, int.class, int.class,
+                    int[].class, int.class);
         }
 
         void initializePacker() throws Exception {
@@ -579,6 +630,10 @@ public final class ChunkAnimatorChecks {
 
         float fallback(Region region, int[] slots) throws Exception {
             return (float) fallback.invoke(subject, region.originX, region.originY, region.originZ, slots, slots.length);
+        }
+
+        float regionScale(Region region, int[] slots) throws Exception {
+            return (float) regionScale.invoke(subject, region.originX, region.originY, region.originZ, slots, slots.length);
         }
 
         boolean pack(Region region, int[] slots, int mode, float[] vec4) throws Exception {
