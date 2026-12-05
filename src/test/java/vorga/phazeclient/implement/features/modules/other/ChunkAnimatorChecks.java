@@ -15,6 +15,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.base.util.animation.Interpolation;
 import vorga.phazeclient.base.util.animation.Interpolations;
+import vorga.phazeclient.base.util.shader.ChunkAnimatorShaderPatcher;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -38,9 +39,11 @@ public final class ChunkAnimatorChecks {
         Bootstrap.initialize();
         Harness harness = new Harness();
         timing(harness);
+        removedFadeAndShaderScale(harness);
         directions(harness);
         columnOffsets(harness);
         lateSections(harness);
+        spatialDispatchGranularity(harness);
         shaderFallback(harness);
         vanillaScale(harness);
         disabledAndNonSpatial(harness);
@@ -52,8 +55,37 @@ public final class ChunkAnimatorChecks {
         System.out.println("Chunk animation checks passed: " + checks);
     }
 
+    private static void removedFadeAndShaderScale(Harness harness) throws Exception {
+        harness.enabled(true);
+        check(!harness.type.getList().contains("Fade"), "Fade is absent from the selectable mode list");
+        harness.type.setSelected("Fade");
+        check(harness.type.isSelected("Bottom"), "legacy persisted Fade mode normalizes to Bottom");
+
+        harness.type.setSelected("Scale");
+        check((int) harness.typeClass.getMethod("getAnimationModeIndex").invoke(harness.subject) == 2,
+                "Scale uses the active scale shader branch");
+        harness.type.setSelected("Bottom");
+        check((int) harness.typeClass.getMethod("getAnimationModeIndex").invoke(harness.subject) == 1,
+                "spatial modes retain the offset shader branch");
+
+        String shaderVariant = "#version 330 core\n"
+                + "uint _draw_id;\n"
+                + "void main() {\n"
+                + "    vec3 translation = vec3(0.0);\n"
+                + "    vec3 position = _vert_position + translation;\n"
+                + "}\n";
+        String patched = ChunkAnimatorShaderPatcher.patch(shaderVariant);
+        check(patched.contains("u_PhazeChunkAnimMode == 2")
+                        && patched.contains("mix(phazeChunkCenter, position, phazeValue)"),
+                "Scale shader branch is injected even when shader variants omit Sodium fade/time declarations");
+        check(!patched.contains("v_PhazeChunkAnimFade"), "World Animator vertex patch has no Fade path");
+    }
+
     private static void integrationContract() throws Exception {
         ClassNode subject = read(SUBJECT);
+        check(subject.methods.stream().noneMatch(method -> method.name.equals("writeRegionSectionFadeValues")
+                        || method.name.equals("isFadeMode")),
+                "removed Fade mode has no remaining animation methods");
         check(subject.fields.stream().noneMatch(field -> field.name.equals("playerYAtRegister")),
                 "Distance has no player-altitude reference");
         for (String name : new String[]{"getYOffset", "writeRegionSectionYOffsets", "getRegionMagnitude"}) {
@@ -97,6 +129,8 @@ public final class ChunkAnimatorChecks {
         MethodNode upload = method(read(uniforms), "upload");
         check(hasCall(upload, SUBJECT, "writeAnimationDirectionPerSection"),
                 "Sodium uniforms keep the shared entry-direction contract");
+        check(hasCall(upload, SUBJECT, "writeRegionSectionScaleValues"),
+                "Sodium shader upload sends Scale progress to the patched vertex path");
         check(hasCall(upload, SUBJECT, "writeRegionSectionYOffsets")
                         || hasCall(upload, SUBJECT, "getRegionMagnitude"),
                 "Sodium must consume the shared column clock/easing or Iris region fallback; native upload timestamps cannot replay late sections");
@@ -125,7 +159,7 @@ public final class ChunkAnimatorChecks {
     }
 
     private static void directions(Harness harness) throws Exception {
-        for (String type : new String[]{"Bottom", "Top", "Side", "Fade", "Scale"}) {
+        for (String type : new String[]{"Bottom", "Top", "Side", "Scale"}) {
             harness.type.selected(type);
             for (String side : new String[]{"North", "South", "East", "West"}) {
                 harness.side.selected(side);
@@ -207,6 +241,80 @@ public final class ChunkAnimatorChecks {
         check(!harness.offsets(region, new int[]{slot(7, 0, 7), slot(7, 3, 7)}, out), "both early and late sections land together");
     }
 
+    private static void spatialDispatchGranularity(Harness harness) throws Exception {
+        harness.configure("Bottom");
+        Region region = new Region(0, -64, 0);
+        int[] slots = {
+                slot(1, 0, 1), slot(1, 3, 1),
+                slot(2, 0, 1), slot(2, 3, 1),
+                slot(3, 0, 1), slot(3, 3, 1)
+        };
+        long first = harness.freshColumn(region, 1, 1);
+        long second = harness.freshColumn(region, 2, 1);
+        long third = harness.freshColumn(region, 3, 1);
+        float[] out = new float[256];
+
+        check(harness.offsets(region, slots, out), "first visible fresh column starts a spatial transition");
+        near(out[slots[0]], 8, "first column starts at Distance");
+        near(out[slots[1]], 8, "all vertical sections of the first column start together");
+        near(out[slots[2]], 0, "second column waits while the first is animating");
+        near(out[slots[4]], 0, "third column waits while the first is animating");
+        check(harness.columns.containsKey(first) && !harness.columns.containsKey(second)
+                        && !harness.columns.containsKey(third),
+                "only one fresh spatial column receives a timestamp at a time");
+        check(harness.pending.contains(second) && harness.pending.contains(third),
+                "queued columns remain pending until their turn");
+
+        now = START + 300;
+        check(harness.offsets(region, slots, out), "active column continues through its configured transition");
+        near(out[slots[0]], 4, "active column follows the normal elapsed-time curve");
+        near(out[slots[2]], 0, "queued column does not overlap the active transition");
+
+        now = START + 600;
+        check(harness.offsets(region, slots, out), "next column starts when the prior duration elapses");
+        near(out[slots[0]], 0, "finished column returns to its home position");
+        near(out[slots[2]], 8, "second column starts at full Distance after the first completes");
+        near(out[slots[3]], 8, "second column keeps its vertical sections synchronized");
+        near(out[slots[4]], 0, "third column remains queued behind the second");
+        check(harness.columns.get(first) == START && harness.columns.get(second) == START + 600
+                        && !harness.columns.containsKey(third),
+                "column start timestamps are serialized without resetting earlier columns");
+
+        now = START + 1_200;
+        check(harness.offsets(region, slots, out), "third column starts after the second transition completes");
+        near(out[slots[2]], 0, "second column is settled before the next starts");
+        near(out[slots[4]], 8, "third column starts at full Distance on its own turn");
+
+        harness.configure("Scale");
+        long scaleFirst = harness.freshColumn(region, 1, 1);
+        long scaleSecond = harness.freshColumn(region, 2, 1);
+        float[] scaleValues = new float[256];
+        check(harness.scales(region, slots, scaleValues), "Scale starts the first queued shader column");
+        near(scaleValues[slots[0]], 0, "Scale starts from a collapsed section");
+        near(scaleValues[slots[1]], 0, "Scale keeps vertical sections on one shared clock");
+        near(scaleValues[slots[2]], 1, "Scale leaves the next fresh column at identity while queued");
+        check(harness.columns.containsKey(scaleFirst) && !harness.columns.containsKey(scaleSecond),
+                "Scale timestamps only the active column");
+        now = START + 600;
+        check(harness.scales(region, slots, scaleValues), "Scale advances to the next column after Duration");
+        near(scaleValues[slots[0]], 1, "Scale settles the previous column before dispatching another");
+        near(scaleValues[slots[2]], 0, "the next Scale column starts collapsed on its own turn");
+
+        harness.configure("Bottom");
+        Region adjacentRegion = new Region(128, -64, 0);
+        int[] westSlot = {slot(7, 0, 1)};
+        int[] eastSlot = {slot(0, 0, 1)};
+        long west = harness.freshColumn(region, 7, 1);
+        long east = harness.freshColumn(adjacentRegion, 0, 1);
+        check(harness.offsets(region, westSlot, out), "first region claims its visible fresh column");
+        check(!harness.offsets(adjacentRegion, eastSlot, out), "adjacent region cannot start a parallel column");
+        check(harness.columns.containsKey(west) && !harness.columns.containsKey(east),
+                "spatial dispatch is shared across render-region boundaries");
+        now = START + 600;
+        check(harness.offsets(adjacentRegion, eastSlot, out), "adjacent region claims the next turn after completion");
+        near(out[eastSlot[0]], 8, "adjacent region's column starts independently at full Distance");
+    }
+
     private static void shaderFallback(Harness harness) throws Exception {
         for (String type : new String[]{"Bottom", "Top"}) {
             for (int height : new int[]{-64, 64, 256}) {
@@ -244,7 +352,7 @@ public final class ChunkAnimatorChecks {
                     near(vec4[index * 4 + 1], drawable ? sign * 8 * (1 - elapsed / 600.0F) : 0,
                             "UBO stores magnitude times direction exactly once");
                     near(vec4[index * 4 + 2], 0, "vertical entry does not shift Z");
-                    near(vec4[index * 4 + 3], 1, "offset payload preserves fade/scale identity");
+                    near(vec4[index * 4 + 3], 1, "offset payload preserves scale identity");
                 }
             }
         }
@@ -253,7 +361,7 @@ public final class ChunkAnimatorChecks {
     private static void disabledAndNonSpatial(Harness harness) throws Exception {
         Region region = new Region(0, 64, 0);
         int[] slots = {0, 1, 2, 3};
-        for (String type : new String[]{"Fade", "Scale"}) {
+        for (String type : new String[]{"Scale"}) {
             harness.configure(type);
             harness.freshColumn(region, 0, 0);
             float[] offsets = new float[256];
@@ -276,16 +384,16 @@ public final class ChunkAnimatorChecks {
     private static void nonSpatialPayload(Harness harness) throws Exception {
         Region region = new Region(0, 64, 0);
         int[] slots = {0, 1, 2, 3};
-        for (String type : new String[]{"Fade", "Scale"}) {
+        for (String type : new String[]{"Scale"}) {
             harness.configure(type);
             harness.freshColumn(region, 0, 0);
             float[] vec4 = new float[1024];
-            int mode = type.equals("Fade") ? 2 : 3;
-            check(harness.pack(region, slots, mode, vec4), "fade/scale keep their independent progress path");
-            near(vec4[3], 0, "fade/scale begin at zero progress");
+            int mode = 2;
+            check(harness.pack(region, slots, mode, vec4), "Scale progress uses the active shader mode");
+            near(vec4[3], 0, "Scale begins at zero progress");
             now = START + 600;
-            check(!harness.pack(region, slots, mode, vec4), "fade/scale also finish at Duration");
-            near(vec4[3], 1, "fade/scale restore full progress");
+            check(!harness.pack(region, slots, mode, vec4), "Scale finishes at Duration");
+            near(vec4[3], 1, "Scale restores full progress");
         }
     }
 

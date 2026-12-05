@@ -24,6 +24,7 @@ import vorga.phazeclient.api.system.snapshot.CardSnapshotCache;
 import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.base.util.other.StringUtil;
 import vorga.phazeclient.implement.menu.MenuScreen;
+import vorga.phazeclient.implement.menu.MenuLayout;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.implement.menu.components.AbstractComponent;
@@ -129,13 +130,13 @@ public class ModuleComponent extends AbstractComponent {
         float optionsY = y + baseHeight - (showStateRow ? (OPTIONS_ROW_HEIGHT + ENABLED_ROW_HEIGHT) : OPTIONS_ROW_HEIGHT);
 
         if (hasSettings()) {
-            boolean rowHovered = isOptionsRowHovered(mouseX, mouseY);
+            boolean rowHovered = isHovered && isOptionsRowHovered(mouseX, mouseY);
             optionsHoverAnimation.setDirection(rowHovered ? Direction.FORWARDS : Direction.BACKWARDS);
         }
 
         if (showStateRow) {
             float enabledY = optionsY + OPTIONS_ROW_HEIGHT;
-            boolean stateRowHovered = isStateRowHovered(mouseX, mouseY);
+            boolean stateRowHovered = isHovered && isStateRowHovered(mouseX, mouseY);
             stateRowHoverAnimation.setDirection(stateRowHovered ? Direction.FORWARDS : Direction.BACKWARDS);
             if (stateRowHovered && module.isServerLocked()) {
                 vorga.phazeclient.api.system.cursor.CursorManager.requestNotAllowed();
@@ -284,7 +285,7 @@ public class ModuleComponent extends AbstractComponent {
 
         if (showStateRow) {
             float enabledY = optionsY + OPTIONS_ROW_HEIGHT;
-            boolean stateRowHovered = isStateRowHovered(mouseX, mouseY);
+            boolean stateRowHovered = isHover(mouseX, mouseY) && isStateRowHovered(mouseX, mouseY);
             stateRowHoverAnimation.setDirection(stateRowHovered ? Direction.FORWARDS : Direction.BACKWARDS);
             renderStateRow(context, enabledY, stateRowHoverAnimation.getOutputFloat());
         }
@@ -308,7 +309,7 @@ public class ModuleComponent extends AbstractComponent {
         float rowX = getRowX(standaloneRow);
         float rowWidth = getRowWidth(standaloneRow);
         float dividerX = rowX + rowWidth - iconSectionWidth;
-        boolean rowHovered = isOptionsRowHovered(mouseX, mouseY);
+        boolean rowHovered = isHover(mouseX, mouseY) && isOptionsRowHovered(mouseX, mouseY);
         optionsHoverAnimation.setDirection(rowHovered ? Direction.FORWARDS : Direction.BACKWARDS);
         float rowHoverProgress = optionsHoverAnimation.getOutputFloat();
         int rowColor = MenuStyle.mix(baseRowColor, MenuStyle.TEXT_PRIMARY, rowHoverProgress * 0.055F);
@@ -434,6 +435,11 @@ public class ModuleComponent extends AbstractComponent {
         float menuRight = menuScreen.x + menuScreen.width;
 
         if (mouseX < menuLeft || mouseX > menuRight || mouseY < menuTop || mouseY > menuBottom) {
+            return false;
+        }
+
+        if (!MenuLayout.containsModuleGridPoint(menuLeft, menuTop, menuScreen.width, menuScreen.height,
+                mouseX, mouseY) || menuScreen.isCategoryTabAt(mouseX, mouseY)) {
             return false;
         }
 

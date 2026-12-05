@@ -19,6 +19,7 @@ public final class GuiBatch {
     private static final Run RUN = new Run();
     private static DrawContext context;
     private static boolean flushing, pending;
+    private static int rendererDepth;
     private static int flushHold;
 
     private GuiBatch() {}
@@ -36,6 +37,9 @@ public final class GuiBatch {
     }
 
     public static boolean isFlushing() { return flushing; }
+    public static boolean isRenderingVanillaGui() { return rendererDepth > 0; }
+    public static void enterVanillaGuiRender() { rendererDepth++; }
+    public static void exitVanillaGuiRender() { if (rendererDepth > 0) rendererDepth--; }
     public static boolean hasPending() { return NativeGuiStream.hasPending(); }
     public static DrawContext currentContext() { return context; }
 
@@ -107,7 +111,10 @@ public final class GuiBatch {
     public static void flushMsdf() { if (!flushing) NativeGuiStream.flush(); }
 
     public static void flushVanilla() {
-        if (flushing || !pending) return;
+        // Rendering the same shared GuiRenderState recursively can mutate command lists while
+        // their renderers are iterating them (and crashes with Exordium's render wrapper).
+        // Leave pending set; the next safe GUI boundary can consume any newly queued state.
+        if (flushing || rendererDepth > 0 || !pending) return;
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.gameRenderer == null) return;
         RenderSystem.assertOnRenderThread();
@@ -123,7 +130,7 @@ public final class GuiBatch {
 
     public static void close() {
         discard(); NativeGuiStream.close();
-        context = null; pending = flushing = false; flushHold = 0;
+        context = null; pending = flushing = false; flushHold = rendererDepth = 0;
     }
 
     private static MsdfRenderer.TextEffects cachedFade = MsdfRenderer.TextEffects.NONE;

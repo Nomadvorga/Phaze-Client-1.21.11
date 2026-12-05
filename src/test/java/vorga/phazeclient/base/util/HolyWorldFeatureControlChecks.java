@@ -1,0 +1,136 @@
+package vorga.phazeclient.base.util;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Headless checks for HolyWorld's reconnect, retry and lock-enforcement contracts. */
+public final class HolyWorldFeatureControlChecks {
+    private static final String SERVICE = "vorga/phazeclient/base/util/HolyWorldFeatureControlService";
+    private static int checks;
+
+    public static void main(String[] args) throws Exception {
+        retryTiming();
+        requestAndResponseContracts();
+        lockEnforcementContracts();
+        System.out.println("HolyWorld feature-control checks passed: " + checks);
+    }
+
+    private static void retryTiming() {
+        check(HolyWorldFeatureControlService.isRequestCooldownActive(50_000L, 45_001L),
+                "requests inside the 10-second cooldown are rejected");
+        check(!HolyWorldFeatureControlService.isRequestCooldownActive(55_000L, 45_000L),
+                "a request is allowed exactly at the cooldown boundary");
+        check(HolyWorldFeatureControlService.initialRetryDelayMs(50_000L, 45_000L) == 5_100L,
+                "a fast reconnect preserves the remaining cooldown before retrying");
+        check(HolyWorldFeatureControlService.initialRetryDelayMs(60_000L, 45_000L) == 10_000L,
+                "ordinary retries wait at least ten seconds");
+        for (int attempt = 0; attempt < 5; attempt++) {
+            check(HolyWorldFeatureControlService.nextRetryDelayMs(attempt) == 10_000L,
+                    "initial retry cadence is never faster than ten seconds");
+        }
+        check(HolyWorldFeatureControlService.nextRetryDelayMs(5) == 20_000L
+                        && HolyWorldFeatureControlService.nextRetryDelayMs(6) == 40_000L
+                        && HolyWorldFeatureControlService.nextRetryDelayMs(7) == 60_000L
+                        && HolyWorldFeatureControlService.nextRetryDelayMs(20) == 60_000L,
+                "retries back off and cap at one minute");
+    }
+
+    private static void requestAndResponseContracts() throws Exception {
+        ClassNode service = readClass(SERVICE);
+        MethodNode request = method(service, "requestServerRules");
+        check(callIndex(request, SERVICE, "isRequestCooldownActive") >= 0,
+                "every request path goes through the cooldown, with no force bypass");
+
+        MethodNode retry = method(service, "retry");
+        check(callIndex(retry, SERVICE, "scheduleRetry") >= 0
+                        && calls(retry).stream().anyMatch(call -> call.owner.equals("net/minecraft/client/MinecraftClient")
+                        && call.name.equals("execute")),
+                "retries remain scheduled and client-thread work is dispatched");
+
+        MethodNode handler = method(service, "handlePayload");
+        check(hasStringConstant(handler, "event") && hasStringConstant(handler, "payload")
+                        && callIndex(handler, SERVICE, "parseBlocklist") >= 0
+                        && callIndex(handler, SERVICE, "enforceServerLocks") >= 0,
+                "push event payload updates replace the blocklist and enforce locks immediately");
+        check(callIndex(handler, SERVICE, "getString") >= 0,
+                "RPC responses validate their request identifier before applying a result");
+
+        List<MethodNode> joinCallbacks = service.methods.stream()
+                .filter(candidate -> candidate.name.startsWith("lambda$init$"))
+                .toList();
+        check(joinCallbacks.stream().anyMatch(candidate -> callIndex(candidate, SERVICE, "resetCache") >= 0)
+                        && joinCallbacks.stream().anyMatch(candidate -> callIndex(candidate, SERVICE, "requestServerRules") >= 0
+                        && callIndex(candidate, SERVICE, "startRetryTask") >= 0),
+                "each server join clears stale state, requests status and starts retrying");
+    }
+
+    private static void lockEnforcementContracts() throws Exception {
+        ClassNode module = readClass("vorga/phazeclient/api/feature/module/Module");
+        for (String name : List.of("setState", "setStateSilent")) {
+            check(callIndex(method(module, name), module.name, "isServerLocked") >= 0,
+                    name + " rejects enables while the module is server-blocked");
+        }
+        check(callIndex(method(module, "isEnabled"), module.name, "isServerLocked") >= 0,
+                "always-on modules also report disabled while blocked");
+
+        ClassNode service = readClass(SERVICE);
+        MethodNode enforce = method(service, "enforceServerLocks");
+        check(callIndex(enforce, "vorga/phazeclient/api/feature/module/Module", "syncServerLock") >= 0
+                        && callIndex(enforce, "vorga/phazeclient/implement/menu/MenuScreen", "closeModuleDetail") >= 0,
+                "central enforcement synchronizes modules and closes a newly blocked detail view");
+
+        ClassNode playerMixin = readClass("vorga/phazeclient/mixins/ClientPlayerEntityMixin");
+        check(callIndex(method(playerMixin, "onTick"), playerMixin.name, "phaze$enforceServerLocks") >= 0,
+                "server locks are centrally enforced each client tick");
+    }
+
+    private static boolean hasStringConstant(MethodNode method, String expected) {
+        for (AbstractInsnNode instruction : method.instructions) {
+            if (instruction instanceof LdcInsnNode ldc && expected.equals(ldc.cst)) return true;
+        }
+        return false;
+    }
+
+    private static ClassNode readClass(String name) throws Exception {
+        try (InputStream stream = HolyWorldFeatureControlChecks.class.getClassLoader()
+                .getResourceAsStream(name + ".class")) {
+            if (stream == null) throw new AssertionError("Missing class: " + name);
+            ClassNode node = new ClassNode();
+            new ClassReader(stream).accept(node, ClassReader.SKIP_FRAMES);
+            return node;
+        }
+    }
+
+    private static MethodNode method(ClassNode type, String name) {
+        return type.methods.stream().filter(candidate -> candidate.name.equals(name)).findFirst().orElseThrow();
+    }
+
+    private static List<MethodInsnNode> calls(MethodNode method) {
+        List<MethodInsnNode> result = new ArrayList<>();
+        for (AbstractInsnNode instruction : method.instructions) {
+            if (instruction instanceof MethodInsnNode call) result.add(call);
+        }
+        return result;
+    }
+
+    private static int callIndex(MethodNode method, String owner, String name) {
+        List<MethodInsnNode> calls = calls(method);
+        for (int i = 0; i < calls.size(); i++) {
+            if (calls.get(i).owner.equals(owner) && calls.get(i).name.equals(name)) return i;
+        }
+        return -1;
+    }
+
+    private static void check(boolean condition, String message) {
+        checks++;
+        if (!condition) throw new AssertionError(message);
+    }
+}

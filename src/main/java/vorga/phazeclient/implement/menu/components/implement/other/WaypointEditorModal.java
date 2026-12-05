@@ -11,6 +11,7 @@ import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.texture.SpriteAtlasTexture;
 import net.minecraft.client.texture.TextureSetup;
+import net.minecraft.util.Atlases;
 import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fc;
 import org.joml.Matrix3x2fStack;
@@ -423,7 +424,7 @@ public class WaypointEditorModal extends AbstractComponent {
 
     private void dimensionIconAt(DrawContext context, String value, float iconX, float iconY, float opacity) {
         MinecraftClient client = MinecraftClient.getInstance();
-        SpriteAtlasTexture atlas = client.getAtlasManager().getAtlasTexture(SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE);
+        SpriteAtlasTexture atlas = client.getAtlasManager().getAtlasTexture(Atlases.BLOCKS);
         Identifier texture = switch (value) {
             case "minecraft:the_nether" -> NETHERRACK;
             case "minecraft:the_end" -> END_STONE;

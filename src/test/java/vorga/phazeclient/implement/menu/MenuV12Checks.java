@@ -32,10 +32,47 @@ public final class MenuV12Checks {
         nativeInputContracts();
         modalAndSelectContracts();
         startupAndSettingsContracts();
+        moduleViewportBounds();
         visibleWindowOrder();
         textFocusAndCompletion();
         clipboardContracts();
         System.out.println("Menu v1.2 checks passed: " + checks);
+    }
+
+    private static void moduleViewportBounds() throws Exception {
+        float menuX = 100.0F, menuY = 40.0F, menuWidth = 462.0F, menuHeight = 300.0F;
+        float gridX = MenuLayout.moduleGridX(menuX);
+        float gridY = MenuLayout.moduleGridY(menuY);
+        float gridRight = gridX + MenuLayout.moduleGridWidth(menuWidth);
+        float gridBottom = gridY + MenuLayout.moduleGridHeight(menuHeight);
+        check(!MenuLayout.containsModuleGridPoint(menuX, menuY, menuWidth, menuHeight,
+                        gridX + 1, gridY - 0.01),
+                "category chips above the grid scissor cannot hover a module underneath");
+        check(MenuLayout.containsModuleGridPoint(menuX, menuY, menuWidth, menuHeight, gridX, gridY),
+                "the scissor's top-left edge remains an included module hit point");
+        check(!MenuLayout.containsModuleGridPoint(menuX, menuY, menuWidth, menuHeight, gridRight, gridY + 1)
+                        && !MenuLayout.containsModuleGridPoint(menuX, menuY, menuWidth, menuHeight, gridX + 1, gridBottom),
+                "the module hitbox excludes the scissor's right and bottom edges");
+
+        ClassNode module = readClass(COMPONENTS + "module/ModuleComponent");
+        List<MethodInsnNode> hoverCalls = calls(method(module, "isHover"));
+        check(hoverCalls.stream().anyMatch(call -> call.owner.equals("vorga/phazeclient/implement/menu/MenuLayout")
+                        && call.name.equals("containsModuleGridPoint"))
+                        && hoverCalls.stream().anyMatch(call -> call.owner.equals(MENU + "MenuScreen")
+                        && call.name.equals("isCategoryTabAt")),
+                "module hover respects both the real grid clip and exact category-chip bounds");
+        ClassNode menu = readClass(MENU + "MenuScreen");
+        ClassNode categories = readClass(COMPONENTS + "other/CategoryContainerComponent");
+        ClassNode category = readClass(COMPONENTS + "category/CategoryComponent");
+        check(callIndex(method(menu, "isCategoryTabAt"), categories.name, "isCategoryTabHover") >= 0
+                        && callIndex(method(categories, "isCategoryTabHover"), category.name, "isTabHover") >= 0
+                        && callIndex(method(category, "isTabHover"), "vorga/phazeclient/base/util/math/MathUtil",
+                        "isHovered") >= 0,
+                "tab suppression uses each painted chip's own hitbox, not an expanded row area");
+        for (String animationMethod : List.of("preUpdateAnimations", "renderImmediate", "renderOptionsRow")) {
+            check(calls(method(module, animationMethod)).stream().anyMatch(call -> call.name.equals("isHover")),
+                    "smooth card/row hover is gated by the visible viewport: " + animationMethod);
+        }
     }
 
     private static void nativeInputContracts() throws Exception {

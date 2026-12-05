@@ -123,16 +123,7 @@ public final class HolyWorldFeatureControlService {
         stopRetryTask();
         retryCount.set(0);
 
-        long now = System.currentTimeMillis();
-        long elapsed = now - lastRequestAt.get();
-        long initialDelay;
-        if (elapsed < REQUEST_COOLDOWN_MS) {
-            initialDelay = (REQUEST_COOLDOWN_MS - elapsed) + 100L;
-        } else {
-            initialDelay = RETRY_INTERVAL_MS;
-        }
-
-        scheduleRetry(initialDelay, retryGeneration);
+        scheduleRetry(initialRetryDelayMs(System.currentTimeMillis(), lastRequestAt.get()), retryGeneration);
     }
 
     private synchronized void scheduleRetry(long delayMs, int generation) {
@@ -150,25 +141,47 @@ public final class HolyWorldFeatureControlService {
                 stopRetryTask();
                 return;
             }
-            int attempt = retryCount.incrementAndGet();
+            retryCount.incrementAndGet();
             MinecraftClient mc = MinecraftClient.getInstance();
             if (mc != null) {
                 mc.execute(() -> {
+                    synchronized (HolyWorldFeatureControlService.this) {
+                        if (generation != retryGeneration) {
+                            return;
+                        }
+                    }
                     if (isHolyWorldServer() && !receivedInitialResponse.get()) {
                         requestServerRules("");
                     }
                 });
             }
-            long next = attempt < FAST_RETRIES
-                    ? RETRY_INTERVAL_MS
-                    : Math.min(RETRY_MAX_INTERVAL_MS, RETRY_INTERVAL_MS << Math.min(3, attempt - FAST_RETRIES + 1));
-            synchronized (this) {
-                if (generation == retryGeneration) {
-                    scheduleRetry(next, generation);
-                }
-            }
         } catch (Throwable ignored) {
+        } finally {
+            try {
+                synchronized (this) {
+                    if (generation == retryGeneration && isHolyWorldServer() && !receivedInitialResponse.get()) {
+                        scheduleRetry(nextRetryDelayMs(retryCount.get()), generation);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
         }
+    }
+
+    static long initialRetryDelayMs(long now, long previousRequestAt) {
+        long elapsed = now - previousRequestAt;
+        if (elapsed < REQUEST_COOLDOWN_MS) {
+            return REQUEST_COOLDOWN_MS - elapsed + 100L;
+        }
+        return RETRY_INTERVAL_MS;
+    }
+
+    static long nextRetryDelayMs(int attempt) {
+        if (attempt < FAST_RETRIES) {
+            return RETRY_INTERVAL_MS;
+        }
+        return Math.min(RETRY_MAX_INTERVAL_MS,
+                RETRY_INTERVAL_MS << Math.min(3, attempt - FAST_RETRIES + 1));
     }
 
     private synchronized void stopRetryTask() {
@@ -204,7 +217,7 @@ public final class HolyWorldFeatureControlService {
 
         long now = System.currentTimeMillis();
         long previous = lastRequestAt.get();
-        if (now - previous < REQUEST_COOLDOWN_MS) {
+        if (isRequestCooldownActive(now, previous)) {
             return false;
         }
         if (!lastRequestAt.compareAndSet(previous, now)) {
@@ -229,6 +242,10 @@ public final class HolyWorldFeatureControlService {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    static boolean isRequestCooldownActive(long now, long previousRequestAt) {
+        return now - previousRequestAt < REQUEST_COOLDOWN_MS;
     }
 
     private void handlePayload(String json) {
@@ -326,7 +343,7 @@ public final class HolyWorldFeatureControlService {
             MenuScreen menuScreen = MenuScreen.INSTANCE;
             if (menuScreen != null && menuScreen.getModuleDetailComponent() != null) {
                 ModuleDetailComponent detail = menuScreen.getModuleDetailComponent();
-                if (detail.isOpen() && detail.getModule() != null && detail.getModule().isServerLocked()) {
+                if (detail.getModule() != null && detail.getModule().isServerLocked()) {
                     menuScreen.closeModuleDetail();
                 }
             }

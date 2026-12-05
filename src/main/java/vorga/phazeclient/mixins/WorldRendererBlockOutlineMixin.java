@@ -4,7 +4,9 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.ShapeContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.Camera;
+import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.VertexRendering;
 import net.minecraft.client.render.WorldRenderer;
 import net.minecraft.client.render.state.WorldRenderState;
 import net.minecraft.client.util.math.MatrixStack;
@@ -16,29 +18,32 @@ import net.minecraft.util.shape.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.api.system.render.Render3DUtil;
+import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
 import vorga.phazeclient.implement.features.modules.other.BlockOverlay;
 
 @Mixin(WorldRenderer.class)
 public abstract class WorldRendererBlockOutlineMixin {
 
-    @ModifyArg(
-            method = "renderTargetBlockOutline",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/WorldRenderer;drawBlockOutline(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumer;DDDLnet/minecraft/client/render/state/OutlineRenderState;IF)V"
-            ),
-            index = 6,
+    @Redirect(
+            method = "drawBlockOutline",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/VertexRendering;drawOutline(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumer;Lnet/minecraft/util/shape/VoxelShape;DDDIF)V"),
             require = 0
     )
-    private int phaze$tintOutline(int original) {
+    private void phaze$bufferOutline(MatrixStack matrices, VertexConsumer vertices,
+                                     VoxelShape shape, double x, double y, double z,
+                                     int color, float lineWidth) {
         BlockOverlay module = BlockOverlay.getInstance();
-        if (module == null || !module.isEnabled()) {
-            return original;
+        if (module == null || !module.isEnabled() || !WorldOverlayRenderer.isRecording()) {
+            VertexRendering.drawOutline(matrices, vertices, shape, x, y, z, color, lineWidth);
+            return;
         }
-        return module.outlineColor.getColor();
+
+        MatrixStack overlayMatrices = new MatrixStack();
+        Render3DUtil.drawShapeOutline(overlayMatrices, shape, x, y, z,
+                module.outlineColor.getColor(), lineWidth, true);
     }
 
     @Inject(method = "renderTargetBlockOutline", at = @At("HEAD"), require = 0)
@@ -51,6 +56,7 @@ public abstract class WorldRendererBlockOutlineMixin {
         if (module == null || !module.isEnabled()) return;
         if (!"Filled".equalsIgnoreCase(module.style.getSelected())) return;
         if (!translucent) return;
+        if (!WorldOverlayRenderer.isRecording()) return;
 
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.world == null || mc.gameRenderer == null) return;
@@ -73,9 +79,10 @@ public abstract class WorldRendererBlockOutlineMixin {
         int fillColor = module.fillColor.getColor();
         float fillAlphaScale = ((fillColor >>> 24) & 0xFF) / 255.0F;
         int opaqueRgb = 0xFF000000 | (fillColor & 0x00FFFFFF);
+        MatrixStack overlayMatrices = new MatrixStack();
 
         shape.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) ->
-                Render3DUtil.drawBoxFill(matrices,
+                Render3DUtil.drawBoxFill(overlayMatrices,
                         (float) (pos.getX() + minX - cameraPos.x),
                         (float) (pos.getY() + minY - cameraPos.y),
                         (float) (pos.getZ() + minZ - cameraPos.z),

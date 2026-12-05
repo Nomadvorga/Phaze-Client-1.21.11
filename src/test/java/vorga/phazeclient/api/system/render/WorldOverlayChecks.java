@@ -467,13 +467,10 @@ public final class WorldOverlayChecks {
         check(calls(method(range, "buffer")).stream().anyMatch(call -> call.owner.equals(PIPELINE) && call.name.equals("buffer")),
                 "Hit Range remains on the independent BufferBuilder path");
         ClassNode hitbox = read("vorga/phazeclient/mixins/EntityHitboxDebugRendererMixin");
-        MethodNode style = method(hitbox, "phaze$styleHitbox");
-        MethodNode cachedStyle = method(read("vorga/phazeclient/util/HitboxStyleCache"), "get");
-        check(calls(style).stream().anyMatch(call -> call.owner.equals("vorga/phazeclient/util/HitboxStyleCache")
-                        && call.name.equals("get"))
-                        && calls(cachedStyle).stream().anyMatch(call -> call.name.equals("stroked"))
-                        && calls(cachedStyle).stream().anyMatch(call -> call.name.equals("filledAndStroked")),
-                "1.21.11 native hitbox gizmos retain independent cached fill and outline styles");
+        MethodNode hitboxHook = method(hitbox, "phaze$renderBufferedHitbox");
+        check(calls(hitboxHook).stream().anyMatch(call -> call.owner.equals("vorga/phazeclient/api/system/render/Render3DUtil")
+                        && call.name.equals("drawBox")),
+                "custom hitbox fills and outlines use the independent buffered geometry path");
         check(hitbox.methods.stream().flatMap(m -> calls(m).stream()).noneMatch(call -> call.name.equals("getBuffer")),
                 "custom hitbox styles do not substitute entity/Iris vertex consumers");
         ClassNode living = read("vorga/phazeclient/mixins/LivingEntityRendererMixin");

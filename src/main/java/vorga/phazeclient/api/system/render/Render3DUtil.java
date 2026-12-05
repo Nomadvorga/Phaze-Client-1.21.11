@@ -31,6 +31,15 @@ public final class Render3DUtil {
                                    float x2, float y2, float z2,
                                    int color,
                                    float fillAlphaScale) {
+        drawBoxFill(matrices, x1, y1, z1, x2, y2, z2, color, fillAlphaScale, true);
+    }
+
+    public static void drawBoxFill(MatrixStack matrices,
+                                   float x1, float y1, float z1,
+                                   float x2, float y2, float z2,
+                                   int color,
+                                   float fillAlphaScale,
+                                   boolean depthTest) {
         Matrix4f matrix = matrices.peek().getPositionMatrix();
         float a = ((color >>> 24) & 0xFF) / 255.0F;
         float r = ((color >>> 16) & 0xFF) / 255.0F;
@@ -38,7 +47,7 @@ public final class Render3DUtil {
         float b = (color & 0xFF) / 255.0F;
         float fillA = a * Math.max(0.0F, Math.min(1.0F, fillAlphaScale));
 
-        BufferBuilder buffer = begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR, 1, true);
+        BufferBuilder buffer = begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR, 1, depthTest);
 
         buffer.vertex(matrix, x1, y1, z1).color(r, g, b, fillA);
         buffer.vertex(matrix, x2, y1, z1).color(r, g, b, fillA);
@@ -70,7 +79,7 @@ public final class Render3DUtil {
         buffer.vertex(matrix, x2, y2, z2).color(r, g, b, fillA);
         buffer.vertex(matrix, x2, y1, z2).color(r, g, b, fillA);
 
-        finish(buffer, 1, true, null);
+        finish(buffer, 1, depthTest, null);
     }
 
     public static void drawBox(MatrixStack matrices,
@@ -138,6 +147,67 @@ public final class Render3DUtil {
         line(matrix, buffer, x1, y1, z2, x1, y2, z2, r, g, b, a, lw);
         finish(buffer, lw, true, null);
 
+    }
+
+    /** Emits camera-relative box surfaces and outlines into the buffered world-overlay pipelines. */
+    public static void drawBox(MatrixStack matrices, Box box, int color, float fillAlphaScale,
+                               float lineWidth, boolean depthTest) {
+        if (fillAlphaScale > 0.0F) {
+            drawBoxFill(matrices, (float) box.minX, (float) box.minY, (float) box.minZ,
+                    (float) box.maxX, (float) box.maxY, (float) box.maxZ,
+                    0xFF000000 | (color & 0x00FFFFFF), fillAlphaScale, depthTest);
+        }
+        drawBoxOutline(matrices, box, color, lineWidth, depthTest);
+    }
+
+    /** Emits the twelve edges of a box through a BufferBuilder-backed line pipeline. */
+    public static void drawBoxOutline(MatrixStack matrices, Box box, int color,
+                                      float lineWidth, boolean depthTest) {
+        Matrix4f matrix = matrices.peek().getPositionMatrix();
+        float a = ((color >>> 24) & 0xFF) / 255.0F;
+        float r = ((color >>> 16) & 0xFF) / 255.0F;
+        float g = ((color >>> 8) & 0xFF) / 255.0F;
+        float b = (color & 0xFF) / 255.0F;
+        float lw = Math.max(1.0F, lineWidth);
+        float x1 = (float) box.minX, y1 = (float) box.minY, z1 = (float) box.minZ;
+        float x2 = (float) box.maxX, y2 = (float) box.maxY, z2 = (float) box.maxZ;
+        BufferBuilder buffer = begin(VertexFormat.DrawMode.LINES,
+                VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH, lw, depthTest);
+
+        line(matrix, buffer, x1, y1, z1, x2, y1, z1, r, g, b, a, lw);
+        line(matrix, buffer, x2, y1, z1, x2, y1, z2, r, g, b, a, lw);
+        line(matrix, buffer, x2, y1, z2, x1, y1, z2, r, g, b, a, lw);
+        line(matrix, buffer, x1, y1, z2, x1, y1, z1, r, g, b, a, lw);
+        line(matrix, buffer, x1, y2, z1, x2, y2, z1, r, g, b, a, lw);
+        line(matrix, buffer, x2, y2, z1, x2, y2, z2, r, g, b, a, lw);
+        line(matrix, buffer, x2, y2, z2, x1, y2, z2, r, g, b, a, lw);
+        line(matrix, buffer, x1, y2, z2, x1, y2, z1, r, g, b, a, lw);
+        line(matrix, buffer, x1, y1, z1, x1, y2, z1, r, g, b, a, lw);
+        line(matrix, buffer, x2, y1, z1, x2, y2, z1, r, g, b, a, lw);
+        line(matrix, buffer, x2, y1, z2, x2, y2, z2, r, g, b, a, lw);
+        line(matrix, buffer, x1, y1, z2, x1, y2, z2, r, g, b, a, lw);
+        finish(buffer, lw, depthTest, null);
+    }
+
+    /** Emits every edge of a voxel shape through the same shader-backed BufferBuilder path. */
+    public static void drawShapeOutline(MatrixStack matrices, net.minecraft.util.shape.VoxelShape shape,
+                                        double offsetX, double offsetY, double offsetZ, int color,
+                                        float lineWidth, boolean depthTest) {
+        if (shape == null || shape.isEmpty()) return;
+        Matrix4f matrix = matrices.peek().getPositionMatrix();
+        float a = ((color >>> 24) & 0xFF) / 255.0F;
+        float r = ((color >>> 16) & 0xFF) / 255.0F;
+        float g = ((color >>> 8) & 0xFF) / 255.0F;
+        float b = (color & 0xFF) / 255.0F;
+        float lw = Math.max(1.0F, lineWidth);
+        BufferBuilder buffer = begin(VertexFormat.DrawMode.LINES,
+                VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH, lw, depthTest);
+        shape.forEachEdge((x1, y1, z1, x2, y2, z2) ->
+                line(matrix, buffer,
+                        (float) (x1 + offsetX), (float) (y1 + offsetY), (float) (z1 + offsetZ),
+                        (float) (x2 + offsetX), (float) (y2 + offsetY), (float) (z2 + offsetZ),
+                        r, g, b, a, lw));
+        finish(buffer, lw, depthTest, null);
     }
 
     public static void vertexBoxFill(MatrixStack matrices,

@@ -1,0 +1,136 @@
+package vorga.phazeclient.util;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Bytecode regressions for the buffered block, hitbox, and TNT world-render paths. */
+public final class RenderBufferPathChecks {
+    private static int checks;
+
+    public static void main(String[] args) throws Exception {
+        blockOverlayUsesBuffers();
+        hitboxesUseShaderBackedBuffers();
+        tntLabelUsesQueuedConsumers();
+        System.out.println("RenderBufferPathChecks: " + checks + " checks passed");
+    }
+
+    private static void blockOverlayUsesBuffers() throws Exception {
+        ClassNode mixin = readClass("vorga/phazeclient/mixins/WorldRendererBlockOutlineMixin");
+        MethodNode outline = method(mixin, "phaze$bufferOutline");
+        MethodNode fill = method(mixin, "phaze$drawFill");
+        check(calls(outline, "vorga/phazeclient/api/system/render/Render3DUtil", "drawShapeOutline") == 1,
+                "custom block outline emits voxel edges through the buffered renderer");
+        check(calls(mixin, "vorga/phazeclient/api/system/render/Render3DUtil", "drawBoxFill") == 1,
+                "filled block overlay emits faces through the buffered renderer");
+        ClassNode geometry = readClass("vorga/phazeclient/api/system/render/Render3DUtil");
+        MethodNode shape = method(geometry, "drawShapeOutline");
+        MethodNode fillVertices = methodWithCall(geometry, "drawBoxFill",
+                "net/minecraft/client/render/BufferBuilder", "vertex");
+        check(calls(shape, "net/minecraft/client/render/BufferBuilder", "vertex") == 0
+                        && calls(shape, "vorga/phazeclient/api/system/render/Render3DUtil", "begin") == 1,
+                "shape edges use the internal BufferBuilder factory, not a VertexConsumer argument");
+        check(calls(fillVertices, "net/minecraft/client/render/BufferBuilder", "vertex") >= 24,
+                "block faces write their vertices directly into BufferBuilder");
+    }
+
+    private static void hitboxesUseShaderBackedBuffers() throws Exception {
+        ClassNode geometry = readClass("vorga/phazeclient/api/system/render/Render3DUtil");
+        MethodNode box = methodWithCall(geometry, "drawBox",
+                "vorga/phazeclient/api/system/render/Render3DUtil", "drawBoxOutline");
+        check(calls(box, "vorga/phazeclient/api/system/render/Render3DUtil", "drawBoxFill") == 1
+                        && calls(box, "vorga/phazeclient/api/system/render/Render3DUtil", "drawBoxOutline") == 1,
+                "hitbox helper independently emits optional fill and buffered outline");
+        MethodNode begin = method(geometry, "begin");
+        check(calls(begin, "vorga/phazeclient/api/system/render/WorldOverlayRenderer", "buffer") == 1,
+                "world rendering records BufferBuilder batches instead of drawing through consumers");
+        ClassNode overlay = readClass("vorga/phazeclient/api/system/render/WorldOverlayRenderer");
+        MethodNode pipeline = method(overlay, "pipeline");
+        check(calls(pipeline, "com/mojang/blaze3d/pipeline/RenderPipeline$Builder", "withVertexShader") == 1,
+                "overlay batch pipeline is shader-backed (including filled hitboxes)");
+        check(calls(methodWithCall(overlay, "drawBuffer", "vorga/phazeclient/api/system/draw/GpuDraw", "draw"),
+                        "vorga/phazeclient/api/system/draw/GpuDraw", "draw") == 1,
+                "buffered overlay batches are submitted through the GPU shader renderer");
+        check(hasConstant(pipeline, "position_color") && hasConstant(pipeline, "rendertype_lines"),
+                "buffered surfaces and outlines select their shader programs");
+    }
+
+    private static void tntLabelUsesQueuedConsumers() throws Exception {
+        ClassNode countdown = readClass("vorga/phazeclient/implement/features/modules/other/TntCountdown");
+        MethodNode render = method(countdown, "renderTimer");
+        check(calls(render, "net/minecraft/client/font/TextRenderer", "draw") == 1,
+                "TNT countdown text is emitted by TextRenderer to a VertexConsumerProvider");
+        check(calls(render, "vorga/phazeclient/api/system/render/QueuedVertexConsumers", "borrow") == 1
+                        && calls(render, "vorga/phazeclient/api/system/render/QueuedVertexConsumers", "flush") >= 1,
+                "countdown background and glyph batches are queued as vertex consumers");
+        check(hasField(render, "net/minecraft/client/font/TextRenderer$TextLayerType", "SEE_THROUGH")
+                        && calls(render, "net/minecraft/client/render/command/OrderedRenderCommandQueue", "submitText") == 0,
+                "the full TNT label bypasses entity depth and avoids the ordered text convenience path");
+        ClassNode consumers = readClass("vorga/phazeclient/api/system/render/QueuedVertexConsumers");
+        check(calls(method(consumers, "flush"),
+                        "net/minecraft/client/render/command/OrderedRenderCommandQueue", "submitCustom") == 1,
+                "queued text geometry is replayed through custom vertex-consumer commands");
+    }
+
+    private static boolean hasConstant(MethodNode method, String value) {
+        for (var instruction : method.instructions) {
+            if (instruction instanceof LdcInsnNode constant && value.equals(constant.cst)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasField(MethodNode method, String owner, String name) {
+        for (var instruction : method.instructions) {
+            if (instruction instanceof FieldInsnNode field && field.owner.equals(owner) && field.name.equals(name)) return true;
+        }
+        return false;
+    }
+
+    private static long calls(MethodNode method, String owner, String name) {
+        long count = 0;
+        for (var instruction : method.instructions) {
+            if (instruction instanceof MethodInsnNode call && call.owner.equals(owner) && call.name.equals(name)) count++;
+        }
+        return count;
+    }
+
+    private static long calls(ClassNode owner, String callOwner, String callName) {
+        long count = 0;
+        for (MethodNode method : owner.methods) count += calls(method, callOwner, callName);
+        return count;
+    }
+
+    private static ClassNode readClass(String name) throws Exception {
+        try (InputStream input = RenderBufferPathChecks.class.getClassLoader().getResourceAsStream(name + ".class")) {
+            if (input == null) throw new AssertionError("Missing class: " + name);
+            ClassNode node = new ClassNode();
+            new ClassReader(input).accept(node, 0);
+            return node;
+        }
+    }
+
+    private static MethodNode method(ClassNode owner, String name) {
+        List<MethodNode> matches = new ArrayList<>();
+        for (MethodNode method : owner.methods) if (method.name.equals(name)) matches.add(method);
+        if (matches.size() != 1) throw new AssertionError("Expected one method " + name + " in " + owner.name);
+        return matches.get(0);
+    }
+
+    private static MethodNode methodWithCall(ClassNode owner, String name, String callOwner, String callName) {
+        return owner.methods.stream().filter(method -> method.name.equals(name)
+                        && calls(method, callOwner, callName) > 0)
+                .findFirst().orElseThrow(() -> new AssertionError("Missing " + name + " calling " + callOwner + "." + callName));
+    }
+
+    private static void check(boolean success, String message) {
+        checks++;
+        if (!success) throw new AssertionError(message);
+    }
+}

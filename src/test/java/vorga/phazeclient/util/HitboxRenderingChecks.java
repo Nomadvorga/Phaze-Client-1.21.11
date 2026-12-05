@@ -180,48 +180,36 @@ public final class HitboxRenderingChecks {
         ClassNode mixin = readClass("vorga/phazeclient/mixins/EntityHitboxDebugRendererMixin");
         ClassNode vanilla = readClass("net/minecraft/client/render/debug/EntityHitboxDebugRenderer");
         MethodNode draw = method(vanilla, "drawHitbox");
-        MethodNode style = method(mixin, "phaze$styleHitbox");
-        AnnotationNode redirect = annotation(style, "Redirect");
+        MethodNode render = method(mixin, "phaze$renderBufferedHitbox");
+        AnnotationNode redirect = annotation(render, "Redirect");
         AnnotationNode site = site(redirect);
-        check(value(site, "target").equals("Lnet/minecraft/client/render/DrawStyle;stroked(I)Lnet/minecraft/client/render/DrawStyle;")
-                        && value(site, "ordinal").equals(0), "redirect replaces only the primary vanilla style factory");
-        String expectedDescriptor = "(I" + draw.desc.substring(1, draw.desc.indexOf(')')) + ")Lnet/minecraft/client/render/DrawStyle;";
-        check(style.desc.equals(expectedDescriptor), "redirect captures enclosing entity/tickDelta/highlighted with valid descriptor");
-        check(calls(draw, "net/minecraft/client/render/DrawStyle", "stroked") == 4,
-                "mapped vanilla primary/mount/eye/dragon style call sites are present");
+        check(value(site, "target").equals("Lnet/minecraft/world/debug/gizmo/GizmoDrawing;box(Lnet/minecraft/util/math/Box;Lnet/minecraft/client/render/DrawStyle;)Lnet/minecraft/world/debug/gizmo/VisibilityConfigurable;")
+                        && value(site, "ordinal").equals(0), "buffer hook replaces only the primary vanilla hitbox box");
         check(calls(draw, "net/minecraft/world/debug/gizmo/GizmoDrawing", "box") == 4,
                 "mapped vanilla primary/mount/eye/dragon box call sites are present");
-        check(calls(style, "vorga/phazeclient/util/HitboxStyleCache", "get") == 1,
-                "actual primary hook uses the tested style cache");
-        check(calls(style, "net/minecraft/client/render/DrawStyle", "stroked") == 1,
-                "disabled module retains original vanilla style factory");
-        check(mixin.fields.stream().noneMatch(field -> field.desc.equals("Lnet/minecraft/entity/Entity;")),
-                "no static/current entity reference survives between hitboxes");
-        MethodNode proof = method(mixin, "phaze$countSubmittedHitbox");
-        AnnotationNode proofSite = site(annotation(proof, "Redirect"));
-        check(value(proofSite, "ordinal").equals(0), "proof hook wraps only the main box submission");
-        check(value(proofSite, "target").toString().contains("GizmoDrawing;box("), "proof anchors actual box submission");
-        check(proof.desc.equals("(Lnet/minecraft/util/math/Box;Lnet/minecraft/client/render/DrawStyle;"
+        check(render.desc.equals("(Lnet/minecraft/util/math/Box;Lnet/minecraft/client/render/DrawStyle;"
                         + draw.desc.substring(1, draw.desc.indexOf(')'))
                         + ")Lnet/minecraft/world/debug/gizmo/VisibilityConfigurable;"),
-                "proof redirect captures original box/style and enclosing entity arguments");
-        int submitAt = -1, countAt = -1;
-        for (int i = 0; i < proof.instructions.size(); i++) {
-            if (proof.instructions.get(i) instanceof MethodInsnNode call) {
-                if (call.owner.equals("net/minecraft/world/debug/gizmo/GizmoDrawing") && call.name.equals("box")) submitAt = i;
+                "buffer redirect captures original box/style and enclosing entity arguments");
+        check(calls(render, "vorga/phazeclient/api/system/render/Render3DUtil", "drawBox") == 1,
+                "enabled hitbox path emits buffered box geometry");
+        int emitAt = -1, countAt = -1;
+        for (int i = 0; i < render.instructions.size(); i++) {
+            if (render.instructions.get(i) instanceof MethodInsnNode call) {
+                if (call.owner.equals("vorga/phazeclient/api/system/render/Render3DUtil") && call.name.equals("drawBox")) emitAt = i;
                 if (call.name.equals("recordMainBox")) countAt = i;
             }
         }
-        check(submitAt >= 0 && countAt > submitAt, "proof records only after native box submission completes");
+        check(emitAt >= 0 && countAt > emitAt, "submission proof records only after buffered geometry is emitted");
         for (MethodNode handler : mixin.methods) {
             for (var instruction : handler.instructions) {
                 if (instruction instanceof MethodInsnNode call) {
                     check(!call.name.equals("cancel") && !call.name.equals("ignoreOcclusion")
-                                    && !call.owner.endsWith("WorldOverlayRenderer") && !call.owner.endsWith("GpuDraw"),
-                            "hooks preserve vanilla flow, depth and renderer ownership");
+                                    && !call.owner.endsWith("GpuDraw"),
+                            "hooks preserve debug flow and submit through the shared renderer");
                 }
             }
-            check(handler.desc.indexOf("CallbackInfo") < 0, "proof/selection hooks do not allocate per-entity CallbackInfo objects");
+            check(handler.desc.indexOf("CallbackInfo") < 0, "per-entity hitbox hooks do not allocate CallbackInfo objects");
         }
         check(Type.getReturnType(draw.desc).equals(Type.VOID_TYPE), "vanilla drawHitbox target returns void");
     }

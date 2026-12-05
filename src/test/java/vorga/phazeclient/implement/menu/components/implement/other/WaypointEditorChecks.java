@@ -60,6 +60,8 @@ public final class WaypointEditorChecks {
         check(icon.stream().anyMatch(c -> c.name.equals("getAtlasTexture"))
                         && icon.stream().anyMatch(c -> c.name.equals("getColor")),
                 "dimension blocks use the native atlas and the vanilla grass tint");
+        check(readsField(method(editor, "dimensionIconAt"), "net/minecraft/util/Atlases", "BLOCKS"),
+                "dimension icons look up the block atlas by its 1.21.11 atlas ID");
         ClassNode sprite = read(EDITOR + "$DimensionSpriteState");
         check(sprite.interfaces.contains("net/minecraft/client/gui/render/state/SimpleGuiElementRenderState"),
                 "rounded dimension icons submit deferred native GUI geometry");
@@ -112,6 +114,14 @@ public final class WaypointEditorChecks {
         List<MethodInsnNode> result = new ArrayList<>();
         for (AbstractInsnNode instruction : method.instructions) if (instruction instanceof MethodInsnNode call) result.add(call);
         return result;
+    }
+
+    private static boolean readsField(MethodNode method, String owner, String name) {
+        for (AbstractInsnNode instruction : method.instructions) {
+            if (instruction instanceof FieldInsnNode field && field.getOpcode() == Opcodes.GETSTATIC
+                    && field.owner.equals(owner) && field.name.equals(name)) return true;
+        }
+        return false;
     }
 
     private static void check(boolean condition, String message) {

@@ -32,7 +32,7 @@ public final class HitboxRenderStats {
         if (enabled) customStyles++;
     }
 
-    /** Called only after vanilla's primary GizmoDrawing.box call has completed. */
+    /** Called only after the primary hitbox geometry has been emitted. */
     public static void recordMainBox(int entityId, boolean highlighted) {
         if (!enabled) return;
         if (mainBoxes == entityIds.length) entityIds = Arrays.copyOf(entityIds, entityIds.length * 2);

@@ -8,7 +8,7 @@ import net.minecraft.client.util.math.MatrixStack;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
-import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -19,7 +19,7 @@ import java.util.Map;
 public final class QueuedVertexConsumers implements VertexConsumerProvider {
     private static final MatrixStack IDENTITY = new MatrixStack();
     private static final ArrayDeque<QueuedVertexConsumers> POOL = new ArrayDeque<>();
-    private final Map<RenderLayer, Batch> batches = new IdentityHashMap<>();
+    private final Map<RenderLayer, Batch> batches = new LinkedHashMap<>();
 
     private QueuedVertexConsumers() {}
 
@@ -40,6 +40,9 @@ public final class QueuedVertexConsumers implements VertexConsumerProvider {
             if (queue == null) return;
             for (Map.Entry<RenderLayer, Batch> entry : batches.entrySet()) {
                 Batch batch = entry.getValue();
+                // Font formats end at light()/color(), not normal(). Seal their
+                // trailing vertex before snapshotting or the last quad is incomplete.
+                if (batch.open) batch.commit(0, 1, 0);
                 if (batch.count == 0) continue;
                 float[] vertices = Arrays.copyOf(batch.vertices, batch.count * Batch.STRIDE);
                 int[] packed = Arrays.copyOf(batch.packed, batch.count * 4);

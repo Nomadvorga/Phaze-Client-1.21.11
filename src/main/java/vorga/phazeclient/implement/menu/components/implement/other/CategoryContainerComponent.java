@@ -75,8 +75,10 @@ public class CategoryContainerComponent extends AbstractComponent {
             component.height = CHIP_HEIGHT;
             component.globalAlpha = globalAlpha;
 
-            component.render(context, mouseX, mouseY, delta);
             offset += chipWidth + CHIP_GAP;
+        }
+        for (CategoryComponent component : categoryComponents) {
+            component.render(context, mouseX, mouseY, delta);
         }
     }
 
@@ -125,5 +127,12 @@ public class CategoryContainerComponent extends AbstractComponent {
 
     public boolean isInteractiveHover(double mouseX, double mouseY) {
         return categoryComponents.stream().anyMatch(categoryComponent -> categoryComponent.isHover(mouseX, mouseY));
+    }
+
+    public boolean isCategoryTabHover(double mouseX, double mouseY) {
+        for (CategoryComponent categoryComponent : categoryComponents) {
+            if (categoryComponent.isTabHover(mouseX, mouseY)) return true;
+        }
+        return false;
     }
 }

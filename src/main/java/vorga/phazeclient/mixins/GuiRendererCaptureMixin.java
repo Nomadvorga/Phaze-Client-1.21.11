@@ -1,6 +1,7 @@
 package vorga.phazeclient.mixins;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.gui.render.GuiRenderer;
@@ -13,6 +14,17 @@ import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 /** Only redirect the final GUI pass, not the item/model atlas preparation passes. */
 @Mixin(GuiRenderer.class)
 public abstract class GuiRendererCaptureMixin {
+    @WrapMethod(method = "render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V", require = 1)
+    private void phaze$guardVanillaGuiRender(com.mojang.blaze3d.buffers.GpuBufferSlice fogBuffer,
+                                             Operation<Void> original) {
+        GuiBatch.enterVanillaGuiRender();
+        try {
+            original.call(fogBuffer);
+        } finally {
+            GuiBatch.exitVanillaGuiRender();
+        }
+    }
+
     @WrapOperation(method = "render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;prepare()V"), require = 1)
     private void phaze$restoreCaptureAfterPreparation(GuiRenderer renderer, Operation<Void> original) {

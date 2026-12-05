@@ -60,8 +60,6 @@ public final class SodiumChunkAnimatorUniforms {
         }
 
         boolean active = mode == 2
-                ? animator.writeRegionSectionFadeValues(originX, originY, originZ, SLOTS, count, VALUES)
-                : mode == 3
                 ? animator.writeRegionSectionScaleValues(originX, originY, originZ, SLOTS, count, VALUES)
                 : animator.writeRegionSectionYOffsets(originX, originY, originZ, SLOTS, count, VALUES);
         if (!active && mode != 1) Arrays.fill(VALUES, 1.0F);

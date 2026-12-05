@@ -57,6 +57,7 @@ public final class ExordiumAnimationBridge {
     private static boolean textureCountSetUnavailable;
     private static Object exordiumShaderManager;
     private static boolean reflectionFailed;
+    private static boolean bufferInstanceIntegrationUnavailable;
 
     private static DrawContext frameContext;
     private static boolean lastHotbarEnabled;
@@ -90,7 +91,7 @@ public final class ExordiumAnimationBridge {
     }
 
     public static void beginHudFrame(DrawContext context) {
-        frameContext = context;
+        if (context != null) frameContext = context;
         DEFERRED.clear();
         hotbarSubmitted = false;
 
@@ -164,12 +165,12 @@ public final class ExordiumAnimationBridge {
     }
 
     public static void beforeBufferRender(Object instance, DrawContext context) {
-        if (instance == null || reflectionFailed) {
+        if (instance == null || reflectionFailed || bufferInstanceIntegrationUnavailable) {
             return;
         }
-        frameContext = context;
+        if (context != null) frameContext = context;
         try {
-            resolveInstanceReflection(instance.getClass());
+            if (!resolveInstanceReflection(instance.getClass())) return;
             String id = readId(instance);
             Object buffer = instanceBufferField.get(instance);
             if (id == null || buffer == null) {
@@ -213,11 +214,11 @@ public final class ExordiumAnimationBridge {
     }
 
     public static void afterBufferRender(Object instance) {
-        if (instance == null || reflectionFailed) {
+        if (instance == null || reflectionFailed || bufferInstanceIntegrationUnavailable) {
             return;
         }
         try {
-            resolveInstanceReflection(instance.getClass());
+            if (!resolveInstanceReflection(instance.getClass())) return;
             if (!instanceCapturingField.getBoolean(instance)) {
                 return;
             }
@@ -702,15 +703,23 @@ public final class ExordiumAnimationBridge {
         return value == null ? null : value.toString();
     }
 
-    private static void resolveInstanceReflection(Class<?> type) throws Exception {
+    private static boolean resolveInstanceReflection(Class<?> type) throws Exception {
         if (instanceIdField != null) {
-            return;
+            return true;
         }
-        instanceIdField = accessible(type.getDeclaredField("id"));
-        instanceBufferField = accessible(type.getDeclaredField("buffer"));
-        instancePacingField = accessible(type.getDeclaredField("pacing"));
-        instanceCapturingField = accessible(type.getDeclaredField("isCapturing"));
-        registerUpdateListenerMethod = type.getMethod("registerUpdateListener", Supplier.class);
+        try {
+            instanceIdField = accessible(type.getDeclaredField("id"));
+            instanceBufferField = accessible(type.getDeclaredField("buffer"));
+            instancePacingField = accessible(type.getDeclaredField("pacing"));
+            instanceCapturingField = accessible(type.getDeclaredField("isCapturing"));
+            registerUpdateListenerMethod = type.getMethod("registerUpdateListener", Supplier.class);
+            return true;
+        } catch (NoSuchFieldException | NoSuchMethodException incompatibleApi) {
+            // Exordium 2.x no longer exposes per-component IDs/listeners. Disable only this
+            // optional animation bridge instead of poisoning unrelated Exordium hooks.
+            bufferInstanceIntegrationUnavailable = true;
+            return false;
+        }
     }
 
     private static void resolveExordiumRendererReflection() throws Exception {

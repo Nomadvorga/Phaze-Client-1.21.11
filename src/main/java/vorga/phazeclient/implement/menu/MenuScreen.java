@@ -508,6 +508,11 @@ public class MenuScreen extends Screen implements QuickImports {
         return waypointEditor.isOpen();
     }
 
+    /** True only for the visible category-chip hitboxes, not the surrounding header row. */
+    public boolean isCategoryTabAt(double mouseX, double mouseY) {
+        return categoryContainerComponent.isCategoryTabHover(mouseX, mouseY);
+    }
+
     public void openConfigsView() {
         closeModuleDetail();
         closeCosmeticsView();

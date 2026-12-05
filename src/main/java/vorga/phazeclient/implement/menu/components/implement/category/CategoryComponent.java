@@ -37,9 +37,6 @@ public class CategoryComponent extends AbstractComponent {
     private static final int COLUMN_COUNT = 3;
     private static final int COLUMN_GAP = (int) MenuLayout.GRID_COLUMN_GAP;
     private static final int ROW_GAP = (int) MenuLayout.GRID_ROW_GAP;
-    private static final float SIDEBAR_WIDTH = MenuLayout.SIDEBAR_WIDTH;
-    private static final float GRID_TOP = 55f;
-    private static final float GRID_BOTTOM_PADDING = 6f;
 
     private final List<ModuleComponent> moduleComponents = new ArrayList<>();
 
@@ -74,6 +71,10 @@ public class CategoryComponent extends AbstractComponent {
 
     public String getTabLabel() {
         return category.getReadableName();
+    }
+
+    public boolean isTabHover(double mouseX, double mouseY) {
+        return MathUtil.isHovered(mouseX, mouseY, x, y, width, height);
     }
 
     private void initialize() {
@@ -121,10 +122,10 @@ public class CategoryComponent extends AbstractComponent {
         }
         visibleCacheDirty = false;
 
-        float gridX = menuScreen.x + SIDEBAR_WIDTH + MenuLayout.CONTENT_INSET;
-        float gridY = menuScreen.y + GRID_TOP;
-        float gridWidth = menuScreen.width - SIDEBAR_WIDTH - MenuLayout.CONTENT_INSET * 2.0F;
-        float gridHeight = menuScreen.height - GRID_TOP - GRID_BOTTOM_PADDING;
+        float gridX = MenuLayout.moduleGridX(menuScreen.x);
+        float gridY = MenuLayout.moduleGridY(menuScreen.y);
+        float gridWidth = MenuLayout.moduleGridWidth(menuScreen.width);
+        float gridHeight = MenuLayout.moduleGridHeight(menuScreen.height);
         float columnWidth = (gridWidth - COLUMN_GAP * (COLUMN_COUNT - 1)) / COLUMN_COUNT;
 
         Matrix4f positionMatrix = GuiMatrix.mat4(context.getMatrices());
@@ -179,11 +180,8 @@ public class CategoryComponent extends AbstractComponent {
             return false;
         }
 
-        float gridX = menuScreen.x + SIDEBAR_WIDTH + MenuLayout.CONTENT_INSET;
-        float gridY = menuScreen.y + GRID_TOP;
-        float gridWidth = menuScreen.width - SIDEBAR_WIDTH - MenuLayout.CONTENT_INSET * 2.0F;
-        float gridHeight = menuScreen.height - GRID_TOP - GRID_BOTTOM_PADDING;
-        if (MathUtil.isHovered(mouseX, mouseY, gridX, gridY, gridWidth, gridHeight)) {
+        if (MenuLayout.containsModuleGridPoint(menuScreen.x, menuScreen.y, menuScreen.width, menuScreen.height,
+                mouseX, mouseY)) {
 
             boolean anyHovered = false;
             for (ModuleComponent moduleComponent : visibleComponents) {
@@ -222,12 +220,9 @@ public class CategoryComponent extends AbstractComponent {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
         MenuScreen menuScreen = MenuScreen.INSTANCE;
-        float gridX = menuScreen.x + SIDEBAR_WIDTH + MenuLayout.CONTENT_INSET;
-        float gridY = menuScreen.y + GRID_TOP;
-        float gridWidth = menuScreen.width - SIDEBAR_WIDTH - MenuLayout.CONTENT_INSET * 2.0F;
-        float gridHeight = menuScreen.height - GRID_TOP - GRID_BOTTOM_PADDING;
 
-        if (MathUtil.isHovered(mouseX, mouseY, gridX, gridY, gridWidth, gridHeight)) {
+        if (MenuLayout.containsModuleGridPoint(menuScreen.x, menuScreen.y, menuScreen.width, menuScreen.height,
+                mouseX, mouseY)) {
             scroll += amount * 20;
         }
 
@@ -251,7 +246,7 @@ public class CategoryComponent extends AbstractComponent {
         boolean isSelected = MenuScreen.INSTANCE.getCategory() == category;
         selectionAnimation.setDirection(isSelected ? Direction.FORWARDS : Direction.BACKWARDS);
 
-        boolean isHovered = MathUtil.isHovered(mouseX, mouseY, x, y, width, height);
+        boolean isHovered = isTabHover(mouseX, mouseY);
         hoverAnimation.setDirection(isHovered ? Direction.FORWARDS : Direction.BACKWARDS);
 
         if (isHovered) {
@@ -326,7 +321,7 @@ public class CategoryComponent extends AbstractComponent {
 
     private int calculateMaxScrollHeight() {
         MenuScreen menuScreen = MenuScreen.INSTANCE;
-        int visibleHeight = Math.round(menuScreen.height - GRID_TOP - GRID_BOTTOM_PADDING);
+        int visibleHeight = Math.round(MenuLayout.moduleGridHeight(menuScreen.height));
         int maxScroll = cachedMaxColumnHeight - visibleHeight;
         return Math.max(0, maxScroll);
     }

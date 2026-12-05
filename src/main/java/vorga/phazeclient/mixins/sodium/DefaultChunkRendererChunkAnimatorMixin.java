@@ -61,13 +61,6 @@ public abstract class DefaultChunkRendererChunkAnimatorMixin {
             return true;
         }
         if (mode == 2) {
-            if (!animator.writeRegionSectionFadeValues(
-                    region.getOriginX(), region.getOriginY(), region.getOriginZ(),
-                    PHAZE$SLOT_BUFFER, slotCount, PHAZE$SCALAR_SCRATCH)) return false;
-            for (int i = 0; i < 256; i++) vec4[i * 4 + 3] = PHAZE$SCALAR_SCRATCH[i];
-            return true;
-        }
-        if (mode == 3) {
             if (!animator.writeRegionSectionScaleValues(
                     region.getOriginX(), region.getOriginY(), region.getOriginZ(),
                     PHAZE$SLOT_BUFFER, slotCount, PHAZE$SCALAR_SCRATCH)) return false;

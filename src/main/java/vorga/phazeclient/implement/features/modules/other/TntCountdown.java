@@ -14,6 +14,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
+import vorga.phazeclient.api.system.render.QueuedVertexConsumers;
 
 import java.util.Locale;
 
@@ -79,16 +80,24 @@ public class TntCountdown extends Module {
         float x = -client.textRenderer.getWidth(text) / 2.0f;
 
         matrices.push();
-        Vec3d labelPos = state.nameLabelPos != null ? state.nameLabelPos : new Vec3d(0.0, 1.0, 0.0);
-        matrices.translate(labelPos.x, labelPos.y + 0.5, labelPos.z);
-        if (camera != null && camera.orientation != null) matrices.multiply(camera.orientation);
-        float s = 0.025f * module.scale.getValue();
-        matrices.scale(s, -s, s);
+        QueuedVertexConsumers consumers = QueuedVertexConsumers.borrow();
+        try {
+            Vec3d labelPos = state.nameLabelPos != null ? state.nameLabelPos : new Vec3d(0.0, 1.0, 0.0);
+            matrices.translate(labelPos.x, labelPos.y + 0.5, labelPos.z);
+            if (camera != null && camera.orientation != null) matrices.multiply(camera.orientation);
+            float s = 0.025f * module.scale.getValue();
+            matrices.scale(s, -s, s);
 
-        int background = module.showBackground.isValue() ? 0x90000000 : 0;
-        var ordered = text.asOrderedText();
-        queue.submitText(matrices, x, 0.0f, ordered, false, TextRenderer.TextLayerType.SEE_THROUGH, state.light, color, background, 0);
-        queue.submitText(matrices, x, 0.0f, ordered, false, TextRenderer.TextLayerType.NORMAL, state.light, color, 0, 0);
-        matrices.pop();
+            int background = module.showBackground.isValue() ? 0x90000000 : 0;
+            client.textRenderer.draw(text.asOrderedText(), x, 0.0f, color, false,
+                    matrices.peek().getPositionMatrix(), consumers,
+                    TextRenderer.TextLayerType.SEE_THROUGH, background, state.light);
+        } finally {
+            try {
+                consumers.flush(queue);
+            } finally {
+                matrices.pop();
+            }
+        }
     }
 }
