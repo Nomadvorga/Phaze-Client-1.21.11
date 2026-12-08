@@ -33,8 +33,8 @@ public abstract class SpecialGuiElementFadeMixin {
                 || !(entity.renderState() instanceof PreviewMarker marker)
                 || marker.phaze$previewSelection() == null || marker.phaze$previewFrame() == null) return;
         if (phaze$cosmeticPreview == null) phaze$cosmeticPreview = new CosmeticPlayerPreviewRenderer();
-        phaze$cosmeticPreview.render(entity, guiState, guiScale, matrices -> {
-            render(state, matrices);
+        phaze$cosmeticPreview.render(entity, guiState, guiScale, (current, matrices) -> {
+            render(current, matrices);
             vertexConsumers.draw();
         });
         ci.cancel();

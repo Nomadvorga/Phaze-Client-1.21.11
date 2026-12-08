@@ -249,6 +249,7 @@ tasks.named('processTestResources') {
         filesMatching('fabric.mod.json') {
             filter { String line ->
                 if (skinLayersOnly && line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-skin-layers-test.mixins.json"]'
+                if (cosmeticsPreviewOnly && line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-cosmetics-preview-test.mixins.json"]'
                 if ((discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || diamondArmorOnly || skinLayersOnly) && line.trim().startsWith('"mixins"')) return '  "mixins": []'
                 if (line.contains('"vorga.')) {
                     if (!selected.any { line.contains(it) }) return null
@@ -518,6 +519,7 @@ loom {
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=phaze_preview_tests'
             vmArg '-Dphaze.rules.api=http://127.0.0.1:1'
+            if (project.hasProperty('cosmeticsPreviewBenchmark')) vmArg '-Dphaze.cosmetics.benchmark=true'
             if (project.hasProperty('guiBenchProfile')) {
                 vmArg '-Dphaze.guiBench.profile=true'
                 if (project.hasProperty('guiBenchCosmetics')) vmArg '-Dphaze.guiBench.cosmetics=true'

@@ -31,29 +31,30 @@ public final class CosmeticGuiElementRenderer
         extends SpecialGuiElementRenderer<CosmeticGuiElementState> {
     private static final int EVICT_AFTER_FRAMES = 600;
     private static final int MAX_THUMBNAILS = 64;
-    private static CosmeticGuiElementRenderer instance;
-
-    private final Map<String, Thumbnail> thumbnails = new HashMap<>();
+    // Fabric pools one renderer per submitted special element and closes unused pool
+    // entries on later GUI flushes. Thumbnail ownership must outlive those temporary entries.
+    private static final Map<String, Thumbnail> thumbnails = new HashMap<>();
+    private static int rendererCount;
+    private static long frame;
+    private static long submittedFrameId = Long.MIN_VALUE;
+    private static long rasterFrame = Long.MIN_VALUE;
+    private static long resourceRevision = Long.MIN_VALUE;
+    private static long assetRevision = Long.MIN_VALUE;
     private final ProjectionMatrix2 projection =
             new ProjectionMatrix2("PIP - phaze cosmetic", -1000.0F, 1000.0F, true);
-    private long frame;
-    private long submittedFrameId = Long.MIN_VALUE;
-    private long rasterFrame = Long.MIN_VALUE;
-    private long resourceRevision = Long.MIN_VALUE;
-    private long assetRevision = Long.MIN_VALUE;
+    private boolean closed;
 
     public CosmeticGuiElementRenderer(VertexConsumerProvider.Immediate vertexConsumers) {
         super(vertexConsumers);
-        instance = this;
+        rendererCount++;
     }
 
     public static boolean hasCachedThumbnail(String selection) {
-        CosmeticGuiElementRenderer renderer = instance;
-        if (renderer == null || selection == null) return false;
-        if (renderer.resourceRevision != CosmeticPreviewResources.revision()
-                || renderer.assetRevision != CosmeticsRenderer.previewAssetRevision()) return false;
+        if (rendererCount == 0 || selection == null) return false;
+        if (resourceRevision != CosmeticPreviewResources.revision()
+                || assetRevision != CosmeticsRenderer.previewAssetRevision()) return false;
         String prefix = selection.toLowerCase(Locale.ROOT) + "@";
-        for (Map.Entry<String, Thumbnail> entry : renderer.thumbnails.entrySet()) {
+        for (Map.Entry<String, Thumbnail> entry : thumbnails.entrySet()) {
             if (entry.getKey().startsWith(prefix) && entry.getValue().populated) return true;
         }
         return false;
@@ -244,10 +245,15 @@ public final class CosmeticGuiElementRenderer
 
     @Override
     public void close() {
-        thumbnails.values().forEach(Thumbnail::close);
-        thumbnails.clear();
+        if (closed) return;
+        closed = true;
+        if (--rendererCount == 0) {
+            thumbnails.values().forEach(Thumbnail::close);
+            thumbnails.clear();
+            frame = 0;
+            submittedFrameId = rasterFrame = resourceRevision = assetRevision = Long.MIN_VALUE;
+        }
         projection.close();
-        if (instance == this) instance = null;
         super.close();
     }
 

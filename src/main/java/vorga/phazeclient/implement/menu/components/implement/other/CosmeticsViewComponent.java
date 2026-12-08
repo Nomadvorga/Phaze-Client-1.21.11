@@ -37,7 +37,6 @@ import vorga.phazeclient.implement.cosmetics.CosmeticPreviewResources;
 import vorga.phazeclient.implement.cosmetics.PreviewMarker;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.MenuFrameCache;
-import vorga.phazeclient.api.system.animation.FrameRepaint;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.implement.menu.components.AbstractComponent;
 import vorga.phazeclient.mixins.DrawContextStateAccessor;
@@ -315,13 +314,6 @@ public final class CosmeticsViewComponent extends AbstractComponent {
                     context, card.item.id,
                     card.x, card.y, card.width, card.height, frameId
             );
-            if (!CosmeticsState.isCape(card.item.id)
-                    && CosmeticsRenderer.previewAssetKey(card.item.id) != null
-                    && !CosmeticsRenderer.hasCachedCatalogThumbnail(card.item.id)) {
-                // A ready native thumbnail is filled at most once per rendered frame.
-                // Ask for another menu capture only while that visible work remains.
-                FrameRepaint.now();
-            }
         }
 
         for (VisibleCard card : visibleCards) {

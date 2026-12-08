@@ -1,23 +1,39 @@
 package vorga.phazeclient.implement.cosmetics;
 
+import com.google.gson.GsonBuilder;
+import jdk.jfr.Configuration;
+import jdk.jfr.Recording;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.client.gui.screen.world.WorldCreator;
+import net.minecraft.client.option.InactivityFpsLimit;
+import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.entity.EntityPose;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.util.Arm;
 import net.minecraft.util.Hand;
 import net.minecraft.world.Difficulty;
+import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL11C;
 import vorga.phazeclient.api.system.animation.Direction;
+import vorga.phazeclient.api.system.shape.batched.GuiDrawStats;
+import vorga.phazeclient.benchmark.world.WorldRenderFrameSampler;
+import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.other.CosmeticsViewComponent;
 
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** Coordinator-run fixture: actual native cache/island routing, invalidation and page cleanup. */
 public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTest {
+    public static volatile WorldRenderFrameSampler sampler;
+    public static int specialPreparations;
+
     @Override public void runTest(ClientGameTestContext context) {
         context.waitFor(client -> client.getOverlay() == null);
         var world = context.worldBuilder().adjustSettings(creator -> {
@@ -30,6 +46,10 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
         float motion = cosmetics.getWingMotion();
         try {
             world.getClientWorld().waitForChunksRender();
+            if (Boolean.getBoolean("phaze.cosmetics.benchmark")) {
+                benchmark(context);
+                return;
+            }
             context.runOnClient(client -> {
                 cosmetics.setWingMotion(0);
                 MenuScreen.INSTANCE.openGui();
@@ -45,21 +65,48 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
             context.waitTicks(40);
             context.runOnClient(client -> {
                 CosmeticsViewComponent view = view();
+                require(CosmeticGuiElementRenderer.hasCachedThumbnail(CosmeticsState.WIMGS),
+                        "Visible catalog thumbnail did not finish warming up");
+                int rendererCount = (int) get(null, CosmeticGuiElementRenderer.class, "rendererCount");
+                Map<?, ?> thumbnails = (Map<?, ?>) get(null, CosmeticGuiElementRenderer.class, "thumbnails");
+                Map<?, ?> retained = new LinkedHashMap<>(thumbnails);
+                var pooled = new CosmeticGuiElementRenderer(client.getBufferBuilders().getEntityVertexConsumers());
+                pooled.close();
+                pooled.close();
+                require((int) get(null, CosmeticGuiElementRenderer.class, "rendererCount") == rendererCount
+                                && thumbnails.equals(retained)
+                                && CosmeticGuiElementRenderer.hasCachedThumbnail(CosmeticsState.WIMGS),
+                        "Closing a temporary Fabric renderer discarded shared catalog thumbnails");
                 // Frozen game ticks + zero wing amplitude is genuinely unchanged content.
                 for (int i = 0; i < 8; i++) client.gameRenderer.render(RenderTickCounter.ZERO, true);
                 CosmeticPreviewFrame frame = frame(view);
                 require(frame != null, "Missing native preview session");
                 long captures = frame.revision(), rasters = frame.rasters(), composites = frame.composites();
+                int preparations = specialPreparations;
+                int menuReplays = GuiDrawStats.menuReplays;
                 for (int i = 0; i < 128; i++) client.gameRenderer.render(RenderTickCounter.ZERO, true);
                 require(frame.revision() == captures && frame.rasters() == rasters,
                         "Idle menu replay captured/rasterised the unchanged entity");
                 require(frame.composites() - composites == 128, "Preview was lost or duplicated between menu layers");
+                require(GuiDrawStats.menuReplays - menuReplays >= 120,
+                        "Catalog thumbnail caches kept repainting the surrounding menu: replays="
+                                + (GuiDrawStats.menuReplays - menuReplays));
 
                 float yaw = (float) get(view, "previewYaw");
                 set(view, "previewYaw", yaw + 31);
                 client.gameRenderer.render(RenderTickCounter.ZERO, true);
                 require(frame.revision() > captures && frame.rasters() > rasters, "Rotation did not invalidate immediately");
                 set(view, "previewYaw", yaw);
+                require(specialPreparations == preparations, "Rotation repeated vanilla GUI entity preparation");
+                Object cache = get(get(null, CosmeticPlayerPreviewRenderer.class, "active"), "cache");
+                int rasterWidth = (int) get(cache, "width"), rasterHeight = (int) get(cache, "height");
+                require(rasterWidth <= 768 && rasterHeight <= 768,
+                        "Preview target exceeded its resolution budget");
+                var rasterKey = (CosmeticPlayerPreviewRenderer.RasterKey) get(cache, "renderedKey");
+                int physicalWidth = rasterKey.viewportWidth() * client.getWindow().getScaleFactor();
+                int physicalHeight = rasterKey.viewportHeight() * client.getWindow().getScaleFactor();
+                require(Math.max(rasterWidth, rasterHeight) >= Math.min(768, Math.max(physicalWidth, physicalHeight)),
+                        "Player preview is still magnifying a low-resolution target");
 
                 ItemStack hand = client.player.getMainHandStack().copy();
                 EntityPose pose = client.player.getPose();
@@ -84,6 +131,7 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                     client.player.setMainArm(arm);
                 }
                 long beforeReload = frame.revision();
+                require(specialPreparations == preparations, "Appearance changes repeated vanilla GUI entity preparation");
                 CosmeticPreviewResources.invalidate();
                 client.gameRenderer.render(RenderTickCounter.ZERO, true);
                 require(frame.revision() > beforeReload, "Resource generation did not invalidate");
@@ -110,6 +158,10 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                     && frame(view()).rasters() > beforeWingChange[1]);
             context.waitTicks(20);
             System.out.println("Fluffy Wings preview screenshot: " + context.takeScreenshot("cosmetics-fluffy-wings"));
+            context.getInput().resizeWindow(1920, 1080);
+            context.runOnClient(client -> client.options.getGuiScale().setValue(2));
+            context.waitTicks(10);
+            System.out.println("1080p preview screenshot: " + context.takeScreenshot("cosmetics-preview-1080p"));
         } finally {
             context.runOnClient(client -> {
                 cosmetics.setWingMotion(motion);
@@ -117,6 +169,89 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 client.setScreen(null);
             });
             world.close();
+        }
+    }
+
+    /** Normal loop measurements; no manual renders, readbacks or glFinish in the sample windows. */
+    private static void benchmark(ClientGameTestContext context) {
+        context.getInput().resizeWindow(1920, 1080);
+        context.runOnClient(client -> {
+            client.options.pauseOnLostFocus = false;
+            client.options.getEnableVsync().setValue(false);
+            client.options.getMaxFps().setValue(260);
+            client.options.getViewDistance().setValue(2);
+            client.options.getGuiScale().setValue(2);
+            client.options.getInactivityFpsLimit().setValue(InactivityFpsLimit.MINIMIZED);
+            client.getToastManager().clear();
+        });
+        context.getInput().setCursorPos(8, 8);
+        var results = new ArrayList<Map<String, Object>>();
+        try (Recording recording = new Recording(Configuration.getConfiguration("profile"))) {
+            recording.start();
+            for (String scene : new String[]{"mods", "cosmetics-static", "cosmetics-animated", "mods", "cosmetics-animated"}) {
+                context.runOnClient(client -> {
+                    client.getInactivityFpsLimiter().onInput();
+                    GLFW.glfwFocusWindow(client.getWindow().getHandle());
+                    MenuScreen.INSTANCE.openGui();
+                    MenuScreen.INSTANCE.animation.setDirectionAndFinish(Direction.FORWARDS);
+                    MenuScreen.INSTANCE.closeCosmeticsView();
+                    if (!scene.equals("mods")) {
+                        CosmeticsState.getInstance().setWingMotion(scene.equals("cosmetics-static") ? 0 : 5.5F);
+                        MenuScreen.INSTANCE.openCosmeticsView();
+                        set(view(), "previewSelection", CosmeticsState.WIMGS);
+                    }
+                });
+                WorldRenderFrameSampler sample = new WorldRenderFrameSampler(3, 6, .1, 200_000);
+                context.runOnClient(client -> {
+                    GuiDrawStats.reset();
+                    specialPreparations = 0;
+                    sampler = sample;
+                });
+                long sceneStarted = System.nanoTime();
+                context.waitFor(client -> sample.complete(), 4000);
+                Map<String, Object> result = context.computeOnClient(client -> {
+                    sampler = null;
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("scene", scene);
+                    row.put("statistics", WorldRenderFrameSampler.statistics(sample.rawNanos()));
+                    row.put("rawFrameIntervalsNanos", sample.rawNanos());
+                    row.put("menuCapturesIncludingWarmup", GuiDrawStats.menuCaptures);
+                    row.put("menuReplaysIncludingWarmup", GuiDrawStats.menuReplays);
+                    row.put("previewGuiPreparationsIncludingWarmup", specialPreparations);
+                    var frame = frame(view());
+                    row.put("previewCapturesIncludingWarmup", frame == null ? 0 : frame.revision());
+                    row.put("previewRastersIncludingWarmup", frame == null ? 0 : frame.rasters());
+                    row.put("previewCompositesIncludingWarmup", frame == null ? 0 : frame.composites());
+                    Object renderer = get(null, CosmeticPlayerPreviewRenderer.class, "active");
+                    if (renderer != null) {
+                        Object cache = get(renderer, "cache");
+                        row.put("previewRasterWidth", get(cache, "width"));
+                        row.put("previewRasterHeight", get(cache, "height"));
+                    }
+                    row.put("blurRadius", Theme.getInstance().blurRadius.getValue());
+                    row.put("gpu", GL11C.glGetString(GL11C.GL_RENDERER));
+                    row.put("focused", client.isWindowFocused());
+                    row.put("fpsLimitReason", client.getInactivityFpsLimiter().getLimitReason().name());
+                    row.put("elapsedSecondsIncludingWarmup", (System.nanoTime() - sceneStarted) / 1e9);
+                    return row;
+                });
+                results.add(result);
+                System.out.println("COSMETICS_NORMAL_LOOP " + scene + " " + result.get("statistics")
+                        + " captures=" + result.get("menuCapturesIncludingWarmup")
+                        + " replays=" + result.get("menuReplaysIncludingWarmup")
+                        + " rasters=" + result.get("previewRastersIncludingWarmup"));
+            }
+            recording.stop();
+            var directory = context.computeOnClient(client -> client.runDirectory.toPath());
+            recording.dump(directory.resolve("cosmetics-performance.jfr"));
+            Files.writeString(directory.resolve("cosmetics-performance.json"),
+                    new GsonBuilder().setPrettyPrinting().create().toJson(Map.of(
+                            "measurement", "normal client render HEAD intervals; Fabric GameTest synchronization included",
+                            "results", results)));
+        } catch (Exception failure) {
+            throw new AssertionError("Cosmetics benchmark failed", failure);
+        } finally {
+            sampler = null;
         }
     }
 

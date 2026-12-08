@@ -29,4 +29,8 @@ public record CosmeticGuiElementState(
         ScreenRect transformed = new ScreenRect(x1, y1, x2 - x1, y2 - y1).transform(pose);
         return scissor == null ? transformed : scissor.intersection(transformed);
     }
+
+    boolean isVisible() {
+        return alpha > 0.001F && bounds != null && bounds.width() > 0 && bounds.height() > 0;
+    }
 }

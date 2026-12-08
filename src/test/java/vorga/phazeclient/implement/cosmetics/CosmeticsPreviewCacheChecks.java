@@ -28,6 +28,7 @@ public final class CosmeticsPreviewCacheChecks {
         animationIsVisibleAndRateLimited();
         oneTargetSurvivesRepaintsAndClosesOnEveryOwnershipBoundary();
         allocationFailureDoesNotRetainTheOldOwner();
+        previewResolutionIsBoundedAndPreservesFitting();
         nativeRasterKeysExcludeCompositionOnlyChanges();
         appearanceFieldsInvalidateIndependently();
         livePathUsesTheCacheAndSkipsWorldShadowCapture();
@@ -158,6 +159,30 @@ public final class CosmeticsPreviewCacheChecks {
                 "an unsuccessful allocation never publishes a new owner");
     }
 
+    private static void previewResolutionIsBoundedAndPreservesFitting() {
+        for (int factor : new int[]{1, 2, 3, 4, 8}) {
+            for (int[] viewport : new int[][]{{132, 100}, {133, 79}, {80, 131}}) {
+                int width = viewport[0] * factor, height = viewport[1] * factor;
+                var size = CosmeticPlayerPreviewRenderer.RasterSize.of(width, height);
+                check(size.width() >= 1 && size.height() >= 1 && size.width() <= 768 && size.height() <= 768,
+                        "preview allocation stays bounded across GUI/DPI scales");
+                check(Math.max(size.width(), size.height()) >= Math.min(768, Math.max(width, height)),
+                        "preview retains at least native display resolution until its high-DPI budget is reached");
+                check((long) size.width() * size.height() <= ((3L * width + 1) / 2) * ((3L * height + 1) / 2),
+                        "supersampling stays within a 2.25x pixel budget, allowing odd-size rounding");
+                float scale = 43 * factor;
+                float rasterX = size.width() * .5F + .31F * (scale * size.width() / width);
+                float rasterY = size.height() * .5F + .67F * (scale * size.height() / height);
+                check(Math.abs(rasterX * width / size.width() - (width * .5F + .31F * scale)) < .0001F
+                                && Math.abs(rasterY * height / size.height() - (height * .5F + .67F * scale)) < .0001F,
+                        "upscaled geometry retains its original size and placement, including odd target dimensions");
+            }
+        }
+        var tiny = CosmeticPlayerPreviewRenderer.RasterSize.of(1, 1);
+        check(tiny.width() > 0 && tiny.height() > 0,
+                "small transitioning viewports never allocate empty attachments");
+    }
+
     private static void nativeRasterKeysExcludeCompositionOnlyChanges() {
         EntityRenderState player = new EntityRenderState();
         EntityGuiElementRenderState original = state(player, 100, 50, null, 40);
@@ -180,6 +205,11 @@ public final class CosmeticsPreviewCacheChecks {
         changedCamera.overrideCameraAngle().rotateX(0.1F);
         check(!key.equals(CosmeticPlayerPreviewRenderer.RasterKey.of(4, changedCamera, 2)),
                 "camera orientation participates in the raster key by value");
+        EntityGuiElementRenderState resized = new EntityGuiElementRenderState(player,
+                new Vector3f(0, 0.9F, 0), new Quaternionf().rotateZ((float) Math.PI), new Quaternionf(),
+                100, 50, 233, 150, 40, null);
+        check(!key.equals(CosmeticPlayerPreviewRenderer.RasterKey.of(4, resized, 2)),
+                "viewport changes invalidate even when downsampling rounds to the same texture dimensions");
     }
 
     private static void nativeRendererHookMatchesMappedSignatures() throws Exception {
@@ -277,7 +307,9 @@ public final class CosmeticsPreviewCacheChecks {
                 "player raster uses the same exception-safe native scissor isolation as thumbnails");
         check(calls(renderer, "replay").contains("draw") && !calls(renderer, "replay").contains("addSimpleElementToCurrentLayer"),
                 "idle replay submits one native texture blit without repeating GuiRenderer preparation");
-        check(calls(renderer, "render").contains("capture")
+        check(calls(renderer, "replay").contains("rasterise"),
+                "animated refreshes reuse the retained native renderer without another GuiRenderer preparation");
+        check(calls(renderer, "rasterise").contains("capture")
                         && calls(bytecode("vorga/phazeclient/implement/cosmetics/CosmeticGuiElementRenderer"), "rasterise").contains("capture"),
                 "both native raster paths preserve the complete surrounding HudPassState");
         Method button = Class.forName(view.name.replace('/', '.')).getDeclaredMethod("previewButtonY", float.class, float.class);

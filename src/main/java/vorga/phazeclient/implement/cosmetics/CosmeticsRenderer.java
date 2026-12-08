@@ -377,11 +377,17 @@ public final class CosmeticsRenderer {
         int y1 = Math.round(y);
         int x2 = Math.round(x + width);
         int y2 = Math.round(y + height);
-        ((DrawContextStateAccessor) (Object) context).phaze$getGuiRenderState()
-                .addSpecialElement(new CosmeticGuiElementState(
-                        selection, x1, y1, x2, y2,
-                        alpha, frameId, new Matrix3x2f(context.getMatrices()),
-                        context.scissorStack.peekLast()));
+        CosmeticGuiElementState preview = new CosmeticGuiElementState(
+                selection, x1, y1, x2, y2,
+                alpha, frameId, new Matrix3x2f(context.getMatrices()), context.scissorStack.peekLast());
+        // A card's footer can be visible while its model is entirely outside the clip.
+        // GuiRenderer discards that model; waiting for its thumbnail would repaint forever.
+        if (!preview.isVisible()) return true;
+        ((DrawContextStateAccessor) (Object) context).phaze$getGuiRenderState().addSpecialElement(preview);
+        if (previewAssetKey(selection) != null && !hasCachedCatalogThumbnail(selection)) {
+            // At most one missing visible thumbnail is rasterised per frame.
+            vorga.phazeclient.api.system.animation.FrameRepaint.now();
+        }
         return true;
     }
 
@@ -889,15 +895,19 @@ public final class CosmeticsRenderer {
     static synchronized BlockbenchWingModel thumbnailModel(String selection) {
         try {
             CosmeticsState.CosmeticEntry entry = CosmeticsState.getInstance().resolveEntry(selection);
-            if (entry == null || CosmeticsState.isCape(selection)
-                    || !Files.isRegularFile(entry.file())) return null;
+            if (entry == null || CosmeticsState.isCape(selection)) return null;
             Path file = entry.file().toAbsolutePath().normalize();
             String variant = entry.textureVariant() == null ? "" : entry.textureVariant();
             CosmeticsState.CosmeticType type = CosmeticsState.typeOf(selection);
             ModelKey key = new ModelKey(file, variant, type);
-            long stamp = Files.getLastModifiedTime(file).toMillis();
             CachedModel cached = MODELS.get(key);
-            if (cached != null && cached.stamp == stamp) return cached.model;
+            long now = System.nanoTime();
+            if (cached != null && now - cached.checkedAtNanos < FILE_STAMP_REFRESH_NS) return cached.model;
+            long stamp = Files.getLastModifiedTime(file).toMillis();
+            if (cached != null && cached.stamp == stamp) {
+                cached.checkedAtNanos = now;
+                return cached.model;
+            }
 
             requestModelWarmup(selection);
             return null;
@@ -911,7 +921,8 @@ public final class CosmeticsRenderer {
         try {
             CosmeticsState.CosmeticEntry entry =
                     CosmeticsState.getInstance().resolveEntry(selection);
-            if (entry == null || !Files.isRegularFile(entry.file())) return null;
+            // resolveEntry already caches existence checks; do not stat the model on every raster.
+            if (entry == null) return null;
             Path file = entry.file().toAbsolutePath().normalize();
             String variant = entry.textureVariant() == null ? "" : entry.textureVariant();
             CosmeticsState.CosmeticType type = CosmeticsState.typeOf(selection);
