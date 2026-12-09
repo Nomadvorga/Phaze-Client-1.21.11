@@ -10,8 +10,10 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.ClickableWidget;
 import net.minecraft.client.gui.widget.SliderWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.Setting;
@@ -70,6 +72,7 @@ public final class CursorClientTest implements FabricClientGameTest {
     private static void mainMenuControls(ClientGameTestContext context) {
         context.runOnClient(client -> {
             client.setScreen(new MainMenuScreen());
+            client.currentScreen.keyPressed(new KeyInput(GLFW.GLFW_KEY_ESCAPE, 0, 0));
             client.gameRenderer.render(RenderTickCounter.ZERO, true);
         });
         double[] point = context.computeOnClient(client -> {

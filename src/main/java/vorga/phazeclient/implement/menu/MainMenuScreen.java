@@ -29,13 +29,17 @@ import vorga.phazeclient.api.system.shape.batched.BatchedRectangle;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.api.system.shape.batched.GuiClipState;
 import vorga.phazeclient.base.util.render.GuiMatrix;
+import vorga.phazeclient.api.system.shape.implement.Blur;
 import vorga.phazeclient.api.system.shape.implement.Rectangle;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.RemoteRulesService;
 import vorga.phazeclient.base.util.render.Render2DUtil;
 import vorga.phazeclient.implement.features.modules.client.Theme;
+import vorga.phazeclient.implement.messenger.MessengerToasts;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.components.implement.settings.SettingLabel;
+import vorga.phazeclient.implement.update.UpdateCandidate;
+import vorga.phazeclient.implement.update.UpdateService;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -51,7 +55,9 @@ public class MainMenuScreen extends TitleScreen {
     private static final double MIN_OVERLAY_SCALE = 1.0D;
     private static final int DEFAULT_OVERLAY_WIDTH = 462;
     private static final int DEFAULT_OVERLAY_HEIGHT = 300;
-    private static final String FOOTER_LEFT_TEXT = "Phaze Client 1.21.11 (v1.2)";
+    private static final String FOOTER_LEFT_TEXT = "Phaze Client " + net.minecraft.SharedConstants.getGameVersion().name()
+            + " (v" + FabricLoader.getInstance().getModContainer("phaze")
+            .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("unknown") + ")";
     private static final String FOOTER_RIGHT_TEXT = "Not affiliated with Mojang or Microsoft. Do not distribute!";
     private static final Identifier ICON_SINGLE = Identifier.of("phaze", "textures/menu/user.png");
     private static final Identifier ICON_MULTI = Identifier.of("phaze", "textures/menu/users.png");
@@ -102,6 +108,7 @@ public class MainMenuScreen extends TitleScreen {
     private static final int ACCOUNT_SWITCHER_NAME_COLOR = 0xFFCC8888;
     private static final int THEME_MODAL_DIM_COLOR = 0x96000000;
     private final Rectangle rectangle = new Rectangle();
+    private final MainMenuUpdateNotice updateNotice;
     private final Vector3f scissorMin = new Vector3f();
     private final Vector3f scissorMax = new Vector3f();
     private MainMenuButtonWidget singleplayerButton;
@@ -176,6 +183,18 @@ public class MainMenuScreen extends TitleScreen {
     private boolean iasMainMenuOverrideApplied;
     public MainMenuScreen() {
         super(false);
+        UpdateService.checkAsync();
+        updateNotice = new MainMenuUpdateNotice(UpdateService::installAvailable);
+    }
+
+    MainMenuScreen(Runnable download) {
+        super(false);
+        updateNotice = new MainMenuUpdateNotice(download);
+    }
+
+    MainMenuScreen(Runnable download, UpdateCandidate initialCandidate) {
+        super(false);
+        updateNotice = new MainMenuUpdateNotice(download, initialCandidate);
     }
 
     public static boolean isCustomMainMenuEnabled() {
@@ -343,6 +362,7 @@ public class MainMenuScreen extends TitleScreen {
             BatchedRectangle.endScope();
             context.getMatrices().popMatrix();
         }
+        MessengerToasts.render(context);
     }
 
     private void renderOverlay(DrawContext context, int mouseX, int mouseY, float delta) {
@@ -351,7 +371,23 @@ public class MainMenuScreen extends TitleScreen {
         float overlayW = getOverlayViewportWidth();
         float overlayH = getOverlayViewportHeight();
         renderPhazeOnlineCounter(context);
-        if (themeSelectorOpen) {
+        if (updateNotice.isOpen()) {
+            renderMainMenuWidgets(context, -10000, -10000, delta);
+            renderAccountSwitcherCurrentUser(context);
+            renderFooterTexts(context, overlayW, overlayH);
+            float blurRadius = Math.max(0.0F, Theme.getInstance().getMenuBlurRadius());
+            if (blurRadius > 0.0F) {
+                // Submit the complete menu before taking the modal's blur snapshot.
+                GuiBatch.flush();
+                Blur.INSTANCE.captureMenuOverlayFrame();
+                Blur.INSTANCE.renderGaussianOverlay(ShapeProperties.create(context.getMatrices(), 0.0F, 0.0F, overlayW, overlayH)
+                        .quality(blurRadius)
+                        .color(0xFFFFFFFF)
+                        .build());
+            }
+            updateNotice.layout(overlayW, overlayH, phaze$menuScale());
+            updateNotice.render(context, overlayW, overlayH, overlayMouseX, overlayMouseY, themeUiSmoothing, themeModalSmoothing);
+        } else if (themeSelectorOpen) {
             themeSelectorOpenAnim = animateThemeModalValue(themeSelectorOpenAnim, 1.0F);
             float selectorModalProgress = easeOutThemeModal(themeSelectorOpenAnim);
             renderThemeSelectorBackdrop(context, overlayW, overlayH, selectorModalProgress);
@@ -2087,6 +2123,7 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public void removed() {
+        updateNotice.reset();
         restoreIasMainMenuOverrides();
         super.removed();
     }
@@ -2101,6 +2138,12 @@ public class MainMenuScreen extends TitleScreen {
         float overlayMouseY = toOverlayCoordinate(click.y());
         Click overlayClick = toOverlayClick(click);
         int button = click.button();
+
+        if (updateNotice.isOpen()) {
+            updateNotice.layout(getOverlayViewportWidth(), getOverlayViewportHeight(), phaze$menuScale());
+            updateNotice.mouseClicked(overlayMouseX, overlayMouseY, button);
+            return true;
+        }
 
         if (themeSelectorOpen) {
             if (themeSelectorButton != null && isPointInside(
@@ -2196,6 +2239,7 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public boolean mouseReleased(Click click) {
+        if (updateNotice.isOpen()) return true;
         if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
             vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_RELEASE", click.x(), click.y(), "button=" + click.button());
         }
@@ -2209,6 +2253,7 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public boolean mouseDragged(Click click, double offsetX, double offsetY) {
+        if (updateNotice.isOpen()) return true;
         if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
             vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_DRAG", click.x(), click.y(),
                     "button=" + click.button() + " dx=" + offsetX + " dy=" + offsetY);
@@ -2225,6 +2270,7 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (updateNotice.isOpen()) return true;
         if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
             vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_SCROLL", mouseX, mouseY,
                     "horizontal=" + horizontalAmount + " vertical=" + verticalAmount);
@@ -2251,6 +2297,7 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public void onFilesDropped(List<Path> paths) {
+        if (updateNotice.isOpen()) return;
         if (!themeSelectorOpen || themeSelectorSettingsOpen) {
             super.onFilesDropped(paths);
             return;
@@ -2270,6 +2317,10 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public boolean keyPressed(KeyInput input) {
+        if (updateNotice.isOpen()) {
+            updateNotice.keyPressed(input);
+            return true;
+        }
         int keyCode = input.key();
         if (themeSelectorOpen) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
@@ -2308,6 +2359,7 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public boolean charTyped(CharInput input) {
+        if (updateNotice.isOpen()) return true;
         if (themeSelectorOpen && !themeSelectorSettingsOpen && themeSelectorSearchFocused && input.isValidChar()) {
             themeSelectorSearchQuery = sanitizeThemeSelectorSearch(themeSelectorSearchQuery + input.asString());
             return true;

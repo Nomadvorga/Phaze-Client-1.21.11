@@ -48,6 +48,7 @@ public class ClientMain implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         MenuPanoramaRegistry.ensureDirectoryExists();
+        vorga.phazeclient.implement.update.UpdateService.checkAsync();
         vorga.phazeclient.implement.messenger.MessengerToasts.install();
         SpecialGuiElementRegistry.register(context ->
                 new vorga.phazeclient.implement.cosmetics.CosmeticGuiElementRenderer(

@@ -183,12 +183,14 @@ tasks.named('processTestResources') {
     def roundedOutlineOnly = project.hasProperty('roundedOutlineOnly')
     def guiVisualOnly = project.hasProperty('guiVisualOnly')
     def cosmeticsPreviewOnly = project.hasProperty('cosmeticsPreviewOnly')
+    def updateNoticeOnly = project.hasProperty('updateNoticeOnly')
     def diamondArmorOnly = project.hasProperty('diamondArmorOnly')
     def skinLayersOnly = project.hasProperty('skinLayersOnly')
     inputs.property 'skinLayersOnly', skinLayersOnly
     inputs.property 'skinLayersRuntime', project.hasProperty('skinLayersRuntime')
     inputs.property 'diamondArmorOnly', diamondArmorOnly
     inputs.property 'cosmeticsPreviewOnly', cosmeticsPreviewOnly
+    inputs.property 'updateNoticeOnly', updateNoticeOnly
     inputs.property 'worldRenderBenchOnly', worldRenderBenchOnly
     inputs.property 'hudEffectsBenchOnly', hudEffectsBenchOnly
     inputs.property 'guiVisualOnly', guiVisualOnly
@@ -227,10 +229,11 @@ tasks.named('processTestResources') {
                 return line
             }
         }
-    } else if (blurOnly || textureFilterOnly || hudEditorOnly || bossBarOnly || guiBenchOnly || paperDollOnly || fullLogsOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || diamondArmorOnly || skinLayersOnly) {
+    } else if (blurOnly || textureFilterOnly || hudEditorOnly || bossBarOnly || guiBenchOnly || paperDollOnly || fullLogsOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || updateNoticeOnly || diamondArmorOnly || skinLayersOnly) {
         def selected = skinLayersOnly ? [project.hasProperty('skinLayersRuntime') ? 'SkinLayersRuntimeClientTest' : 'SkinLayersReferenceClientTest']
                 : diamondArmorOnly ? ['DiamondArmorClientTest']
                 : cosmeticsPreviewOnly ? ['CosmeticsPreviewCacheClientTest']
+                : updateNoticeOnly ? ['MainMenuUpdateNoticeClientTest']
                 : guiVisualOnly ? ['NativeGuiStreamClientTest', 'MessengerViewportClientTest', 'CursorClientTest']
                 : roundedOutlineOnly ? ['RoundedOutlineClientTest']
                 : nativeGuiStreamOnly ? ['NativeGuiStreamClientTest']
@@ -250,7 +253,7 @@ tasks.named('processTestResources') {
             filter { String line ->
                 if (skinLayersOnly && line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-skin-layers-test.mixins.json"]'
                 if (cosmeticsPreviewOnly && line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-cosmetics-preview-test.mixins.json"]'
-                if ((discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || diamondArmorOnly || skinLayersOnly) && line.trim().startsWith('"mixins"')) return '  "mixins": []'
+                if ((discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || updateNoticeOnly || diamondArmorOnly || skinLayersOnly) && line.trim().startsWith('"mixins"')) return '  "mixins": []'
                 if (line.contains('"vorga.')) {
                     if (!selected.any { line.contains(it) }) return null
                     if (line.contains(selected.last())) return line.replaceFirst(/,\s*$/, '')
@@ -274,6 +277,17 @@ tasks.register('verifyPackPreviewAssetLogic', JavaExec) {
     args file('src/main/java/vorga/phazeclient/implement/features/modules/other/PackPreviewAssets.java').absolutePath
 }
 tasks.named('check') { dependsOn 'verifyPackPreviewAssetLogic' }
+
+// Explicit live release verification; never part of the offline check suite.
+tasks.register('probePublishedUpdate', JavaExec) {
+    group = 'verification'
+    dependsOn 'testClasses', 'remapJar'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vorga.phazeclient.implement.update.PublishedUpdateProbe'
+    systemProperty 'phaze.updateProbe.installedJar', file('build/libs/PhazeClient-v1.2.jar').absolutePath
+    systemProperty 'phaze.updateProbe.publishedJar', file('build/releases/PhazeClient-1.21.11-v1.21.jar').absolutePath
+    systemProperty 'phaze.updateProbe.version', '1.21'
+}
 
 sourceSets {
     portVerification {

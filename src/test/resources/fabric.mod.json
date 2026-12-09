@@ -10,6 +10,7 @@
       "vorga.phazeclient.implement.features.modules.hud.DiamondArmorClientTest",
       "vorga.phazeclient.implement.menu.StartupCacheClientTest",
       "vorga.phazeclient.implement.menu.PanoramaTextureClientTest",
+      "vorga.phazeclient.implement.menu.MainMenuUpdateNoticeClientTest",
       "vorga.phazeclient.implement.features.modules.other.ColorCorrectionClientTest",
       "vorga.phazeclient.implement.features.modules.other.HotbarSelectionClientTest",
       "vorga.phazeclient.implement.features.modules.other.ModuleRenderParityClientTest",

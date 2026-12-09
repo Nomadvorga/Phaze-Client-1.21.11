@@ -40,6 +40,8 @@ public final class MessengerToasts implements QuickImports {
     private static final float AVATAR = HEIGHT - PAD * 2.0F;
     private static final float TITLE_SIZE = 6.6F;
     private static final float BODY_SIZE = 5.8F;
+    private static final long RESTART_TOAST_LIFETIME_MS = 6_000L;
+    private static volatile long restartToastShownAt;
 
     private record Toast(String username, String title, String body, long shownAt) {}
 
@@ -57,6 +59,11 @@ public final class MessengerToasts implements QuickImports {
 
     public static void render(DrawContext context) {
         INSTANCE.draw(context);
+    }
+
+    /** Shows a one-shot, opaque update result toast on the next HUD frame. */
+    public static void showRestartRequired() {
+        restartToastShownAt = System.currentTimeMillis();
     }
 
     private void offer(MessengerService.Notice notice) {
@@ -131,11 +138,31 @@ public final class MessengerToasts implements QuickImports {
                 visible.add(new Toast(next.username(), next.title(), next.body(), now));
             }
         }
-        if (visible.isEmpty() || client.options.hudHidden || client.currentScreen instanceof MenuScreen) return;
+        boolean restartToastVisible = restartToastShownAt > 0L
+                && now - restartToastShownAt <= RESTART_TOAST_LIFETIME_MS;
+        if (client.options.hudHidden || (client.currentScreen instanceof MenuScreen && !restartToastVisible)) return;
 
         float screenW = client.getWindow().getScaledWidth();
         float y = MARGIN;
         Matrix4f matrix = vorga.phazeclient.base.util.render.GuiMatrix.mat4(context.getMatrices());
+        long restartAge = now - restartToastShownAt;
+        if (restartToastShownAt > 0L && restartAge <= RESTART_TOAST_LIFETIME_MS) {
+            float fadeIn = Math.min(1.0F, restartAge / (float) FADE_MS);
+            float fadeOut = Math.min(1.0F, (RESTART_TOAST_LIFETIME_MS - restartAge) / (float) FADE_MS);
+            float alpha = Math.max(0.0F, Math.min(fadeIn, fadeOut));
+            float ease = 1.0F - (1.0F - fadeIn) * (1.0F - fadeIn);
+            float width = 190.0F;
+            float x = screenW - MARGIN - width + (1.0F - ease) * 18.0F;
+            rectangle.render(ShapeProperties.create(context.getMatrices(), x, y, width, 38.0F)
+                    .round(5.0F).softness(1.0F).thickness(1.2F)
+                    .outlineColor(withAlpha(0xFF27324A, alpha))
+                    .color(withAlpha(0xFF090F1C, alpha)).build());
+            MsdfRenderer.renderText(MsdfFonts.bold(), "Обновление установлено", TITLE_SIZE,
+                    withAlpha(0xFFDCE1EC, alpha), matrix, x + PAD, y + PAD, 0.0F);
+            MsdfRenderer.renderText(MsdfFonts.medium(), "Перезапустите игру", BODY_SIZE,
+                    withAlpha(0xFFB8BCC8, alpha), matrix, x + PAD, y + PAD + 11.0F, 0.0F);
+            y += 38.0F + GAP;
+        }
         for (Toast toast : visible) {
             long age = now - toast.shownAt();
             float in = Math.min(1.0F, age / (float) FADE_MS);
@@ -159,6 +186,10 @@ public final class MessengerToasts implements QuickImports {
                     MenuStyle.withAlpha(MenuStyle.TEXT_MUTED, alpha), matrix, textX, y + PAD + 10.0F, 0.0F);
             y += HEIGHT + GAP;
         }
+    }
+
+    private static int withAlpha(int color, float alpha) {
+        return MenuStyle.withAlpha(color, alpha);
     }
 
     private static String fit(String text, float width, float size, boolean bold) {
