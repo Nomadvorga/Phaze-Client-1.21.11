@@ -35,6 +35,7 @@ public final class MessengerChecks {
     private static final AtomicInteger missingCompressionHeaders = new AtomicInteger();
     private static volatile int bootstrapStatus = 200;
     private static volatile boolean gzipResponses;
+    private static volatile boolean fullHistoryPages;
     private static final String SAVED_GROUP_ID = "1234567890abcdef1234567890abcdef";
     private static int checks;
 
@@ -369,13 +370,16 @@ public final class MessengerChecks {
         calls.clear();
         missingCompressionHeaders.set(0);
         gzipResponses = true;
+        fullHistoryPages = true;
         MessengerService service = isolatedService();
         try {
             service.start();
             waitFor(service::isConnected, "a gzip-compressed session and snapshot open the stream");
             check(service.getGroup(SAVED_GROUP_ID) != null && service.getMessages(SAVED_GROUP_ID).size() == 1
-                            && service.getGlobalMessages().size() == 1,
-                    "compressed bootstrap restores groups and their complete history");
+                            && service.getGlobalMessages().size() == 100
+                            && service.getGlobalMessages().get(0).id() == 1
+                            && service.getGlobalMessages().get(99).id() == 100,
+                    "compressed paged history restores all 100 messages in order");
             check(calls.stream().noneMatch(call -> call.equals("GET /api/chat/friends")),
                     "a compressed snapshot needs no compatibility fallback");
             check(!send(service, "spam") && "friend_request_slow_down".equals(service.getStatus()),
@@ -384,12 +388,14 @@ public final class MessengerChecks {
         } finally {
             service.stop();
             gzipResponses = false;
+            fullHistoryPages = false;
         }
     }
 
     private static void handle(HttpExchange exchange) throws IOException {
         String method = exchange.getRequestMethod();
         String path = exchange.getRequestURI().getPath();
+        String query = exchange.getRequestURI().getQuery();
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         JsonObject json = body.isBlank() ? new JsonObject() : JsonParser.parseString(body).getAsJsonObject();
         String argument = json.has("targetUserId") ? json.get("targetUserId").getAsString()
@@ -440,16 +446,31 @@ public final class MessengerChecks {
                 }
             }
             case "GET /api/chat/bootstrap" -> reply(exchange, bootstrapStatus, bootstrapStatus == 200
+                    ? ("history=none".equals(query)
                     ? "{\"friends\":[],\"requests\":[],\"outgoing\":[],\"blocked\":[],\"blockedBy\":[],"
                     + "\"conversations\":[],\"groups\":[" + group(SAVED_GROUP_ID, "Saved") + "],\"groupInvites\":[],"
+                    + "\"historyIds\":[\"" + SAVED_GROUP_ID + "\"],\"messages\":{},\"global\":{\"messages\":[]}}"
+                    : "{\"friends\":[],\"requests\":[],\"outgoing\":[],\"blocked\":[],\"blockedBy\":[],"
+                    + "\"conversations\":[],\"groups\":[" + group(SAVED_GROUP_ID, "Saved") + "],\"groupInvites\":[],"
                     + "\"messages\":{\"" + SAVED_GROUP_ID + "\":[" + savedMessage() + "]},"
-                    + "\"global\":{\"messages\":[" + savedMessage() + "]}}"
+                    + "\"global\":{\"messages\":[" + savedMessage() + "]}}")
                     : "{\"error\":\"temporarily_unavailable\"}");
             case "GET /api/chat/groups" -> reply(exchange, 200,
                     "{\"groups\":[" + group(SAVED_GROUP_ID, "Saved") + "],\"invites\":[]}");
             case "GET /api/chat/global/messages" -> {
                 if (historyFailures.getAndUpdate(value -> Math.max(0, value - 1)) > 0) {
                     reply(exchange, 503, "{\"error\":\"temporarily_unavailable\"}");
+                } else if (fullHistoryPages) {
+                    int limit = queryNumber(query, "limit", 20);
+                    int before = queryNumber(query, "before", 101);
+                    int upper = Math.min(100, before - 1);
+                    int lower = Math.max(1, upper - limit + 1);
+                    StringBuilder pageBody = new StringBuilder("{\"messages\":[");
+                    for (int id = lower; id <= upper; id++) {
+                        if (id > lower) pageBody.append(',');
+                        pageBody.append(historyMessage(id));
+                    }
+                    reply(exchange, 200, pageBody.append("]}").toString());
                 } else {
                     reply(exchange, 200, "{\"messages\":[" + savedMessage() + "]}");
                 }
@@ -496,6 +517,26 @@ public final class MessengerChecks {
     private static String savedMessage() {
         return "{\"id\":901,\"sequence\":1,\"senderId\":\"carol\",\"senderUsername\":\"Carol\","
                 + "\"text\":\"Saved history\",\"createdAt\":1}";
+    }
+
+    private static String historyMessage(int id) {
+        return "{\"id\":" + id + ",\"sequence\":" + id + ",\"senderId\":\"carol\","
+                + "\"senderUsername\":\"Carol\",\"text\":\"History " + id + "\",\"createdAt\":" + id + "}";
+    }
+
+    private static int queryNumber(String query, String name, int fallback) {
+        if (query == null) return fallback;
+        for (String part : query.split("&")) {
+            String[] pair = part.split("=", 2);
+            if (pair.length == 2 && pair[0].equals(name)) {
+                try {
+                    return Integer.parseInt(pair[1]);
+                } catch (NumberFormatException ignored) {
+                    return fallback;
+                }
+            }
+        }
+        return fallback;
     }
 
     private static String group(String id, String name) {

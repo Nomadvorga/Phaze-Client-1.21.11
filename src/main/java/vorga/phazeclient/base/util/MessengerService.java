@@ -9,11 +9,9 @@ import org.slf4j.LoggerFactory;
 import net.minecraft.client.MinecraftClient;
 
 import java.io.BufferedReader;
-import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
 import java.net.URI;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -35,7 +33,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
-import java.util.zip.GZIPInputStream;
 
 /**
  * Background HTTP/SSE transport for the private messenger.
@@ -49,9 +46,10 @@ import java.util.zip.GZIPInputStream;
  */
 public final class MessengerService {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
-    private static final int CONNECT_TIMEOUT_MS = 8_000;
     private static final int READ_TIMEOUT_MS = 15_000;
     private static final int MAX_LOCAL_MESSAGES = 100;
+    /** Keep each response comfortably below the intermittent truncated-body threshold. */
+    private static final int HISTORY_PAGE_SIZE = 20;
     private static final String USER_AGENT = "PhazeClient-Messenger/3";
 
     /** Server error codes for a direct message refused because of a block. */
@@ -1082,7 +1080,9 @@ public final class MessengerService {
 
     /** One request for the whole messenger state; failures use the individual endpoints and retry. */
     private boolean bootstrap() {
-        HttpResult result = request("GET", "/api/chat/bootstrap", null, true);
+        // Message bodies are fetched below in small pages. The server keeps the
+        // old monolithic response as its default for older clients.
+        HttpResult result = request("GET", "/api/chat/bootstrap?history=none", null, true);
         if (result.status == 404) return false; // Compatibility with servers predating bootstrap.
         if (!stateResponseOk(result, "bootstrap")) return false;
         try {
@@ -1134,13 +1134,20 @@ public final class MessengerService {
                 JsonObject privacy = root.getAsJsonObject("privacy");
                 shareServer = privacy.has("shareServer") && privacy.get("shareServer").getAsBoolean();
             }
-            JsonObject history = root.getAsJsonObject("messages");
-            for (Map.Entry<String, JsonElement> entry : history.entrySet()) {
-                messages.put(entry.getKey(), messageList(entry.getValue().getAsJsonArray()));
+            boolean pagedHistory = root.has("historyIds");
+            if (pagedHistory) {
+                messages.clear();
+                globalMessages = new CopyOnWriteArrayList<>();
+            } else {
+                // Compatibility with an older server that ignores history=none.
+                JsonObject history = root.getAsJsonObject("messages");
+                for (Map.Entry<String, JsonElement> entry : history.entrySet()) {
+                    messages.put(entry.getKey(), messageList(entry.getValue().getAsJsonArray()));
+                }
+                messagesVersion++;
+                JsonObject global = root.getAsJsonObject("global");
+                globalMessages = messageList(global.getAsJsonArray("messages"));
             }
-            messagesVersion++;
-            JsonObject global = root.getAsJsonObject("global");
-            globalMessages = messageList(global.getAsJsonArray("messages"));
 
             presence.keySet().retainAll(nextPresence.keySet());
             presence.putAll(nextPresence);
@@ -1155,6 +1162,16 @@ public final class MessengerService {
                 conversations = List.copyOf(nextConversations);
                 groups = List.copyOf(nextGroups);
                 groupInvites = List.copyOf(nextInvites);
+            }
+            if (pagedHistory) {
+                if (!loadGlobalMessages()) return false;
+                Set<String> historyIds = new java.util.LinkedHashSet<>();
+                for (JsonElement element : root.getAsJsonArray("historyIds")) {
+                    if (element.isJsonPrimitive()) historyIds.add(element.getAsString());
+                }
+                for (String conversationId : historyIds) {
+                    if (!loadMessages(conversationId)) return false;
+                }
             }
             setStatus("Online");
             String selected = selectedConversation;
@@ -1275,9 +1292,10 @@ public final class MessengerService {
     }
 
     private boolean loadGlobalMessages() {
-        HttpResult result = request("GET", "/api/chat/global/messages?limit=100", null, true);
-        if (!stateResponseOk(result, "global history")) return false;
-        globalMessages = messageList(JsonParser.parseString(result.body).getAsJsonObject().getAsJsonArray("messages"));
+        CopyOnWriteArrayList<Message> loaded = loadHistoryPages(
+                "/api/chat/global/messages", "global history");
+        if (loaded == null) return false;
+        globalMessages = loaded;
         return true;
     }
 
@@ -1359,11 +1377,52 @@ public final class MessengerService {
         return true;
     }
 
-    private void loadMessages(String conversationId) {
-        HttpResult result = request("GET", "/api/chat/conversations/" + conversationId + "/messages?limit=100", null, true);
-        if (result.status != 200) return;
-        messages.put(conversationId, messageList(JsonParser.parseString(result.body).getAsJsonObject().getAsJsonArray("messages")));
+    private boolean loadMessages(String conversationId) {
+        CopyOnWriteArrayList<Message> loaded = loadHistoryPages(
+                "/api/chat/conversations/" + conversationId + "/messages", "conversation " + conversationId);
+        if (loaded == null) return false;
+        messages.put(conversationId, loaded);
         messagesVersion++;
+        return true;
+    }
+
+    /**
+     * Loads at most the newest {@link #MAX_LOCAL_MESSAGES} messages using small
+     * pages. The API returns every page in chronological order, so older pages
+     * are prepended until the complete local history is reconstructed.
+     */
+    private CopyOnWriteArrayList<Message> loadHistoryPages(String endpoint, String name) {
+        List<Message> loaded = new ArrayList<>(MAX_LOCAL_MESSAGES);
+        long before = -1L;
+        while (loaded.size() < MAX_LOCAL_MESSAGES) {
+            String path = endpoint + "?limit=" + HISTORY_PAGE_SIZE;
+            if (before > 0L) path += "&before=" + before;
+            HttpResult result = request("GET", path, null, true);
+            if (!stateResponseOk(result, name)) return null;
+            JsonArray page = JsonParser.parseString(result.body).getAsJsonObject().getAsJsonArray("messages");
+            CopyOnWriteArrayList<Message> parsed = messageList(page);
+            if (parsed.isEmpty()) break;
+
+            long previousOldest = loaded.isEmpty() ? -1L : loaded.get(0).id();
+            for (int i = parsed.size() - 1; i >= 0; i--) {
+                Message message = parsed.get(i);
+                boolean duplicate = false;
+                for (Message existing : loaded) {
+                    if (existing.id() == message.id()) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (!duplicate) loaded.add(0, message);
+            }
+            if (parsed.size() < HISTORY_PAGE_SIZE || loaded.size() >= MAX_LOCAL_MESSAGES) break;
+
+            long nextBefore = parsed.get(0).id();
+            if (nextBefore <= 0L || nextBefore == before || nextBefore == previousOldest) break;
+            before = nextBefore;
+        }
+        int from = Math.max(0, loaded.size() - MAX_LOCAL_MESSAGES);
+        return new CopyOnWriteArrayList<>(loaded.subList(from, loaded.size()));
     }
 
     private void startStream() {
@@ -1393,18 +1452,18 @@ public final class MessengerService {
 
     private void listenStream(boolean resync) throws Exception {
         if (!ensureSessionSync()) throw new IllegalStateException("no chat session");
-        HttpURLConnection connection = (HttpURLConnection) URI.create(
-                RemoteRulesService.getInstance().getApiBase() + "/api/chat/events"
-        ).toURL().openConnection();
+        HttpResponse<java.io.InputStream> response = null;
         try {
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            connection.setReadTimeout(40_000);
-            connection.setRequestProperty("Authorization", "Bearer " + token);
-            connection.setRequestProperty("Accept", "text/event-stream");
-            connection.setRequestProperty("Cache-Control", "no-cache");
-            connection.setRequestProperty("User-Agent", USER_AGENT);
-            int code = connection.getResponseCode();
+            var request = PhazeHttpTransport.request(
+                    URI.create(RemoteRulesService.getInstance().getApiBase() + "/api/chat/events"),
+                    "GET", null, 40_000
+            ).header("Authorization", "Bearer " + token)
+                    .header("Accept", "text/event-stream")
+                    .header("Cache-Control", "no-cache")
+                    .header("User-Agent", USER_AGENT)
+                    .build();
+            response = PhazeHttpTransport.sendStream(request);
+            int code = response.statusCode();
             if (code == 401) token = null;
             if (code != 200) throw new IllegalStateException("SSE " + code);
             setStatus("Online");
@@ -1414,7 +1473,7 @@ public final class MessengerService {
                 io.execute(this::refreshState);
             }
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                    connection.getInputStream(), StandardCharsets.UTF_8))) {
+                    response.body(), StandardCharsets.UTF_8))) {
                 String event = null;
                 StringBuilder data = null;
                 String line;
@@ -1434,7 +1493,6 @@ public final class MessengerService {
             }
         } finally {
             streamConnected = false;
-            connection.disconnect();
         }
     }
 
@@ -1919,34 +1977,10 @@ public final class MessengerService {
         long startedAt = System.nanoTime();
         try {
             String base = RemoteRulesService.getInstance().getApiBase();
-            HttpURLConnection connection = (HttpURLConnection) URI.create(base + path).toURL().openConnection();
-            try {
-                connection.setRequestMethod(method);
-                connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                connection.setReadTimeout(READ_TIMEOUT_MS);
-                connection.setRequestProperty("Accept", "application/json");
-                connection.setRequestProperty("Accept-Encoding", "gzip");
-                connection.setRequestProperty("User-Agent", USER_AGENT);
-                if (authenticated && token != null) connection.setRequestProperty("Authorization", "Bearer " + token);
-                if (body != null) {
-                    connection.setDoOutput(true);
-                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-                    try (OutputStream output = connection.getOutputStream()) {
-                        output.write(bytes);
-                    }
-                }
-                int statusCode = connection.getResponseCode();
-                try (InputStream raw = statusCode >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
-                    if (raw == null) return new HttpResult(statusCode, "{}");
-                    try (InputStream input = "gzip".equalsIgnoreCase(connection.getContentEncoding())
-                            ? new GZIPInputStream(raw) : raw) {
-                        return new HttpResult(statusCode, new String(input.readAllBytes(), StandardCharsets.UTF_8));
-                    }
-                }
-            } finally {
-                connection.disconnect();
-            }
+            var request = PhazeHttpTransport.request(URI.create(base + path), method, body, READ_TIMEOUT_MS);
+            if (authenticated && token != null) request.header("Authorization", "Bearer " + token);
+            HttpResponse<byte[]> response = PhazeHttpTransport.send(request.build());
+            return new HttpResult(response.statusCode(), PhazeHttpTransport.body(response));
         } catch (Throwable throwable) {
             LOG.warn("Messenger {} {} failed after {} ms: {}", method, path,
                     TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt), throwable.toString());

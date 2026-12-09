@@ -6,14 +6,10 @@ import com.google.gson.JsonParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import net.minecraft.client.MinecraftClient;
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
 import java.net.URI;
-import java.net.URL;
+import java.net.http.HttpResponse;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -322,40 +318,18 @@ public final class RemoteRulesService {
                         + "&username="
                         + encodedUsername
                         + encodedFresh);
-        URL url = uri.toURL();
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        String body;
-        int status;
-        try {
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
-            conn.setRequestProperty("Accept", "application/json");
-            if (bypassCache) {
-                conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
-                conn.setRequestProperty("Pragma", "no-cache");
-            }
-            conn.setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    + "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    + "Chrome/126.0.0.0 Safari/537.36");
-            conn.setInstanceFollowRedirects(true);
-            status = conn.getResponseCode();
-            if (status != 200) {
-                throw new IOException("HTTP " + status);
-            }
-            InputStream in = conn.getInputStream();
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-                char[] buf = new char[2048];
-                int n;
-                while ((n = r.read(buf)) != -1) sb.append(buf, 0, n);
-            }
-            body = sb.toString();
-        } finally {
-            conn.disconnect();
+        var request = PhazeHttpTransport.request(uri, "GET", null, READ_TIMEOUT_MS)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        + "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        + "Chrome/126.0.0.0 Safari/537.36");
+        if (bypassCache) {
+            request.header("Cache-Control", "no-cache, no-store, max-age=0")
+                    .header("Pragma", "no-cache");
         }
+        HttpResponse<byte[]> response = PhazeHttpTransport.send(request.build());
+        int status = response.statusCode();
+        if (status != 200) throw new IOException("HTTP " + status);
+        String body = PhazeHttpTransport.body(response);
         retryDelayMs = RETRY_MIN_MS;
         JsonElement parsed = JsonParser.parseString(body);
         if (!parsed.isJsonObject()) return;
@@ -393,7 +367,7 @@ public final class RemoteRulesService {
             }
         }
     }
-    private void pushManifest() throws IOException {
+    private void pushManifest() throws IOException, InterruptedException {
         byte[] manifestBytes;
         String signature;
         try (InputStream manifest = RemoteRulesService.class.getResourceAsStream(
@@ -414,33 +388,18 @@ public final class RemoteRulesService {
         body.addProperty("payload", Base64.getEncoder().encodeToString(manifestBytes));
         body.addProperty("signature", signature);
         URI uri = URI.create(apiBase + "/api/manifest");
-        HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
-        try {
-            conn.setRequestMethod("POST");
-            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
-            conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    + "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    + "Chrome/126.0.0.0 Safari/537.36");
-            conn.setDoOutput(true);
-            conn.setInstanceFollowRedirects(true);
-            byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
-            try (OutputStream out = conn.getOutputStream()) {
-                out.write(payload);
-            }
-            int status = conn.getResponseCode();
-            if (status >= 400 && status < 500 && status != 408 && status != 429) {
-                throw new ManifestRejectedException("manifest POST returned " + status);
-            }
-            if (status != 204 && status != 200) {
-                throw new IOException("manifest POST returned " + status);
-            }
-        } finally {
-            conn.disconnect();
+        var request = PhazeHttpTransport.request(uri, "POST", body.toString(), READ_TIMEOUT_MS)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        + "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        + "Chrome/126.0.0.0 Safari/537.36")
+                .build();
+        HttpResponse<byte[]> response = PhazeHttpTransport.send(request);
+        int status = response.statusCode();
+        if (status >= 400 && status < 500 && status != 408 && status != 429) {
+            throw new ManifestRejectedException("manifest POST returned " + status);
+        }
+        if (status != 204 && status != 200) {
+            throw new IOException("manifest POST returned " + status);
         }
     }
     private static final class ManifestRejectedException extends IOException {
