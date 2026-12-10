@@ -491,6 +491,9 @@ loom {
             runDir 'build/pack-preview-client-test'
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=phaze_preview_tests'
+            // Some scenarios intercept packets below Fabric's test synchronizer.
+            // Keep the workaround isolated to this test client, never the release runtime.
+            vmArg '-Dfabric.client.gametest.disableNetworkSynchronizer=true'
             vmArg '-Dphaze.rules.api=http://127.0.0.1:1'
         }
         hudBlurSmoke {

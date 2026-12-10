@@ -8,6 +8,8 @@ import org.slf4j.LoggerFactory;
 import net.minecraft.client.MinecraftClient;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.zip.GZIPOutputStream;
 import java.net.URI;
 import java.net.http.HttpResponse;
 import java.net.URLEncoder;
@@ -46,6 +48,8 @@ public final class RemoteRulesService {
     private static final long STARTUP_GRACE_MS = 45_000L;
     private static final long RETRY_MIN_MS = 3_000L;
     private static final long RETRY_MAX_MS = 60_000L;
+    private static final long MANIFEST_RETRY_MIN_MS = 15_000L;
+    private static final long MANIFEST_RETRY_MAX_MS = 15L * 60L * 1_000L;
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     private static final int READ_TIMEOUT_MS = 30_000;
     static {
@@ -68,6 +72,9 @@ public final class RemoteRulesService {
     private final AtomicBoolean retryScheduled = new AtomicBoolean(false);
     private volatile long retryDelayMs = RETRY_MIN_MS;
     private final AtomicBoolean manifestUploaded = new AtomicBoolean(false);
+    private final AtomicBoolean manifestRetryScheduled = new AtomicBoolean(false);
+    private volatile long manifestRetryAtMs;
+    private volatile long manifestRetryDelayMs = MANIFEST_RETRY_MIN_MS;
     private final String apiBase;
     private final boolean enabled;
     private final String clientId;
@@ -319,14 +326,14 @@ public final class RemoteRulesService {
                         + encodedUsername
                         + encodedFresh);
         var request = PhazeHttpTransport.request(uri, "GET", null, READ_TIMEOUT_MS)
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                .setHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                         + "AppleWebKit/537.36 (KHTML, like Gecko) "
                         + "Chrome/126.0.0.0 Safari/537.36");
         if (bypassCache) {
             request.header("Cache-Control", "no-cache, no-store, max-age=0")
                     .header("Pragma", "no-cache");
         }
-        HttpResponse<byte[]> response = PhazeHttpTransport.send(request.build());
+        HttpResponse<byte[]> response = PhazeHttpTransport.sendRetrying(request.build());
         int status = response.statusCode();
         if (status != 200) throw new IOException("HTTP " + status);
         String body = PhazeHttpTransport.body(response);
@@ -356,17 +363,43 @@ public final class RemoteRulesService {
             lastRefreshMs = System.currentTimeMillis();
             lastSuccessfulFetchMs = lastRefreshMs;
         }
-        if (manifestUploaded.compareAndSet(false, true)) {
-            try {
-                pushManifest();
-            } catch (ManifestRejectedException rejected) {
-                LOG.warn("manifest upload rejected: {}", rejected.getMessage());
-            } catch (Throwable t) {
-                manifestUploaded.set(false);
-                LOG.warn("manifest upload failed: {}", t.toString());
-            }
+        uploadManifestIfDue();
+    }
+
+    private void uploadManifestIfDue() {
+        if (System.currentTimeMillis() < manifestRetryAtMs || !manifestUploaded.compareAndSet(false, true)) return;
+        try {
+            pushManifest();
+            manifestRetryAtMs = 0L;
+            manifestRetryDelayMs = MANIFEST_RETRY_MIN_MS;
+        } catch (ManifestRejectedException rejected) {
+            // A stable 4xx (for example, a bad signature) cannot be fixed by
+            // retrying. Keep it marked as handled for this client session.
+            LOG.warn("manifest upload rejected: {}", rejected.getMessage());
+        } catch (Throwable failure) {
+            manifestUploaded.set(false);
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            LOG.warn("manifest upload failed: {}", failure.toString());
+            scheduleManifestRetry();
         }
     }
+
+    private void scheduleManifestRetry() {
+        long delay = manifestRetryDelayMs;
+        manifestRetryDelayMs = Math.min(MANIFEST_RETRY_MAX_MS, delay * 2L);
+        manifestRetryAtMs = System.currentTimeMillis() + delay;
+        if (!manifestRetryScheduled.compareAndSet(false, true)) return;
+        try {
+            scheduler.schedule(() -> {
+                manifestRetryScheduled.set(false);
+                if (!started.get() || scheduler.isShutdown()) return;
+                uploadManifestIfDue();
+            }, delay, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException stopped) {
+            manifestRetryScheduled.set(false);
+        }
+    }
+
     private void pushManifest() throws IOException, InterruptedException {
         byte[] manifestBytes;
         String signature;
@@ -385,22 +418,38 @@ public final class RemoteRulesService {
         }
         JsonObject body = new JsonObject();
         body.addProperty("clientId", clientId);
-        body.addProperty("payload", Base64.getEncoder().encodeToString(manifestBytes));
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(compressed)) {
+            gzip.write(manifestBytes);
+        }
+        body.addProperty("payload", Base64.getEncoder().encodeToString(compressed.toByteArray()));
+        body.addProperty("payloadEncoding", "gzip");
         body.addProperty("signature", signature);
-        URI uri = URI.create(apiBase + "/api/manifest");
-        var request = PhazeHttpTransport.request(uri, "POST", body.toString(), READ_TIMEOUT_MS)
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                        + "AppleWebKit/537.36 (KHTML, like Gecko) "
-                        + "Chrome/126.0.0.0 Safari/537.36")
-                .build();
-        HttpResponse<byte[]> response = PhazeHttpTransport.send(request);
-        int status = response.statusCode();
+        int status = sendManifest(body);
+        if (status == 400 || status == 415 || status == 403) {
+            // Older servers ignore payloadEncoding and try to verify the gzip
+            // bytes as the signed JSON. Retry once with their original format.
+            body.remove("payloadEncoding");
+            body.addProperty("payload", Base64.getEncoder().encodeToString(manifestBytes));
+            status = sendManifest(body);
+        }
         if (status >= 400 && status < 500 && status != 408 && status != 429) {
             throw new ManifestRejectedException("manifest POST returned " + status);
         }
         if (status != 204 && status != 200) {
             throw new IOException("manifest POST returned " + status);
         }
+    }
+
+    private int sendManifest(JsonObject body) throws IOException, InterruptedException {
+        URI uri = URI.create(apiBase + "/api/manifest");
+        var request = PhazeHttpTransport.request(uri, "POST", body.toString(), READ_TIMEOUT_MS)
+                .setHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        + "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        + "Chrome/126.0.0.0 Safari/537.36")
+                .build();
+        HttpResponse<byte[]> response = PhazeHttpTransport.sendRetrying(request);
+        return response.statusCode();
     }
     private static final class ManifestRejectedException extends IOException {
         ManifestRejectedException(String message) {
