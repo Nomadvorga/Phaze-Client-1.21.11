@@ -144,7 +144,6 @@ public final class ExordiumAnimationBridge {
         }
     }
 
-    /** Newer Exordium builds capture the queued GUI through HudBuffer instead of BufferInstance. */
     public static boolean shouldRefreshHudBuffer(Object buffer) {
         if (buffer == null || reflectionFailed) return false;
         try {
@@ -714,8 +713,6 @@ public final class ExordiumAnimationBridge {
             registerUpdateListenerMethod = type.getMethod("registerUpdateListener", Supplier.class);
             return true;
         } catch (NoSuchFieldException | NoSuchMethodException incompatibleApi) {
-            // Exordium 2.x no longer exposes per-component IDs/listeners. Disable only this
-            // optional animation bridge instead of poisoning unrelated Exordium hooks.
             bufferInstanceIntegrationUnavailable = true;
             return false;
         }

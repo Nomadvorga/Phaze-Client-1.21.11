@@ -21,7 +21,6 @@ import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Exact old/new vertex comparison; retains segments, colors, topology and quad sorting. */
 public final class HitRangeGeometryChecks {
     private static int checks;
 
@@ -167,7 +166,6 @@ public final class HitRangeGeometryChecks {
     }
     private static void check(boolean condition, String message) { checks++; if (!condition) throw new AssertionError(message); }
 
-    /** Reproduction of the previous CPU emission path, including its vertex order and float math. */
     static final class LegacyGeometry {
         private final List<Angle> angles = new ArrayList<>();
         LegacyGeometry(HitRange config) {

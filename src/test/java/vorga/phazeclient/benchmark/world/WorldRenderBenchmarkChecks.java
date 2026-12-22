@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.nio.file.Files;
 import vorga.phazeclient.implement.menu.WorldRenderBenchmarkClientTest;
 
-/** CPU-only contract checks; no Minecraft bootstrap, native window, Gradle or GPU required. */
 public final class WorldRenderBenchmarkChecks {
     private WorldRenderBenchmarkChecks() { }
 
@@ -35,7 +34,6 @@ public final class WorldRenderBenchmarkChecks {
         for (int i = 0; i < percentile.length; i++) percentile[i] = (i + 1L) * 1_000_000;
         var ranks = WorldRenderFrameSampler.statistics(percentile);
         near(ranks.p95Ms(), 95, "nearest-rank p95"); near(ranks.p99Ms(), 99, "nearest-rank p99");
-        // Keep long frames and phase-boundary overshoot rather than trimming them out.
         WorldRenderFrameSampler overshoot = new WorldRenderFrameSampler(.001, .002, .001, 10);
         for (long t : new long[]{100, 1_000_100, 11_000_100, 12_000_100}) overshoot.frameStart(t);
         near(overshoot.actualSampleSeconds(), .01, "complete final frame overshoot retained");

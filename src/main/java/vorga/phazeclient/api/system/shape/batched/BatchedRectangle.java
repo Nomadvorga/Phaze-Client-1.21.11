@@ -10,7 +10,6 @@ import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.base.util.color.ColorUtil;
 import vorga.phazeclient.base.util.render.GuiMatrix;
 
-/** Scope/lifecycle facade for the mixed native GUI stream. */
 public final class BatchedRectangle {
     private static int scopeDepth;
     private static boolean enabled = true;
@@ -57,7 +56,6 @@ public final class BatchedRectangle {
         float width = shape.getWidth() * sizeVec.x, height = shape.getHeight() * sizeVec.y;
         Vector4f radius = SCRATCH_RADIUS.set(shape.getRound()).mul(sizeVec.y);
         float softness = Math.max(0, shape.getSoftness());
-        // AA is measured in framebuffer pixels, even for zero softness/downscaled menus.
         float pixelScale = Math.max(1.0E-4F, Math.min(Math.abs(sizeVec.x), Math.abs(sizeVec.y)));
         float geometryPad = Math.max(softness, Math.max(1, softness) / pixelScale);
         float alpha = vorga.phazeclient.api.system.draw.PhazeAlpha.get();

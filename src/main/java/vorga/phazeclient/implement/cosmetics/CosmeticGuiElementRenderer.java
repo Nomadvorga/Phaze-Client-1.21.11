@@ -31,8 +31,6 @@ public final class CosmeticGuiElementRenderer
         extends SpecialGuiElementRenderer<CosmeticGuiElementState> {
     private static final int EVICT_AFTER_FRAMES = 600;
     private static final int MAX_THUMBNAILS = 64;
-    // Fabric pools one renderer per submitted special element and closes unused pool
-    // entries on later GUI flushes. Thumbnail ownership must outlive those temporary entries.
     private static final Map<String, Thumbnail> thumbnails = new HashMap<>();
     private static int rendererCount;
     private static long frame;
@@ -160,9 +158,6 @@ public final class CosmeticGuiElementRenderer
         ScissorState clip = RenderSystem.getScissorStateForRenderTypeDraws();
         boolean enabled = clip.isEnabled();
         int x = clip.getX(), y = clip.getY(), width = clip.getWidth(), height = clip.getHeight();
-        // GuiBatch may drain special elements while the catalog's screen scissor is active.
-        // RenderLayer.draw applies that box verbatim even to our small, texture-local target.
-        // Clip only the final GUI quad; otherwise an incomplete raster is cached as populated.
         RenderSystem.disableScissorForRenderTypeDraws();
         try {
             raster.run();

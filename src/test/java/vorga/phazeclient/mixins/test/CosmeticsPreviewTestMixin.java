@@ -11,7 +11,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.implement.cosmetics.CosmeticsPreviewCacheClientTest;
 import vorga.phazeclient.implement.cosmetics.PreviewMarker;
 
-/** Dedicated cosmetics run only: samples real client-loop frames, including ticks and presentation. */
 @Mixin(MinecraftClient.class)
 public abstract class CosmeticsPreviewTestMixin {
     @Inject(method = "render(Z)V", at = @At("HEAD"))

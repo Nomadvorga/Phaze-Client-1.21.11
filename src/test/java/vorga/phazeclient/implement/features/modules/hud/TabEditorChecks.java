@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** Headless checks of the Tab Editor's settings layout, defaults and name styling. */
 public final class TabEditorChecks {
     private static int checks;
 

@@ -4,7 +4,6 @@ import net.minecraft.client.util.math.MatrixStack;
 import org.joml.Matrix3x2fc;
 import vorga.phazeclient.base.util.render.GuiMatrix;
 
-/** Size, position and measurements are screen-space GUI units. */
 public interface GuiTextRenderer {
     record Metrics(float width, float height) { }
     Metrics measure(String text);

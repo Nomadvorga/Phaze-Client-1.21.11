@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 
-/** Fabric's mapped-package access repair, without starting a game or GL context. */
 public final class HeadlessMinecraftChecks extends ClassLoader {
     private HeadlessMinecraftChecks(ClassLoader parent) { super(parent); }
 
@@ -20,7 +19,6 @@ public final class HeadlessMinecraftChecks extends ClassLoader {
         ClassLoader loader = new HeadlessMinecraftChecks(previous);
         try {
             thread.setContextClassLoader(loader);
-            // Thread ownership is needed by native CPU allocators; this creates no GPU device/window.
             loader.loadClass("com.mojang.blaze3d.systems.RenderSystem").getMethod("initRenderThread").invoke(null);
             loader.loadClass(args[0]).getMethod("main", String[].class).invoke(null, (Object) new String[0]);
         } catch (InvocationTargetException exception) {
@@ -37,8 +35,6 @@ public final class HeadlessMinecraftChecks extends ClassLoader {
         synchronized (getClassLoadingLock(name)) {
             Class<?> type = findLoadedClass(name);
             if (type == null) {
-                // Blaze3D pipelines and Fabric callbacks expose mapped Minecraft types.
-                // Keep their complete APIs in one loader to avoid parent/child linkage violations.
                 boolean local = name.startsWith("net.minecraft.") || name.startsWith("com.mojang.blaze3d.")
                         || name.startsWith("net.fabricmc.fabric.")
                         || name.startsWith("vorga.phazeclient.") && !name.equals(HeadlessMinecraftChecks.class.getName());

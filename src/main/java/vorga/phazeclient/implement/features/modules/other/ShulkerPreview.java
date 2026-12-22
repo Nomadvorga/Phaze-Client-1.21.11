@@ -184,10 +184,6 @@ public final class ShulkerPreview extends Module {
                 hoveredSlot = sy * GRID_COLS + sx;
             }
         }
-        // GUI submission is deferred in 1.21.11. Share resolved models only within
-        // this invocation, never clear/update a state already held by the queue.
-        // In particular KeyedItemRenderState.clear() does not clear its model key.
-        // Resolving again next frame keeps animated predicates and resource reloads live.
         KeyedItemRenderState[] models = resolveItemModels(mc);
         for (int i = 0; i < cachedSlotsToDraw; i++) {
             ItemStack stack = CACHED_STACKS[i];
@@ -219,8 +215,6 @@ public final class ShulkerPreview extends Module {
     }
     private static boolean refreshContents(ContainerComponent container, ItemStack hoveredStack) {
         if (hoveredStack == lastHoveredStack && container == lastContainer) return false;
-        // Container components are value snapshots; their public stream copies stacks.
-        // Keep only those copies/group indices, never baked models or native render states.
         int idx = 0;
         int cap = GRID_COLS * GRID_ROWS;
         java.util.Iterator<ItemStack> iter = container.streamNonEmpty().iterator();

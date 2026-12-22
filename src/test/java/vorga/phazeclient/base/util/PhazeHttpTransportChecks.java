@@ -16,7 +16,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Network-free transport retry tests against a tiny local HTTP endpoint. */
 public final class PhazeHttpTransportChecks {
     private static int checks;
 

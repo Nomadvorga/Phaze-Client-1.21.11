@@ -251,12 +251,6 @@ public final class Animations extends Module {
         return Interpolations.getByName(smoothF5Interpolation.getSelected());
     }
 
-    /**
-     * Updates the tab slide target based on whether the player-list key is
-     * currently held. Should be called once per frame from the InGameHud
-     * mixin BEFORE either branch (open or closing) renders. Returns the
-     * current interpolated Y offset (in GUI pixels, negative = moved up).
-     */
     public float tickTabSlide(boolean keyPressed) {
         if (!isTabSlideEnabled()) {
             tabCurrentOffset = -TAB_SLIDE_TRAVEL;

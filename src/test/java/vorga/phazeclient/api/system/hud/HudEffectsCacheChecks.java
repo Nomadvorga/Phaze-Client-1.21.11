@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Random;
 import org.joml.Matrix4f;
 
-/** CPU equivalence against the pre-optimization arithmetic; no window, GL or timing assertions. */
 public final class HudEffectsCacheChecks {
     private static int checks;
     public static void main(String[] args) {
@@ -55,7 +54,6 @@ public final class HudEffectsCacheChecks {
         }
     }
 
-    /** The old runHudKawasePasses calculation, kept independent of the cached constructor. */
     private static List<HudBlurPassPlan.Pass> reference(int w, int h, float radius, List<HudBlurPlanner.Rect> regions) {
         int hw = Math.max(1, w / 2), hh = Math.max(1, h / 2), qw = Math.max(1, w / 4), qh = Math.max(1, h / 4);
         int passes = radius > 16.0F ? 2 : 1;

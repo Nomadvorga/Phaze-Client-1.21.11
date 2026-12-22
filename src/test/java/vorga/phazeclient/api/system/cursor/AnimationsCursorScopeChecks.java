@@ -17,7 +17,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-/** CPU-only checks of the real compiled cursor manager with native boundaries remapped to inert fixtures. */
 public final class AnimationsCursorScopeChecks {
     private static final String CURSOR = "vorga/phazeclient/api/system/cursor/CursorManager";
     private static final String MENU = "vorga/phazeclient/implement/menu/";

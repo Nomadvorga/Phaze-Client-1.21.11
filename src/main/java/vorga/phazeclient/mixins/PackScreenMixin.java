@@ -23,11 +23,6 @@ import vorga.phazeclient.implement.features.modules.other.PackSearch;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
-/**
- * 1.21.11 already draws the pack search box. This mixin keeps that box,
- * replaces its matcher with {@link PackSearch} while the module is on,
- * and drives the hover-preview cache.
- */
 @Mixin(PackScreen.class)
 public abstract class PackScreenMixin extends Screen {
     @Shadow @Final private ResourcePackOrganizer organizer;
@@ -73,7 +68,6 @@ public abstract class PackScreenMixin extends Screen {
         PackPreviewRenderer.clear(this.client);
     }
 
-    /** Presentation filter only; vanilla retains the complete pack selection and order. */
     @Redirect(method = "filter", at = @At(value = "INVOKE",
             target = "Ljava/util/stream/Stream;filter(Ljava/util/function/Predicate;)Ljava/util/stream/Stream;"),
             require = 1)
@@ -87,7 +81,6 @@ public abstract class PackScreenMixin extends Screen {
                 pack.getDisplayName().getString(), pack.getDescription().getString()));
     }
 
-    /** Vanilla disables Done when the filtered selected list is empty, even though packs stay enabled. */
     @Inject(method = {"filter", "updatePackLists"}, at = @At("TAIL"), require = 2)
     private void phaze$keepDoneButtonUsable(CallbackInfo ci) {
         if (this.doneButton != null && this.phaze$isPackSearchEnabled() && this.searchBox != null

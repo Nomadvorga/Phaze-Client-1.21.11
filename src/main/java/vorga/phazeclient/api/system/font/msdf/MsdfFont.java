@@ -84,7 +84,6 @@ public final class MsdfFont {
         }
     }
 
-    /** Appends one quad per visible glyph to the shared {@link GuiBatch} run. */
     public void applyGlyphs(Matrix4f matrix, GuiBatch.Run run, String text, float size, float thickness, float spacing,
                             float x, float y, float z, int color) {
         int previousChar = -1;
@@ -143,7 +142,6 @@ public final class MsdfFont {
         return new Builder();
     }
 
-    /** CPU-only layout, including spacing between glyphs but no trailing gap. */
     public float getRenderedWidth(String text, float size, float thickness) {
         if (text == null || text.isEmpty()) return 0;
         int count = 0;
@@ -229,10 +227,6 @@ public final class MsdfFont {
             return new MsdfFont(atlasIdentifier, data.atlas(), glyphs, kernings, planeTop, planeBottom);
         }
 
-        /**
-         * The UI separates fields with " · ", which these atlases do not contain: without this it
-         * renders as a plain double space. The period is lifted to the middle of the x-height.
-         */
         private static void addMiddleDot(FontData data, Int2ObjectMap<MsdfGlyph> glyphs) {
             if (glyphs.containsKey(0xB7) || !glyphs.containsKey('.')) return;
             FontData.BoundsData period = null;

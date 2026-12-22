@@ -1,7 +1,5 @@
 #version 330
 
-// Identical arc maths to the 1.21.4 version; only the parameter source
-// changed from uniforms to varyings.
 in vec4 vArcRect;
 in vec4 vArcParams;
 in vec4 vArcColor1;

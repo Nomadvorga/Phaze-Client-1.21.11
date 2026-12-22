@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.system.hud;
 
-/** Editing input never forces every-frame recapture of otherwise settled HUDs. */
 public final class HudRefreshPolicy {
     private HudRefreshPolicy() {}
 

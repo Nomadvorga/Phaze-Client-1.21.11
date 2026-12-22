@@ -6,7 +6,6 @@ import net.minecraft.item.ItemStack;
 import java.util.Arrays;
 import java.util.List;
 
-/** Inventory-HUD-only value snapshots; deliberately retains no resolved item models. */
 final class InventoryHudItems {
     static final int FIRST_SLOT = 9;
     static final int SLOT_COUNT = 27;
@@ -36,8 +35,6 @@ final class InventoryHudItems {
             ItemStack stack = mainStacks != null && slot < mainStacks.size() ? mainStacks.get(slot) : ItemStack.EMPTY;
             if (stack == null || stack.isEmpty()) stack = ItemStack.EMPTY;
             stacks[i] = stack;
-            // Identity and tick checks miss in-place damage/count/component changes.
-            // copy() uses Minecraft's component-map copy-on-write contract.
             if (!ItemStack.areEqual(stack, values[i])) changed = true;
         }
         if (!changed) return;

@@ -21,7 +21,6 @@ import java.util.List;
 
 import static vorga.phazeclient.implement.cosmetics.CosmeticGuiElementRenderer.rasteriseUnclipped;
 
-/** Native CPU scissor state and real catalog vertices; no window, GPU device or texture upload. */
 public final class CosmeticsThumbnailChecks {
     private static int checks;
 
@@ -77,7 +76,6 @@ public final class CosmeticsThumbnailChecks {
             Field texturesField = BlockbenchWingModel.class.getDeclaredField("textures");
             texturesField.setAccessible(true);
             List<?> textures = (List<?>) texturesField.get(model);
-            // Identifiers only: a recording consumer needs no TextureManager or uploaded image.
             for (Object texture : textures) textureId(texture, Identifier.of("phaze", "test/thumbnail"));
             try {
                 for (int factor : new int[]{1, 2, 3}) {

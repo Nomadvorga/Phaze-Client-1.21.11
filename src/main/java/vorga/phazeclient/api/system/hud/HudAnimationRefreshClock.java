@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.system.hud;
 
-/** Phase-preserving render-thread clock. Failed captures must not advance it. */
 public final class HudAnimationRefreshClock {
     private int fps;
     private long interval, next;

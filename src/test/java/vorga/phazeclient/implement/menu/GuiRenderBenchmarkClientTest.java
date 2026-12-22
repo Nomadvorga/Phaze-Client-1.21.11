@@ -17,10 +17,6 @@ import java.io.File;
 import java.util.Arrays;
 import java.util.Locale;
 
-/**
- * Interleaved A/B of whole off-screen frames: every primitive drawn eagerly
- * versus the shared GUI batch. CPU is submission time; total includes glFinish.
- */
 public final class GuiRenderBenchmarkClientTest implements FabricClientGameTest {
     private static final int WARMUP_FRAMES = 60;
     private static final int ROUNDS = 10;
@@ -65,15 +61,12 @@ public final class GuiRenderBenchmarkClientTest implements FabricClientGameTest 
         System.out.println("GUI render benchmark finished");
     }
 
-    /** Pixel A/B of the same scene; legacy twice gives the animation noise floor. */
     private static void compare(MinecraftClient client, String scene) {
         NativeImage legacy = capture(client, false);
         NativeImage batched = capture(client, true);
         NativeImage legacyAgain = capture(client, false);
         try {
             int[] noise = diff(legacy, legacyAgain, null);
-            // The batched frame was rendered between the two legacy frames: a pixel both legacy
-            // frames agree on, yet the batched frame differs from, is a real difference.
             int[] change = diff(legacy, batched, legacyAgain);
             System.out.printf(Locale.ROOT, "GUI pixels [%s]: animated (legacy vs legacy) %d px; stable pixels changed by batching %d px (max %d)%n",
                     scene, noise[0], change[0], change[1]);
@@ -93,15 +86,10 @@ public final class GuiRenderBenchmarkClientTest implements FabricClientGameTest 
     }
 
     private static NativeImage capture(MinecraftClient client, boolean batched) {
-        // Menu blur blends across frames; settle it in this mode before reading pixels.
         for (int i = 0; i < 10; i++) frame(client, batched);
         return vorga.phazeclient.testsupport.ClientGpu.screenshot(client.getFramebuffer());
     }
 
-    /**
-     * {pixels whose largest channel difference exceeds 2, largest difference}. With {@code stable},
-     * only pixels where {@code a} and {@code stable} agree, and {@code b} differs from both, count.
-     */
     private static int[] diff(NativeImage a, NativeImage b, NativeImage stable) {
         int count = 0, max = 0;
         for (int y = 0; y < a.getHeight(); y++) {
@@ -131,7 +119,6 @@ public final class GuiRenderBenchmarkClientTest implements FabricClientGameTest 
     private static void bench(MinecraftClient client, String scene) {
         compare(client, scene);
         if (Boolean.getBoolean("phaze.guiBench.profile")) {
-            // Batched frames only, long enough for a sampling profiler to see the steady state.
             for (int i = 0; i < 4000; i++) frame(client, true);
             return;
         }
@@ -170,7 +157,6 @@ public final class GuiRenderBenchmarkClientTest implements FabricClientGameTest 
                 legacyTotal / batchedTotal);
     }
 
-    /** Returns {submission nanos, nanos including glFinish}. */
     private static long[] frame(MinecraftClient client, boolean batched) {
         setBatching(batched);
         GL11C.glFinish();

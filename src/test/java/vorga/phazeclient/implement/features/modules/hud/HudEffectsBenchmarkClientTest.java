@@ -53,7 +53,6 @@ import java.util.function.Consumer;
 import static vorga.phazeclient.testsupport.HudEffectsBenchmarkData.PREFIX;
 import static vorga.phazeclient.testsupport.HudEffectsBenchmarkData.check;
 
-/** Opt-in, sole-entrypoint fixture. It observes the game's own loop and never calls render itself. */
 public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest {
     private static final String SEED = "47450620261202";
     private static final String SCENE = "hud-effects-flat-platform-v1";
@@ -154,7 +153,6 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
                 metadata.put("glVersion", GL11C.glGetString(GL11C.GL_VERSION));
                 metadata.put("resourcePacks", List.copyOf(client.getResourcePackManager().getEnabledIds()));
             });
-            // Preparation is outside every timed window; warmup runs separately for every profile.
             context.waitTicks(40);
             report.status("running");
             for (int index = 0; index < profiles.size(); index++) {
@@ -165,7 +163,6 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
                 result.put("requestedSampleSeconds", sample / 1e9);
                 result.put("requestedDiagnosticSeconds", diagnostic / 1e9);
                 result.put("status", "sampling");
-                // Journal a started case too, so an interrupted profile cannot look like a completed run.
                 report.add(result);
                 int expectedBatchHz = ((Number) result.get("expectedBatchRefreshHz")).intValue();
                 HudEffectsBenchmarkProbe fps = new HudEffectsBenchmarkProbe(warmup, sample, capacity, false, expectedBatchHz);
@@ -192,12 +189,10 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
                         profile.filename(), profile.sha256(), result.get("meanFrameMs"), result.get("fps"),
                         result.get("sampleCount"), result.get("actualSampleSeconds"));
             }
-            // Recheck all preserved input bytes without ever saving to those paths.
             HudEffectsBenchmarkData.readProfiles(profilesDirectory, manifest);
             report.status("complete");
         } catch (Exception | AssertionError failure) {
             try {
-                // Deliberately omit exception messages/config trees, which may contain private settings.
                 metadata.put("failureType", failure.getClass().getSimpleName());
                 report.status("failed");
             } catch (IOException persistenceFailure) {
@@ -284,7 +279,6 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         result.put("framebufferHeight", client.getWindow().getFramebufferHeight());
         result.put("guiScale", client.options.getGuiScale().getValue());
         result.put("contentRefreshHz", 10);
-        // Verify the actual native cadence independently of the source's 10 Hz content setting.
         boolean legacyGradients = FpsHud.getInstance().backgroundPreset.getList().contains("Gradient");
         boolean liveBackground = Main.getInstance().getModuleProvider().getModules().stream()
                 .filter(Module::isEnabled).anyMatch(module -> {
@@ -475,7 +469,6 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         }
     }
 
-    /** Existing listeners/autosave are restored; every config read/write stays in the disposable sandbox. */
     private static final class Saved {
         private final List<Runnable> optionRestores = new ArrayList<>();
         private final String configName;
@@ -511,7 +504,6 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
 
         void prepareOptions(MinecraftClient client) {
             ConfigManager manager = ConfigManager.getInstance();
-            // These writes occur inside the runTest try/finally, after isolation was verified.
             manager.flushNow();
             manager.saveConfig(configName);
             try {
@@ -529,7 +521,7 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
             option(client.options.getViewDistance(), 2);
             option(client.options.getSimulationDistance(), 5);
             option(client.options.getEnableVsync(), false);
-            option(client.options.getMaxFps(), 260); // Vanilla's ordinary Unlimited sentinel, not a 260 FPS cap.
+            option(client.options.getMaxFps(), 260);
             option(client.options.getInactivityFpsLimit(), InactivityFpsLimit.MINIMIZED);
             option(client.options.getFov(), 70);
             option(client.options.getBobView(), false);

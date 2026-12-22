@@ -17,19 +17,12 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Saved in-world points: the list and its editor live in the menu, the markers
- * are drawn by {@link vorga.phazeclient.implement.waypoints.WaypointRenderer}.
- * Each death saves a waypoint of its own; only the newest few stay.
- */
 public class Waypoints extends Module {
     private static final Waypoints INSTANCE = new Waypoints();
-    /** Death waypoints kept per world; a renamed one is the player's own and never pruned. */
     private static final int KEPT_DEATHS = 5;
     private static boolean registered = false;
 
     public final WaypointListSetting list = new WaypointListSetting("Saved Waypoints", "Waypoints saved for the current server or world");
-    /** Read even while the module is off: group points belong to the messenger. */
     public final BooleanSetting chatWaypoints = new BooleanSetting("Chat Waypoints", "Show points shared in your groups and chats, even with the module off").setValue(true);
     public final BooleanSetting deathWaypoint = new BooleanSetting("Death Waypoint", "Automatically save a waypoint where you die").setValue(true);
     public final ColorSetting deathColor = new ColorSetting("Death Color", "Color of death waypoint").value(0xFFFF3333).noAlpha();
@@ -79,7 +72,6 @@ public class Waypoints extends Module {
         String prefix = Lang.t("waypoints.death") + " ";
         WaypointStore store = WaypointStore.get();
         List<Waypoint> deaths = store.list(world).stream().filter(waypoint -> isAutoDeath(waypoint, prefix)).toList();
-        // The oldest go first, so the new one always fits, even in a full world.
         int excess = deaths.size() - (KEPT_DEATHS - 1);
         for (int index = 0; index < excess; index++) store.remove(world, deaths.get(index).id());
         if (store.isFull(world) && !deaths.isEmpty() && excess <= 0) store.remove(world, deaths.get(0).id());

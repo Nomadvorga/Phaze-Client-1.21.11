@@ -19,7 +19,6 @@ import vorga.phazeclient.implement.hud.PaperDollRenderer;
 import java.util.Arrays;
 import java.util.Locale;
 
-/** Screenshots of the doll in a few poses, state-restore checks and its frame cost. */
 public final class PaperDollClientTest implements FabricClientGameTest {
     private static final int ROUNDS = 10;
     private static final int FRAMES = 60;

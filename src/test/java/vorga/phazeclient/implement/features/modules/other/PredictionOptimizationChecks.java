@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-/** CPU-only: exact old tail selection, shader-aware reject safety and complete 1/10/50 geometry. */
 public final class PredictionOptimizationChecks {
     private static final Matrix4f PROJECTION = projection(70, 16F / 9);
     private static int checks;
@@ -41,7 +40,6 @@ public final class PredictionOptimizationChecks {
             int length = 2 + random.nextInt(500);
             for (int i = 0; i < length; i++) {
                 double t = i * 0.08;
-                // Include self-crossing paths, ties, duplicate points and Minecraft's large world coordinates.
                 Vec3d point = scene % 2 == 0
                         ? new Vec3d(origin + t, 80 + t * 0.6 - t * t * 0.025, -origin - t * 2)
                         : new Vec3d(origin + Math.sin(t) * 5, 80 + Math.sin(t * 2), -origin - Math.cos(t) * 5);
@@ -66,7 +64,6 @@ public final class PredictionOptimizationChecks {
         List<Vec3d> path = path(0, 300);
         PredictionTrailSlice slice = new PredictionTrailSlice();
         for (int tick = 0; tick < 20; tick++) {
-            // The real module reuses this list but publishes a new result each simulation tick.
             if (tick > 0) for (int i = 0; i < path.size(); i++) path.set(i, path.get(i).add(0.2, 0.03, -0.1));
             Predictions.TrajectoryResult result = result(path);
             for (int frame = 0; frame < 50; frame++) {
@@ -123,7 +120,6 @@ public final class PredictionOptimizationChecks {
         check(!culler.reject(100, 100, -100, 101, 100, -100), "unknown framebuffer dimensions disable rejection");
     }
 
-    /** Enclose all possible normal directions, using the shader's separate float position multiplies. */
     private static boolean outsideShaderEnvelope(Vec3d a, Vec3d b, Matrix4f model, Matrix4f view,
                                                   Matrix4f projection, float width, int screenWidth, int screenHeight) {
         Vector4f first = shaderPosition(a, model, view, projection), second = shaderPosition(b, model, view, projection);
@@ -239,7 +235,6 @@ public final class PredictionOptimizationChecks {
             PredictionLineBuffer packed = new PredictionLineBuffer(allocator);
             check(packed.end() == null, "an empty native writer owns no unfinished allocation");
             BufferBuilder reference = new BufferBuilder(oldAllocator, VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH);
-            // 80,000 vertices crosses the 16-bit index boundary, with repeated native reallocations.
             for (int segment = 0; segment < 20_000; segment++) {
                 float x = segment % 13 == 0 ? -0F : random.nextFloat() * 400 - 200;
                 float y = random.nextFloat() * 200 - 100, z = random.nextFloat() * -1000;

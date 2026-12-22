@@ -11,7 +11,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import vorga.phazeclient.implement.features.modules.other.GlintColorizer;
 
-/** Per-draw DynamicTransforms tint, never a global shader color requiring a reset. */
 @Mixin(RenderLayer.class)
 public abstract class GlintColorizerMixin {
     @Shadow @Final protected String name;

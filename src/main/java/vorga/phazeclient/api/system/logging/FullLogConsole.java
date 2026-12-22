@@ -6,7 +6,6 @@ import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
 
-/** Also usable before Minecraft classes have been transformed/initialized. */
 public final class FullLogConsole {
     private static final AbstractAppender APPENDER = new AbstractAppender("PhazeFullLogs", null, null,
             true, Property.EMPTY_ARRAY) {

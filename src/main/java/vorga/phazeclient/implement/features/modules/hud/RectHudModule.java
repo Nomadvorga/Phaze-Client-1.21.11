@@ -33,7 +33,6 @@ public abstract class RectHudModule extends Module {
         return new SelectSetting("Background Preset", "Choose preset background style") {
             @Override
             public void setSelected(String value) {
-                // Profiles may refer to a retired background preset.
                 super.setSelected(getList().contains(value) ? value : getDefaultSelected());
             }
         }

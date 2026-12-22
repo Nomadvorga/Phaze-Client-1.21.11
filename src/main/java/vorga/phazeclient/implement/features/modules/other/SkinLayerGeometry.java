@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 
-/** Independently constructed shell: texture-mapped outer planes and exposed texel walls. */
 final class SkinLayerGeometry {
     private static final EnumSet<Direction> ALL = EnumSet.allOf(Direction.class);
 
@@ -128,7 +127,6 @@ final class SkinLayerGeometry {
     }
 
     private static float[] point(ModelPart.Vertex[] corners, float u, float v, int minU, int minV, int maxU, int maxV) {
-        // The vanilla quad's UVs identify its affine basis, including top/bottom flips.
         ModelPart.Vertex origin = null, axisU = null, axisV = null;
         for (ModelPart.Vertex c : corners) {
             int cu = Math.round(c.u() * 64), cv = Math.round(c.v() * 64);

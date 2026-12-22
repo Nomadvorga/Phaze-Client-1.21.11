@@ -9,7 +9,6 @@ import vorga.phazeclient.helpers.ColorHelper;
 import vorga.phazeclient.helpers.TextureHelper;
 import vorga.phazeclient.implement.features.modules.other.Saturation;
 
-/** Saturation pips and the air-bubble lift for the second hunger bar. */
 public final class SaturationOverlay {
     private static final int BUBBLE_LIFT_PX = 10, ICON_SIZE = 9;
     private static boolean bubblesLifted;

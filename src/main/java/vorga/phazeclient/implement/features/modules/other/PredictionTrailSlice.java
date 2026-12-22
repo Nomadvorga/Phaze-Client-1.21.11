@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.RandomAccess;
 
-/** Render-thread view of a live path: no per-frame copy of its unchanged tail. */
 final class PredictionTrailSlice extends AbstractList<Vec3d> implements RandomAccess {
     private static final int GROUP_SIZE = 16;
     private Predictions.TrajectoryResult indexed;
@@ -29,7 +28,6 @@ final class PredictionTrailSlice extends AbstractList<Vec3d> implements RandomAc
         }
         int best = 0;
         double bestDistance = Double.MAX_VALUE;
-        // Groups are visited in original order. A distance tie always retains the earlier segment.
         for (int group = 0; group < groups; group++) {
             int offset = group * 6;
             double dx = distance(current.x, bounds[offset], bounds[offset + 3]);
@@ -81,7 +79,6 @@ final class PredictionTrailSlice extends AbstractList<Vec3d> implements RandomAc
                 lx = Math.min(lx, p.x); ly = Math.min(ly, p.y); lz = Math.min(lz, p.z);
                 hx = Math.max(hx, p.x); hy = Math.max(hy, p.y); hz = Math.max(hz, p.z);
                 if (i < end) {
-                    // Enclose even a+(b-a)*1's rounded endpoint, used by the exact closest-segment math.
                     Vec3d b = path.get(i + 1);
                     double x = p.x + (b.x - p.x), y = p.y + (b.y - p.y), z = p.z + (b.z - p.z);
                     lx = Math.min(lx, x); ly = Math.min(ly, y); lz = Math.min(lz, z);
@@ -101,7 +98,6 @@ final class PredictionTrailSlice extends AbstractList<Vec3d> implements RandomAc
         }
     }
 
-    /** -1 outside, 0 crossing/uncertain, 1 wholly inside the padded line frustum. */
     int classify(PredictionLineCuller culler, Vec3d camera) {
         if (head == null || size < 2) return 0;
         return culler.classify(Math.min(minX, head.x) - camera.x, Math.min(minY, head.y) - camera.y,

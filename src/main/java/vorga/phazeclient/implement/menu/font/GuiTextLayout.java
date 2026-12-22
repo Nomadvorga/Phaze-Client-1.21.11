@@ -4,7 +4,6 @@ import vorga.phazeclient.api.system.font.msdf.MsdfTextMetrics;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Shared formatted layout for drawing, hit testing and clipping, independent of GL. */
 final class GuiTextLayout {
     static final float GLYPH_SPACING = MsdfTextMetrics.DEFAULT_GLYPH_SPACING;
     private static final int[] COLORS = {

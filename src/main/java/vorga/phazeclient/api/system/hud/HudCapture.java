@@ -5,7 +5,6 @@ import net.minecraft.client.gl.Framebuffer;
 import vorga.phazeclient.api.system.shape.batched.BatchedRectangle;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 
-/** Nested render-thread capture with caller-target restoration even when drawing fails. */
 public final class HudCapture implements AutoCloseable {
     private static HudCapture active;
     private final HudCapture previous;
@@ -43,12 +42,10 @@ public final class HudCapture implements AutoCloseable {
         }
     }
 
-    /** Snapshot is taken by the caller before any clear or resize. */
     static HudCapture attach(HudPassState state, Framebuffer target) {
         return attach(state, target, null);
     }
 
-    /** {@code onClose} lets an owning buffer publish or drop its content however the capture is closed. */
     static HudCapture attach(HudPassState state, Framebuffer target, java.util.function.Consumer<Boolean> onClose) {
         try {
             return new HudCapture(state, target, onClose);
@@ -123,7 +120,6 @@ public final class HudCapture implements AutoCloseable {
         abortThrough(null);
     }
 
-    /** Abort an owner and its nested captures before deleting its framebuffer. */
     public static void abortThrough(HudCapture owner) {
         RenderSystem.assertOnRenderThread();
         if (owner != null && owner.closed) return;

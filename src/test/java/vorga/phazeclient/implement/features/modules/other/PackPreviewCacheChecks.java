@@ -36,7 +36,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
-/** Exercises the real scheduler with controlled completions; no game window or GPU required. */
 public final class PackPreviewCacheChecks {
     private static final String PACKAGE = "vorga/phazeclient/implement/features/modules/other/";
     private static int checks;
@@ -274,7 +273,6 @@ public final class PackPreviewCacheChecks {
         });
     }
 
-    /** Empty image lists stand in for completed decodes; Data and ownership transitions are production code. */
     private static Fixture prepared(String packId, long textureBytes) throws Exception {
         Class<?> loaderClass = Class.forName(PackPreviewAssets.class.getName() + "$Loader");
         Constructor<?> loaderConstructor = loaderClass.getDeclaredConstructor(MinecraftClient.class, String.class,

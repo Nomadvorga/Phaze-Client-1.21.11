@@ -2,9 +2,7 @@ package vorga.phazeclient.implement.features.modules.other;
 
 import org.joml.Matrix4f;
 
-/** Conservative reject-only culling of the vanilla expanded line quads, before native mesh writes. */
 final class PredictionLineCuller {
-    // core/rendertype_lines.vsh shrinks VIEW xyz before projection. The caller supplies that clip matrix.
     static final float VIEW_SHRINK = 1 - 1F / 256;
     private final double[] planes = new double[24];
     private boolean valid;
@@ -13,7 +11,6 @@ final class PredictionLineCuller {
     void set(Matrix4f clip, float width, int screenWidth, int screenHeight) {
         valid = screenWidth > 0 && screenHeight > 0 && Float.isFinite(width);
         wx = clip.m03(); wy = clip.m13(); wz = clip.m23(); ww = clip.m33();
-        // Shader's maximal NDC offset is LineWidth / ScreenSize, plus two physical pixels of guard.
         double x = 1 + (Math.max(1, width) + 4) / screenWidth;
         double y = 1 + (Math.max(1, width) + 4) / screenHeight;
         plane(0, x * clip.m03() + clip.m00(), x * clip.m13() + clip.m10(), x * clip.m23() + clip.m20(), x * clip.m33() + clip.m30());
@@ -34,9 +31,7 @@ final class PredictionLineCuller {
 
     int outcode(double x, double y, double z) {
         if (!valid || !Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) return 0;
-        // Covers CPU float vertex conversion, combined matrix rounding and the shader's separate multiplies.
         double error = (Math.abs(x) + Math.abs(y) + Math.abs(z) + 1) * 0.0001;
-        // A segment crossing the eye plane is left entirely to the GPU's homogeneous clipper.
         if (wx * x + wy * y + wz * z + ww <= error) return 0;
         int code = 0;
         for (int plane = 0, offset = 0; plane < 6; plane++, offset += 4)

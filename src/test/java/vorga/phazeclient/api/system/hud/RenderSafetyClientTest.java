@@ -25,7 +25,6 @@ import org.lwjgl.system.MemoryStack;
 import java.util.Arrays;
 import java.util.Objects;
 
-/** GL-context regression fixture. Root suite registers this client-gametest entrypoint. */
 public final class RenderSafetyClientTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -41,12 +40,10 @@ public final class RenderSafetyClientTest implements FabricClientGameTest {
                 GpuBufferSlice savedProjection = RenderSystem.getProjectionMatrixBuffer();
                 ProjectionType savedProjectionType = RenderSystem.getProjectionType();
                 try {
-                    // 1.21.11 has no global shader colour; the global draw state is projection and model-view.
                     RenderSystem.setProjectionMatrix(seededProjection.set(48.0F, 48.0F), ProjectionType.ORTHOGRAPHIC);
                     RenderSystem.getModelViewStack().set(new Matrix4f().translation(3.0F, 4.0F, 0.0F).scale(0.5F, 0.75F, 1.0F));
                     RenderSystem.outputColorTextureOverride = draw.getColorAttachmentView();
                     RenderSystem.outputDepthTextureOverride = read.getDepthAttachmentView();
-                    // Seed through GlStateManager: raw GL calls would desync the cache that render passes trust.
                     GlStateManager._viewport(3, 4, 25, 26);
                     RenderSystem.enableScissorForRenderTypeDraws(5, 6, 9, 10);
                     GlStateManager._scissorBox(5, 6, 9, 10);
@@ -84,7 +81,6 @@ public final class RenderSafetyClientTest implements FabricClientGameTest {
                         Snapshot parentState = Snapshot.read();
                         try (HudCapture child = nested.openCapture()) {
                             check(child != null, "nested capture ready");
-                            // 1.21.11 keeps one "capture active" sentinel; ownership is the framebuffer itself.
                             check(HudBuffer.getActiveCaptureFramebuffer() != parentFramebuffer, "child owns its target");
                             check(BatchedHudBuffer.INSTANCE.getActiveCaptureFramebuffer() == null, "unrelated per-HUD target cannot redirect to global batch FBO");
                             var childFramebuffer = client.getFramebuffer();
@@ -111,7 +107,6 @@ public final class RenderSafetyClientTest implements FabricClientGameTest {
                     BatchedHudBuffer.INSTANCE.blit();
                     expected.assertCurrent("blit");
 
-                    // An injected error after beginScope must not poison future nesting or height state.
                     BatchedRectangle.beginScope();
                     try {
                         throw injected;
@@ -127,7 +122,6 @@ public final class RenderSafetyClientTest implements FabricClientGameTest {
                     try (BuiltBuffer built = builder.end()) { check(built.getDrawParameters().vertexCount() == 4, "tessellator usable after capture failure"); }
 
                     HudRenderLifecycle.cleanup();
-                    // Shutdown/reload can interrupt an unfinished child. Disposal must unwind it first.
                     try (HudCapture batch = BatchedHudBuffer.INSTANCE.openCapture();
                          HudCapture child = nested.openCapture();
                          HudCapture inner = grandchild.openCapture()) {
@@ -182,11 +176,6 @@ public final class RenderSafetyClientTest implements FabricClientGameTest {
                     new Matrix4f(RenderSystem.getModelViewMatrix()), RenderSystem.getShaderFog(), RenderSystem.getShaderLights());
         }
 
-        /**
-         * Raster state (enables, masks, blend factors, program, viewport) belongs to 1.21.11 render passes,
-         * which set it through GlStateManager and, like vanilla, never roll it back. What must hold is that
-         * the cache those passes trust still matches the hardware, plus the global draw state below.
-         */
         void assertCurrent(String stage) {
             Snapshot actual = read();
             check(draw == actual.draw && readTarget == actual.readTarget, stage + " restores independent read/draw targets");

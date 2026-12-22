@@ -252,7 +252,6 @@ final class CosmeticCatalogClientComparison {
                 if (world) {
                     if (gpu) CosmeticsGpuRenderer.beginFrame();
                     cosmetic.render(matrices, gpu ? batch : consumers, light, CosmeticsRenderer.STATIC_POSE, matrices.peek(), 0);
-                    // Do not flush CPU fallback geometry: the GPU comparison must exercise instancing.
                     if (gpu) CosmeticsGpuRenderer.draw(false);
                 } else if (pass == LightingPass.PAPERDOLL) {
                     vorga.phazeclient.implement.hud.PaperDollLightingFixture.draw(() -> cosmetic.render(

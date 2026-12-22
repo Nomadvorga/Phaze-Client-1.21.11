@@ -149,7 +149,6 @@ public final class Render3DUtil {
 
     }
 
-    /** Emits camera-relative box surfaces and outlines into the buffered world-overlay pipelines. */
     public static void drawBox(MatrixStack matrices, Box box, int color, float fillAlphaScale,
                                float lineWidth, boolean depthTest) {
         if (fillAlphaScale > 0.0F) {
@@ -160,7 +159,6 @@ public final class Render3DUtil {
         drawBoxOutline(matrices, box, color, lineWidth, depthTest);
     }
 
-    /** Emits the twelve edges of a box through a BufferBuilder-backed line pipeline. */
     public static void drawBoxOutline(MatrixStack matrices, Box box, int color,
                                       float lineWidth, boolean depthTest) {
         Matrix4f matrix = matrices.peek().getPositionMatrix();
@@ -189,7 +187,6 @@ public final class Render3DUtil {
         finish(buffer, lw, depthTest, null);
     }
 
-    /** Emits every edge of a voxel shape through the same shader-backed BufferBuilder path. */
     public static void drawShapeOutline(MatrixStack matrices, net.minecraft.util.shape.VoxelShape shape,
                                         double offsetX, double offsetY, double offsetZ, int color,
                                         float lineWidth, boolean depthTest) {

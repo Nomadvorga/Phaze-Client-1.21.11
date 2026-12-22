@@ -27,7 +27,6 @@ import vorga.phazeclient.mixins.RenderLayerSetupAccessor;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Late camera-relative geometry pass. Pipelines, not RenderLayer phases, own its GPU state. */
 public final class WorldOverlayRenderer {
     private static final Map<Key, Batch> BATCHES = new LinkedHashMap<>();
     private static final Map<Key, RenderPipeline> PIPELINES = new LinkedHashMap<>();
@@ -62,7 +61,6 @@ public final class WorldOverlayRenderer {
 
     public static boolean isRecording() { return recording && !IrisCompat.isShadowPass(); }
 
-    /** A defensive copy of the world projection, including bob/nausea but never GUI/hand projection. */
     public static Matrix4f projectionMatrix() { return new Matrix4f(PROJECTION); }
 
     public static BufferBuilder buffer(VertexFormat.DrawMode mode, VertexFormat format, float width, boolean depth) {
@@ -80,7 +78,6 @@ public final class WorldOverlayRenderer {
         return batch.builder;
     }
 
-    /** Model/font compatibility adapter: a layer supplies only pipeline/texture metadata. */
     public static final VertexConsumerProvider CONSUMERS = layer -> {
         if (layer.getVertexFormat() == VertexFormats.POSITION_COLOR) {
             return buffer(layer.getDrawMode(), layer.getVertexFormat(), 1, true);
@@ -90,11 +87,6 @@ public final class WorldOverlayRenderer {
 
     private static final Identifier GLYPHS = Identifier.of("phaze", "glyphs");
 
-    /**
-     * See-through font adapter for labels that fade: the glyphs of each font page are drawn last with
-     * position_tex_color. Unlike the text shaders it discards only fully transparent pixels, so text
-     * fades exactly like the frame around it. BufferBuilder skips the light element the font also writes.
-     */
     public static final VertexConsumerProvider FADING_TEXT = layer -> buffer(new Key(VertexFormat.DrawMode.QUADS,
             VertexFormats.POSITION_TEXTURE_COLOR, GLYPHS, 1, false, layer, false, false));
 
@@ -144,18 +136,15 @@ public final class WorldOverlayRenderer {
         } finally { matrices.pop(); }
     }
 
-    /** Entity extraction only queues CPU geometry; it never draws in vanilla/Iris entity phases. */
     public static void queuePlayerCircle(PlayerEntityRenderState state) {
         if (!isRecording() || camera == null) return;
         PLAYER_MATRICES.push();
         try {
             PLAYER_MATRICES.translate(state.x - camera.x, state.y - camera.y, state.z - camera.z);
-            // Raw hitbox feet do not include vanilla's sneaking model offset.
             HitRangeCircleRenderer.drawCircle(PLAYER_MATRICES, state, 0.0F);
         } finally { PLAYER_MATRICES.pop(); }
     }
 
-    /** Surfaces, then lines, then label text over both. */
     public static void flush() {
         flush(false);
         flush(true);
@@ -199,7 +188,6 @@ public final class WorldOverlayRenderer {
             GpuDraw.drawWithTextures(key.layer.getRenderPipeline(), built,
                     ((RenderLayerSetupAccessor) key.layer).phaze$getRenderSetup().resolveTextures(), RenderSystem.getModelViewMatrix());
         } else {
-            // Width and texture are per-vertex/per-pass data, not raster state. Do not retain a pipeline per slider value.
             Key pipelineKey = new Key(key.mode, key.format, key.texture == null ? null : Identifier.of("phaze", "textured"),
                     1, key.depth, null, key.additive, key.cull);
             RenderPipeline pipeline = PIPELINES.computeIfAbsent(pipelineKey, WorldOverlayRenderer::pipeline);
@@ -297,7 +285,6 @@ public final class WorldOverlayRenderer {
         }
         void discard() {
             builder = null;
-            // Do not validate an incomplete vertex while handling the original rendering failure.
             try (var pending = allocator.getAllocated()) {} finally { allocator.clear(); }
         }
     }

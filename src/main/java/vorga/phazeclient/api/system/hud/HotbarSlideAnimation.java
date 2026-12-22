@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.system.hud;
 
-/** Display-frame selector clock; no exponential decay work at settled positions. */
 public final class HotbarSlideAnimation {
     private float currentX;
     private int lastSelected = -1;

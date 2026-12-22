@@ -25,7 +25,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Black-box observations through the published MeshHelper/Mesh/OffsetProvider API only. */
 public final class SkinLayersReferenceClientTest implements FabricClientGameTest {
     private static final List<String> playerDifferences = new ArrayList<>();
     @Override public void runTest(ClientGameTestContext context) {
@@ -96,7 +95,6 @@ public final class SkinLayersReferenceClientTest implements FabricClientGameTest
                         for (int yy = 0; yy < 64; yy++) for (int xx = 0; xx < 64; xx++)
                             image.setColorArgb(xx, yy, levels[Math.floorMod(xx * 73428767 ^ yy * 912931, levels.length)] << 24 | 0xFFFFFF);
                     } else if (pattern == 19) {
-                        // Empty skin is a positive control for fallback and zero geometry.
                     } else if (pattern >= 17) {
                         image.setColorArgb(faces[0][0], faces[0][1], -1);
                         if (pattern == 18) image.setColorArgb(faces[2][0] + d - 1, faces[2][1], -1);
@@ -306,7 +304,6 @@ public final class SkinLayersReferenceClientTest implements FabricClientGameTest
 
     private static String attributeKey(float[] vertex) {
         float[] attributes = java.util.Arrays.copyOfRange(vertex, 3, vertex.length);
-        // IEEE signed zero has equal numeric value and identical shader behavior.
         for (int i = 0; i < attributes.length; i++) if (attributes[i] == 0) attributes[i] = 0;
         return java.util.Arrays.toString(attributes);
     }

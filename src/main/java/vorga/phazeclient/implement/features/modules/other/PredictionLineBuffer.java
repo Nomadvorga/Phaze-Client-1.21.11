@@ -11,7 +11,6 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteOrder;
 
-/** Specialized CPU writer for the unchanged vanilla LINES payload, including its duplicated vertices. */
 final class PredictionLineBuffer {
     private static final VertexFormat FORMAT = VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH;
     private static final int STRIDE = FORMAT.getVertexSize();
@@ -31,7 +30,6 @@ final class PredictionLineBuffer {
 
     void segment(float x, float y, float z, float ex, float ey, float ez,
                  int startColor, int endColor, float nx, float ny, float nz, float width) {
-        // One native allocation for the complete quad: no retained address survives allocator growth.
         long start = allocator.allocate(STRIDE * 4);
         byte normalX = normal(nx), normalY = normal(ny), normalZ = normal(nz);
         vertex(start, x, y, z, startColor, normalX, normalY, normalZ, width);

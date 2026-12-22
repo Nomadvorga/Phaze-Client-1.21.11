@@ -1,7 +1,6 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
-// Observations are synthetic public-API/vanilla-renderer outputs, not reference code.
 const directory = resolve(process.argv[2] ?? 'build/reports/skin-layers');
 const read = name => existsSync(join(directory, name)) ? JSON.parse(readFileSync(join(directory, name), 'utf8')) : null;
 const api = read('api-observations.json');

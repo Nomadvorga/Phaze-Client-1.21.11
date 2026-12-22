@@ -8,7 +8,6 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import java.util.List;
 
-/** One immutable GUI submission for the entire vehicle/rider group, sharing depth. */
 public record PaperDollGuiElementState(List<Part> parts, Quaternionf rotation, Quaternionf cameraAngle,
                                        Vector3f translation, int x1, int y1, int x2, int y2,
                                        float scale, Matrix3x2f pose, ScreenRect scissorArea,

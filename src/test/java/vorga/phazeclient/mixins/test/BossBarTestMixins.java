@@ -93,7 +93,6 @@ public final class BossBarTestMixins {
             Identifier previous = BossBarProbe.sprite;
             if (BossBarProbe.recording) BossBarProbe.sprite = texture;
             try {
-                // Record the vertex colour drawTexturedQuad receives, after Phaze's tint context.
                 int vertexColor = vorga.phazeclient.api.system.hud.BossBarColorContext.applyTint(0xFFFFFFFF);
                 original.call(pipeline, texture, textureWidth, textureHeight, u, v, x, y, width, height);
                 BossBarProbe.quad((DrawContext) (Object) this, x, x + width, y, y + height, vertexColor);

@@ -1,10 +1,3 @@
-/**
- * Zoom functionality
- * Code from ok-boomer by glisco (MIT License)
- * Copyright (c) 2022 glisco
- * https://modrinth.com/mod/ok-boomer
- */
-
 package vorga.phazeclient.mixins;
 
 import net.minecraft.client.MinecraftClient;

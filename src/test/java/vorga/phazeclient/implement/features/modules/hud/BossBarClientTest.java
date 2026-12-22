@@ -62,7 +62,6 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.zip.GZIPInputStream;
 
-/** Uses the real menu, mouse callbacks, server packets, vanilla renderer and optional Exordium runtime. */
 public final class BossBarClientTest implements FabricClientGameTest {
     private static final BossBarHud MODULE = BossBarHud.getInstance();
     private static final int HUD_INDEX = 28;
@@ -713,7 +712,6 @@ public final class BossBarClientTest implements FabricClientGameTest {
             render(context, 2);
             context.runOnClient(client -> {
                 check(!interaction("RECT_DRAGGING"), "release ends the drag");
-                // Keep the fixed-pointer resize fixture at the native 182-pixel bar width.
                 MODULE.renderText.setValue(false);
                 MODULE.setHudPosition(80, 80, 1600, 900);
             });
@@ -807,8 +805,6 @@ public final class BossBarClientTest implements FabricClientGameTest {
             double base = median(vanilla), current = median(custom), animated = median(rainbow);
             System.out.printf(Locale.ROOT, "Boss Bar performance%s: synchronized full-frame median vanilla=%.3f ms, Custom=%.3f ms, Rainbow=%.3f ms; boss renderer vanilla=%.3f us, Custom=%.3f us, Rainbow=%.3f us%n",
                     exordium ? " + Exordium" : "", base, current, animated, median(vanillaBoss) * 1000, median(customBoss) * 1000, median(rainbowBoss) * 1000);
-            // Keep the former thresholds visible, but glFinish/probe timings do not
-            // establish ordinary frame cost or a functional rendering failure.
             System.out.printf(Locale.ROOT,
                     "Boss Bar diagnostic thresholds: Custom=%s (limit %.3f ms); Rainbow=%s (limit %.3f ms); diagnostic only, no normal-game FPS or HUD-budget claim%n",
                     current <= base * 1.05 + 0.05 ? "within" : "EXCEEDED", base * 1.05 + 0.05,

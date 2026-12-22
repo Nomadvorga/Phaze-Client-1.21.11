@@ -30,7 +30,6 @@ import vorga.phazeclient.implement.menu.components.implement.settings.ValueCompo
 import java.nio.file.Path;
 import java.util.function.Consumer;
 
-/** Real-client coverage of native cursors and always-on, strictly scoped custom-GUI requests. */
 public final class CursorClientTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -50,7 +49,6 @@ public final class CursorClientTest implements FabricClientGameTest {
                 Module.setGlobalStateChangeListener(null);
                 Animations.getInstance().setStateSilent(false);
             });
-            // Vanilla widgets use 1.21.11's native cursors; Phaze drives the cursor only in its own GUIs.
             mainMenuControls(context);
             menuControls(context);
             nativeScreenScope(context);

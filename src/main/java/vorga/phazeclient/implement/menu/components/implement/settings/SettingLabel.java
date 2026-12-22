@@ -11,7 +11,6 @@ import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.menu.font.MsdfGuiFontRenderer;
 
-/** Single-pass, shader-faded one-line label with a parent-intersected viewport. */
 public final class SettingLabel {
     private static final float LEFT_CLIP_BLEED = 2.0F;
     public interface Clip {

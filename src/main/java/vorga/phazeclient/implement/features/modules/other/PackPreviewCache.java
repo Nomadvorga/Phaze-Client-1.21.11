@@ -15,7 +15,6 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 
-/** Render-thread cache with one decoder and one replaceable pending request. */
 final class PackPreviewCache {
     static final int MAX_CACHED_PACKS = 8;
     static final long MAX_TEXTURE_BYTES = 32L * 1024 * 1024;
@@ -62,7 +61,6 @@ final class PackPreviewCache {
         return null;
     }
 
-    /** Called once before the pack screen draws any rows, including frames without a hover. */
     void beginFrame() {
         if (uploading == null && loading != null && loading.result.isDone()) {
             Loading completed = loading;
@@ -73,7 +71,6 @@ final class PackPreviewCache {
                     uploadingPack = completed.packId;
                     reserve(uploading.textureBytes());
                 } catch (CancellationException ignored) {
-                    // Invalidated decoders release their own unuploaded images.
                 } catch (CompletionException e) {
                     fail(completed.packId, e.getCause());
                 }
@@ -102,7 +99,6 @@ final class PackPreviewCache {
         long invalidated = generation++;
         pending = null;
         if (loading != null && loading.generation == invalidated) {
-            // Do not cancel the future: a result published during invalidation still needs an owner.
             loading.result.thenAccept(PackPreviewAssets.Prepared::close);
         }
         if (uploading != null) {

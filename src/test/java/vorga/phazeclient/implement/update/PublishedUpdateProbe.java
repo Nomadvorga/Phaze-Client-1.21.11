@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 
-/** Opt-in live check using the packaged updater, simulating an installed v1.2. */
 public final class PublishedUpdateProbe {
     public static void main(String[] args) throws Exception {
         Path installedJar = Path.of(System.getProperty("phaze.updateProbe.installedJar"));

@@ -13,7 +13,6 @@ public class HudBuffer {
 
     public HudBuffer() { this(0); }
 
-    /** 0 = nearest composition, 1 = linear. The editor buffer owns the linear policy. */
     public HudBuffer(int textureFilter) {
         this.textureFilter = textureFilter;
         BUFFERS.add(this);
@@ -209,7 +208,6 @@ public class HudBuffer {
                 && HudBlit.drawTransformed(framebuffer, captured, x, y, scale, samplerFilter());
     }
 
-    /** GL_LINEAR (9729) and the editor's linear policy (1) sample linearly. Everything else stays nearest. */
     private FilterMode samplerFilter() {
         return textureFilter == 9729 || textureFilter == 1 ? FilterMode.LINEAR : FilterMode.NEAREST;
     }

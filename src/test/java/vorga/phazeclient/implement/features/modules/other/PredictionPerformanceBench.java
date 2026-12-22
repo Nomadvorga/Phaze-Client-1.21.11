@@ -39,7 +39,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipFile;
 
-/** Optional reproducible CPU-only benchmark. No GPU, shaderpack, FPS promise or timing-based assertions. */
 public final class PredictionPerformanceBench {
     private static volatile long sink;
     private static final Matrix4f PROJECTION = new Matrix4f().perspective((float) Math.toRadians(70), 16F / 9, 0.05F, 1024);
@@ -178,7 +177,6 @@ public final class PredictionPerformanceBench {
         QueryWork(boolean wet) {
             world = new ProjectileQueryChecks.TestWorld();
             if (wet) {
-                // No random solid blocks: both workloads must complete all 300 steps.
                 for (int x = -4; x <= 40; x++) {
                     for (int y = -2; y <= 4; y++) {
                         for (int z = -20; z <= 4; z++) {

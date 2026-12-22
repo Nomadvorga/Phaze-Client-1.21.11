@@ -36,7 +36,6 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
-/** CPU-only runtime message checks; no Minecraft client, window or GL context is launched. */
 public final class RuntimeLocalizationChecks {
     private static int checks;
     private static final String ENGLISH = """

@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.system.hud;
 
-/** Logical source HudPassState, kept separate from the 1.21.11 GPU pass snapshot. */
 public final class HudRenderModes {
     public enum Mode { DIRECT, CAPTURE, LOGIC }
     private Mode mode = Mode.DIRECT;

@@ -1,8 +1,6 @@
 package vorga.phazeclient.implement.menu.components.implement.settings;
 
-/** Run with only SettingLabelState on the classpath: no Minecraft, GL, JUnit or Gradle required. */
 public final class SettingLabelChecks {
-    // Literal viewport heights keep this standalone suite independent of Minecraft's component classes.
     public static void main(String[] args) {
         fittingAndHoverEntry();
         animationBoundaries();
@@ -84,7 +82,6 @@ public final class SettingLabelChecks {
     }
 
     private static void oneShotHoverAndReentry() {
-        // nanoTime has no fixed origin and is allowed to be negative.
         for (long start : new long[]{4_000_000_000L, -4_000_000_000L}) {
             SettingLabelState state = overflowing();
             long travel = SettingLabelState.TRAVEL_NANOS;
@@ -284,7 +281,6 @@ public final class SettingLabelChecks {
         SettingLabelState state = widthState(40, start);
         widthAt(state, 120, start);
         long firstReversal = start + duration / 4;
-        // No intervening frame: retargeting itself must sample the in-flight width.
         near(widthAt(state, 20, firstReversal), 75, "reversal samples old trajectory without a stale-width jump");
         near(widthAt(state, 20, firstReversal), 75, "same-time reversal layout remains continuous");
         long secondReversal = firstReversal + duration / 4;

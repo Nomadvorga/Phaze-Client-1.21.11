@@ -10,14 +10,7 @@ import java.nio.IntBuffer;
 
 import static org.lwjgl.opengl.GL32C.*;
 
-/**
- * State boundary for the resource-loader-independent OpenGL bootstrap pass.
- * Texture units and bindings use 1.21.11's GlStateManager, not the removed
- * RenderSystem.activeTexture/bindTexture API. Other raw state changes are
- * restored before Minecraft's cached pipeline state is used again.
- */
 final class LoadingGlState implements AutoCloseable {
-    // GL 3.2 guarantees at least 16 texture units. Never mutate the block atlas on unit 0.
     static final int ATLAS_TEXTURE_UNIT = GL_TEXTURE7;
     static final int ATLAS_TEXTURE_INDEX = ATLAS_TEXTURE_UNIT - GL_TEXTURE0;
 

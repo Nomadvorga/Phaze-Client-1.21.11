@@ -23,24 +23,17 @@ jdk-*/
 .vscode/
 run/
 
-# Local, version-specific compile-only jars (Iris etc.) - large and not
-# committed. Fetch them per-machine.
 libs-compileonly/
 
-# Bundled native helper jars. Kept out of git like in the 1.21.4 repo;
-# copy them in from the upstream project before building.
 libs/
 
-# Port working files
 port-build-*.log
 port-staging/
 compat-staging/
 PORTING*.md
 
-# Temporary shader archive; runtime uses the unpacked shader sources.
 src/main/resources/assets/phazeclient/shaders/core/post/post.rar
 
-# Local credentials and machine-specific secrets
 .env
 .env.*
 !.env.example
@@ -53,6 +46,5 @@ secrets.*
 *.pfx
 id_rsa
 
-# Client runtime data written by dev/test runs
 /Phaze/
 /logs/

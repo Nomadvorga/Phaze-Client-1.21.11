@@ -23,7 +23,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Opt-in real card pixels/input; the main suite owns fabric-client-gametest registration. */
 public final class ModuleCardGeometryClientTest implements FabricClientGameTest {
     private static final int PIXEL_SCALE = 2;
 
@@ -74,8 +73,6 @@ public final class ModuleCardGeometryClientTest implements FabricClientGameTest 
             ModuleComponent row = card.component;
             if (card.settings) {
                 float optionsY = number(row, "getOptionsRowY");
-                // Both probes lie inside the newly added 1px side bands on inset rows,
-                // away from text, the divider, the top rule and rounded bottom corners.
                 color(pixels, row.x + 1.5F, optionsY + 7, MenuStyle.CARD_OPTIONS, card, "settings left expansion");
                 color(pixels, row.x + row.width - 1.5F, optionsY + 7, MenuStyle.CARD_OPTIONS, card, "settings right expansion");
             }
@@ -84,12 +81,8 @@ public final class ModuleCardGeometryClientTest implements FabricClientGameTest 
                 float stateY = number(row, "getStateRowY");
                 color(pixels, row.x + 1.5F, stateY + 7, expected, card, "state left expansion");
                 color(pixels, row.x + row.width - 1.5F, stateY + 7, expected, card, "state right expansion");
-                // Last two framebuffer pixels are the added logical pixel, not the
-                // old 17px fill or the outline. The center avoids text and corner AA.
                 color(pixels, row.x + row.width / 2, stateY + 17.25F, expected, card, "state extra bottom pixel");
             }
-            // No card/strip pixels may escape into the next grid row. The outline
-            // softness can occupy a one-pixel fringe, so leave a two-pixel guard.
             for (float dx : new float[]{-2, row.width / 2, row.width + 2}) {
                 int pixel = pixels.getColorArgb(pixel(row.x + dx), pixel(row.y + row.getComponentHeight() + 3));
                 check((pixel & 0xFFFFFF) == 0, card.name + ": card does not spill into the following row");
@@ -171,7 +164,6 @@ public final class ModuleCardGeometryClientTest implements FabricClientGameTest 
             check(hover(row, "isStateRowHovered", center, stateY + 17.75), card.name + ": extended bottom also hovers");
             check(!row.mouseClicked(center, stateY + 18.05, 0), card.name + ": below extended bottom does not click");
         }
-        // Locked cards consume a valid click but must never change fixture state or open settings.
         card.module.locked = true;
         int toggles = card.module.toggles;
         if (state) check(row.mouseClicked(row.x + row.width / 2, stateY + 17.75, 0), "locked state consumes bottom click");
@@ -185,16 +177,10 @@ public final class ModuleCardGeometryClientTest implements FabricClientGameTest 
 
     private static void color(NativeImage pixels, float x, float y, int expected, Card card, String message) {
         int actual = pixels.getColorArgb(pixel(x), pixel(y));
-        // The fixture is rendered through the menu's scaled matrix and the
-        // batched rectangle shader, so exact RGB varies with the sampled
-        // fractional edge. Geometry/input assertions below own the exact
-        // expanded bounds; the pixel probe only verifies the strip is painted
-        // rather than transparent/black at the chosen interior sample.
         check((actual & 0xFFFFFF) != 0,
                 card.name + ": " + message + " must remain visibly painted (got " + Integer.toHexString(actual) + ")");
     }
 
-    // Inspect the actual geometry/hover helpers without expanding the production API for tests.
     private static Object invoke(ModuleComponent row, String name, Class<?>[] types, Object... args) {
         try {
             Method method = ModuleComponent.class.getDeclaredMethod(name, types);
@@ -239,8 +225,6 @@ public final class ModuleCardGeometryClientTest implements FabricClientGameTest 
             }
         }
 
-        // These unregistered fixture modules bypass state listeners, network requests
-        // and user-config persistence, while exercising the real card input dispatch.
         @Override public void switchState() { state = !state; toggles++; }
         @Override public boolean isServerLocked() { return locked; }
     }
@@ -287,7 +271,6 @@ public final class ModuleCardGeometryClientTest implements FabricClientGameTest 
                 }
                 try {
                     for (Card card : cards) {
-                        // Stable, cursor-independent snapshots, including after test clicks.
                         ModuleComponent row = card.component;
                         row.getHoverAnimation().setDirectionAndFinish(Direction.BACKWARDS);
                         row.getOptionsHoverAnimation().setDirectionAndFinish(Direction.BACKWARDS);

@@ -11,11 +11,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Records vertices written during a deferred entity pass and replays them with
- * {@link OrderedRenderCommandQueue#submitCustom}. Positions are already transformed
- * by the caller's matrix, so the queued entry stays identity.
- */
 public final class QueuedVertexConsumers implements VertexConsumerProvider {
     private static final MatrixStack IDENTITY = new MatrixStack();
     private static final ArrayDeque<QueuedVertexConsumers> POOL = new ArrayDeque<>();
@@ -40,8 +35,6 @@ public final class QueuedVertexConsumers implements VertexConsumerProvider {
             if (queue == null) return;
             for (Map.Entry<RenderLayer, Batch> entry : batches.entrySet()) {
                 Batch batch = entry.getValue();
-                // Font formats end at light()/color(), not normal(). Seal their
-                // trailing vertex before snapshotting or the last quad is incomplete.
                 if (batch.open) batch.commit(0, 1, 0);
                 if (batch.count == 0) continue;
                 float[] vertices = Arrays.copyOf(batch.vertices, batch.count * Batch.STRIDE);

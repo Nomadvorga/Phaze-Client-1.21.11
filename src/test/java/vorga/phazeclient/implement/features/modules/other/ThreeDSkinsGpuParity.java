@@ -33,7 +33,6 @@ import vorga.phazeclient.testsupport.ClientGpu;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Separate GPU readback verification; never used by a performance sample. */
 final class ThreeDSkinsGpuParity {
     private static final Identifier SKIN = Identifier.of("phaze", "tests/skins-gpu-parity");
     private static final int BACKGROUND = 0xFF193146;

@@ -16,7 +16,6 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Settings, clock, migration and vanilla-path contracts without a game window. */
 public final class BossBarChecks {
     private static int checks;
 

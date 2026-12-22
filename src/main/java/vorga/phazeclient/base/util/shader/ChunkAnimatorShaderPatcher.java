@@ -33,17 +33,11 @@ public final class ChunkAnimatorShaderPatcher {
         String uniforms = hasDrawId ? UNIFORMS : REGION_UNIFORMS;
         String withUniforms = original.substring(0, insertAt) + uniforms + original.substring(insertAt);
 
-        // Sodium decodes the packed vertex into _vert_position in _vert_init().
-        // Iris' Sodium transformer also injects this call into shader-pack
-        // terrain programs, so modify local chunk coordinates here rather than
-        // relying on a particular shader pack's later world-position expression.
         if (withUniforms.contains("_vert_position") && VERTEX_INIT_CALL.matcher(withUniforms).find()) {
             String patched = patchAfterVertexInit(withUniforms, hasDrawId);
             return patched.equals(withUniforms) ? original : patched;
         }
 
-        // Compatibility for older/custom sources that preserve the common
-        // terrain position assignment but do not expose Sodium's init helper.
         Matcher position = POSITION_ASSIGN.matcher(original);
         if (!position.find() || (!original.contains("_draw_id")
                 && !original.contains("u_RegionOffset") && !original.contains("translation"))) return original;
@@ -113,7 +107,6 @@ public final class ChunkAnimatorShaderPatcher {
         return source.substring(0, matcher.start()) + declaration + "\n" + animation + source.substring(matcher.end());
     }
 
-    /** Preserves the selected regex match after the search matcher advances. */
     private record MatcherSnapshot(int start, int end) {
         MatcherSnapshot(Matcher matcher) { this(matcher.start(), matcher.end()); }
         Matcher matcher(String source) {

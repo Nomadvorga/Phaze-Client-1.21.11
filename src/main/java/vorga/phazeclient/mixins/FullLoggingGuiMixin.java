@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import vorga.phazeclient.api.system.logging.FullLog;
 import vorga.phazeclient.api.system.logging.FullLogGui;
 
-/** Phaze-owned components only; optional selectors apply to each class's declared overrides. */
 @Mixin(targets = {
         "vorga.phazeclient.implement.menu.components.AbstractComponent",
         "vorga.phazeclient.implement.menu.components.implement.category.CategoryComponent",

@@ -31,7 +31,6 @@ import vorga.phazeclient.api.system.draw.GpuDraw;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.implement.features.modules.other.HitRange;
 
-/** Only register through the benchmark-only test mixin configuration. */
 public final class WorldRenderBenchmarkTestMixins {
     private WorldRenderBenchmarkTestMixins() { }
 
@@ -87,7 +86,6 @@ public final class WorldRenderBenchmarkTestMixins {
         private void emittedVertex(CallbackInfoReturnable<net.minecraft.client.render.BufferBuilder> cir) {
             if (WorldRenderBenchmarkProbe.diagnostic) phaze$emittedVertices++;
         }
-        // The baseline lines use vertex(); optimized packed lines use emitSegment().
         @Inject(method = "emitSegment", at = @At("RETURN"), require = 0)
         private void emittedPackedLine(CallbackInfo ci) {
             if (WorldRenderBenchmarkProbe.diagnostic) phaze$emittedVertices += 2;

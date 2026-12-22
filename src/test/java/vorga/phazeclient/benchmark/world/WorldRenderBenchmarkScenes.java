@@ -50,7 +50,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Fixtures exist only in the disposable local client world. No render entrypoint is called here. */
 public final class WorldRenderBenchmarkScenes implements AutoCloseable {
     public enum Feature { PREDICTIONS, HIT_RANGE, HITBOXES, PAPER_DOLL, INVENTORY_HUD, INVENTORY_SCREEN, SHULKER }
     public record Case(String id, Feature feature, int entities, boolean full, boolean enchanted) { }
@@ -96,7 +95,6 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
             savedModules.put(module, module.isEnabled());
             module.setStateSilent(false);
         }
-        // All settings/data are disposable: the harness requires an isolated gameDir, APPDATA and home.
         configureOptions();
         client.debugHudEntryList.setF3Enabled(false);
         WorldRenderBenchmarkProbe.initializePublicHitboxProof();
@@ -128,7 +126,6 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
         client.options.getSimulationDistance().setValue(5);
         client.options.getGuiScale().setValue(2);
         client.options.getEnableVsync().setValue(false);
-        // 260 is vanilla's Unlimited sentinel, not a 260 FPS cap. Never modify the limiter itself.
         client.options.getMaxFps().setValue(260);
         client.options.getInactivityFpsLimit().setValue(InactivityFpsLimit.MINIMIZED);
         client.options.getFov().setValue(70);
@@ -214,7 +211,6 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
     private static ItemStack stack(int index, boolean enchanted, RegistryWrapper.WrapperLookup registries) {
         ItemStack stack = new ItemStack(Contents.ITEMS[index], 32 + index);
         if (enchanted) {
-            // Real enchantment data and glint on 27 distinct stacks, not a glint-override component.
             stack.addEnchantment(registries.getOrThrow(RegistryKeys.ENCHANTMENT)
                     .getOrThrow(Enchantments.UNBREAKING), 3);
         }
@@ -229,7 +225,6 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
         client.player.setLastPositionAndAngles(new Vec3d(.5, 206, -18.5), 0, 14);
     }
 
-    /** The same inventory is authoritative on the disposable integrated server and client. */
     public static void prepareServerPlayer(ServerPlayerEntity player, Case scene) {
         player.changeGameMode(net.minecraft.world.GameMode.CREATIVE);
         player.getAbilities().allowFlying = true;
@@ -295,7 +290,6 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
         }
     }
 
-    /** Fixed launch-state loop: real arrows still tick/render/predict normally between these resets. */
     private void tick() {
         if (current == null || client.world == null) return;
         fixtureTicks++;
@@ -303,7 +297,6 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
             Entity entity = fixtures.get(i);
             Vec3d origin = origins.get(i);
             if (entity instanceof ArrowEntity) {
-                // Reset before vanilla moves the arrow; no ground contact occurs in one tick.
                 entity.refreshPositionAndAngles(origin.x, origin.y, origin.z, 0, -31);
                 entity.setLastPositionAndAngles(origin, 0, -31);
                 entity.setVelocity(0, .12, .20);
@@ -314,7 +307,6 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
     }
 
     private void openInventory() {
-        // Test-only mixin suppresses the creative-screen redirect; player stays creative.
         WorldRenderBenchmarkProbe.forceVanillaInventory = true;
         client.setScreen(new InventoryScreen(client.player));
     }

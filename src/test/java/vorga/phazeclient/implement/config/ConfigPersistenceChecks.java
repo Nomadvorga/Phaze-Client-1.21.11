@@ -39,7 +39,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.GZIPInputStream;
 
-/** Offline persistence checks. Every config lives in a newly created test directory. */
 public final class ConfigPersistenceChecks {
     private static int checks;
     private static final String CONFIG_MANAGER = "vorga/phazeclient/implement/config/ConfigManager";
@@ -50,8 +49,6 @@ public final class ConfigPersistenceChecks {
         Field gameDirectory = loader.getClass().getDeclaredField("gameDir");
         gameDirectory.setAccessible(true);
         Object previousDirectory = gameDirectory.get(loader);
-        // The shared serializer resolves panorama IDs through Fabric's
-        // directory registry. Keep that incidental scan under build/ too.
         gameDirectory.set(loader, root.toAbsolutePath());
         try {
             shapeAndImportedMarker(root.resolve("shape"));
@@ -241,7 +238,6 @@ public final class ConfigPersistenceChecks {
         }
         check(vorga.phazeclient.api.system.hud.HudPositionMath.rescale(400, 600, 1080, 200) == 880,
                 "bottom anchored HUD remains bottom anchored after restart");
-        // GUI-scaled coordinates use the same math, but their own viewport dimensions.
         check(vorga.phazeclient.api.system.hud.HudPositionMath.rescale(300, 400, 640, 100) == 540,
                 "player-model GUI coordinate space remains independent of pixel-space HUDs");
         for (Class<?> type : List.of(vorga.phazeclient.implement.features.modules.hud.RectHudModule.class, ArmorHud.class)) {

@@ -8,7 +8,6 @@ import net.minecraft.item.ItemStack;
 
 import java.util.Arrays;
 
-/** Copies equipment only when it changes; no render-state capture or model traversal on a cache hit. */
 public final class CosmeticPlayerPreviewInputs {
     private static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND,
             EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
@@ -42,7 +41,6 @@ public final class CosmeticPlayerPreviewInputs {
 
     public Animation animation(ClientPlayerEntity player, PlayerEntityRenderState captured, String selection,
                                float pixelsPerUnit, long now, Object capeFrame) {
-        // Item models explicitly advertise time-sensitive properties/animated sprites to vanilla.
         boolean active = player.handSwinging || player.isUsingItem() || player.limbAnimator.isLimbMoving()
                 || player.deathTime > 0 || player.isGliding() || player.isUsingRiptide() || player.isFrozen() || player.isOnFire()
                 || player.getShoulderParrotVariant(true) != null || player.getShoulderParrotVariant(false) != null

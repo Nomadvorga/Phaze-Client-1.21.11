@@ -1,7 +1,5 @@
 #version 330
 
-// Identical arc maths to the 1.21.4 version; parameters are varyings now
-// instead of loose uniforms.
 in vec4 vArcRect;
 in vec4 vArcParams;
 
@@ -29,6 +27,5 @@ void main() {
     float angle = (atan(centerPos.y, centerPos.x) + PI);
     float angleAlpha = smoothstep(angle, angle - smoothThresh, startAngle - 0.1) * smoothstep(angle, angle + smoothThresh, endAngle + 0.1);
 
-    // White, so the inverting blend function flips whatever is underneath
     fragColor = vec4(1.0, 1.0, 1.0, bandAlpha * angleAlpha);
 }

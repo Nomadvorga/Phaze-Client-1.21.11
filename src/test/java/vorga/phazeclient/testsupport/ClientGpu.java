@@ -24,11 +24,6 @@ import vorga.phazeclient.mixins.GameRendererGuiAccessor;
 
 import java.lang.reflect.Field;
 
-/**
- * 1.21.11 stand-in for the framebuffer, projection, and screenshot calls the
- * client fixtures used before GpuTexture. Pixel buffers stay bottom-up RGBA,
- * matching glReadPixels, so existing channel comparisons keep their indices.
- */
 public final class ClientGpu {
     private static final int COMPOSITE_UBO_SIZE = 80;
     private static ProjectionMatrix2 yUp;
@@ -55,13 +50,11 @@ public final class ClientGpu {
         RenderSystem.getDevice().createCommandEncoder().clearColorTexture(framebuffer.getColorAttachment(), argb);
     }
 
-    /** Orthographic projection with y = 0 at the bottom, matching the old ortho2D(0, w, 0, h). */
     public static com.mojang.blaze3d.buffers.GpuBufferSlice orthoYUp(float width, float height) {
         if (yUp == null) yUp = new ProjectionMatrix2("phaze-test-y-up", -1000.0F, 1000.0F, false);
         return yUp.set(width, height);
     }
 
-    /** Orthographic projection with y = 0 at the top, matching GUI ortho2D(0, w, h, 0). */
     public static com.mojang.blaze3d.buffers.GpuBufferSlice orthoYDown(float width, float height) {
         if (yDown == null) yDown = new ProjectionMatrix2("phaze-test-y-down", -1000.0F, 1000.0F, true);
         return yDown.set(width, height);
@@ -71,10 +64,6 @@ public final class ClientGpu {
         RenderSystem.setProjectionMatrix(slice, ProjectionType.ORTHOGRAPHIC);
     }
 
-    /**
-     * Reads the color attachment. Blocks until the fenced map runs.
-     * Layout is bottom-up RGBA, the same order glReadPixels produced.
-     */
     public static byte[] readRgba(Framebuffer framebuffer) {
         int width = framebuffer.textureWidth;
         int height = framebuffer.textureHeight;
@@ -149,7 +138,6 @@ public final class ClientGpu {
         }
     }
 
-    /** Paints a top-down rectangle into a bottom-up color attachment. */
     public static void fillRect(Framebuffer framebuffer, int x, int y, int width, int height, float red, float green, float blue, float alpha) {
         byte[] pixels = readRgba(framebuffer);
         int targetWidth = framebuffer.textureWidth;
@@ -171,10 +159,6 @@ public final class ClientGpu {
         uploadRgba(framebuffer, pixels);
     }
 
-    /**
-     * Draws the blur composite pipeline with the same uniform values the 1.21.4 mask shader took.
-     * The caller selects the projection and {@code outputColorTextureOverride}.
-     */
     public static void drawBlurComposite(
             BuiltBuffer built,
             GpuTextureView blurred,

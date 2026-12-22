@@ -36,7 +36,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Native deferred GUI states and real voxel output, with no screenshot timing dependence. */
 public final class ModuleRenderParityClientTest implements FabricClientGameTest {
     private static int checks;
     private static final Identifier SKIN = Identifier.of("phaze", "tests/voxel-parity");
@@ -153,8 +152,6 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
     private static List<ItemGuiElementRenderState> itemsInSlotOrder(GuiRenderState gui) {
         List<ItemGuiElementRenderState> items = new ArrayList<>();
         gui.forEachItemElement(items::add);
-        // Native traversal visits compositing layers, not submission order. Count text
-        // overlaps can lift individual slots into later layers; identify slots by position.
         items.sort(Comparator.comparingInt(ItemGuiElementRenderState::y)
                 .thenComparingInt(ItemGuiElementRenderState::x));
         if (!items.isEmpty()) {
@@ -372,7 +369,6 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
         model.setAngles(submitted);
         ThreeDSkinsHelper.submit(model, submitted, matrices, queue.api, 15728880, OverlayTexture.DEFAULT_UV);
         check(queue.size() == 2, "A deferred ghost with glow submits exactly its two native layers");
-        // Mutate everything the original submission no longer owns before executing it.
         matrices.translate(100, 100, 100);
         model.head.pitch = 1.2f;
         model.body.yaw = -.7f;

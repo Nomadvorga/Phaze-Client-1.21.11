@@ -3,7 +3,6 @@ package vorga.phazeclient.implement.cosmetics;
 import java.util.Objects;
 import java.util.function.BiFunction;
 
-/** A bounded, single-owner render target; animation changes repaint without reallocating it. */
 final class CosmeticPreviewCache<K, V extends AutoCloseable> implements AutoCloseable {
     private Object owner;
     private V target;

@@ -228,7 +228,6 @@ public class PlayerListHudMixin {
         phaze$tabTransformPushed = false;
     }
 
-    // One return-value chain: own name -> teammate -> NickHider -> fixed-width badge slot.
     @ModifyReturnValue(method = "getPlayerName", at = @At("RETURN"))
     private Text phaze$editTabName(Text name, PlayerListEntry entry) {
         if (name == null || entry == null) return name;

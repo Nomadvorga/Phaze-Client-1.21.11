@@ -7,7 +7,6 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.gl.ScissorState;
 import org.joml.Matrix4f;
 
-/** 1.21.11 pass snapshot: no raw GL calls or guessed main framebuffer binding. */
 public final class HudPassState implements AutoCloseable {
     private final GpuTextureView color = RenderSystem.outputColorTextureOverride;
     private final GpuTextureView depth = RenderSystem.outputDepthTextureOverride;

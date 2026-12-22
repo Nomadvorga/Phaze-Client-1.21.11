@@ -21,7 +21,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
-/** CPU-only style, retained-gizmo, submission-proof and mapped injection regressions. */
 public final class HitboxRenderingChecks {
     private static int checks;
 

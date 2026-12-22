@@ -7,7 +7,6 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Exercises viewport geometry without rendering, opening a window or making requests. */
 public final class MessengerLayoutChecks {
     private static int checks;
 

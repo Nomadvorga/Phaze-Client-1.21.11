@@ -10,25 +10,6 @@ import vorga.phazeclient.api.feature.module.setting.implement.BindSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.base.util.Lang;
 
-/**
- * Auc Helper. On the configured bind, sends
- * {@code /ah search <name of item in main hand>} to chat. Designed
- * around FunTime-style auction houses where {@code /ah search <q>}
- * pre-fills the search field for the current marketplace.
- *
- * <p>The module deliberately does not gate on {@link #isServerAllowed()};
- * users on other servers running a similarly-named command should
- * still be able to bind a one-shot search trigger. If a server doesn't
- * recognise {@code /ah search} it'll surface its own error in chat,
- * which is preferable to the module silently no-op'ing because of an
- * overly strict whitelist.
- *
- * <p>The bind dispatch lives in {@link
- * vorga.phazeclient.mixins.KeyboardAucHelperMixin}; the mixin
- * forwards each {@code Keyboard.onKey} event to
- * {@link #onBindPressed(int, int)} so the module itself is purely
- * data + chat send, no GLFW state polling.
- */
 public final class AucHelper extends Module {
     private static final AucHelper INSTANCE = new AucHelper();
     public final SectionSetting generalSection = new SectionSetting("General");

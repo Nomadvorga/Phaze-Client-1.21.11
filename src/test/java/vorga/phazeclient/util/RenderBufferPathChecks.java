@@ -13,7 +13,6 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Bytecode regressions for the buffered block, hitbox, and TNT world-render paths. */
 public final class RenderBufferPathChecks {
     private static int checks;
 

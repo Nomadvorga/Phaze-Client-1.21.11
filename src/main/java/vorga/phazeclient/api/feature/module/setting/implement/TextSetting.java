@@ -40,7 +40,6 @@ public class TextSetting extends Setting {
         return this;
     }
 
-    /** Empty for normal text fields; subclasses can opt into brace-variable completion. */
     public List<String> getTabCompletions() {
         return List.of();
     }

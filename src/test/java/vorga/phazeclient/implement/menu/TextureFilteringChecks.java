@@ -16,7 +16,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Offline guards against deferred shader selection followed by ambient GL texture mutations. */
 public final class TextureFilteringChecks {
     private static final String MENU = "vorga/phazeclient/implement/menu/";
     private static final String GL_STATE = "com/mojang/blaze3d/opengl/GlStateManager";
@@ -74,7 +73,6 @@ public final class TextureFilteringChecks {
         msdfIconSmoothing();
         roundedOutlineCoverage();
         nativeMixedStream();
-        // Preserve Image's raster fallback quality even if the MSDF icon atlas is unavailable.
         try (var files = Files.list(Path.of("src/main/resources/assets/phaze/textures/modules"))) {
             for (Path png : files.filter(file -> file.toString().endsWith(".png")).toList()) {
                 linear("assets/phaze/textures/modules/" + png.getFileName());

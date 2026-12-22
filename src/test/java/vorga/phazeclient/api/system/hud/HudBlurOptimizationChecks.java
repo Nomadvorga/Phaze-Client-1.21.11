@@ -5,7 +5,6 @@ import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Random;
 
-/** Offline planning/cache proofs. Pixel equivalence is additionally checked with a real GL context. */
 public final class HudBlurOptimizationChecks {
     private static int checks;
 
@@ -67,7 +66,6 @@ public final class HudBlurOptimizationChecks {
         }
         HudRoundedContour typical = HudRoundedContour.get(160, 48, 8, 1, 1);
         int newQuads = (typical.points() - 1) * 3 + 2;
-        // Reference the removed staircase algorithm, not a dead production cache.
         int oldStrips = Math.clamp((int) Math.ceil(8 * 1.5F), 8, 128);
         int oldQuads = 1 + oldStrips * 6;
         check(newQuads < oldQuads, "typical rounded solid emits fewer quads than the old staircase");

@@ -166,3 +166,157 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 ```
+
+## Source attributions
+
+### HealthIndicator.java
+
+```text
+MIT License
+
+Phaze port of the "ZakoHealthIndicator" mod by 3ako.
+Original source: https://github.com/3ako/ZakoHealthIndicator
+Copyright (c) 2023 3ako
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+```
+
+### HitRange.java
+
+```text
+MIT License
+
+Phaze port of the "hitrange" mod by uku3lig (uku).
+Original source: https://github.com/uku3lig/hitrange
+Copyright (c) 2023 uku
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+```
+
+### HitboxCustomizer.java
+
+```text
+Hitbox Customizer Module
+Based on HitboxPlus by PingIsFun (https://github.com/PingIsFun/hitboxplus)
+Licensed under MIT License
+
+Original Copyright (c) 2022 PingIsFun
+Modified for Phaze Client
+```
+
+### Zoom.java
+
+```text
+Zoom module - zoom functionality
+Code from ok-boomer by glisco (MIT License)
+Copyright (c) 2022 glisco
+https://modrinth.com/mod/ok-boomer
+```
+
+### HitRangeCircleRenderer.java
+
+```text
+MIT License
+
+Phaze port of the "hitrange" mod by uku3lig (uku).
+Original source: https://github.com/uku3lig/hitrange
+
+Copyright (c) 2023 uku
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+
+Modifications (Phaze):
+  - Rewired the configuration backing from HitRangeConfig + ukulib
+    screens to Phaze's Setting / Module system.
+  - Inlined the in-range / random-color decision so callers don't
+    have to repeat the HitRangeConfig.color / inRangeColor lookup
+    for every entity.
+  - The class no longer extends RenderPhase; the constructor that
+    existed only to keep the compiler happy about the COLOR_PROGRAM
+    constants is replaced by direct constant access on the RenderPhase
+    superclass via fully-qualified static reference.
+```
+
+### EntityHitboxDebugRendererMixin.java
+
+```text
+Based on HitboxPlus by PingIsFun (https://github.com/PingIsFun/hitboxplus)
+Licensed under MIT License
+Original Copyright (c) 2022 PingIsFun
+Modified for Phaze Client.
+```
+
+### GameRendererZoomMixin.java
+
+```text
+Zoom functionality
+Code from ok-boomer by glisco (MIT License)
+Copyright (c) 2022 glisco
+https://modrinth.com/mod/ok-boomer
+```
+
+### NativeImageGetColorInvoker.java
+
+```text
+Adapted from screencopy by ImUrX (https://github.com/ImUrX/screencopy).
+
+Copyright (c) 2021 ImUrX contributors
+Licensed under the MIT License - see THIRD_PARTY_LICENSES.md
+at the project root for the full notice.
+```
+
+### ScreenOpenMixin.java
+
+```text
+Zoom functionality
+Code from ok-boomer by glisco (MIT License)
+Copyright (c) 2022 glisco
+https://modrinth.com/mod/ok-boomer
+```
+
+### ScreenshotRecorderScreencopyMixin.java
+
+```text
+Adapted from screencopy by ImUrX (https://github.com/ImUrX/screencopy).
+
+Copyright (c) 2021 ImUrX contributors
+Licensed under the MIT License - see THIRD_PARTY_LICENSES.md
+at the project root for the full notice.
+```
+
+### HitboxRenderUtil.java
+
+```text
+Based on HitboxPlus by PingIsFun (https://github.com/PingIsFun/hitboxplus)
+Licensed under MIT License
+Original Copyright (c) 2022 PingIsFun
+Modified for Phaze Client - renders thick custom hitboxes that override vanilla ones
+```

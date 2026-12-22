@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Immutable sampling/vertex plan. This caches no pixels and is independent of source revisions. */
 public final class HudBlurPassPlan {
     public static final int CACHE_CAPACITY = 32;
     public record Pass(int sourceWidth, int sourceHeight, int targetWidth, int targetHeight,
@@ -12,7 +11,6 @@ public final class HudBlurPassPlan {
         public Pass { regions = List.copyOf(regions); }
         public int indexCount() { return regions.size() * 6; }
         public int vertexBytes() { return regions.size() * 4 * 3 * Float.BYTES; }
-        /** Same arithmetic and winding as the native sparse-quad path. */
         public float[] vertices() {
             float[] result = new float[regions.size() * 12];
             int at = 0;
@@ -73,7 +71,6 @@ public final class HudBlurPassPlan {
         return List.copyOf(result);
     }
 
-    /** Render-thread cache; the selected slot also bounds the owner's matching GPU resources. */
     public static final class Cache {
         private final HudBlurPassPlan[] plans = new HudBlurPassPlan[CACHE_CAPACITY];
         private final long[] uses = new long[CACHE_CAPACITY];

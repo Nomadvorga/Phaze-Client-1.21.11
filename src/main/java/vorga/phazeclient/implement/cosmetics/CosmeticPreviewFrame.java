@@ -2,7 +2,6 @@ package vorga.phazeclient.implement.cosmetics;
 
 import java.util.Objects;
 
-/** One page session. Content changes are immediate; only changing animation phases are rate limited. */
 public final class CosmeticPreviewFrame implements AutoCloseable {
     private static final long ANIMATION_INTERVAL = 1_000_000_000L / 60L;
     private Object content;
@@ -33,7 +32,6 @@ public final class CosmeticPreviewFrame implements AutoCloseable {
     void rasterised() { rasters++; }
     void composited() { composites++; }
 
-    /** Subpixel motion bins avoid recapturing identical poses just because the clock advanced. */
     public static Motion motion(float age, double seconds, float pixelsPerUnit,
                                 float wingMotion, boolean wing, boolean pet, long activeFrame, Object capeFrame) {
         float pixels = Math.max(1, pixelsPerUnit);

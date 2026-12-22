@@ -27,7 +27,6 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.function.Consumer;
 
-/** Exercises the real GameRenderer hook with a server-backed player, never calls warning.render directly. */
 public final class LowHealthOverlayClientTest implements FabricClientGameTest {
     private static final int RED = 0xFFFF0000;
     private static final String OBJECTIVE = "phaze_low_hp";
@@ -44,7 +43,6 @@ public final class LowHealthOverlayClientTest implements FabricClientGameTest {
         Path save = null;
         try {
             context.runOnClient(client -> {
-                // Setting setters normally trigger debounced config saves. Restore these listeners last.
                 Setting.setGlobalChangeListener(null);
                 Module.setGlobalStateChangeListener(null);
                 var warning = LowHealthWarning.getInstance();
@@ -96,7 +94,6 @@ public final class LowHealthOverlayClientTest implements FabricClientGameTest {
             context.getInput().pressKey(GLFW.GLFW_KEY_F3);
             context.waitFor(client -> !client.inGameHud.getDebugHud().shouldShowDebugHud());
 
-            // Use the actual inventory key and real handler/player, not a surrogate screen.
             context.getInput().pressKey(options -> options.inventoryKey);
             context.waitForScreen(InventoryScreen.class);
             context.runOnClient(client -> check(((InventoryScreen) client.currentScreen).getScreenHandler()
@@ -123,9 +120,9 @@ public final class LowHealthOverlayClientTest implements FabricClientGameTest {
             });
             sample(context, "disabled", false, false, true, WhiteReferenceScreen.class, true);
             context.runOnClient(client -> LowHealthWarning.getInstance().setStateSilent(true));
-            setPlayer(context, world, GameMode.SURVIVAL, 7); // Just above the threshold.
+            setPlayer(context, world, GameMode.SURVIVAL, 7);
             sample(context, "healthy", false, false, true, WhiteReferenceScreen.class, true);
-            setPlayer(context, world, GameMode.SURVIVAL, 6); // Inclusive boundary.
+            setPlayer(context, world, GameMode.SURVIVAL, 6);
             sample(context, "at-threshold", true, false, true, WhiteReferenceScreen.class, true);
             setPlayer(context, world, GameMode.CREATIVE, 4);
             sample(context, "creative", false, false, true, WhiteReferenceScreen.class, true);
@@ -143,7 +140,7 @@ public final class LowHealthOverlayClientTest implements FabricClientGameTest {
                     LowHealthWarning.getInstance().stopHeartbeat();
                     client.setScreen(null);
                 });
-                if (world != null) world.close(); // Disconnect and await integrated-server shutdown before deleting.
+                if (world != null) world.close();
                 if (save != null) deleteFixtureWorld(context, save);
             } finally {
                 try {
@@ -174,8 +171,6 @@ public final class LowHealthOverlayClientTest implements FabricClientGameTest {
         context.runOnClient(client -> {
             check(client.getOverlay() == null, name + ": no loading overlay");
             LowHealthOverlayProbe.start();
-            // The screenshot API also invokes the real GameRenderer. Explicit rendering avoids
-            // relying on waitTicks producing frames (the gametest runner can run ticks headlessly).
             for (int i = 0; i < 5; i++) client.gameRenderer.render(RenderTickCounter.ZERO, true);
         });
         Path screenshot = context.takeScreenshot("low-health-overlay-" + name);
@@ -191,7 +186,6 @@ public final class LowHealthOverlayClientTest implements FabricClientGameTest {
                         int red = channel(pixel, 16), green = channel(pixel, 8), blue = channel(pixel, 0);
                         check(red >= 250 && Math.abs(green - blue) <= 3, name + ": pure red composites normally over neutral white UI");
                         if (active) {
-                            // Accept the ENTIRE pulse range; never compare pulse phases/screenshots.
                             check(green >= 255 - alpha - 6 && green <= 255 - Math.round(alpha * 0.4f) + 6,
                                     name + ": visible edge attenuation respects color alpha at every pulse phase: " + green);
                         } else {
@@ -239,7 +233,6 @@ public final class LowHealthOverlayClientTest implements FabricClientGameTest {
         if (!condition) throw new AssertionError(message);
     }
 
-    /** The static listener fields have setters, but Lombok does not generate static getters. */
     @SuppressWarnings("unchecked")
     private static <T> Consumer<T> savedListener(Class<?> owner, String name) {
         try {
@@ -289,7 +282,6 @@ public final class LowHealthOverlayClientTest implements FabricClientGameTest {
 
         @Override
         public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-            // GUI pose is 2D. The white surface is the compositing reference; there is no z to lift.
             context.getMatrices().pushMatrix();
             context.fill(0, 0, width, height, 0xFFFFFFFF);
             context.getMatrices().popMatrix();

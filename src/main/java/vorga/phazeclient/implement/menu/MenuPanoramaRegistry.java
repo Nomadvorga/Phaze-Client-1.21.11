@@ -221,8 +221,6 @@ public final class MenuPanoramaRegistry {
         CustomPanoramaDescriptor descriptor = findByCubeMapBase(cubeMapBase);
         if (descriptor == null || stopped) return false;
         descriptor.ensureFaceTexturesLoaded(client);
-        // These ZIP textures are not ReloadableTexture instances. TextureManager keeps
-        // them through resource-pack reloads; only a changed/removed archive disposes them.
         return descriptor.facesLoaded && descriptor.cubeMapTexture != null
                 && descriptor.cubeMapTexture.isUploaded();
     }
@@ -375,7 +373,6 @@ public final class MenuPanoramaRegistry {
         FACE_DECODERS.shutdown();
     }
 
-    /** Local assets only: startup never waits for a panorama download or a network preview. */
     public static synchronized List<Runnable> startupTextureTasks() {
         maybeRefresh();
         MinecraftClient client = MinecraftClient.getInstance();
@@ -385,7 +382,6 @@ public final class MenuPanoramaRegistry {
         }
         for (CustomPanoramaDescriptor panorama : CUSTOM_PANORAMAS.values()) {
             tasks.add(() -> {
-                // Registry discovery can run before TextureManager exists during bootstrap.
                 if (panorama.closed || stopped) return;
                 if (panorama.previewTexture == null) panorama.loadPreviewTexture(client);
                 panorama.getRenderer().prepareTextures(client);
@@ -826,7 +822,6 @@ public final class MenuPanoramaRegistry {
                 } catch (Throwable failure) {
                     decodeFailure = failure;
                 }
-                // Join every submitted worker even on submission/decode failure.
                 for (int index = 0; index < decoded.size(); index++) {
                     try {
                         images[index] = decoded.get(index).join();
@@ -835,9 +830,6 @@ public final class MenuPanoramaRegistry {
                     }
                 }
                 if (decodeFailure != null) throw new CompletionException(decodeFailure);
-                // Upload directly into the native cubemap, avoiding six unused 2D GPU
-                // textures and their retained NativeImages. The finally block releases
-                // original pixels only after all six synchronous layer uploads finish.
                 cubeMapTexture = new PhazeCubeMapTexture(cubeMapBase, images);
                 client.getTextureManager().registerTexture(cubeMapBase, cubeMapTexture);
                 facesLoaded = true;
@@ -968,8 +960,6 @@ public final class MenuPanoramaRegistry {
             }
             pendingPreview = image;
             try {
-                // The queued action captures the descriptor, not the NativeImage. Shutdown
-                // can close and clear pending pixels even if Minecraft never runs this task.
                 client.execute(() -> uploadPendingPreview(client));
             } catch (Throwable error) {
                 if (pendingPreview != null) pendingPreview.close();

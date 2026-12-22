@@ -131,7 +131,6 @@ public class CategoryComponent extends AbstractComponent {
         Matrix4f positionMatrix = GuiMatrix.mat4(context.getMatrices());
         ScissorManager scissorManager = Main.getInstance().getScissorManager();
         scissorManager.push(positionMatrix, gridX, gridY, gridWidth, gridHeight);
-        // Scissoring hides the part of a scrolled card behind the tabs, but doesn't clip input.
         boolean overGrid = inViewport(mouseX, mouseY, gridX, gridY, gridWidth, gridHeight);
         int cardMouseX = overGrid ? mouseX : INACTIVE_MOUSE;
         int cardMouseY = overGrid ? mouseY : INACTIVE_MOUSE;

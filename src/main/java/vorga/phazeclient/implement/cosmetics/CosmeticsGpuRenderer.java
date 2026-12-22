@@ -22,9 +22,7 @@ import java.util.*;
 
 import static vorga.phazeclient.implement.cosmetics.BlockbenchWingModel.GeometryBatch;
 
-/** Immutable meshes and per-frame bone palettes for the native 1.21.11 entity pass. */
 final class CosmeticsGpuRenderer {
-    // 170 * 6 vec4 fits even the minimum 16 KiB uniform block.
     private static final int MAX_BONES = 170, BYTES = MAX_BONES * 96;
     private static final boolean ENABLED = !Boolean.getBoolean("phaze.cosmetics.cpu");
     private static boolean compatible;
@@ -261,7 +259,6 @@ final class CosmeticsGpuRenderer {
             target.putFloat(p.m00()).putFloat(p.m10()).putFloat(p.m20()).putFloat(p.m30());
             target.putFloat(p.m01()).putFloat(p.m11()).putFloat(p.m21()).putFloat(p.m31());
             target.putFloat(p.m02()).putFloat(p.m12()).putFloat(p.m22()).putFloat(p.m32());
-            // Shared indices keep their winding. Swap front/back lighting once per reflected bone.
             float side = p.determinant3x3() < 0 ? -1f : 1f;
             target.putFloat(side * n.m00).putFloat(side * n.m10).putFloat(side * n.m20).putFloat(trail ? -brightness : brightness);
             target.putFloat(side * n.m01).putFloat(side * n.m11).putFloat(side * n.m21).putFloat(trail ? opacity : Float.intBitsToFloat(light));

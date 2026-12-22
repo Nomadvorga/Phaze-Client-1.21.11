@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.ArrayList;
 import java.lang.reflect.Proxy;
 
-/** The former production loop, retained only as a parity/CPU benchmark reference. */
 final class ThreeDSkinsReference {
     private ThreeDSkinsReference() {}
 
@@ -35,7 +34,6 @@ final class ThreeDSkinsReference {
         }
     }
 
-    /** CPU-only recording queue with native submitCustom entry-copy ownership semantics. */
     static final class Queue {
         private final List<Command> commands = new ArrayList<>();
         final OrderedRenderCommandQueue api = (OrderedRenderCommandQueue) Proxy.newProxyInstance(

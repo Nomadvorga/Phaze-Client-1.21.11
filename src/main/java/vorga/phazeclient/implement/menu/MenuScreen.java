@@ -112,7 +112,6 @@ public class MenuScreen extends Screen implements QuickImports {
         INSTANCE.prewarmUiIconAtlas();
     }
 
-    /** Populate category layout and render resources without opening the screen. */
     public void prewarmCategory(DrawContext context, ModuleCategory warmCategory) {
         ModuleCategory previousCategory = category;
         startupWarmup = true;
@@ -266,7 +265,6 @@ public class MenuScreen extends Screen implements QuickImports {
         h = h * 31L + (configsView.isActive() ? 1 : 0) + (cosmeticsView.isOpen() ? 2 : 0)
                 + (messengerView.isOpen() ? 4 : 0) + (messengerView.shouldRender() ? 8 : 0);
         h = h * 31L + cosmeticsView.catalogAnimationFrame();
-        // Published message/error updates must be visible even with a stationary pointer.
         var messenger = vorga.phazeclient.base.util.MessengerService.getInstance();
         h = h * 31L + messenger.messagesVersion();
         h = h * 31L + messenger.getStatusChangedAt();
@@ -278,7 +276,6 @@ public class MenuScreen extends Screen implements QuickImports {
         return h;
     }
 
-    /** Windows/modals sample the frame below them, including while their closing animations are visible. */
     private boolean isFrameCacheable() {
         return !startupWarmup && !windowManager.hasVisibleWindows() && !configShareModal.shouldRender()
                 && !waypointEditor.shouldRender() && !menuDragging;
@@ -288,7 +285,6 @@ public class MenuScreen extends Screen implements QuickImports {
 
     static void applyMenuTransform(org.joml.Matrix3x2fStack matrices, float overlayScale, float guiScale,
                                    float centerX, float centerY) {
-        // The overlay is the outer coordinate space, including the GUI-scale pivot.
         matrices.scale(overlayScale, overlayScale);
         matrices.translate(centerX, centerY);
         matrices.scale(guiScale, guiScale);
@@ -330,7 +326,6 @@ public class MenuScreen extends Screen implements QuickImports {
         float verticalAlpha = verticalGuideAnimation.getOutputFloat() * 0.5F;
 
         if (horizontalAlpha <= 0.0F && verticalAlpha <= 0.0F) return;
-        // 1.21.11 uses GUI layers, not a z translation or an eager DrawContext flush.
         context.createNewRootLayer();
         if (horizontalAlpha > 0.0F) {
             drawGuideLine(context, windowWidth / 2, 0, 1, windowHeight, horizontalAlpha);
@@ -380,7 +375,6 @@ public class MenuScreen extends Screen implements QuickImports {
                 openCosmeticsView();
             }
         }
-        // Startup warmup must not consume the first opening animation.
         animation.reset();
     }
 
@@ -497,7 +491,6 @@ public class MenuScreen extends Screen implements QuickImports {
         return waypointEditor.isOpen();
     }
 
-    /** True only for the visible category-chip hitboxes, not the surrounding header row. */
     public boolean isCategoryTabAt(double mouseX, double mouseY) {
         return categoryContainerComponent.isCategoryTabHover(mouseX, mouseY);
     }
@@ -556,7 +549,6 @@ public class MenuScreen extends Screen implements QuickImports {
             return;
         }
 
-        // Top-level pages switch immediately; their content is already ready.
         pendingTopTab = null;
         applyTopTab(requested);
         activeTopTab = requested;
@@ -661,7 +653,6 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
-        // Global navigation must not be swallowed by the currently open full-page view.
         if (!clickInsideWindow && backgroundComponent.mouseClicked(overlayMouseX, overlayMouseY, button)) {
             return true;
         }

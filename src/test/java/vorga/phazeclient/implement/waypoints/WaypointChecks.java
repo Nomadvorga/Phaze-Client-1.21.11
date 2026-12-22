@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Headless checks of the waypoint store: sanitizing, limits, lookups and the file round trip. */
 public final class WaypointChecks {
     private static final String WORLD = "a".repeat(64);
     private static final String OTHER = "sp-" + "b".repeat(64);

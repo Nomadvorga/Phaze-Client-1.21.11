@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.api.system.logging.FullLog;
 import vorga.phazeclient.api.system.logging.FullLogGui;
 
-/** Transform edits, not a per-frame renderer hook. The 1.21.11 HUD render is traced numerically by the plugin. */
 @Mixin(targets = {
         "vorga.phazeclient.implement.features.modules.hud.RectHudModule",
         "vorga.phazeclient.implement.features.modules.hud.ArmorHud"

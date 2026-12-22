@@ -102,7 +102,6 @@ public class Blur implements Shape {
             .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
             .build();
 
-    /** One sparse geometry draw per stage instead of a fullscreen draw per widget. */
     private static final RenderPipeline HUD_KAWASE_PIPELINE = RenderPipeline.builder()
             .withLocation(Identifier.of("phaze", "pipeline/hud_blur_regions"))
             .withVertexShader(Identifier.of("phaze", "core/blur_regions"))
@@ -285,7 +284,6 @@ public class Blur implements Shape {
         }
     }
 
-    /** Reload/shutdown boundary; all targets here are owned, never the caller's framebuffer. */
     public void cleanup() {
         RenderSystem.assertOnRenderThread();
         vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
@@ -452,8 +450,6 @@ public class Blur implements Shape {
         int blurMode = theme.getHudBlurMode();
         GpuTextureView compositeSource = slot.framebuffer.getColorAttachmentView();
         float compositeRadius = blurRadius;
-        // Upstream 609d889: resolve the expensive shader kernel only once per menu source/coverage.
-        // Mode 5 depends on the live input and must keep its original path.
         if (blurMode != 5) {
             GpuTextureView resolved = resolveMenuBlur(slot, shape, matrix4f, localPadX, localPadY,
                     width, height, blurRadius, blurMode);
@@ -499,7 +495,6 @@ public class Blur implements Shape {
                 ? RenderSystem.outputColorTextureOverride : main.getColorAttachmentView();
         Framebuffer blurred = slot.framebuffer;
         GpuTextureView source = blurred.getColorAttachmentView();
-        // Preserve the original screen-space sampling on offscreen/custom-sized targets.
         if (source == null || source.isClosed() || target == null || target.isClosed()
                 || target.getWidth(0) != blurred.textureWidth || target.getHeight(0) != blurred.textureHeight
                 || main.textureWidth != blurred.textureWidth || main.textureHeight != blurred.textureHeight) return null;
@@ -525,12 +520,11 @@ public class Blur implements Shape {
         var scissor = RenderSystem.getScissorStateForRenderTypeDraws();
         boolean clipped = scissor.isEnabled();
         int clipX = scissor.getX(), clipY = scissor.getY(), clipWidth = scissor.getWidth(), clipHeight = scissor.getHeight();
-        slot.resolvedKey = null; // Never publish partial pixels after an exception.
+        slot.resolvedKey = null;
         RenderSystem.outputColorTextureOverride = slot.resolved.getColorAttachmentView();
         RenderSystem.outputDepthTextureOverride = null;
         RenderSystem.disableScissorForRenderTypeDraws();
         try {
-            // White opaque, untinted, unmasked resolve: live alpha/rounding/tint are applied exactly once later.
             drawComposite(gaussianQuad(shape, matrix, padX, padY, 0xFFFFFFFF), matrix, source, null,
                     width, height, ZERO_ROUND, 1, radius, mode, noTint(), 1, true, true, 0, 0);
         } finally {
@@ -1132,7 +1126,6 @@ public class Blur implements Shape {
 
     private void captureHudInput(MinecraftClient client, int framebufferWidth, int framebufferHeight) {
         vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
-        // Failed writes cannot expose old revision metadata over new pixels.
         hudInputValid = false;
         cachedFramePrepared = false;
         invalidateHudKawaseCache();
@@ -1311,7 +1304,6 @@ public class Blur implements Shape {
             int index = hudBlurCache.select(2, group.radius(), union, writeUnion, hudInputRevision);
             MenuBlurSlot slot = acquireHudBlurSlot(index);
             ensureHudHalfInput();
-            // Bounding box is only conservative conflict detection, NEVER the rendered geometry.
             hudBlurCache.discardOverlapping(index, writeUnion);
             runHudKawasePasses(slot.framebuffer, group.radius(), group.regions());
             for (BlurRegion region : regions) {
@@ -1342,7 +1334,6 @@ public class Blur implements Shape {
     }
 
     private void runHudKawasePasses(Framebuffer output, float radius, List<HudBlurPlanner.Rect> regions) {
-        // Deferred masks may still sample a slot that this pass is about to overwrite.
         vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
         int index = hudPassPlans.select(input.textureWidth, input.textureHeight, radius, regions);
         HudBlurPassPlan plan = hudPassPlans.get(index);
@@ -1866,7 +1857,6 @@ public class Blur implements Shape {
         }
     }
 
-    /** CPU metadata for actual writes; no GPU ownership or per-widget clock work. */
     private static final class HudBlurCache {
         private final BlurRegion[][] regions = new BlurRegion[MENU_BLUR_CACHE_SLOTS][MAX_PREPARED_HUD_KAWASE_REGIONS];
         private final BlurRegion[][] writes = new BlurRegion[MENU_BLUR_CACHE_SLOTS][MAX_PREPARED_HUD_KAWASE_REGIONS];

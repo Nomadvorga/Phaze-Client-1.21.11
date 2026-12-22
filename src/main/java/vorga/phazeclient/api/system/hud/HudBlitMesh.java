@@ -15,7 +15,6 @@ import org.lwjgl.system.MemoryStack;
 import java.util.List;
 import java.util.OptionalInt;
 
-/** One persistent geometry buffer and one draw for the occupied parts of a native HUD cache. */
 final class HudBlitMesh implements AutoCloseable {
     private static final RenderPipeline PIPELINE = RenderPipeline.builder()
             .withLocation(Identifier.of("phaze", "pipeline/hud_blit_regions"))

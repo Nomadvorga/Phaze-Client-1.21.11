@@ -24,11 +24,6 @@ import vorga.phazeclient.api.system.shape.batched.GuiDrawStats;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-/**
- * The 609d889 menu cache, using the port's native capture/stream lifecycle. Content is refreshed on
- * input, animation deadlines, published-data invalidation, or at most every 250 ms while idle.
- * A live island splits cached content into the original under/island/over draw order.
- */
 public final class MenuFrameCache {
     static final long IDLE_REFRESH_NANOS = 250_000_000L;
     static final long INPUT_SETTLE_NANOS = 150_000_000L;
@@ -47,7 +42,6 @@ public final class MenuFrameCache {
     private FrameTarget target;
     private Island island;
 
-    /** Pure refresh policy, also exercised without a renderer or GPU. */
     static final class State {
         private long key, version, epoch, repaintAtNanos, liveUntilNanos;
         private boolean valid, settling;
@@ -86,7 +80,6 @@ public final class MenuFrameCache {
         }
     }
 
-    /** Window-sized premultiplied targets, outside the HUD cache and its refresh budgets. */
     private static final class Layer {
         private final String name;
         private SimpleFramebuffer framebuffer;
@@ -95,7 +88,6 @@ public final class MenuFrameCache {
         private Layer(String name) { this.name = name; }
 
         HudCapture openCapture(FrameTarget target) {
-            // Drain all primitive kinds before resizing/clearing or changing native output attachments.
             GuiBatch.flush();
             if (framebuffer == null || framebuffer.textureWidth != target.width || framebuffer.textureHeight != target.height) {
                 cleanup();
@@ -125,7 +117,6 @@ public final class MenuFrameCache {
         }
     }
 
-    /** Java-side render state only: no GL queries, pixel reads or framebuffer-binding guesses. */
     record Clip(boolean enabled, int x, int y, int width, int height,
                         boolean guiEnabled, int guiX, int guiY, int guiWidth, int guiHeight,
                         ScreenRect vanilla) {
@@ -186,7 +177,6 @@ public final class MenuFrameCache {
             Throwable failure = null;
             try {
                 context.getMatrices().set(matrix);
-                // Vanilla special elements read DrawContext's GUI-space stack when they are submitted.
                 if (clip.vanilla != null) {
                     context.scissorStack.push(clip.vanilla);
                     pushed = true;
@@ -199,7 +189,6 @@ public final class MenuFrameCache {
                 throw problem;
             } finally {
                 try {
-                    // Deferred vanilla/model work belongs to the island's target, transform and clip.
                     if (drawn) GuiBatch.flush();
                     else GuiBatch.discard();
                 } catch (RuntimeException | Error cleanup) {
@@ -211,7 +200,6 @@ public final class MenuFrameCache {
                     if (pushed) context.scissorStack.pop();
                     context.getMatrices().popMatrix();
                     outer.apply();
-                    // An island is already live; its own animation must not repaint the static layers.
                     FrameRepaint.reset();
                     FrameRepaint.at(parentDeadline);
                 }
@@ -221,7 +209,6 @@ public final class MenuFrameCache {
 
     static void setEnabled(boolean value) { enabled = value; }
 
-    /** Safe on a reload thread; each owner releases old targets before its next render. */
     public static void onResourcesReloaded() {
         resources.incrementAndGet();
         FrameRepaint.invalidate();
@@ -234,7 +221,6 @@ public final class MenuFrameCache {
         onResourcesReloaded();
     }
 
-    /** One live preview at its original place in the draw order; the callback must resolve current data. */
     public static void island(DrawContext context, Consumer<DrawContext> draw) {
         MenuFrameCache cache = capturing;
         if (cache == null || cache.island != null) {

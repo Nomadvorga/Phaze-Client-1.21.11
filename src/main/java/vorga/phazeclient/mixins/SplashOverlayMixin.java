@@ -27,7 +27,6 @@ import vorga.phazeclient.implement.menu.MenuUiSettings;
 import java.util.Optional;
 import java.util.function.Consumer;
 
-/** Keeps vanilla reload ownership, but draws exclusively with our bootstrap shaders. */
 @Mixin(SplashOverlay.class)
 public abstract class SplashOverlayMixin {
     @Shadow @Final private MinecraftClient client;
@@ -41,17 +40,15 @@ public abstract class SplashOverlayMixin {
     private void phaze$captureInitialLoad(MinecraftClient client, ResourceReload reload,
                                           Consumer<Optional<Throwable>> exceptionHandler,
                                           boolean reloading, CallbackInfo ci) {
-        // Other mods may change vanilla's reloading field after construction.
         phaze$startupOverlay = !reloading && !StartupPreloader.isComplete();
     }
 
-    /** 1.21.11 moved the actual completion callback from render() into tick(). */
     @Inject(method = "tick()V", at = @At("HEAD"), cancellable = true, require = 1)
     private void phaze$waitForPreparation(CallbackInfo ci) {
         if (!phaze$startupOverlay || reloadCompleteTime != -1L
                 || !reload.isComplete() || StartupPreloader.isComplete()) return;
         try { reload.throwException(); }
-        catch (Throwable failure) { return; } // Vanilla delivers failures, including recovery overlays.
+        catch (Throwable failure) { return; }
         ci.cancel();
     }
 
@@ -60,7 +57,6 @@ public abstract class SplashOverlayMixin {
     private void phaze$renderLoadingScreen(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         boolean custom = MenuUiSettings.isCustomLoadingScreenEnabled();
         if (custom && client.getOverlay() != (Object) this) {
-            // A completed/failed reload may already have installed its recovery overlay.
             ci.cancel();
             return;
         }
@@ -78,7 +74,6 @@ public abstract class SplashOverlayMixin {
                     progress = Math.max(progress, 0.8F + 0.2F * StartupPreloader.progress());
                 }
             }
-            // Let vanilla tick() own completion and other mods' hooks (e.g. DashLoader).
             if (custom) reloadStartTime = now - 1001L;
         }
 
@@ -91,7 +86,6 @@ public abstract class SplashOverlayMixin {
                 client.currentScreen.render(context, 0, 0, delta);
             }
             if (client.getOverlay() != (Object) this) return;
-            // A short full-opacity hold shows the completed bar before fading.
             alpha = 1.0F - MathHelper.clamp((elapsed - 0.2F) / 0.4F, 0.0F, 1.0F);
             if (elapsed >= 0.6F) {
                 if (client.getOverlay() == (Object) this) client.setOverlay(null);
@@ -103,8 +97,6 @@ public abstract class SplashOverlayMixin {
             progress = Math.max(progress, MathHelper.lerp(0.15F, progress, target));
         }
 
-        // No ResourceManager / Minecraft ShaderLoader / vanilla text or fills.
-        // Bundled atlases and our own programs are available even at progress 0.
         GuiBatch.use(context);
         GuiBatch.flush();
         phaze$renderIntoMainFramebuffer(alpha,
@@ -112,7 +104,6 @@ public abstract class SplashOverlayMixin {
                         : progress < 0.01F ? "Starting Phaze Client" : "Resource Loading");
     }
 
-    /** The bootstrap renderer draws into the bound GL framebuffer; 1.21.11 binds the game's only inside render passes. */
     @Unique
     private void phaze$renderIntoMainFramebuffer(float alpha, String status) {
         Framebuffer target = client.getFramebuffer();

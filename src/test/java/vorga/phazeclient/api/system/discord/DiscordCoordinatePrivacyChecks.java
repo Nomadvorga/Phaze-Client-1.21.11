@@ -7,7 +7,6 @@ import java.util.Set;
 
 import static vorga.phazeclient.api.system.discord.DiscordPresenceRenderer.Mode;
 
-/** Pure offline coordinate privacy checks; requires only this class, the renderer and javac/java. */
 public final class DiscordCoordinatePrivacyChecks {
     private static final String[] AXES = {"x", "y", "z"};
     private static final String[][] COORDINATES = {
@@ -69,7 +68,6 @@ public final class DiscordCoordinatePrivacyChecks {
                     Map<String, String> source = values(coordinates);
                     var cachedContext = new DiscordPresenceRenderer.Context(mode, source);
                     var previouslyRendered = DiscordPresenceRenderer.render(templates, cachedContext, enabled);
-                    // Reuse the exact snapshot captured while enabled, including all three stored values.
                     var hidden = DiscordPresenceRenderer.render(templates, cachedContext, disabled);
                     String label = label(mode, otherFlags, coordinates) + " stale snapshot after off";
                     equal(hidden.details(), prefix(mode, "details") + "x=hidden;y=hidden;z=hidden",
@@ -149,7 +147,6 @@ public final class DiscordCoordinatePrivacyChecks {
                     String fallbackToken = "{" + name + "|unavailable}";
                     equal(render(fallbackToken, context, disabled), render(fallbackToken, context, enabled),
                             mode + " coordinate setting leaves fallback for " + token + " unchanged, flags=" + otherFlags);
-                    // Server/world policies are independent and may be changed by their own privacy fixes.
                     if (name.equals("server") || name.equals("server_name") || name.equals("world_name")) continue;
                     String expected = name.equals("activity") ? activity(mode)
                             : mode == Mode.MENU && !GLOBAL.contains(name) ? "" : values.get(name);

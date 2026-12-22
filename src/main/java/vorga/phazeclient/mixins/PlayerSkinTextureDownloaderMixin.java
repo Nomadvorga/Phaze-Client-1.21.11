@@ -24,8 +24,6 @@ public abstract class PlayerSkinTextureDownloaderMixin {
             NativeImage image,
             CallbackInfoReturnable<CompletableFuture<AssetInfo.TextureAsset>> cir
     ) {
-        // registerTexture transfers ownership to the texture upload path. Snapshot only
-        // alpha here, while the image is live; geometry is built lazily on the client.
         ThreeDSkinsVoxelizer.capture(asset.texturePath(), image);
     }
 }

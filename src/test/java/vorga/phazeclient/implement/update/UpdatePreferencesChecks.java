@@ -3,7 +3,6 @@ package vorga.phazeclient.implement.update;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Checks persisted notice choices across restarts and installed client versions. */
 public final class UpdatePreferencesChecks {
     public static void main(String[] args) throws Exception {
         Path directory = Files.createTempDirectory("phaze-update-preferences-");

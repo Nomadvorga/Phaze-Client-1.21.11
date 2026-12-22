@@ -27,7 +27,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** The current world's saved waypoints: a row each opens the editor, "Add" drafts one at the player. */
 public class WaypointListComponent extends AbstractSettingComponent {
     private static final float HEADER_H = 24.0F;
     private static final float ROW_H = 21.0F;

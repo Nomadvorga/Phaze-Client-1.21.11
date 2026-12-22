@@ -1,6 +1,5 @@
 package vorga.phazeclient.base.util.render;
 
-/** Standalone, offline checks: compile only this class and GlintTextureClock. */
 public final class GlintTextureClockChecks {
     private static int checks;
 
@@ -90,7 +89,6 @@ public final class GlintTextureClockChecks {
             GlintTextureClock clock = new GlintTextureClock();
             long start = clock.sample(100_000, true, 2.0);
             long end = clock.sample(101_000, true, 2.0);
-            // setupGlintTexturing's unchanged downstream expression, before UV modulo.
             long phaseDelta = (long) (end * option * 8.0) - (long) (start * option * 8.0);
             equal((long) (2000 * option * 8.0), phaseDelta, "vanilla option composes, including zero");
         }

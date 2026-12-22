@@ -15,19 +15,13 @@ import net.minecraft.util.math.RotationAxis;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
-/**
- * 1:1 Clean-room continuous cloth ribbon renderer based on WaveyCapes (tr7zw).
- * Replaces stacked box approximations with a smooth continuous mesh ribbon
- * where vertices between adjacent segments share exact transformation matrices.
- */
 public final class WavyCapeRenderer {
-    public static final int PART_COUNT = CapePhysicsSimulation.PART_COUNT; // 16
-    private static final float CAPE_WIDTH = 10.0f / 16.0f; // 0.625 blocks
-    private static final float CAPE_HEIGHT = 1.0f;         // 1.0 block
-    private static final float CAPE_DEPTH = 1.0f / 16.0f;  // vanilla/wavey depth
-    private static final float PHAZE_CAPE_DEPTH = 3.0f / 16.0f; // visible cloth volume
+    public static final int PART_COUNT = CapePhysicsSimulation.PART_COUNT;
+    private static final float CAPE_WIDTH = 10.0f / 16.0f;
+    private static final float CAPE_HEIGHT = 1.0f;
+    private static final float CAPE_DEPTH = 1.0f / 16.0f;
+    private static final float PHAZE_CAPE_DEPTH = 3.0f / 16.0f;
 
-    // Reusable matrices & vector scratch to guarantee zero allocations during render loop
     private static final Matrix4f[] POSITION_MATRICES = new Matrix4f[PART_COUNT];
     private static final Vector4f V_A = new Vector4f();
     private static final Vector4f V_B = new Vector4f();
@@ -54,12 +48,6 @@ public final class WavyCapeRenderer {
         renderWavyCape(matrices, queue, texture, light, state, false);
     }
 
-    /**
-     * Renders a cape as a continuous 16-segment cloth volume. Phaze Cape uses
-     * a transparent HD logo atlas; its standard 1/16-block shell is nearly
-     * invisible from an oblique angle, so it gets a modestly thicker shell
-     * without changing the physics, UV layout, or other capes.
-     */
     public static void renderWavyCape(
             MatrixStack matrices,
             OrderedRenderCommandQueue queue,
@@ -87,8 +75,6 @@ public final class WavyCapeRenderer {
         boolean underwater = entity != null && entity.isSubmergedInWater();
         float delta = client.getRenderTickCounter().getTickProgress(false);
 
-        // Physics 3D is the only cape simulation path. There is no Smooth
-        // fallback or mode selector in the clean-room implementation.
         CapePhysicsSimulation sim = SIMULATIONS.computeIfAbsent(state.id, id -> new CapePhysicsSimulation());
 
         float forwardDelta = 0.0f;
@@ -101,10 +87,6 @@ public final class WavyCapeRenderer {
             float dy = (float) (entity.getY() - entity.lastRenderY);
             float dz = (float) (entity.getZ() - entity.lastRenderZ);
             strafeDelta = MathHelper.cos(yawRad) * dx - MathHelper.sin(yawRad) * dz;
-            // Falling produces a much larger apparent cape kick than jumping
-            // because the anchor moves down while the cloth still has upward
-            // inertia. Keep only a small part of that vertical impulse so the
-            // cape settles instead of shooting high above the player.
             verticalDelta = dy < 0.0f ? dy * 0.2f : dy;
             forwardDelta = (float) Math.sqrt(dx * dx + dz * dz) * 10.0f;
         }
@@ -122,7 +104,6 @@ public final class WavyCapeRenderer {
                 underwater
         );
 
-        // Compute independent pose matrix for each segment.
         for (int part = 0; part < PART_COUNT; part++) {
             matrices.push();
             matrices.translate(0.0D, 0.0D, 0.125D);
@@ -172,7 +153,6 @@ public final class WavyCapeRenderer {
             float yTop = part * (CAPE_HEIGHT / PART_COUNT);
             float yBot = (part + 1) * (CAPE_HEIGHT / PART_COUNT);
 
-            // 1. Top End Cap (only on part 0)
             if (part == 0) {
                 float minU = 1.0f * texelU;
                 float maxU = 11.0f * texelU;
@@ -186,7 +166,6 @@ public final class WavyCapeRenderer {
                         false);
             }
 
-            // 2. Bottom End Cap (only on last segment)
             if (part == PART_COUNT - 1) {
                 float minU = 11.0f * texelU;
                 float maxU = 21.0f * texelU;
@@ -200,7 +179,6 @@ public final class WavyCapeRenderer {
                         false);
             }
 
-            // 3. Left Edge (u: 0..1, v: row part + 1)
             float minU = 0.0f;
             float maxU = 1.0f * texelU;
             float minV = texelV * (part + 1);
@@ -212,7 +190,6 @@ public final class WavyCapeRenderer {
                     matPrev, -halfW, yTop, 0.0f, minU, minV,
                     false);
 
-            // 4. Right Edge (u: 11..12, v: row part + 1)
             minU = 11.0f * texelU;
             maxU = 12.0f * texelU;
             drawQuad(consumer, light,
@@ -222,9 +199,6 @@ public final class WavyCapeRenderer {
                         matPrev, halfW, yTop, -capeDepth, minU, minV,
                     false);
 
-            // 5. Front face (body-facing). Keep both broad faces for Phaze as
-            // well: the thicker shell is only visible when the opposite face
-            // is present, especially while the cloth folds toward the camera.
             minU = 1.0f * texelU;
             maxU = 11.0f * texelU;
             drawQuad(consumer, light,
@@ -234,7 +208,6 @@ public final class WavyCapeRenderer {
                         matCurr,  halfW, yBot, -capeDepth, maxU, maxV,
                     false);
 
-            // 6. Back Face (outer visible cape pattern at z = 0)
             minU = 12.0f * texelU;
             maxU = 22.0f * texelU;
             drawQuad(consumer, light,
@@ -293,33 +266,24 @@ public final class WavyCapeRenderer {
         consumer.vertex(matD, dx, dy, dz).color(0xFFFFFFFF).texture(du, dv).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(nx, ny, nz);
     }
 
-    /**
-     * Calculates silky-smooth, infinitely looped natural cloth wave motion.
-     * Guaranteed zero discontinuities, zero phase wraps, and zero quantization jerks.
-     */
     private static float calculateNaturalWind(int part, boolean underwater, WaveCapes module) {
         if (!module.windEffect.isValue()) {
             return 0.0f;
         }
 
-        // Base wave cycle duration in milliseconds (1.08s surface, 3.24s underwater at 1.0x speed)
         double speed = 1.0;
         double baseCycleMs = underwater ? 3240.0 : 1080.0;
         double cycleMs = baseCycleMs / speed;
 
         long now = System.currentTimeMillis();
-        // Exact normalized loop progress in [0.0, 1.0)
         double progress = ((double) now % cycleMs) / cycleMs;
 
         float partFraction = (float) (part + 1) / (float) PART_COUNT;
 
-        // Downward travelling wave phase: spatial position minus time phase
         double phase = (partFraction * 2.0 * Math.PI) - (progress * 2.0 * Math.PI);
 
-        // Primary travelling wave + subtle secondary harmonic for organic cloth flutter
         double wave = Math.sin(phase) + 0.15 * Math.sin(2.0 * phase + 0.4);
 
-        // Smooth anchorage envelope: collar stays anchored, flutter increases towards hem
         float windEase = 0.2f + 0.8f * (float) Math.sin((partFraction * Math.PI) / 2.0);
 
         return (float) (wave * 3.0 * windEase);

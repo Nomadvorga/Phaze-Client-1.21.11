@@ -11,7 +11,6 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.lang.reflect.Method;
 
-/** Exclusive test-mixin bridge. Expensive proof work runs only after raw FPS collection. */
 public final class WorldRenderBenchmarkProbe {
     public static final int NONE = 0, PREDICTIONS = 1, INVENTORY = 2, SHULKER = 3, HIT_RANGE = 4;
     public static WorldRenderFrameSampler sampler;
@@ -49,7 +48,6 @@ public final class WorldRenderBenchmarkProbe {
             publicReset = type.getMethod("reset"); publicSnapshot = type.getMethod("snapshot");
             invoke(publicSetEnabled, null, false);
         } catch (ClassNotFoundException baselineWithoutCounter) {
-            // Historical baseline still has the exclusive after-GizmoDrawing.box test mixin.
             publicSetEnabled = publicReset = publicSnapshot = null;
         } catch (ReflectiveOperationException failure) { throw new AssertionError("HitboxRenderStats public API drift", failure); }
     }
@@ -157,7 +155,7 @@ public final class WorldRenderBenchmarkProbe {
     public static void hitbox(int id) {
         if (!diagnostic) return;
         if (hitboxCount == hitboxes.length) throw new AssertionError("unexpected extra native primary boxes");
-        hitboxes[hitboxCount++] = id; // Preserve duplicates/unexpected IDs so they fail exact-N validation.
+        hitboxes[hitboxCount++] = id;
     }
     public static void rendered(int id) { if (diagnostic && expected(id)) renderedCount = unique(rendered, renderedCount, id); }
     public static void extracted(int id, Object state) { if (diagnostic && expected(id)) states.put(state, id); }

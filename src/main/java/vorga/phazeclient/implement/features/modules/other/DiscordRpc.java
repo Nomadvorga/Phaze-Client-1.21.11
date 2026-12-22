@@ -9,12 +9,6 @@ import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.api.system.discord.DiscordPresenceRenderer;
-/**
- * Per-context Discord presence templates and privacy controls. Connection,
- * snapshots and token expansion belong to DiscordManager. Ordinary text rows
- * retain the existing config keys and offer Tab completion inside braces.
- * Details and State retain their historical multiplayer config keys.
- */
 public final class DiscordRpc extends Module {
     private static final DiscordRpc INSTANCE = new DiscordRpc();
 

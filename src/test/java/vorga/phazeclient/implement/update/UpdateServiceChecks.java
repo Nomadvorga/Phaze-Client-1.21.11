@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Pure checks for update ordering and candidate metadata, without network access. */
 public final class UpdateServiceChecks {
     private UpdateServiceChecks() {
     }

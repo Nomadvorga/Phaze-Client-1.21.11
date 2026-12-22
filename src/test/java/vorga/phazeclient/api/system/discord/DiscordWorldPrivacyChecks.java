@@ -5,7 +5,6 @@ import java.util.Map;
 
 import static vorga.phazeclient.api.system.discord.DiscordPresenceRenderer.Mode;
 
-/** Pure offline world-name privacy checks; requires only the renderer and javac/java. */
 public final class DiscordWorldPrivacyChecks {
     private static final String WORLD = "Confidential cached save";
     private static final DiscordPresenceRenderer.Privacy VISIBLE = privacy(true, true, true);
@@ -66,7 +65,6 @@ public final class DiscordWorldPrivacyChecks {
         equal(visible.details(), "Details [" + WORLD + "] [" + WORLD + "]", "enabled Details exposes opted-in save");
         equal(visible.state(), "State [" + WORLD + "] [" + WORLD + "]", "enabled State exposes opted-in save");
 
-        // Reuse the exact opted-in snapshot: disabling must not depend on collecting fresh values.
         var hidden = DiscordPresenceRenderer.render(templates, context, HIDDEN);
         equal(context.values().get("world_name"), WORLD, "stale snapshot still contains the real save name");
         equal(hidden.details(), "Details [] [private]", "disabling redacts stale Details immediately on render");
@@ -124,7 +122,6 @@ public final class DiscordWorldPrivacyChecks {
         assertUnavailable(defaultMenu, VISIBLE, "null mode defaults to menu with stale values");
         assertUnavailable(new DiscordPresenceRenderer.Context(null, null), VISIBLE, "null mode and null map");
 
-        // Context deliberately rejects null entries through Map.copyOf; null maps are supported above.
         Map<String, String> nullWorld = new HashMap<>();
         nullWorld.put("world_name", null);
         try {

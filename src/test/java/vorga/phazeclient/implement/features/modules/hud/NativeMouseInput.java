@@ -8,7 +8,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWNativeWin32;
 
-/** Fabric's callbacks do not change GLFW's native button state; use this window's Win32 queue. */
 final class NativeMouseInput implements AutoCloseable {
     private final WindowsMouse mouse;
     private final GlfwWindow glfw;
@@ -44,7 +43,6 @@ final class NativeMouseInput implements AutoCloseable {
         } catch (AssertionError failure) {
             throw inputFailure(context, "focus", failure);
         }
-        // Restore Fabric's virtual pointer after draining focus/move messages; never move the desktop cursor.
         context.getInput().setCursorPos(pointer[0], pointer[1]);
         pressPending = true;
         context.getInput().holdMouse(0);
@@ -73,7 +71,6 @@ final class NativeMouseInput implements AutoCloseable {
         }
         window = handle;
         targetWindow = target;
-        // Focusing a disabled GLFW cursor can recenter the physical pointer.
         if (glfw.cursorMode(window) != GLFW.GLFW_CURSOR_NORMAL) {
             throw new AssertionError("Native HUD mouse verification requires a normal, ungrabbed cursor");
         }
@@ -95,8 +92,6 @@ final class NativeMouseInput implements AutoCloseable {
     }
 
     void postButton(int action) {
-        // Dispatch through the real GLFW Win32 backend, never its private state
-        // or a global desktop click that could reach an installed client.
         if (targetWindow == null || !mouse.IsWindow(targetWindow)) {
             throw new AssertionError("Native mouse event has no live test HWND");
         }
@@ -129,8 +124,6 @@ final class NativeMouseInput implements AutoCloseable {
         if (!mouse.SetForegroundWindow(previousForeground)) {
             glfw.restoreForeground(previousForeground);
         }
-        // Activation across GUI threads can finish after the native call returns.
-        // close() waits for observed ownership instead of trusting its return code.
         return true;
     }
 
@@ -201,8 +194,6 @@ final class NativeMouseInput implements AutoCloseable {
         Pointer foreground = api.GetForegroundWindow();
         if (target.equals(foreground) || api.SetForegroundWindow(target)) return;
         int foregroundThread = api.GetWindowThreadProcessId(foreground, Pointer.NULL);
-        // Cleanup runs on the test window's own foreground thread; in that case
-        // restoration needs the displaced target's queue, rather than our own.
         int activationThread = foregroundThread == currentThread
                 ? api.GetWindowThreadProcessId(target, Pointer.NULL) : foregroundThread;
         if (activationThread == 0 || activationThread == currentThread
@@ -216,13 +207,9 @@ final class NativeMouseInput implements AutoCloseable {
         }
     }
 
-    /** Injectable native boundary for CPU checks; runtime uses only public GLFW APIs. */
     static class GlfwWindow {
         Pointer nativeWindow(long window) { return new Pointer(GLFWNativeWin32.glfwGetWin32Window(window)); }
         void focusWindow(long window) {
-            // GLFW can already consider this window focused while another HWND
-            // owns the foreground. Temporarily join the foreground input queue
-            // when Windows rejects direct activation, and always detach again.
             requestForeground(Native.load("user32", FocusApi.class),
                     Native.load("kernel32", ThreadApi.class).GetCurrentThreadId(), nativeWindow(window));
             GLFW.glfwFocusWindow(window);

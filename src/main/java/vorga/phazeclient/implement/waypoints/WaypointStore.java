@@ -26,15 +26,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
-/**
- * Waypoints kept on this computer only, grouped by world: the messenger's
- * hashed server key on servers, a hashed level name in singleplayer. The file
- * never contains a server address. Everything entering the store, from the
- * editor, a chat card or the file itself, goes through {@link #sanitize}.
- *
- * <p>Owned by the render thread; the file is written on a background thread
- * from an immutable JSON snapshot, coalescing bursts of edits into one write.</p>
- */
 public final class WaypointStore {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeWaypoints");
     public static final int MAX_PER_WORLD = 100;
@@ -69,12 +60,10 @@ public final class WaypointStore {
         return INSTANCE;
     }
 
-    /** Bumped on every change; renderers rebuild their per-world caches when it moves. */
     public int version() {
         return version;
     }
 
-    /** The key of the world the player is in (server and anarchy), or null in menus. */
     public static String currentWorldKey() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.world == null) return null;
@@ -115,7 +104,6 @@ public final class WaypointStore {
         return list != null && list.size() >= MAX_PER_WORLD;
     }
 
-    /** Adds a draft (id 0) or replaces the waypoint with the same id; null when rejected. */
     public synchronized Waypoint put(String worldKey, Waypoint candidate) {
         if (!isValidWorldKey(worldKey)) return null;
         Waypoint clean = sanitize(candidate);
@@ -149,7 +137,6 @@ public final class WaypointStore {
         changed();
     }
 
-    /** Clamps every field to what the renderer and the file format accept; null when unusable. */
     public static Waypoint sanitize(Waypoint waypoint) {
         if (waypoint == null || !isValidDimension(waypoint.dimension())) return null;
         if (!Double.isFinite(waypoint.x()) || !Double.isFinite(waypoint.y()) || !Double.isFinite(waypoint.z())) return null;
@@ -160,7 +147,6 @@ public final class WaypointStore {
                 Math.max(0L, waypoint.createdAt()), Math.max(0L, waypoint.messageId()));
     }
 
-    /** No control characters or formatting codes, single spaces, at most {@link #NAME_MAX} code points. */
     public static String cleanName(String name) {
         if (name == null) return "";
         StringBuilder out = new StringBuilder();
@@ -218,7 +204,6 @@ public final class WaypointStore {
         }
     }
 
-    /* ---- file ---------------------------------------------------------- */
 
     private synchronized void ensureLoaded() {
         if (loaded) return;
@@ -332,7 +317,6 @@ public final class WaypointStore {
         return runDir.resolve("Phaze").resolve("files").resolve("waypoints.json");
     }
 
-    /** Read-only view for callers that must not keep a reference to the live list. */
     public synchronized List<Waypoint> snapshot(String worldKey, String dimension) {
         List<Waypoint> list = worldKey == null ? null : worlds.get(worldKey);
         if (list == null || dimension == null) return Collections.emptyList();

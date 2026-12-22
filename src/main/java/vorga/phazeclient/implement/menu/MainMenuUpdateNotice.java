@@ -17,7 +17,6 @@ import vorga.phazeclient.base.util.render.GuiMatrix;
 import vorga.phazeclient.implement.update.UpdateCandidate;
 import vorga.phazeclient.implement.update.UpdateService;
 
-/** The main-menu update dialog, following Lunar's launcher and title-screen dialogs. */
 final class MainMenuUpdateNotice {
     private static final Identifier CHECK_ICON = Identifier.of("phaze", "textures/menu/check.png");
     private static final Identifier DOWNLOAD_ICON = Identifier.of("phaze", "textures/menu/arrow_download.png");
@@ -165,7 +164,6 @@ final class MainMenuUpdateNotice {
     }
 
     private void drawVersion(DrawContext context, float inkLeft, float y, float size, float alpha) {
-        // The menu font has no bullet glyph; a slash keeps the two version labels readable.
         String version = "Phaze v" + candidate.version() + "  /  Minecraft " + candidate.minecraftVersion();
         float fittedSize = Math.min(size, size * (layout.w() - 56 * layout.scale())
                 / Math.max(1, MsdfFonts.medium().getInkWidth(version, size)));
@@ -185,7 +183,6 @@ final class MainMenuUpdateNotice {
         boolean closeHovered = !moving && layout.control(3).contains(mouseX, mouseY);
         closeHoverAnimation.setDirection(closeHovered || focused == 3 ? Direction.FORWARDS : Direction.BACKWARDS);
         if (closeHovered) CursorManager.requestHand();
-        // Keep the dialog's response compatible with the menu's frame-time smoothing.
         if (smoothing <= 0.0F) hoverAnimation.setDirectionAndFinish(hovered ? Direction.FORWARDS : Direction.BACKWARDS);
     }
 

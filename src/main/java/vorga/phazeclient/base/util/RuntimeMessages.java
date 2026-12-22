@@ -7,7 +7,6 @@ import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
-/** Localized message bodies; PhazeAnnouncements retains sole ownership of the branded prefix. */
 public final class RuntimeMessages {
     private RuntimeMessages() { }
 

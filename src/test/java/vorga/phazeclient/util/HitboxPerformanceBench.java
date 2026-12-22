@@ -12,7 +12,6 @@ import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import java.util.Locale;
 
-/** Optional CPU-only current-path measurement; no v1.2/FPS/GPU comparison is implied. */
 public final class HitboxPerformanceBench {
     private static volatile long sink;
     private static final int FRAMES = 100_000;

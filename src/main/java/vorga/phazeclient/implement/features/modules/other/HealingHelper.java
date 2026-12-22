@@ -194,10 +194,6 @@ public final class HealingHelper extends Module {
         return (a << 24) | (rgb & 0x00FFFFFF);
     }
 
-    /**
-     * True for any potion (regular, splash, or lingering) whose
-     * {@link PotionContentsComponent} carries an Instant Health effect.
-     */
     private static boolean isHealingPotion(ItemStack stack) {
         if (!stack.isOf(Items.POTION) && !stack.isOf(Items.SPLASH_POTION) && !stack.isOf(Items.LINGERING_POTION)) {
             return false;

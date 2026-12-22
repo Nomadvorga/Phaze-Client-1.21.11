@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-/** Runs the production cache/resolver bytecode with CPU-only counted native API stand-ins. */
 public final class ShulkerPreviewCacheChecks {
     private static final String SOURCE = "vorga/phazeclient/implement/features/modules/other/ShulkerPreview";
     private static int checks;

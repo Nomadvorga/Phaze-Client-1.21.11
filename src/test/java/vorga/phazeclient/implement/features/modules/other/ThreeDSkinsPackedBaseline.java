@@ -7,7 +7,6 @@ import org.joml.Vector3f;
 
 import java.util.List;
 
-/** Previous packed production loop, frozen before the second optimization. */
 final class ThreeDSkinsPackedBaseline {
     private static final float[][] NORMALS = {{0,0,-1}, {0,0,1}, {-1,0,0}, {1,0,0}, {0,-1,0}, {0,1,0}};
     private final float[] vertices;

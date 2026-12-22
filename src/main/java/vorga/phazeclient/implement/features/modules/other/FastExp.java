@@ -39,7 +39,6 @@ public final class FastExp extends Module {
         return 21.0F;
     }
 
-    /** Held use is sampled once per client tick. Round up to respect the configured minimum. */
     public int cooldownTicks() {
         return (int) Math.ceil(delay.getValue() / 50.0);
     }

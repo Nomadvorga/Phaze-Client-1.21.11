@@ -23,7 +23,6 @@ public class ScissorManager implements QuickImports {
     Vector3f scratchPosition = new Vector3f();
     Vector3f scratchSize = new Vector3f();
 
-    /** Vanilla elements record their scissor when queued, so mirroring a clip needs no batch flush. */
     public static boolean isSyncingVanilla() {
         return syncingVanilla;
     }
@@ -94,7 +93,6 @@ public class ScissorManager implements QuickImports {
         RenderSystem.enableScissorForRenderTypeDraws(bounds.x(), bounds.y(), bounds.width(), bounds.height());
     }
 
-    /** Vanilla DrawContext draws are clipped only by the context's own scissor stack, in GUI space. */
     private static void pushVanilla(Scissor scissor) {
         DrawContext context = GuiBatch.currentContext();
         scissor.context = context;

@@ -23,10 +23,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-/**
- * Pixel regression for both messenger clip edges. Register this class in the test mod's
- * fabric-client-gametest entrypoint; it uses a never-started service and bundled avatar cell only.
- */
 public final class MessengerViewportClientTest implements FabricClientGameTest {
     private static final float LEFT = 12.25F, TOP = 32.25F, WIDTH = 150.0F, BOTTOM = 80.75F;
     private static final Method PUSH = method("pushViewportClip", DrawContext.class,
@@ -154,7 +150,6 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
         ClientGpu.clear(target, 0x00000000);
         BatchedRectangle.beginScope();
         try {
-            // This pending header must be submitted before push, rather than inheriting the list's clip.
             invoke(DRAW_CARD, view, context, LEFT, 4.0F, WIDTH, 14.0F, 0.0F);
             ScissorManager scissor = (ScissorManager) invoke(PUSH, null, context, LEFT, TOP, WIDTH, BOTTOM);
             try {
@@ -226,7 +221,6 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
         },
         AVATAR {
             @Override void draw(MessengerViewComponent view, DrawContext context, float edge) {
-                // Bundled Steve atlas cell: no account lookup or network request.
                 invoke(HEAD, view, context, 0, LEFT + 8.0F, edge - 12.0F, 24.0F);
             }
         },
@@ -241,7 +235,6 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
         abstract void draw(MessengerViewComponent view, DrawContext context, float edge);
     }
 
-    /** Never start this service: no session, polling, sends or reads of the live singleton's data. */
     private static MessengerService offlineService() {
         try {
             var constructor = MessengerService.class.getDeclaredConstructor();

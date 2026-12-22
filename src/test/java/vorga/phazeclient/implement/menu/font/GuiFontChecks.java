@@ -10,7 +10,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
 
-/** CPU-only regression checks: run main with main/test classes, resources and Gson on the classpath. */
 public final class GuiFontChecks {
     public static void main(String[] args) throws Exception {
         reportedLabelsAndCyrillic();
@@ -42,7 +41,6 @@ public final class GuiFontChecks {
     }
 
     private static void rendererAdvanceParity() throws Exception {
-        // Independently simulate MsdfFont.applyGlyphs using the real atlas metadata, including kerning.
         for (boolean bold : new boolean[]{false, true}) {
             String name = bold ? "bold" : "medium";
             try (var input = GuiFontChecks.class.getResourceAsStream("/assets/minecraft/msdf/" + name + ".json")) {

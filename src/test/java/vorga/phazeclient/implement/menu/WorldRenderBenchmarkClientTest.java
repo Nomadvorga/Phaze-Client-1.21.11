@@ -35,7 +35,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** Opt-in: 17 deterministic real scenes, normal client-loop raw frame intervals. */
 public final class WorldRenderBenchmarkClientTest implements FabricClientGameTest {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
     private static final String PREFIX = "phaze.worldBench.";
@@ -90,8 +89,6 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                     context.runOnClient(client -> holder[0].setup(scene));
                     world.getClientWorld().waitForChunksRender();
                     if (scene.feature() == WorldRenderBenchmarkScenes.Feature.SHULKER) {
-                        // Opening the screen unlocks/warps the native cursor. Let that
-                        // callback settle before injecting the real hover event.
                         context.waitTicks(2);
                         double[] hover = context.computeOnClient(client -> holder[0].hoverPosition());
                         context.getInput().setCursorPos(hover[0], hover[1]);
@@ -100,14 +97,12 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                     } else if (scene.feature() == WorldRenderBenchmarkScenes.Feature.INVENTORY_SCREEN) {
                         context.getInput().setCursorPos(8, 8);
                     }
-                    // All world/chunk/inventory setup and preallocation finish before ARMED.
                     WorldRenderFrameSampler sampler = new WorldRenderFrameSampler(warmup, sample, diagnostics, capacity);
                     context.runOnClient(client -> {
                         WorldRenderBenchmarkProbe.arm(sampler, holder[0].entityIds());
                         WorldRenderBenchmarkProbe.validateDiagnosticFrame = holder[0]::validate;
                     });
                     context.waitFor(client -> sampler.complete(), (int) Math.ceil((warmup + sample + diagnostics + 60) * 200));
-                    // COMPLETE is reached on the render thread. There are no writes/readbacks/screenshots in SAMPLE.
                     Map<String, Object> proof = context.computeOnClient(client -> WorldRenderBenchmarkProbe.snapshot());
                     long[] raw = sampler.rawNanos();
                     WorldRenderFrameSampler.Statistics stats = WorldRenderFrameSampler.statistics(raw);
@@ -121,7 +116,6 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                     result.put("proof", proof);
                     result.put("rawFrameIntervalsNanos", scene.id() + "-raw.csv");
                     writeRaw(report.resolve(scene.id() + "-raw.csv"), raw);
-                    // Fabric's screenshot helper performs its own extra render, strictly after COMPLETE.
                     context.takeScreenshot(TestScreenshotOptions.of(scene.id() + "-proof").withDestinationDir(report).disableCounterPrefix());
                     result.put("screenshot", scene.id() + "-proof.png");
                     context.runOnClient(client -> WorldRenderBenchmarkProbe.requireValid());
@@ -129,7 +123,6 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                 } catch (Throwable failure) {
                     result.put("status", "failed");
                     result.put("failureType", failure.getClass().getSimpleName());
-                    // Avoid exception text/stack traces in exported reports: they can contain home paths.
                     result.put("proof", context.computeOnClient(client -> WorldRenderBenchmarkProbe.snapshot()));
                     writeJson(report.resolve(scene.id() + ".json"), result);
                     completed.add(result); progress(report, metadata, completed, "failed");
@@ -155,7 +148,6 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
     }
 
     private static void prepareWorld(TestSingleplayerContext world) {
-        // Commands run only against the disposable integrated server, never a multiplayer world.
         world.getServer().runOnServer(server -> {
             var overworld = server.getOverworld();
             var rules = overworld.getGameRules();

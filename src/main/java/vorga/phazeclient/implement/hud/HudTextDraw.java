@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import static vorga.phazeclient.implement.hud.HudStyle.*;
 
-/** Vanilla text measurement with bounded cache; gameplay fonts stay independent of the menu. */
 final class HudTextDraw {
     private HudTextDraw() { }
     static final int HUD_TEXT_WIDTH_CACHE_MAX = 512;

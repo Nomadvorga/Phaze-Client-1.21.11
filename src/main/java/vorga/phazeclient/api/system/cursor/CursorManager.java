@@ -10,7 +10,6 @@ import vorga.phazeclient.implement.menu.ItemPickerScreen;
 import vorga.phazeclient.implement.menu.MainMenuScreen;
 import vorga.phazeclient.implement.menu.MenuScreen;
 
-/** Always-on cursor requests for Phaze's custom GUI, committed by Minecraft's native render lifecycle. */
 public final class CursorManager {
     public static final int SHAPE_ARROW = GLFW.GLFW_ARROW_CURSOR;
     public static final int SHAPE_HAND = GLFW.GLFW_HAND_CURSOR;
@@ -31,7 +30,6 @@ public final class CursorManager {
 
     private CursorManager() {}
 
-    /** Exact roots only: chat, inventories, vanilla screens and other mods retain native behavior. */
     public static boolean ownsCursor(Screen screen) {
         return screen != null && (screen.getClass() == MenuScreen.class
                 || screen.getClass() == MainMenuScreen.class || screen.getClass() == ItemPickerScreen.class);
@@ -59,7 +57,6 @@ public final class CursorManager {
     public static int requestedShape() { return requestedShape; }
     public static int requestedPriority() { return requestedPriority; }
 
-    /** Reissues the hover request from cached custom-GUI drawing through the same ownership and frame checks. */
     public static void replayRequest(int shape, int priority) {
         requestShape(shape, priority);
     }
@@ -93,14 +90,12 @@ public final class CursorManager {
         } else {
             scrollOverrideShape = 0;
             scrollOverrideUntilNanos = 0L;
-            // Native widgets already chose their cursor on this DrawContext. Preserve it when no custom control asked.
             if (requestedPriority == 0) return;
             shape = requestedShape;
         }
         context.setCursor(cursorFor(shape));
     }
 
-    /** Only forget our requests. Minecraft owns the OS cursor, including screen transitions. */
     public static void reset() {
         owner = null;
         frameActive = false;

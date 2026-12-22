@@ -20,7 +20,6 @@ public final class MenuLayout {
         return menuHeight - MODULE_GRID_TOP - MODULE_GRID_BOTTOM_PADDING;
     }
 
-    /** Half-open hit bounds matching the module grid's scissor rectangle. */
     public static boolean containsModuleGridPoint(float menuX, float menuY, float menuWidth, float menuHeight,
                                                   double mouseX, double mouseY) {
         float left = moduleGridX(menuX);

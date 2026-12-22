@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.system.hud;
 
-/** Published with the pixels, never updated by mouse motion. Coordinates are framebuffer pixels, top-left origin. */
 public record HudCachedTransform(float x, float y, float scale, int left, int top, int right, int bottom) {
     public static HudCachedTransform capture(float x, float y, float width, float height, float scale,
                                               float padding, int framebufferWidth, int framebufferHeight) {

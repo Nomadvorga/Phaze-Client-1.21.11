@@ -21,7 +21,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
-/** Controlled CPU microbenchmark only; the real-entity/full-frame benchmark belongs to the client suite. */
 public final class PredictionOptimizationBench {
     private static final Matrix4f PROJECTION = new Matrix4f().perspective((float) Math.toRadians(70), 16F / 9, .05F, 1024);
     private static final Matrix4f LINE_CLIP = new Matrix4f(PROJECTION).scale(PredictionLineCuller.VIEW_SHRINK);
@@ -94,7 +93,6 @@ public final class PredictionOptimizationBench {
             trails = new Predictions.ProjectileTrail[count];
             positions = new Vec3d[count];
             for (int i = 0; i < count; i++) {
-                // Mixed includes edge-crossing paths even at N=1; larger sets also include inside/outside paths.
                 double x = switch (visibility) {
                     case "all-visible" -> 0;
                     case "offscreen" -> 100;
@@ -115,7 +113,6 @@ public final class PredictionOptimizationBench {
                 if (optimized) batch.cull.invoke(batch.value, LINE_CLIP, 1920, 1080);
                 for (int i = 0; i < trails.length; i++) {
                     if (frame % 6 == 0) {
-                        // Charge the index rebuild at 20 Hz / six 120 Hz frames, as on real result publication.
                         trails[i].result = PredictionOptimizationChecks.result(trails[i].result.path());
                     }
                     positions[i] = trails[i].result.path().getFirst().lerp(trails[i].result.path().get(1), (frame % 6) / 6.0);

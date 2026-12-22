@@ -17,7 +17,6 @@ import vorga.phazeclient.api.system.draw.GpuDraw;
 import vorga.phazeclient.api.system.draw.GuiProjection;
 import vorga.phazeclient.api.system.draw.ScreenBlit;
 
-/** Premultiplied cache composition onto the caller target. Does not rebind the main framebuffer. */
 final class HudBlit {
     private static final RenderPipeline CROPPED = RenderPipeline.builder()
             .withLocation(Identifier.of("phaze", "pipeline/hud_blit"))
@@ -52,7 +51,6 @@ final class HudBlit {
         }
     }
 
-    /** A cropped quad: mouse motion changes only vertices, never the cached pixels or blur source. */
     static boolean drawTransformed(Framebuffer source, HudCachedTransform captured, float x, float y, float scale, FilterMode filter) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (source == null || captured == null || mc == null || mc.getWindow() == null

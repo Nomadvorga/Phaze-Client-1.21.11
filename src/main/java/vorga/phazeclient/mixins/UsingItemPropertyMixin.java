@@ -13,10 +13,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import vorga.phazeclient.implement.features.modules.other.OldAnimations;
 
-/**
- * Suppresses the 3D shield blocking model when OldAnimations sword blocking
- * is active, so only the sword blocking animation is shown.
- */
 @Mixin(UsingItemProperty.class)
 public abstract class UsingItemPropertyMixin {
 

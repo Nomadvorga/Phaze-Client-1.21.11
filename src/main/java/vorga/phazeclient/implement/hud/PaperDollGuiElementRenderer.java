@@ -11,7 +11,6 @@ import net.minecraft.client.render.state.CameraRenderState;
 import net.minecraft.client.util.math.MatrixStack;
 import vorga.phazeclient.api.system.hud.HudPassState;
 
-/** Registered with Fabric's SpecialGuiElementRegistry in ClientMain. */
 public final class PaperDollGuiElementRenderer extends SpecialGuiElementRenderer<PaperDollGuiElementState> {
     public PaperDollGuiElementRenderer(VertexConsumerProvider.Immediate consumers) { super(consumers); }
     @Override public Class<PaperDollGuiElementState> getElementClass() { return PaperDollGuiElementState.class; }

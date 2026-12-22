@@ -11,7 +11,6 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Reads the existing preference without initializing Settings/Theme or Minecraft. */
 public final class FullLogBootstrap implements PreLaunchEntrypoint {
     @Override
     public void onPreLaunch() {

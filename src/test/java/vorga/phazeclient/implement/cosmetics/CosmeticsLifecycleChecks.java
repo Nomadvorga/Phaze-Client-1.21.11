@@ -16,7 +16,6 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Source parity and real CPU-image ownership checks, without a GL device. */
 public final class CosmeticsLifecycleChecks {
     private static final String ROOT = "vorga/phazeclient/implement/";
     private static int checks;

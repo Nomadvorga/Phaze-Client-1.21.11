@@ -8,7 +8,6 @@ import org.joml.Vector4f;
 
 import java.util.List;
 
-/** Render-only tick interpolation. No world queries, alpha fades, timers or per-vertex allocations. */
 final class HeldPredictionView {
     static final int STEM_TICKS = 2;
     static final int STEM_SEGMENTS = 48;
@@ -59,7 +58,6 @@ final class HeldPredictionView {
             previous = sameContext && sameAim && this.tick + 1 == tick && canInterpolate(current, result)
                     ? current : null;
         } else if (!sameAim || !canInterpolate(previous, result)) {
-            // Mouse aim is immediate, not dragged behind a previously aimed trajectory.
             previous = null;
         }
         this.world = world;
@@ -78,7 +76,6 @@ final class HeldPredictionView {
                 || from.entity() != to.entity() || from.path().isEmpty() || to.path().isEmpty()
                 || from.path().getFirst().squaredDistanceTo(to.path().getFirst()) > 16.0) return false;
         if (to.type() == HitResult.Type.BLOCK) {
-            // Never interpolate a marker through a wall onto another parallel surface.
             double normalDistance = (from.impact().x - to.impact().x) * to.face().getOffsetX()
                     + (from.impact().y - to.impact().y) * to.face().getOffsetY()
                     + (from.impact().z - to.impact().z) * to.face().getOffsetZ();
@@ -100,7 +97,6 @@ final class HeldPredictionView {
         List<Vec3d> old = previous == null ? path : previous.path();
         double alpha = previous == null ? 1.0 : Math.max(0.0, Math.min(1.0, tickDelta));
         pointCount = 0;
-        // Stationary/paused frames reuse the exact prepared arc; camera work is separate below.
         if (preparedCurrent == current && preparedPrevious == previous && preparedAlpha == alpha) return;
         preparedCurrent = current;
         preparedPrevious = previous;
@@ -109,7 +105,6 @@ final class HeldPredictionView {
         physicalPointCount = Math.max(path.size(), old.size());
         if (physicalCoordinates.length < physicalPointCount * 3) physicalCoordinates = new double[physicalPointCount * 3];
         if (old == path) {
-            // Immediate aim and cache hits need a copy, not two resamplings and a blend per coordinate.
             for (int i = 0; i < physicalPointCount; i++) {
                 Vec3d point = path.get(i);
                 physicalCoordinates[i * 3] = point.x;
@@ -150,7 +145,6 @@ final class HeldPredictionView {
         return old + (current - old) * alpha;
     }
 
-    /** Unproject the real screen center, including view bobbing, hurt tilt and custom FOV. */
     static Vec3d screenCenter(Matrix4f projection, Matrix4f modelView, Matrix4f worldView, Vec3d camera,
                               Matrix4f inverse, Vector3f point) {
         inverse.set(projection).mul(modelView).mul(worldView).invert();
@@ -183,8 +177,6 @@ final class HeldPredictionView {
             coordinates[i * 3 + 1] += dy * weight;
             coordinates[i * 3 + 2] += dz * weight;
         }
-        // Third person starts at the player, NOT on the camera's near plane in front of their body.
-        // Keeping the real world depth lets the player/cape occlude the line normally.
         coordinates[0] = launch.x;
         coordinates[1] = launch.y;
         coordinates[2] = launch.z;
@@ -214,10 +206,6 @@ final class HeldPredictionView {
             }
         }
 
-        // Ordered Bezier controls keep the whole connector inside its endpoint bounds.
-        // A backwards ballistic tangent is clipped, never forced into a hook or sideways loop.
-        // Endpoint subdivision is spatial only, not animation or mouse-input smoothing.
-        // One-tick collisions use a straight connector, so it cannot overshoot their exact endpoint.
         for (int i = 1; i < STEM_SEGMENTS; i++) {
             double b = STEM_B[i], c = STEM_C[i], d = STEM_D[i];
             int offset = i * 3;
@@ -268,13 +256,10 @@ final class HeldPredictionView {
         }
 
         double oz = stemPoint.z, ow = stemPoint.w, ez = stemEnd.z, ew = stemEnd.w;
-        // Bound the displayed curve IN the current projection: world-only limits are not enough
-        // under perspective. Both controls stay ordered between the exact moving origin and join.
         for (int i = 1; i < STEM_SEGMENTS; i++) {
             double t = STEM_T[i], b = STEM_B[i], c = STEM_C[i], d = STEM_D[i];
             double x = ox + b * ax + c * (dx - bx) + d * dx;
             double y = oy + b * ay + c * (dy - by) + d * dy;
-            // Preserve a monotonic camera-depth span, rather than flattening this into a HUD line.
             double z = (oz + (ez - oz) * t) / (ow + (ew - ow) * t);
             inverse.transform(stemPoint.set((float) x, (float) y, (float) z, 1));
             int offset = i * 3;
@@ -302,21 +287,17 @@ final class HeldPredictionView {
     }
 
     private static double boundedHandle(double handle, double span) {
-        // P1 = origin + span/3; P2 = end - handle. Keep P0 <= P1 <= P2 <= P3
-        // (or the reverse for a negative span), so every projected component is monotonic.
         double limit = span * (2.0 / 3.0);
         return span > 0 ? Math.max(0, Math.min(handle, limit)) : Math.min(0, Math.max(handle, limit));
     }
 
     private int beginLineOrigin(Vec3d origin) {
-        // Replace only the existing two-tick visual stem, never a longer section of the prediction.
         int join = Math.min(STEM_TICKS, physicalPointCount - 1);
         pointCount = STEM_SEGMENTS + physicalPointCount - join;
         if (coordinates.length < pointCount * 3) coordinates = new double[pointCount * 3];
         coordinates[0] = origin.x;
         coordinates[1] = origin.y;
         coordinates[2] = origin.z;
-        // Copy the join and the remaining physical arc verbatim, including the landing point.
         System.arraycopy(physicalCoordinates, join * 3, coordinates, STEM_SEGMENTS * 3, (physicalPointCount - join) * 3);
         return join;
     }

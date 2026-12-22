@@ -16,7 +16,6 @@ import vorga.phazeclient.testsupport.ClientGpu;
 
 import java.util.List;
 
-/** GPU draws of independently obtained reference and production vertices. */
 final class SkinLayersReferenceGpu {
     private static int scenarios, maximumDifference;
     private static int differences;
@@ -102,9 +101,6 @@ final class SkinLayersReferenceGpu {
                 0xFF193146, target.getDepthAttachment(), 1);
         try (BufferAllocator allocator = new BufferAllocator(1048576)) {
             var buffers = VertexConsumerProvider.immediate(allocator);
-            // Vanilla records ordinary and outline streams in separate providers.
-            // Merge like pipelines before readback so intermediate getBuffer switches
-            // do not introduce draw boundaries absent from the native frame.
             var streams = new java.util.LinkedHashMap<String, java.util.ArrayList<float[]>>();
             for (var draw : draws) streams.computeIfAbsent(draw.pipeline(), ignored -> new java.util.ArrayList<>()).addAll(draw.vertices());
             var order = new java.util.ArrayList<>(streams.keySet());

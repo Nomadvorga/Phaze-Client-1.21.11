@@ -13,7 +13,6 @@ import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
 import vorga.phazeclient.api.system.hud.HudPassState;
 import vorga.phazeclient.mixins.GameRendererGuiAccessor;
 
-/** Orders the coalesced Phaze stream against Minecraft's deferred GUI render state. */
 public final class GuiBatch {
     public static final int UV_SWAP = 1 << 7;
     private static final Run RUN = new Run();
@@ -69,7 +68,6 @@ public final class GuiBatch {
                 fadeEffects(fadeLeft, fadeRight, fadeWidth, fadeLeftStrength, fadeRightStrength), 0);
     }
 
-    /** All shader parameters are copied into each quad; atlas/clip/effect changes do not drain the stream. */
     public static Run msdf(GpuTextureView atlas, float range, float thickness, float smoothness,
                            MsdfRenderer.TextEffects effects, float textX) {
         RenderSystem.assertOnRenderThread();
@@ -86,7 +84,6 @@ public final class GuiBatch {
                 range, thickness, smoothness, effects, textX);
     }
 
-    /** Texture view and native sampler are retained until the stream is submitted. */
     public static Run texture(GpuTextureView view, GpuSampler sampler) {
         RenderSystem.assertOnRenderThread();
         if (view == null || sampler == null) throw new IllegalArgumentException("Texture and sampler are required");
@@ -99,7 +96,6 @@ public final class GuiBatch {
         pending = false;
     }
 
-    /** The stream is indivisible: aborting a capture drops every kind of queued primitive. */
     public static void discardMsdf() { NativeGuiStream.discard(); RUN.atlas = null; }
 
     public static void flush() {
@@ -111,9 +107,6 @@ public final class GuiBatch {
     public static void flushMsdf() { if (!flushing) NativeGuiStream.flush(); }
 
     public static void flushVanilla() {
-        // Rendering the same shared GuiRenderState recursively can mutate command lists while
-        // their renderers are iterating them (and crashes with Exordium's render wrapper).
-        // Leave pending set; the next safe GUI boundary can consume any newly queued state.
         if (flushing || rendererDepth > 0 || !pending) return;
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.gameRenderer == null) return;
@@ -121,7 +114,6 @@ public final class GuiBatch {
         pending = false;
         holdFlush();
         try (HudPassState ignored = HudPassState.capture()) {
-            // Vanilla GUI records its own scissor. A Phaze clip must not crop special-element textures.
             RenderSystem.disableScissorForRenderTypeDraws();
             GameRendererGuiAccessor access = (GameRendererGuiAccessor) client.gameRenderer;
             access.phaze$getGuiRenderer().render(access.phaze$getFogRenderer().getFogBuffer(FogRenderer.FogType.NONE));
@@ -145,7 +137,6 @@ public final class GuiBatch {
                 left, right, width, leftStrength, rightStrength);
     }
 
-    /** Shared submission cursor, valid until the next call to msdf/texture. Slot allocation happens per quad. */
     public static final class Run {
         private GpuTextureView atlas;
         private GpuSampler sampler;

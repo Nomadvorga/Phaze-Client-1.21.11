@@ -18,31 +18,28 @@ import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 public class ChunkBorders extends Module {
     private static final ChunkBorders INSTANCE = new ChunkBorders();
 
-    // 1. Grid Category (matches media_1791988561884_3f54c295.png)
     public final ValueSetting gridSize = new ValueSetting("Grid Size", "Size of grid cells in blocks (1x1 to 5x5)")
             .range(1.0f, 5.0f).step(1.0f).setValue(1.0f);
     public final ValueSetting gridThickness = new ValueSetting("Line Thickness", "Thickness of chunk grid lines")
             .range(1.0f, 5.0f).step(1.0f).setValue(1.0f);
     public final ColorSetting gridColor = new ColorSetting("Grid Color", "Color of the chunk grid lines")
-            .value(0xFFFFFF00); // Vanilla default yellow (#ffffff00)
+            .value(0xFFFFFF00);
 
     public final SectionSetting gridGroup = new SectionSetting("Grid");
     public final BooleanSetting gridEnabled = new BooleanSetting("Grid", "Enable chunk grid lines").setValue(true);
 
-    // 2. Inner Corners Category (matches media_1791988671896_21c52917.png)
     public final ValueSetting innerThickness = new ValueSetting("Line Thickness", "Thickness of inner chunk corner lines")
             .range(1.0f, 5.0f).step(1.0f).setValue(1.0f);
     public final ColorSetting innerColor = new ColorSetting("Inner Chunk Corner Color", "Color of inner chunk corners and sub-chunk frames")
-            .value(0xFF0000FF); // Blue (#ff0000ff)
+            .value(0xFF0000FF);
 
     public final SectionSetting innerCornersGroup = new SectionSetting("Inner Corners");
     public final BooleanSetting innerEnabled = new BooleanSetting("Inner Corners", "Enable inner chunk corners").setValue(true);
 
-    // 3. Outer Corners Category (matches media_1791988743968_84b415d0.png)
     public final ValueSetting outerThickness = new ValueSetting("Line Thickness", "Thickness of outer chunk corner lines")
             .range(1.0f, 5.0f).step(1.0f).setValue(5.0f);
     public final ColorSetting outerColor = new ColorSetting("Outer Chunk Corner Color", "Color of outer neighboring chunk corners")
-            .value(0xFFFF0000); // Red (#ffff0000)
+            .value(0xFFFF0000);
 
     public final SectionSetting outerCornersGroup = new SectionSetting("Outer Corners");
     public final BooleanSetting outerEnabled = new BooleanSetting("Outer Corners", "Enable outer chunk corners").setValue(true);
@@ -89,7 +86,6 @@ public class ChunkBorders extends Module {
 
             Matrix4f posMatrix = matrices.peek().getPositionMatrix();
 
-            // 1. Outer Corners (red vertical lines at 3x3 chunk boundaries around the player)
             if (outerEnabled.isValue()) {
                 double thick = (double) outerThickness.getValue();
                 VertexConsumer buf = new LineStripConsumer(vertexConsumers.getBuffer(RenderLayers.lines()), (float) thick);
@@ -115,7 +111,6 @@ public class ChunkBorders extends Module {
                 }
             }
 
-            // 2. Grid (yellow vertical lines along X and Z boundaries + horizontal rings at each block level)
             if (gridEnabled.isValue()) {
                 double thick = (double) gridThickness.getValue();
                 VertexConsumer buf = new LineStripConsumer(vertexConsumers.getBuffer(RenderLayers.lines()), (float) thick);
@@ -129,7 +124,6 @@ public class ChunkBorders extends Module {
 
                 int step = Math.max(1, (int) gridSize.getValue());
 
-                // Vertical lines along X (at Z = 0 and Z = 16)
                 for (int x = step; x < 16; x += step) {
                     buf.vertex(posMatrix, minBlockX + x, minY, minBlockZ).color(r, g, b, 0.0f);
                     buf.vertex(posMatrix, minBlockX + x, minY, minBlockZ).color(r, g, b, a);
@@ -142,7 +136,6 @@ public class ChunkBorders extends Module {
                     buf.vertex(posMatrix, minBlockX + x, maxY, minBlockZ + 16.0f).color(r, g, b, 0.0f);
                 }
 
-                // Vertical lines along Z (at X = 0 and X = 16)
                 for (int z = step; z < 16; z += step) {
                     buf.vertex(posMatrix, minBlockX, minY, minBlockZ + z).color(r, g, b, 0.0f);
                     buf.vertex(posMatrix, minBlockX, minY, minBlockZ + z).color(r, g, b, a);
@@ -155,7 +148,6 @@ public class ChunkBorders extends Module {
                     buf.vertex(posMatrix, minBlockX + 16.0f, maxY, minBlockZ + z).color(r, g, b, 0.0f);
                 }
 
-                // Horizontal perimeter rings
                 int bottomY = client.world.getBottomY();
                 int topY = client.world.getTopYInclusive() + 1;
                 for (int y = bottomY; y <= topY; y += step) {
@@ -170,7 +162,6 @@ public class ChunkBorders extends Module {
                 }
             }
 
-            // 3. Inner Corners (blue corners of current chunk + 16x16 sub-chunk horizontal frames)
             if (innerEnabled.isValue()) {
                 double thick = (double) innerThickness.getValue();
                 VertexConsumer buf = new LineStripConsumer(vertexConsumers.getBuffer(RenderLayers.lines()), (float) thick);
@@ -182,7 +173,6 @@ public class ChunkBorders extends Module {
                 float a = ((col >> 24) & 0xFF) / 255.0f;
                 if (a <= 0.01f) a = 1.0f;
 
-                // 4 corners of current chunk
                 for (int x = 0; x <= 16; x += 16) {
                     for (int z = 0; z <= 16; z += 16) {
                         buf.vertex(posMatrix, minBlockX + x, minY, minBlockZ + z).color(r, g, b, 0.0f);
@@ -192,7 +182,6 @@ public class ChunkBorders extends Module {
                     }
                 }
 
-                // 16-block sub-chunk horizontal frames
                 int bottomY = client.world.getBottomY();
                 int topY = client.world.getTopYInclusive() + 1;
                 for (int y = bottomY; y <= topY; y += 16) {
@@ -207,12 +196,9 @@ public class ChunkBorders extends Module {
                 }
             }
         } catch (Throwable ignored) {
-            // Failsafe: rendering chunk borders must never crash the game client
         }
     }
 
-    /** Converts the original position/color strip to vanilla's independent, width-bearing lines.
-     * Each source vertex is complete at color(); transparent separators do not join distinct strips. */
     private static final class LineStripConsumer implements VertexConsumer {
         private final VertexConsumer delegate;
         private final float width;

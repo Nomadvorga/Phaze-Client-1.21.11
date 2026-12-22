@@ -30,22 +30,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * Fetches official Mojang skins once and draws their heads from one shared atlas.
- *
- * <p>Each skin is reduced, once, to a 64x64 head: face plus hat layer, with
- * anti-aliased rounded corners baked into the alpha channel, written into its
- * own cell of a single texture. An avatar is then one textured quad from that
- * texture, so a chat full of faces never switches textures, and a new head
- * uploads only its own cell. Lookups by name allocate nothing.</p>
- */
 public final class SkinAvatarService {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessengerSkins");
     private static final int TIMEOUT_MS = 3_000;
     private static final int MAX_IMAGE_BYTES = 1_048_576;
     private static final String TEXTURE_HOST = "textures.minecraft.net";
     private static final int HEAD_SIZE = 64;
-    /** A head plus a one pixel gutter that repeats its edge, so linear filtering never reads a neighbour. */
     private static final int CELL = HEAD_SIZE + 2;
     private static final int COLUMNS = 16;
     private static final int ATLAS_SIZE = CELL * COLUMNS;
@@ -54,7 +44,6 @@ public final class SkinAvatarService {
     private static final int FIRST_USER_CELL = 2;
     private static final int CELLS = COLUMNS * COLUMNS;
     private static final Identifier ATLAS_ID = Identifier.of("phaze", "dynamic/chat/head_atlas");
-    /** Corner radius as a fraction of the avatar edge: a small, size-independent rounding. */
     public static final float HEAD_CORNER = 0.16F;
     private static final Identifier STEVE_SKIN = Identifier.ofVanilla("textures/entity/player/wide/steve.png");
     private static final Identifier ANONYMOUS_SKIN = Identifier.of("phaze", "textures/chat/anon_skin.png");
@@ -71,10 +60,7 @@ public final class SkinAvatarService {
         return thread;
     });
 
-    // Render thread only.
-    /** Lowercase name to its atlas cell, for loaded heads. */
     private final Map<String, Integer> cells = new HashMap<>();
-    /** Names exactly as callers pass them; cleared whenever a head arrives. */
     private final Map<String, Integer> lookups = new HashMap<>();
     private NativeImageBackedTexture atlas;
     private int nextCell = FIRST_USER_CELL;
@@ -83,7 +69,6 @@ public final class SkinAvatarService {
         return Holder.INSTANCE;
     }
 
-    /** Atlas cell of {@code username}'s head; the Steve cell while the fetch is pending. Render thread only. */
     public int head(String username) {
         if (username == null) return STEVE_CELL;
         Integer known = lookups.get(username);
@@ -101,7 +86,6 @@ public final class SkinAvatarService {
         return cell;
     }
 
-    /** Shown instead of the real face of a user who blocked the local player. */
     public int anonymousHead() {
         return ANONYMOUS_CELL;
     }
@@ -111,7 +95,6 @@ public final class SkinAvatarService {
         for (String username : usernames) request(username);
     }
 
-    /** One head as a square at float coordinates, tinted by {@code color}. Render thread only. */
     public void draw(Matrix4f matrix, int cell, float x, float y, float size, int color) {
         if (!ensureAtlas()) return;
         float u0 = ((cell % COLUMNS) * CELL + 1) / (float) ATLAS_SIZE;
@@ -121,7 +104,6 @@ public final class SkinAvatarService {
         Render2DUtil.drawTexturedQuad(matrix, ATLAS_ID, x, x + size, y, y + size, u0, u1, v0, v1, color);
     }
 
-    /** Creates the atlas with the two bundled heads on first use; false if it can not exist. */
     private boolean ensureAtlas() {
         if (atlas != null) return true;
         MinecraftClient client = MinecraftClient.getInstance();
@@ -152,7 +134,6 @@ public final class SkinAvatarService {
         }
     }
 
-    /** Copies {@code head} into its cell and repeats the outer pixels into the gutter. */
     private static void writeCell(NativeImage target, int cell, NativeImage head) {
         int originX = (cell % COLUMNS) * CELL;
         int originY = (cell / COLUMNS) * CELL;
@@ -172,11 +153,6 @@ public final class SkinAvatarService {
                 atlas.getGlTexture(), atlas.getImage(), 0, 0, originX, originY, CELL, CELL, originX, originY);
     }
 
-    /**
-     * Face (8,8) with the hat layer (40,8) on top, scaled to {@value #HEAD_SIZE}px. Legacy
-     * 64x32 skins often fill the hat area with opaque colour; like vanilla, a hat without any
-     * transparent pixel is ignored there.
-     */
     static NativeImage composeHead(NativeImage skin) {
         if (skin.getWidth() < 16 || skin.getHeight() < 16) throw new IllegalArgumentException("skin too small");
         int scale = HEAD_SIZE / 8;
@@ -216,7 +192,6 @@ public final class SkinAvatarService {
         return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
-    /** Fraction of the pixel centred at (x, y) inside a rounded square of the given radius. */
     private static float cornerCoverage(float x, float y, float radius) {
         float dx = Math.max(Math.max(radius - x, x - (HEAD_SIZE - radius)), 0.0F);
         float dy = Math.max(Math.max(radius - y, y - (HEAD_SIZE - radius)), 0.0F);
@@ -320,7 +295,6 @@ public final class SkinAvatarService {
         }
     }
 
-    /** A Minecraft name (1-16 of A-Z, a-z, 0-9, _) after trimming, else null; no regex, no allocation when valid. */
     private static String normalize(String username) {
         if (username == null) return null;
         String value = username.trim();

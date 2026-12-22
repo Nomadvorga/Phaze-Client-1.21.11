@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Pure offline localization checks; compile with Lang and DiscordPresenceRenderer only. */
 public final class DiscordRpcLocalizationChecks {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{[^{}]*}");
     private static int checks;

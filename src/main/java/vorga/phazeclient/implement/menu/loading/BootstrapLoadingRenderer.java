@@ -10,16 +10,6 @@ import java.nio.charset.StandardCharsets;
 
 import static org.lwjgl.opengl.GL32C.*;
 
-/**
- * Resource-reload-independent artwork, including the very first loading frame.
- * This intentionally standalone GL pass works before Minecraft's shader loader;
- * ordinary menu/HUD rendering must continue to use 1.21.11 render pipelines.
- * Call with the owning OpenGL 3.2 context current, after queued rendering has
- * completed and the intended draw framebuffer is bound. Dimensions are physical
- * framebuffer pixels; this class does not guess/bind a Minecraft framebuffer or
- * flush deferred DrawContext elements. No Minecraft singleton is used.
- * Call {@link #close()} before destroying the context. Rendering later rebuilds the cache.
- */
 public final class BootstrapLoadingRenderer {
     private static final String SHADERS = "/assets/phaze/shaders/loading/";
     public static final int ATLAS_TEXTURE_INDEX = LoadingGlState.ATLAS_TEXTURE_INDEX;
@@ -36,7 +26,6 @@ public final class BootstrapLoadingRenderer {
 
     private BootstrapLoadingRenderer() { }
 
-    /** Progress/alpha are clamped to [0, 1]; minimized targets are skipped. */
     public static void render(int framebufferWidth, int framebufferHeight, float progress, float alpha) {
         render(framebufferWidth, framebufferHeight, progress, alpha, "Starting Phaze Client");
     }
@@ -45,7 +34,6 @@ public final class BootstrapLoadingRenderer {
         render(framebufferWidth, framebufferHeight, progress, alpha, status, true);
     }
 
-    /** Resource reloads use the same logo, a double-width bar and no startup phase label. */
     public static void renderReload(int framebufferWidth, int framebufferHeight, float progress, float alpha) {
         render(framebufferWidth, framebufferHeight, progress, alpha, null, false);
     }
@@ -78,7 +66,6 @@ public final class BootstrapLoadingRenderer {
         }
     }
 
-    /** Idempotent; must run on the owning render thread/context, outside a render call. */
     public static void close() {
         if (instance == null) return;
         instance.checkContext();

@@ -15,7 +15,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Real shader pixels, no surrogate shader math. Main suite owns entrypoint registration. */
 public final class RoundedOutlineClientTest implements FabricClientGameTest {
     private static final int SIZE = 64;
     private static final int STEP = 88;
@@ -24,9 +23,6 @@ public final class RoundedOutlineClientTest implements FabricClientGameTest {
     private static final float THICKNESS = 1.2F;
     private static final float SOFTNESS = 1.0F;
     private static final float HALF_PIXEL_PHASE = 0.5F;
-    // At a straight physical-pixel edge AA=1, so the source's inward band is only .2px.
-    // Put the sample at distance=-strokeWidth/2, where both source and native output 25.
-    // At distance=0 (the old 21.5 placement) correct source coverage rounds to 24 in RGBA8.
     private static final float STROKE_CENTER_PHASE = HALF_PIXEL_PHASE - (THICKNESS - SOFTNESS) * 0.5F;
     private static final int[] FILLS = {0x000040FF, 0x00FF4000, 0xFF202020, 0x00000000};
     private static final int[] OUTLINES = {0xAA808080, 0xAA808080, 0xAA808080, 0xAA2050FF};
@@ -47,8 +43,6 @@ public final class RoundedOutlineClientTest implements FabricClientGameTest {
                 }
                 verifyRowsAgree(pixels, "eager/batched");
             }
-            // Keep the original half-pixel scissor regression as well. Its first edge pixel is
-            // correctly 24, so compare against an unclipped reference instead of demanding 25.
             context.runOnClient(client -> client.setScreen(new FixtureScreen(HALF_PIXEL_PHASE, false)));
             Path clipScreenshot = context.takeScreenshot("rounded-outline-half-pixel-clip-regression");
             try (var input = Files.newInputStream(clipScreenshot); NativeImage pixels = NativeImage.read(input)) {
@@ -125,7 +119,6 @@ public final class RoundedOutlineClientTest implements FabricClientGameTest {
 
     private static void verifyRowsAgree(NativeImage pixels, String paths) {
         for (int column = 0; column < FILLS.length; column++) {
-            // Include the outward-rounded final row/column, not just the inner 64x64 area.
             for (int y = 0; y <= SIZE; y++) {
                 for (int x = 0; x <= SIZE; x++) {
                     int first = pixels.getColorArgb(LEFT + column * STEP + x, TOP + y);
@@ -162,8 +155,6 @@ public final class RoundedOutlineClientTest implements FabricClientGameTest {
             vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
             context.getMatrices().pushMatrix();
             try {
-                // Exact framebuffer pixels independent of Minecraft GUI scale.
-                // Global shader color is gone; the shape color is the vertex color.
                 float inverseScale = (float) (1.0 / client.getWindow().getScaleFactor());
                 context.getMatrices().scale(inverseScale, inverseScale);
                 renderRow(context, 0);

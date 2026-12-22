@@ -20,7 +20,6 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Minecraft-aware diagnostics; never loaded by the mixin plugin. */
 public final class FullLogRuntime {
     private static final Map<Setting, String> SETTING_VALUES = new IdentityHashMap<>();
     private static boolean active;

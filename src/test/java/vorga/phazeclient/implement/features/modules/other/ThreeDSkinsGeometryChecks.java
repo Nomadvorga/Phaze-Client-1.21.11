@@ -19,7 +19,6 @@ import java.util.List;
 import net.minecraft.util.Identifier;
 import vorga.phazeclient.api.system.render.QueuedVertexConsumers;
 
-/** Frozen pre-optimization geometry fingerprints and exact native vertex-stream comparisons. */
 public final class ThreeDSkinsGeometryChecks {
     static final int[][] PARTS = {
             {8, 8, 8, -4, -8, -4, 32, 0}, {8, 12, 4, -4, 0, -2, 16, 32},
@@ -27,8 +26,6 @@ public final class ThreeDSkinsGeometryChecks {
             {4, 12, 4, -1, -2, -2, 48, 48}, {3, 12, 4, -1, -2, -2, 48, 48},
             {4, 12, 4, -2, 0, -2, 0, 32}, {4, 12, 4, -2, 0, -2, 0, 48}
     };
-    // SHA-256 over raw float bits, vertex/face order and normals, across all eight parts
-    // and depths .2/.65/1.2. Captured from the original compiled 1.21.11 voxelizer.
     private static final String[] GOLDEN = {
             "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
             "b1a86c2053f932c873d13d340eaeb204697f9695a7e1ebe5640061ecc079b1fc",
@@ -65,7 +62,6 @@ public final class ThreeDSkinsGeometryChecks {
         System.out.println("3D Skins: frozen legacy fingerprints and exact native streams for legacy/current geometry passed");
     }
 
-    /** Fixtures include every seam, isolated texels, holes and non-symmetric slim UVs. */
     static boolean occupied(int pattern, int u, int v) {
         return switch (pattern) {
             case 0 -> false;
@@ -81,7 +77,6 @@ public final class ThreeDSkinsGeometryChecks {
         Class<?> sourceClass = Class.forName(ThreeDSkinsLegacyVoxelizer.class.getName() + "$SkinSource");
         Constructor<?> constructor = sourceClass.getDeclaredConstructors()[0];
         constructor.setAccessible(true);
-        // The boolean[] branch allows capturing the fingerprints from the unmodified binary.
         Object mask;
         if (constructor.getParameterTypes()[0] == boolean[].class) {
             boolean[] bits = new boolean[4096];
@@ -144,7 +139,6 @@ public final class ThreeDSkinsGeometryChecks {
                     if (oldBuffer == null) continue;
                     ByteBuffer oldBytes = oldBuffer.getBuffer(), newBytes = newBuffer.getBuffer();
                     require(oldBytes.remaining() == newBytes.remaining(), "Vertex/upload byte counts are identical");
-                    // Byte 35 is padding, never consumed by the native entity vertex format.
                     for (int i = 0; i < oldBytes.remaining(); i++) {
                         if (i % 36 != 35) require(oldBytes.get(i) == newBytes.get(i), "Native vertex mismatch at byte " + i);
                     }

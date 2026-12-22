@@ -5,7 +5,6 @@ import org.objectweb.asm.tree.*;
 
 import java.io.InputStream;
 
-/** Deferred-render contracts that can run without loading Minecraft or creating GL state. */
 public final class ModuleRenderParityChecks {
     private static final String ROOT = "vorga/phazeclient/implement/features/modules/other/";
     private static int checks;

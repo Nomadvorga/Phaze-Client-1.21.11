@@ -11,7 +11,6 @@ import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 
-/** Only redirect the final GUI pass, not the item/model atlas preparation passes. */
 @Mixin(GuiRenderer.class)
 public abstract class GuiRendererCaptureMixin {
     @WrapMethod(method = "render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V", require = 1)
@@ -32,8 +31,6 @@ public abstract class GuiRendererCaptureMixin {
             original.call(renderer);
             return;
         }
-        // Item/special-element preparation uses temporary targets and may reset them to null.
-        // The final GUI pass must still draw into the caller's capture target.
         var color = RenderSystem.outputColorTextureOverride;
         var depth = RenderSystem.outputDepthTextureOverride;
         try {

@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** One-time render-thread preparation, completed before the initial loading overlay closes. */
 public final class StartupPreloader {
     private record Task(String label, Consumer<DrawContext> action) { }
     private static final ArrayDeque<Task> tasks = new ArrayDeque<>();
@@ -56,7 +55,6 @@ public final class StartupPreloader {
             add("Icon Loading", UiMsdfIconAtlas::warmup);
             add("Module Loading", MenuScreen::preload);
             add("Panorama Loading", () -> {
-                // Decode faces in parallel, then upload each local cubemap on the render thread.
                 var panoramaTasks = MenuPanoramaRegistry.startupTextureTasks();
                 for (int index = panoramaTasks.size() - 1; index >= 0; index--) {
                     Runnable panoramaTask = panoramaTasks.get(index);
@@ -81,7 +79,7 @@ public final class StartupPreloader {
         if (pending == null && !tasks.isEmpty()) {
             pending = tasks.pollFirst();
             status = pending.label();
-            return false; // Show the real phase before performing its work on the next frame.
+            return false;
         }
         long frameDeadline = System.nanoTime() + 4_000_000L;
         Task task;
@@ -103,7 +101,6 @@ public final class StartupPreloader {
                 task.action().accept(context);
             } catch (RuntimeException error) {
                 failures++;
-                // An optional warmup failure must leave the normal lazy-loading path available.
                 System.err.println("[Phaze] startup " + status + " deferred to normal loading: " + error);
             } finally {
                 timings.merge(status, System.nanoTime() - begin, Long::sum);
@@ -111,7 +108,6 @@ public final class StartupPreloader {
                 pending = tasks.pollFirst();
                 if (pending != null) status = pending.label();
             }
-            // Cheap tasks in the same phase share a frame. A single operation may exceed 4 ms.
         } while (pending != null && pending.label().equals(task.label()) && System.nanoTime() < frameDeadline);
         return false;
     }

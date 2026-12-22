@@ -12,7 +12,6 @@ import vorga.phazeclient.implement.update.UpdateService;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Exercises the title-screen input boundary and captures the actual native UI. */
 public final class MainMenuUpdateNoticeClientTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {

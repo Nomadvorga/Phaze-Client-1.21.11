@@ -20,7 +20,6 @@ function source(path) {
     return readFileSync(join(java, path), 'utf8');
 }
 
-// phazecosmetics was a namespace rename of the imported Pulse catalog.
 for (const namespace of ['pulsecosmetics', 'phazecosmetics']) {
     check(walk(join(main, 'resources/assets', namespace)).length === 0,
         `Imported cosmetic assets remain in ${namespace}`);
@@ -52,7 +51,6 @@ for (const code of [sync, events]) {
         'Cosmetic connections must not follow redirects to another service');
 }
 
-// Check the v1.3 roster and ensure no old model archives leak into the release.
 const ownRoot = join(main, 'resources/assets/phaze/cosmetics');
 const ownFiles = walk(ownRoot);
 const models = ownFiles.filter(file => file.endsWith('.bbmodel'));
@@ -73,8 +71,6 @@ for (const path of ['assets/pulsecosmetics/**', 'assets/phazecosmetics/**',
     check(build.includes(`'${path}'`), `Archives must exclude stale imported output: ${path}`);
 }
 
-// Optional artifact audit after the coordinated build:
-// node scripts/verify-phaze-cosmetics.mjs --jar build/libs/<release>.jar
 if (process.argv[2] === '--jar') {
     check(Boolean(process.argv[3]), 'Supply the release jar after --jar');
     const jar = resolve(process.argv[3]);

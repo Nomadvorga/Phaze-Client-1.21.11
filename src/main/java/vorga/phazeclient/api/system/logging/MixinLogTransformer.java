@@ -10,7 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
-/** Stack-neutral numeric probes, only in methods actually merged by this mixin. */
 public final class MixinLogTransformer {
     private static final String LOG = "vorga/phazeclient/api/system/logging/FullLog";
     private static final String MODULES = "vorga/phazeclient/implement/features/modules/";
@@ -56,7 +55,6 @@ public final class MixinLogTransformer {
                     if (first != null) method.instructions.insertBefore(first, errorProbe(id));
                 }
             }
-            // No new locals, branches, or handlers. Existing 1.21.11 stack maps remain valid.
             method.maxStack += 4;
             count++;
         }

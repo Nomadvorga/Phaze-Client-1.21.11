@@ -11,7 +11,6 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Headless checks for HolyWorld's reconnect, retry and lock-enforcement contracts. */
 public final class HolyWorldFeatureControlChecks {
     private static final String SERVICE = "vorga/phazeclient/base/util/HolyWorldFeatureControlService";
     private static int checks;

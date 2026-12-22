@@ -1,6 +1,5 @@
 package vorga.phazeclient.base.util.render;
 
-/** Fractional GUI bounds stay fractional until the final physical-pixel floor/ceil. */
 public record ScissorBounds(int x, int y, int width, int height) {
     public static ScissorBounds physical(double x, double y, double width, double height,
                                          double scale, int framebufferHeight) {

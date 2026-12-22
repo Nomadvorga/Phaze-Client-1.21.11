@@ -21,27 +21,12 @@ import vorga.phazeclient.implement.messenger.ChatWorld;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Draws every world marker in one late overlay pass: saved waypoints, the
- * death point, shared chat points and messenger pings. All of it is see-through
- * by design. Geometry goes into the shared world-overlay batches (quads and
- * lines); label text goes to {@link WorldOverlayRenderer#FADING_TEXT}, drawn over
- * both, so it fades exactly like its frame. Marker objects are pooled and label
- * strings are rebuilt only when the shown metre count changes.
- *
- * <p>Points beyond the render distance are drawn scaled toward the camera by
- * the same factor in every axis, which leaves their projection unchanged: the
- * beam and label stay visible over unloaded chunks and past the far plane.</p>
- */
 public final class WaypointRenderer {
     private static final float FILL_ALPHA = 0.5F;
     private static final float BEAM_ALPHA = 0.5F;
-    /** Beam and label fade in between these camera distances, on a smoothstep curve. */
     private static final double FADE_START = 5.0D;
     private static final double FADE_END = 15.0D;
-    /** TextRenderer turns alpha below 4 into fully opaque, so fainter text is skipped. */
     private static final int MIN_TEXT_ALPHA = 4;
-    /** Label text unit in blocks per block of distance: a constant on-screen size. */
     private static final float LABEL_SCALE = 0.0032F;
     private static final float LABEL_NEAR_DISTANCE = 6.0F;
     private static final float LABEL_PAD_X = 3.0F;
@@ -49,14 +34,12 @@ public final class WaypointRenderer {
     private static final float LABEL_BORDER = 0.8F;
     private static final float LABEL_LIFT = 4.0F;
     private static final int LABEL_BACKGROUND = 0x33000000;
-    /** Beam half width in blocks per block of distance, with a floor for close range. */
     private static final double BEAM_WIDTH = 0.0016D;
     private static final double BEAM_MIN_HALF = 0.05D;
     private static final double HIGHLIGHT_GROW = 0.002D;
     private static final float LINE_WIDTH = 2.0F;
     private static final Matrix4f IDENTITY = new Matrix4f();
     private static final int DEATH_FALLBACK = 0xFFFF3333;
-    /** Chat cards sent before cards carried a colour. */
     private static final int SHARED_FALLBACK = 0xFF7FD3FF;
 
     private static final List<Mark> POOL = new ArrayList<>();
@@ -107,18 +90,15 @@ public final class WaypointRenderer {
             mark.rz = cz - camera.z;
             double fromCamera = Math.sqrt(mark.rx * mark.rx + mark.ry * mark.ry + mark.rz * mark.rz);
             mark.scale = fromCamera > limit ? limit / fromCamera : 1.0D;
-            // The camera position is interpolated every frame, so this ramps without tick steps.
             double t = Math.max(0.0D, Math.min(1.0D, (fromCamera - FADE_START) / (FADE_END - FADE_START)));
             mark.fade = (float) (t * t * (3.0D - 2.0D * t));
         }
         sortFarToNear();
         drawBeamsAndFills(client, camera);
         drawOutlines(matrices);
-        // F1 hides the labels with the rest of the HUD; beams and blocks belong to the world.
         if (!client.options.hudHidden) drawLabels(client, matrices);
     }
 
-    /* ---- gathering ---------------------------------------------------- */
 
     private static void collect(MinecraftClient client, String dimension) {
         Waypoints module = Waypoints.getInstance();
@@ -168,7 +148,6 @@ public final class WaypointRenderer {
         }
     }
 
-    /** A chat point card as the world shows it, resolved once per change instead of per frame. */
     private record SharedView(int x, int y, int z, String name, int color, int display) {}
 
     private static List<SharedView> sharedViews = List.of();
@@ -228,7 +207,6 @@ public final class WaypointRenderer {
         order[count++] = mark;
     }
 
-    /** Insertion sort: a handful of marks, nearly sorted between frames, no allocation. */
     private static void sortFarToNear() {
         for (int index = 1; index < count; index++) {
             Mark mark = order[index];
@@ -241,7 +219,6 @@ public final class WaypointRenderer {
         }
     }
 
-    /* ---- geometry ----------------------------------------------------- */
 
     private static void drawBeamsAndFills(MinecraftClient client, Vec3d camera) {
         double top = client.world.getTopYInclusive() + 1.0D;
@@ -379,7 +356,6 @@ public final class WaypointRenderer {
         }
     }
 
-    /** "name [17m]", "name", "[17m]" or nothing; rebuilt only when what it shows changes. */
     private static boolean updateLabel(Mark mark, TextRenderer font) {
         boolean text = mark.text && !mark.name.isEmpty();
         if (!text && !mark.distance) return false;

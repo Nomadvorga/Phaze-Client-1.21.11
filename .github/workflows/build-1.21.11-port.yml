@@ -1,19 +1,11 @@
 name: Build 1.21.11 port
 
-# CI build for the 1.21.11 port branch. The upstream "Build verifiable release"
-# workflow targets master/tags and builds the 1.21.4 sources, so this one exists
-# to compile the port before it is merged.
-#
-# It runs on Windows on purpose: the wrapper script committed to the repo is
-# gradlew.bat, and build.gradle locates the optional Sodium integration target
-# through the local PrismLauncher instance folder (%APPDATA%). Both are
-# reproduced by the prepare step below.
 
 on:
   push:
-    branches: ['v1.2']
+    branches: ['v1.2', 'v1.3']
   pull_request:
-    branches: ['1.21.11-v1.1', 'v1.2']
+    branches: ['1.21.11-v1.1', 'v1.2', 'v1.3']
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
@@ -44,10 +36,6 @@ jobs:
           path: ${{ runner.temp }}/ci-deps
           key: phaze-ci-deps-sodium-0.8.14-mc1.21.11-arboard-1.1.2-jna-5.14.0-v1
 
-      # build.gradle expects two artifacts that are intentionally not in git:
-      #   * Sodium 0.8.14+mc1.21.11 as a plain compileOnly fileTree entry,
-      #   * the bundled helper jars in libs/ (arboard + JNA).
-      # Recreate both from public sources so a clean checkout can compile.
       - name: Prepare compile-only dependencies
         shell: pwsh
         run: |
@@ -84,7 +72,6 @@ jobs:
             throw "Could not download $Name. Tried: $($Urls -join ', ')"
           }
 
-          # --- Sodium (compile-only renderer integration target) -------------
           $sodium = 'sodium-fabric-0.8.14+mc1.21.11.jar'
           if (-not (Test-Path (Join-Path $deps $sodium))) {
             $headers = @{ 'User-Agent' = 'phaze-client-ci (github actions)' }
@@ -102,7 +89,6 @@ jobs:
             Get-Jar -Name $sodium -Urls @($pick.files[0].url) | Out-Null
           }
 
-          # --- libs/: clipboard (arboard) + native calls (JNA) ---------------
           Get-Jar -Name 'arboard-1.1.2.jar' -Urls @(
             'https://repo1.maven.org/maven2/io/github/imurx/arboard/1.1.2/arboard-1.1.2.jar',
             'https://jitpack.io/io/github/imurx/arboard/1.1.2/arboard-1.1.2.jar',
@@ -113,12 +99,10 @@ jobs:
             'https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.14.0/jna-5.14.0.jar'
           ) | Out-Null
 
-          # build.gradle reads Sodium from the local Prism instance directory.
           $mods = Join-Path $env:APPDATA 'PrismLauncher\instances\1.21.11\minecraft\mods'
           New-Item -ItemType Directory -Force -Path $mods | Out-Null
           Copy-Item (Join-Path $deps $sodium) (Join-Path $mods $sodium) -Force
 
-          # libs/*.jar is gitignored; the jar task bundles whatever is here.
           New-Item -ItemType Directory -Force -Path 'libs' | Out-Null
           Copy-Item (Join-Path $deps 'arboard-1.1.2.jar') 'libs\arboard-1.1.2.jar' -Force
           Copy-Item (Join-Path $deps 'jna-5.14.0.jar') 'libs\jna-5.14.0.jar' -Force
@@ -126,14 +110,10 @@ jobs:
           Write-Host '--- prepared ---'
           Get-ChildItem $deps, $mods, 'libs' | Select-Object FullName, Length | Format-Table -AutoSize
 
-      # gradle.properties pins org.gradle.java.home to a developer machine path;
-      # the command line property below takes precedence and uses the CI JDK.
       - name: Build from clean source
         shell: pwsh
         run: .\gradlew.bat clean build --no-daemon --stacktrace "-Dorg.gradle.java.home=$env:JAVA_HOME"
 
-      # Prints (and comments on the PR) a size breakdown of the built jar, so
-      # regressions in packaged weight are visible without downloading it.
       - name: Analyze jar contents
         if: always()
         shell: pwsh
@@ -181,8 +161,6 @@ jobs:
             $depth = [math]::Min($parts.Count - 1, 1)
             if ($parts.Count -gt 1 -and $parts[0] -eq 'assets') { $depth = [math]::Min($parts.Count - 1, 3) }
             $key = ($parts[0..$depth] -join '/')
-            # Split the bundled JNA jar per platform - that is where the
-            # removable weight lives.
             if ($p -match '^com/sun/jna/[^/]+\.class$') { $key = 'com/sun/jna (classes)' }
             elseif ($p -like 'com/sun/jna/*/*') { $key = ($parts[0..3] -join '/') }
             if (-not $groups.ContainsKey($key)) { $groups[$key] = @{ count = 0; size = 0; packed = 0 } }

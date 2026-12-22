@@ -11,7 +11,6 @@ import net.minecraft.util.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
-/** Passive observations only; all access is on the client/render thread. */
 public final class LowHealthOverlayProbe {
     public static final Identifier MASK = Identifier.of("phaze", "low_health_vignette_mask");
     private static final List<Frame> frames = new ArrayList<>();
@@ -136,7 +135,6 @@ public final class LowHealthOverlayProbe {
     }
 
     private static boolean insideWarning() {
-        // NativeImage also runs on resource-loading workers; don't attribute their work to this render.
         return Thread.currentThread() == clientThread && frame != null && frame.inWarning;
     }
 
@@ -149,7 +147,6 @@ public final class LowHealthOverlayProbe {
             check(f.warningCalls == 1, at + ": warning.render runs exactly once (" + f.warningCalls + ")");
             check(f.quads == (active ? 1 : 0), at + ": mask quad count=" + f.quads);
             check(f.rendered == active, at + ": render return value matches visual work");
-            // GuiRenderer.render submits the warning with the rest of the GUI; no extra deferred flush follows it.
             check(f.flushesAfterWarning == 0, at + ": overlay adds no extra GUI flush, count=" + f.flushesAfterWarning);
             check(f.hud > 0 && f.warning > f.hud, at + ": vanilla HUD is recorded before warning.render");
             check((f.debug > 0) == debug, at + ": actual F3 rendering matches fixture");

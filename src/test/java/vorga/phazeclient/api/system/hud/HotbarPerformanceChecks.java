@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Random;
 import java.util.function.DoubleUnaryOperator;
 
-/** CPU/bytecode regression checks, not an in-game FPS or graphical benchmark. */
 public final class HotbarPerformanceChecks {
     private static int checks;
     private static final DoubleUnaryOperator SMOOTHNESS = speed -> Animations.getInstance().smoothnessForSpeed((float) speed);

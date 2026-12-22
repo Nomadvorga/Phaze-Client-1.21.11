@@ -9,7 +9,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import vorga.phazeclient.testsupport.SkinLayersFixtureSkin;
 
-/** Routes only the synthetic fixture profile to its local texture. */
 @Mixin(PlayerSkinCache.class)
 public abstract class SkinLayersFixtureCacheMixin {
     @Inject(method = "get", at = @At("HEAD"), cancellable = true, require = 1)

@@ -17,7 +17,6 @@ import vorga.phazeclient.testsupport.ClientGpu;
 
 import java.util.List;
 
-/** Retained ordinary post-process pixels through 1.21.11 command encoders/readback, never raw GL. */
 public final class ColorCorrectionClientTest implements FabricClientGameTest {
     @Override public void runTest(ClientGameTestContext context) {
         context.waitFor(client -> client.getOverlay() == null);

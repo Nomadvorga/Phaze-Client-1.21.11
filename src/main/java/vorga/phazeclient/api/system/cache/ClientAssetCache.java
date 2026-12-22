@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
-/** Only immutable derived assets are persisted; module instances stay live Java objects. */
 public final class ClientAssetCache {
     private static final StartupCache INSTANCE = new StartupCache(
             FabricLoader.getInstance().getGameDir().resolve("Phaze/cache"), fingerprint());
@@ -21,7 +20,6 @@ public final class ClientAssetCache {
                 if (value.matches("[0-9a-f]{64}")) return value;
             }
         } catch (IOException ignored) { }
-        // No generated stamp means no cross-process cache reuse (e.g. an IDE misconfiguration).
         return "unstamped-" + java.util.UUID.randomUUID();
     }
 }

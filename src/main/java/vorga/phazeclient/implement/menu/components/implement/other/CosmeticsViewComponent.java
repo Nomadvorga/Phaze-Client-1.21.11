@@ -607,7 +607,6 @@ public final class CosmeticsViewComponent extends AbstractComponent {
         EntityRenderManager dispatcher = MinecraftClient.getInstance().getEntityRenderDispatcher();
         EntityRenderer renderer = dispatcher.getRenderer(player);
         if (state == null) state = renderer.createRenderState();
-        // getAndUpdateRenderState additionally scans world shadow pieces that a GUI never draws.
         renderer.updateRenderState(player, state, 1.0F);
 
         state.light = LightmapTextureManager.MAX_LIGHT_COORDINATE;

@@ -2,7 +2,6 @@ package vorga.phazeclient.benchmark.world;
 
 import java.util.Arrays;
 
-/** Render-thread-only, bounded collector of consecutive normal client-loop frame starts. */
 public final class WorldRenderFrameSampler {
     public enum Phase { ARMED, WARMUP, SAMPLE, DIAGNOSTICS, COMPLETE }
 
@@ -30,7 +29,6 @@ public final class WorldRenderFrameSampler {
         return result;
     }
 
-    /** Called once at HEAD of MinecraftClient.render(boolean), never GameRenderer.render. */
     public void frameStart(long now) {
         switch (phase) {
             case ARMED -> { warmupStart = now; phase = Phase.WARMUP; }
@@ -78,7 +76,6 @@ public final class WorldRenderFrameSampler {
     public record Statistics(int samples, double durationSeconds, double fps, double meanMs,
                              double medianMs, double p95Ms, double p99Ms, double maxMs) { }
 
-    /** Nearest-rank p95/p99; median is the midpoint for an even sample count. No trimming. */
     public static Statistics statistics(long[] raw) {
         if (raw.length == 0) throw new IllegalArgumentException("no full frames");
         double sum = 0;

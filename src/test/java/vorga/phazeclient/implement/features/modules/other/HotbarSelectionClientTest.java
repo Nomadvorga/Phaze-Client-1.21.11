@@ -19,7 +19,6 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Real 1.21.11 key input and inventory invariants in an isolated singleplayer world. */
 public final class HotbarSelectionClientTest implements FabricClientGameTest {
     private static int checks;
 

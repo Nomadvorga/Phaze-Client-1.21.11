@@ -705,7 +705,6 @@ public final class CosmeticsRenderer {
         if (trailState.lastPosition == null || trailState.lastPosition.squaredDistanceTo(pos) > 64) {
             trailState.stamps.clear(); trailState.lastPosition = pos;
         }
-        // Keep a continuous ribbon and alternating footsteps. Thin scattered particles in the distance.
         double interval = motion.interval;
         if (motion.spread > 0 && !footsteps && player != MinecraftClient.getInstance().player) {
             double distance = pos.squaredDistanceTo(cameraX, cameraY, cameraZ);
@@ -1006,8 +1005,6 @@ public final class CosmeticsRenderer {
         CosmeticGuiElementState preview = new CosmeticGuiElementState(
                 selection, x1, y1, x2, y2,
                 alpha, frameId, phase, new Matrix3x2f(context.getMatrices()), context.scissorStack.peekLast());
-        // A card's footer can be visible while its model is entirely outside the clip.
-        // GuiRenderer discards that model; waiting for its thumbnail would repaint forever.
         if (!preview.isVisible()) return true;
         ((DrawContextStateAccessor) (Object) context).phaze$getGuiRenderState().addSpecialElement(preview);
         if (previewAssetKey(selection) != null && !hasCachedCatalogThumbnail(selection)) {

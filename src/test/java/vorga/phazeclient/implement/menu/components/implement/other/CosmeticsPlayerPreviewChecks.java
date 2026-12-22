@@ -20,7 +20,6 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Exercises real native GUI states and the entity renderer's matrix order without a GPU. */
 public final class CosmeticsPlayerPreviewChecks {
     private static int checks;
 
@@ -35,7 +34,6 @@ public final class CosmeticsPlayerPreviewChecks {
     }
 
     private static void transformedPlayerStaysInItsPanel() {
-        // Overlay scale, user GUI scale, opening animation, dragged panel position and panel height.
         float[][] cases = {
                 {1.0F, 1.0F, 1.0F, 317.0F, 41.0F, 228.0F},
                 {0.88F, 1.0F, 1.0F, 317.0F, 41.0F, 198.0F},
@@ -158,7 +156,6 @@ public final class CosmeticsPlayerPreviewChecks {
     }
 
     private static Vector3f project(EntityGuiElementRenderState state, float modelY) {
-        // Exact order in 1.21.11 SpecialGuiElementRenderer + EntityGuiElementRenderer.
         return new Matrix4f().translate((state.x2() - state.x1()) * 0.5F, (state.y2() - state.y1()) * 0.5F, 0)
                 .scale(state.scale(), state.scale(), -state.scale())
                 .translate(state.translation()).rotate(state.rotation())

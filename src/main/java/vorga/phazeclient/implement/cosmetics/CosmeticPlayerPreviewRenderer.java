@@ -26,7 +26,6 @@ import vorga.phazeclient.api.system.hud.HudPassState;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.mixins.GameRendererGuiAccessor;
 
-/** Retains the native entity raster separately from vanilla's shared special-element target. */
 public final class CosmeticPlayerPreviewRenderer implements AutoCloseable {
     private static CosmeticPlayerPreviewRenderer active;
     private final CosmeticPreviewCache<RasterKey, Target> cache = new CosmeticPreviewCache<>();
@@ -34,7 +33,6 @@ public final class CosmeticPlayerPreviewRenderer implements AutoCloseable {
     private BiConsumer<EntityGuiElementRenderState, MatrixStack> nativeDraw;
     private long resources = Long.MIN_VALUE;
 
-    /** Hot path: one native premultiplied blit, without entering GuiRenderer's entity preparation. */
     public static boolean replay(EntityGuiElementRenderState state, int guiScale) {
         CosmeticPlayerPreviewRenderer renderer = active;
         if (renderer == null || renderer.resources != CosmeticPreviewResources.revision()) return false;
@@ -47,11 +45,8 @@ public final class CosmeticPlayerPreviewRenderer implements AutoCloseable {
         if (target == null || renderer.nativeDraw == null) return false;
         RasterKey key = RasterKey.of(frame.revision(), state, guiScale);
         GuiBatch.flush();
-        // A pending vanilla pass can retire a pooled entity renderer during the flush.
         if (active != renderer || renderer.cache.current(frame, size.width(), size.height()) != target
                 || renderer.nativeDraw == null) return false;
-        // Animation refreshes use the retained entity renderer directly. Sending a special
-        // element through GuiRenderer again also prepares/sorts/uploads the surrounding GUI.
         if (renderer.cache.needsRender(key)) renderer.rasterise(state, guiScale, target, size, key);
         try (HudPassState ignored = HudPassState.capture()) {
             var clip = state.scissorArea();
@@ -63,7 +58,6 @@ public final class CosmeticPlayerPreviewRenderer implements AutoCloseable {
             var pipeline = RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA;
             var buffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, pipeline.getVertexFormat());
             int color = premultipliedWhite(marker.phaze$previewAlpha());
-            // playerPreviewState has already applied the menu matrix. Apply it exactly once.
             Matrix4f identity = new Matrix4f();
             buffer.vertex(identity, state.x1(), state.y1(), 0).texture(0, 1).color(color);
             buffer.vertex(identity, state.x1(), state.y2(), 0).texture(0, 0).color(color);
@@ -128,14 +122,11 @@ public final class CosmeticPlayerPreviewRenderer implements AutoCloseable {
             RenderSystem.outputDepthTextureOverride = target.depthView;
             RenderSystem.setShaderFog(((GameRendererGuiAccessor) MinecraftClient.getInstance().gameRenderer)
                     .phaze$getFogRenderer().getFogBuffer(FogRenderer.FogType.NONE));
-            // Fade belongs to the final quad, including cosmetic layers; never bake it twice.
             marker.phaze$previewAlpha(1);
             CosmeticGuiElementRenderer.rasteriseUnclipped(() -> {
                 MatrixStack matrices = new MatrixStack();
                 matrices.translate(width * 0.5F, height * 0.5F, 0);
                 float scale = state.scale() * guiScale;
-                // Account for rounding on each axis. The final quad keeps the original
-                // viewport, so supersampling must not change the model's size or fitting.
                 float scaleX = scale * width / viewportWidth;
                 float scaleY = scale * height / viewportHeight;
                 matrices.scale(scaleX, scaleY, -scaleY);
@@ -170,7 +161,6 @@ public final class CosmeticPlayerPreviewRenderer implements AutoCloseable {
         return channel * 0x01010101;
     }
 
-    /** Modest supersampling smooths edges while the retained target bounds high-DPI/4K cost. */
     record RasterSize(int width, int height) {
         static RasterSize of(int width, int height) {
             float density = Math.min(1.5F, 768.0F / Math.max(1, Math.max(width, height)));

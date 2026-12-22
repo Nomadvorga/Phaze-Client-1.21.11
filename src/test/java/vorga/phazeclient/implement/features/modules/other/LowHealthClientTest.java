@@ -17,12 +17,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-/** Real GUI/framebuffer regressions in the isolated Fabric client test runner. */
 public final class LowHealthClientTest implements FabricClientGameTest {
     private static final int BLUE = 0xFF0000FF;
     private static final int RED = 0xFFFF0000;
     private static final float OPACITY = 0.75f;
-    // Allow texture interpolation, GUI scaling and 8-bit framebuffer rounding.
     private static final int PIXEL_TOLERANCE = 6;
 
     @Override
@@ -42,7 +40,6 @@ public final class LowHealthClientTest implements FabricClientGameTest {
             int[] smallBlue = capture(context, "low-health-vignette-blue", BLUE);
             capture(context, "low-health-vignette-red", RED);
 
-            // Resize the existing screen, rather than creating a fresh render fixture.
             resize(context, 1280, 720);
             capture(context, "low-health-vignette-red-1280x720", RED);
             int[] largeBlue = capture(context, "low-health-vignette-blue-1280x720", BLUE);
@@ -104,7 +101,6 @@ public final class LowHealthClientTest implements FabricClientGameTest {
             }
             checkAxis(image, true, tint, name);
             checkAxis(image, false, tint, name);
-            // Also cover off-axis pixels/corners, where a black mask or bad tint can hide.
             for (int y = 0; y <= 12; y++) {
                 for (int x = 0; x <= 12; x++) {
                     checkTint(image.getColorArgb(x * (image.getWidth() - 1) / 12,
@@ -146,8 +142,6 @@ public final class LowHealthClientTest implements FabricClientGameTest {
             int lowAlpha = alphaByte(lowPixel);
             int highAlpha = alphaByte(highPixel);
             check(Math.abs(lowAlpha - highAlpha) <= PIXEL_TOLERANCE, position + ": opposite edges are symmetric");
-            // Compare against the entire preceding ray, not just adjacent pixels:
-            // a gradual periodic reset must fail too (the old 64px texture tiling bug).
             check(lowAlpha + PIXEL_TOLERANCE >= maxLow && highAlpha + PIXEL_TOLERANCE >= maxHigh,
                     position + ": opacity increases monotonically toward each edge; no repeated tiles");
             maxLow = Math.max(maxLow, lowAlpha);
@@ -176,7 +170,6 @@ public final class LowHealthClientTest implements FabricClientGameTest {
     }
 
     private static int alphaByte(int argb) {
-        // Neither pure blue nor pure red contains green: output G = 255 * (1 - alpha).
         return 255 - channel(argb, 8);
     }
 
@@ -260,7 +253,6 @@ public final class LowHealthClientTest implements FabricClientGameTest {
         check(visible.size() == (heartbeat ? 8 : 7), "only volume disappears when heartbeat is disabled");
         float previousBottom = Float.NEGATIVE_INFINITY;
         for (AbstractSettingComponent row : visible) {
-            // The detail panel has 12px outer padding and 2px inner padding per side.
             check(Math.abs(row.x - (detail.contentX() + 14)) < 0.1f
                             && Math.abs(row.width - (detail.contentWidth() - 28)) < 0.1f,
                     row.getSetting().getRawName() + ": actual component spans the full settings panel");
@@ -299,7 +291,6 @@ public final class LowHealthClientTest implements FabricClientGameTest {
 
         @Override
         public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-            // Deliberately no panorama, blur, widgets or world behind the white reference.
         }
     }
 }

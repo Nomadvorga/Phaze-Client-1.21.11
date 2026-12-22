@@ -9,7 +9,6 @@ import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
 
-/** Real rendered layout and glint texture-matrix test, in the isolated test client. */
 public final class GlintClientTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -30,7 +29,6 @@ public final class GlintClientTest implements FabricClientGameTest {
         context.runOnClient(client -> checkLayout(false));
         System.out.println("Glint preset layout screenshot: " + context.takeScreenshot("glint-preset-layout"));
 
-        // Measure the actual render phase's scrolling transform, not Rainbow hue.
         double slow = measureRate(context, 0.2f);
         double fast = measureRate(context, 4.0f);
         check(slow > 0 && fast / slow > 12 && fast / slow < 28,
@@ -46,7 +44,7 @@ public final class GlintClientTest implements FabricClientGameTest {
     private static double measureRate(ClientGameTestContext context, float speed) {
         context.runOnClient(client -> {
             GlintColorizer.getInstance().speed.setValue(speed);
-            sample(); // Observe the new slider value before measuring its interval.
+            sample();
         });
         double[] before = context.computeOnClient(client -> new double[]{sample(), System.nanoTime()});
         context.waitTicks(5);

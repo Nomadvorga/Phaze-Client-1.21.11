@@ -38,7 +38,6 @@ public abstract class DefaultChunkRendererChunkAnimatorMixin {
         }
     }
 
-    /** CPU payload shared by the Sodium uniform upload and the offline geometry checks. */
     private static boolean phaze$packAnimData(
             vorga.phazeclient.implement.features.modules.other.ChunkAnimator animator, RenderRegion region,
             int slotCount, int mode, float[] vec4) {

@@ -21,7 +21,6 @@ import org.joml.Matrix3x2fc;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryUtil;
 
-/** The original blur kernel with per-quad parameters, ordered by the native GUI renderer. */
 public final class HudBlurBackground {
     private static final VertexFormatElement RADII = element(), CONFIG = element(), TARGET = element();
     private static final VertexFormat FORMAT = VertexFormat.builder()

@@ -20,7 +20,6 @@ import vorga.phazeclient.mixins.DrawContextStateAccessor;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Extracts posed render states, restoring entities before any deferred rendering. */
 public final class PaperDollRenderer {
     private static final long AUTO_HIDE_LINGER_MS = 500;
     private static final float RADIANS = (float) (Math.PI / 180);
@@ -55,12 +54,9 @@ public final class PaperDollRenderer {
         float tilt = (float) Math.atan(doll.lookingUpDown.getValue() / 40);
         float yaw = 180 + turn * 40, bodyYaw = 180 + turn * 20, fixedPitch = -tilt * 20;
         MinecraftClient client = MinecraftClient.getInstance();
-        // The native special-element texture must keep the same full frame as the drag cache.
-        // Panel-sized textures clip wide cosmetics before the outer HUD cache even sees them.
         int x1 = 0, y1 = 0;
         int x2 = client.getWindow().getScaledWidth(), y2 = client.getWindow().getScaledHeight();
         if (x2 <= 0 || y2 <= 0) return;
-        // Drain older GUI submissions before extracting mutable entity render states.
         GuiBatch.use(context);
         GuiBatch.flush();
         if (subject instanceof LivingEntity living && (living.isGliding() || living.isUsingRiptide())) {
@@ -79,7 +75,6 @@ public final class PaperDollRenderer {
         List<PaperDollGuiElementState.Part> parts = new ArrayList<>(snapshots.size());
         drawing = true;
         try {
-            // Pose the whole group before extraction: vanilla's rider pose consults its vehicle.
             for (Snapshot snapshot : snapshots) pose(snapshot, doll, yaw, bodyYaw, fixedPitch);
             for (Snapshot snapshot : snapshots) {
                 Entity entity = snapshot.entity;
@@ -95,8 +90,6 @@ public final class PaperDollRenderer {
         Quaternionf cameraAngle = new Quaternionf().rotationX(-tilt * 20 * RADIANS);
         Quaternionf orientation = new Quaternionf().rotationZ((float) Math.PI).mul(cameraAngle);
         Vector3f translation = new Vector3f((feetX - (x1 + x2) * 0.5F) / size, (feetY - (y1 + y2) * 0.5F) / size, 0);
-        // Establish a native top layer after the earlier immediate/deferred HUD work.
-        // Keep SpecialGuiElementRenderer's premultiplied-alpha compositor and depth handling.
         var guiState = ((DrawContextStateAccessor) (Object) context).phaze$getGuiRenderState();
         guiState.createNewRootLayer();
         guiState.addSpecialElement(
@@ -105,15 +98,12 @@ public final class PaperDollRenderer {
     }
     static <T extends Entity, S extends EntityRenderState> S extractRenderState(EntityRenderer<? super T, S> renderer,
                                                                               T entity, float tickDelta) {
-        // getAndUpdateRenderState also scans world blocks and allocates shadow pieces which this UI discards.
-        // Keep the renderer's factory and full update hooks, with a fresh state for every deferred submission.
         S state = renderer.createRenderState();
         renderer.updateRenderState(entity, state, tickDelta);
         state.light = LightmapTextureManager.MAX_LIGHT_COORDINATE;
         state.shadowPieces.clear(); state.outlineColor = EntityRenderState.NO_OUTLINE;
         state.displayName = null; state.leashDatas = null; state.positionOffset = null;
         if (state instanceof PlayerEntityRenderState playerState) {
-            // These are extracted cape motion/flying fields; never modify live client velocity history.
             playerState.field_53536 = 0; playerState.field_53537 = 0; playerState.field_53538 = 0;
             playerState.applyFlyingRotation = false; playerState.flyingRotation = 0;
         }

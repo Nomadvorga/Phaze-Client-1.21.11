@@ -20,7 +20,6 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Edits the vanilla player list in place: visibility, colours, names and ping. */
 public final class TabEditor extends Module {
     private static final TabEditor INSTANCE = new TabEditor();
     private static final int VANILLA_PANEL_COLOR = 0x80000000;
@@ -72,7 +71,6 @@ public final class TabEditor extends Module {
     }
 
     private TabEditor() {
-        // Keep the identifier so existing configs and server rules still apply.
         super("tab_hud", "Tab Editor", ModuleCategory.HUD);
         for (var setting : List.of(headerColor, footerColor, backgroundColor, usePingColorForRow, rowColor,
                 lowPingColor, mediumPingColor, highPingColor, extremePingColor)) {
@@ -105,7 +103,6 @@ public final class TabEditor extends Module {
         return 21.0F;
     }
 
-    /** Poll once per frame before any visibility checks, including the animation path. */
     public void pollToggle(MinecraftClient client) {
         if (!isEnabled() || !toggleTab.isValue() || client == null || client.options == null || client.player == null) {
             toggledOpen = false;
@@ -117,7 +114,6 @@ public final class TabEditor extends Module {
         while (key.wasPressed()) {
             presses++;
         }
-        // Vanilla never consumes this key's press counter; discard presses from before toggle mode.
         if (!toggleArmed) {
             toggleArmed = true;
             return;
@@ -192,7 +188,6 @@ public final class TabEditor extends Module {
         return !isEnabled() || nameShadow.isValue();
     }
 
-    /** Recolour only the nickname, retaining the server's prefix and suffix styling. */
     public Text styleOwnName(PlayerListEntry entry, Text name) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!isEnabled() || !highlightOwnName.isValue() || name == null || client == null || client.player == null) return name;
@@ -230,7 +225,6 @@ public final class TabEditor extends Module {
         return out;
     }
 
-    /** Also recover the real player entry from beyond vanilla's first 80 sorted rows. */
     public List<PlayerListEntry> moveSelfFirst(List<PlayerListEntry> shown, Collection<PlayerListEntry> listed) {
         if (!isEnabled() || !moveSelfToTop.isValue() || shown == null) return shown;
         MinecraftClient client = MinecraftClient.getInstance();

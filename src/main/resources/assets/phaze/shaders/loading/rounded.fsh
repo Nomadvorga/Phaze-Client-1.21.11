@@ -21,7 +21,6 @@ void main() {
     float inner = clamp(0.5 - (distance + BorderWidth) / aa, 0.0, 1.0);
     float border = BorderWidth > 0.0 ? outer - inner : 0.0;
     float body = BorderWidth > 0.0 ? inner : outer;
-    // Combine the track and its border before straight-alpha compositing.
     float alpha = Color.a * body + BorderColor.a * border;
     vec3 rgb = (Color.rgb * Color.a * body + BorderColor.rgb * BorderColor.a * border)
                / max(alpha, 0.000001);

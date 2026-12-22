@@ -28,11 +28,6 @@ import vorga.phazeclient.implement.features.modules.other.ChangeHand;
 import vorga.phazeclient.implement.features.modules.other.NoRender;
 import vorga.phazeclient.implement.features.modules.other.OldAnimations;
 
-/**
- * First-person item pose. 1.21.11 applies the equip offset before {@code swingArm},
- * so the classic swing and sword-block poses replace that default equip call and
- * then skip the vanilla swing that would stack on top.
- */
 @Mixin(HeldItemRenderer.class)
 public abstract class HeldItemRendererMixin {
     @Unique private boolean phaze$replacedDefaultSwing;

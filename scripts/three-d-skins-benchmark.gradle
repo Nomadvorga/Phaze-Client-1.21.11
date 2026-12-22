@@ -1,5 +1,3 @@
-// Opt-in CPU/allocation benchmark. Invoke with -I scripts/three-d-skins-benchmark.gradle.
-// This init script avoids changing the project's client-run matrix or ordinary check suite.
 gradle.projectsEvaluated {
     def project = gradle.rootProject
     project.tasks.register('benchmarkThreeDSkinsCpu', org.gradle.api.tasks.JavaExec) {

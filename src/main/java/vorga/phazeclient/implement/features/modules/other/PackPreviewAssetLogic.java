@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-/** Minecraft-independent preview rules; exercised by the standalone regression test. */
 final class PackPreviewAssetLogic {
     private PackPreviewAssetLogic() {
     }
@@ -62,8 +61,6 @@ final class PackPreviewAssetLogic {
             return List.of();
         }
         List<List<T>> batches = new ArrayList<>();
-        // Rotate even when there are exactly four changes: every 1.5s the
-        // visible positions change, without ever repeating an icon in a row.
         for (int i = 0; i < sprites.size(); i++) {
             List<T> batch = new ArrayList<>(4);
             for (int j = 0; j < 4; j++) {
@@ -74,7 +71,6 @@ final class PackPreviewAssetLogic {
         return List.copyOf(batches);
     }
 
-    /** Most common custom frame width, with a stable smaller-width tie break; zero means unknown. */
     static int resolution(Map<Integer, Integer> widths) {
         int result = 0;
         int count = 0;
@@ -92,7 +88,6 @@ final class PackPreviewAssetLogic {
             return false;
         }
         for (int i = 0; i < a.length; i++) {
-            // RGB in a fully transparent texel is not a visible pack change.
             if (visible(a[i]) != visible(b[i])) {
                 return false;
             }
@@ -104,7 +99,6 @@ final class PackPreviewAssetLogic {
         return argb >>> 24 == 0 ? 0 : argb;
     }
 
-    /** Straight-alpha source-over in ARGB, including partially transparent custom borders. */
     static int over(int background, int foreground) {
         int fa = foreground >>> 24;
         int ba = background >>> 24;

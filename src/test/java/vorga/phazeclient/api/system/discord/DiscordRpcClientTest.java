@@ -22,7 +22,6 @@ import java.lang.reflect.Method;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
-/** Isolated real-client checks; no RPC commands are sent by the fixture. */
 public final class DiscordRpcClientTest implements FabricClientGameTest {
     private static int checks;
 

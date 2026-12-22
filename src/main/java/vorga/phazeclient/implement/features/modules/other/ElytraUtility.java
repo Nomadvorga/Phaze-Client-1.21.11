@@ -16,7 +16,6 @@ import vorga.phazeclient.base.util.PhazeAnnouncements;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.ServerUtil;
 
-/** Manual hotbar selection only; this module never equips or moves armor. */
 public final class ElytraUtility extends Module {
     private static final ElytraUtility INSTANCE = new ElytraUtility();
     private static final int HOTBAR_SIZE = 9;

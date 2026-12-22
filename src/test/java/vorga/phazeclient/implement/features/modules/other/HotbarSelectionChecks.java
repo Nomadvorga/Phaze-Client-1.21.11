@@ -8,7 +8,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
-/** Offline contracts for manual selection without inventory transfers or ToolSave. */
 public final class HotbarSelectionChecks {
     private static final String ROOT = "vorga/phazeclient/";
     private static int checks;

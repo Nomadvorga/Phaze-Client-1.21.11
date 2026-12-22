@@ -34,7 +34,6 @@ import java.util.List;
 import static org.lwjgl.opengl.GL32C.*;
 import static org.lwjgl.opengl.GL33C.GL_SAMPLER_BINDING;
 
-/** Warm resource draws must never change a previously bound world/HUD texture's sampler. */
 public final class TextureFilteringClientTest implements FabricClientGameTest {
     private static final int ATLAS_UNIT = GL_TEXTURE0 + BootstrapLoadingRenderer.ATLAS_TEXTURE_INDEX;
     private static final String HUE = "textures/color_picker/hue.png";
@@ -80,8 +79,6 @@ public final class TextureFilteringClientTest implements FabricClientGameTest {
                 for (String texture : UI_TEXTURES) client.getTextureManager().getTexture(Identifier.of(texture));
                 UiMsdfIconAtlas.warmup();
                 List<Draw> draws = draws(matrices);
-                // The dangerous pattern often looks safe on a cold load, because the
-                // texture loader happens to bind the image. Exercise already-loaded images.
                 for (Draw draw : draws) {
                     prime(glId(hud.getColorAttachment()), GL_TEXTURE0);
                     draw.action.run();
@@ -107,7 +104,6 @@ public final class TextureFilteringClientTest implements FabricClientGameTest {
                 verifyWorldAtlas(client, draws);
                 verifyLoading(glId(hud.getColorAttachment()));
                 for (String texture : UI_TEXTURES) {
-                    // 1.21.11 samples through the texture's GpuSampler; GL texture parameters are unused.
                     var sampler = client.getTextureManager().getTexture(Identifier.of(texture)).getSampler();
                     check(sampler.getMinFilterMode() == com.mojang.blaze3d.textures.FilterMode.LINEAR
                                     && sampler.getMagFilterMode() == com.mojang.blaze3d.textures.FilterMode.LINEAR,
@@ -164,7 +160,6 @@ public final class TextureFilteringClientTest implements FabricClientGameTest {
                 check(expected.equals(sampler(atlas)), draw.name + " preserves the real block/item atlas sampler");
             }
         } finally {
-            // A failing baseline must not leave the fixture's real Minecraft atlas corrupted.
             GlStateManager._activeTexture(GL_TEXTURE0);
             GlStateManager._bindTexture(atlas);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, expected.min);
@@ -202,8 +197,6 @@ public final class TextureFilteringClientTest implements FabricClientGameTest {
                 GlStateManager._activeTexture(unit);
                 verifyBindingCache();
             }
-            // Deliberately leave an owned atlas bound on two units during disposal.
-            // Raw glDeleteTextures would unbind it in GL but leave a stale name in the cache.
             Object renderer = field(BootstrapLoadingRenderer.class, "instance", null);
             Object font = field(renderer.getClass(), "medium", renderer);
             int owned = (int) field(font.getClass(), "texture", font);
@@ -259,7 +252,6 @@ public final class TextureFilteringClientTest implements FabricClientGameTest {
         throw new AssertionError("texture has no GL name: " + texture);
     }
 
-    /** Mirrors a raw bind into the cache LoadingGlState deletes against, without calling GlStateManager. */
     private static void cacheBinding(int index, int texture) {
         try {
             Object[] textures = (Object[]) field(GlStateManager.class, "TEXTURES", null);
@@ -276,7 +268,6 @@ public final class TextureFilteringClientTest implements FabricClientGameTest {
 
     private static int cachedActiveTexture() {
         try {
-            // GlStateManager stores the unit index; GL reports the GL_TEXTUREn enum.
             return GL_TEXTURE0 + (int) field(GlStateManager.class, "activeTexture", null);
         } catch (RuntimeException failure) {
             throw new AssertionError("GlStateManager active unit is not readable", failure);

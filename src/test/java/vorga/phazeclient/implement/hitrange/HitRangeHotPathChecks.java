@@ -15,7 +15,6 @@ import java.lang.invoke.MethodHandle;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Proxy;
 
-/** CPU-only population, color, allocation, and text-access contracts; no client or GPU initialization. */
 public final class HitRangeHotPathChecks {
     private static final float Y = 0.125F, OUTLINE_EPSILON = 0.0015F;
     private static int checks, textReads;
@@ -127,7 +126,6 @@ public final class HitRangeHotPathChecks {
         MethodHandle emit = HitRangeGeometryChecks.emitter(mode);
         MatrixStack[] matrices = matrices(50, transformed);
         try (BufferAllocator allocator = new BufferAllocator(262144)) {
-            // Warm the emitter/JIT and native allocator outside the measured interval.
             for (int frame = 0; frame < 1000; frame++) {
                 BufferBuilder builder = new BufferBuilder(allocator, HitRangeGeometryChecks.drawMode(mode), VertexFormats.POSITION_COLOR);
                 for (MatrixStack matrix : matrices) emit.invokeExact(matrix, builder, Y, 0x804080C0);
@@ -144,7 +142,6 @@ public final class HitRangeHotPathChecks {
                 allocator.clear();
             }
             double bytesPerCircle = allocated / 5000.0;
-            // Allow VM counter bookkeeping; any Vec3d/Vector3f/record per circle exceeds this.
             check(bytesPerCircle <= 1.0, "emission allocation budget <= 1 B/circle: " + mode + " was " + bytesPerCircle);
             System.out.println("Emission heap: " + mode + ", " + (transformed ? "rotated" : "translated") + " = " + bytesPerCircle + " B/circle");
         }

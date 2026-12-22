@@ -3,7 +3,6 @@ package vorga.phazeclient.api.system.render;
 import net.fabricmc.loader.api.FabricLoader;
 import java.lang.reflect.Method;
 
-/** Optional API probe is resolved once; never loads Iris classes on vanilla. */
 public final class IrisCompat {
     private static final Object API;
     private static final Method SHADOW;

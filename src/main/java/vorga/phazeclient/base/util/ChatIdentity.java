@@ -27,16 +27,6 @@ import java.util.EnumSet;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-/**
- * The Ed25519 keys that prove a chat login comes from this PC; the user never
- * sees or handles them.
- *
- * <p>The device key is random and lives in the OS user profile, outside every
- * game directory, so reinstalling the mod, the launcher or Minecraft keeps the
- * account. On Windows it is encrypted with DPAPI and is useless on another PC
- * or OS account. The machine key is re-derived from the OS installation id and
- * the OS user; it restores the account if the key file is deleted.
- */
 public final class ChatIdentity {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
     private static final String AUTH_CONTEXT = "phaze-chat-auth-v1";
@@ -64,7 +54,6 @@ public final class ChatIdentity {
         this.machineKey = machine == null ? null : rawPublicKey(machine);
     }
 
-    /** Loads or creates the keys on first use; null only if this JVM has no Ed25519 at all. */
     public static synchronized ChatIdentity get() {
         if (instance != null || unavailable) return instance;
         try {
@@ -80,7 +69,6 @@ public final class ChatIdentity {
         return instance;
     }
 
-    /** Signs the server challenge; the layout must match the server's chatAuthMessage. */
     public Proof sign(String challenge, String clientId, String username) throws GeneralSecurityException {
         byte[] message = String.join("\n",
                 AUTH_CONTEXT,
@@ -110,7 +98,6 @@ public final class ChatIdentity {
         return B64URL.encodeToString(Arrays.copyOfRange(encoded, encoded.length - 32, encoded.length));
     }
 
-    /** RFC 8032 key pair for a fixed 32-byte seed: the JDK generator draws exactly one seed. */
     private static KeyPair keyPair(byte[] seed) throws GeneralSecurityException {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("Ed25519");
         generator.initialize(NamedParameterSpec.ED25519, new FixedSeed(seed));
@@ -147,7 +134,6 @@ public final class ChatIdentity {
         if (Files.isRegularFile(file)) {
             byte[] seed = readSeed(Files.readString(file, StandardCharsets.UTF_8).trim());
             if (seed != null) return seed;
-            // Copied from another PC or OS user: it can not be decrypted here, so it proves nothing.
             Files.move(file, file.resolveSibling("device.key.unreadable"), StandardCopyOption.REPLACE_EXISTING);
         }
         byte[] seed = new byte[SEED_BYTES];
@@ -192,7 +178,6 @@ public final class ChatIdentity {
         try {
             Files.setPosixFilePermissions(temp, EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
         } catch (UnsupportedOperationException | IOException notPosix) {
-            // Windows: the profile directory ACL already limits it to this user.
         }
         try {
             Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -201,7 +186,6 @@ public final class ChatIdentity {
         }
     }
 
-    /** Null when the OS offers no stable installation id; the device key still works alone. */
     private static byte[] machineSeed() {
         String machineId = machineId();
         if (machineId == null || machineId.isBlank()) return null;

@@ -10,7 +10,6 @@ import vorga.phazeclient.api.system.hud.HudCapture;
 import vorga.phazeclient.api.system.hud.HudPassState;
 import vorga.phazeclient.api.system.shape.batched.BatchedRectangle;
 
-/** Real GPU attachment/state checks. These deliberately use a caller target other than the main framebuffer. */
 final class PortGpuCaptureChecks {
     private PortGpuCaptureChecks() {}
 

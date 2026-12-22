@@ -10,7 +10,6 @@ import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Test-mod observations and deliberately failing foreign hooks. Never shipped in the client jar. */
 public final class BossBarProbe {
     public static final Identifier FOREIGN_TEXTURE = Identifier.ofVanilla("hud/hotbar");
     public static boolean recording, timing;

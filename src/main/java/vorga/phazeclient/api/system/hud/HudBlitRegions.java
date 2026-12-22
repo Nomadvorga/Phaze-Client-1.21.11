@@ -3,7 +3,6 @@ package vorga.phazeclient.api.system.hud;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Conservative, disjoint coverage: every cached pixel is composited at most once. */
 public final class HudBlitRegions {
     private final int width, height;
     private final List<HudBlurPlanner.Rect> regions = new ArrayList<>();
@@ -28,7 +27,7 @@ public final class HudBlitRegions {
                 right = Math.max(right, other.x() + other.width());
                 bottom = Math.max(bottom, other.y() + other.height());
                 regions.remove(i);
-                i = 0; // The expanded bounds may now intersect an earlier region.
+                i = 0;
             } else i++;
         }
         regions.add(new HudBlurPlanner.Rect(left, top, right - left, bottom - top));

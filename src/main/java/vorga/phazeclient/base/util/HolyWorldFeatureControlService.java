@@ -41,7 +41,6 @@ public final class HolyWorldFeatureControlService {
     private static final String FIXED_CLIENT_ID = "phaze-client";
     private static final long RETRY_INTERVAL_MS = 10_000L;
     private static final long RETRY_MAX_INTERVAL_MS = 60_000L;
-    /** Retries at the 10s server limit before backing off towards one a minute. */
     private static final int FAST_RETRIES = 5;
 
     private final AtomicBoolean initialized = new AtomicBoolean(false);

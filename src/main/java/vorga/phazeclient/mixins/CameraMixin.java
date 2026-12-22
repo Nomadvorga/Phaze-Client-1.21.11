@@ -167,7 +167,6 @@ public abstract class CameraMixin {
         }
     }
 
-    /** 1.7 sneak: updateEyeHeight interpolates toward 1.54 instead of the modern standing eye height. */
     @Redirect(
             method = "updateEyeHeight",
             at = @At(

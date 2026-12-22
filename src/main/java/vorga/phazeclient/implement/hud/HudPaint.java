@@ -5,7 +5,6 @@ import net.minecraft.util.math.MathHelper;
 import vorga.phazeclient.api.system.hud.HudRoundedBackground;
 import vorga.phazeclient.api.system.hud.HudBackgroundSettings;
 
-/** Batched backgrounds and shared colour math; no per-widget textures. */
 final class HudPaint {
     private HudPaint() { }
     static int withAlpha(int rgb, int alpha) { return MathHelper.clamp(alpha, 0, 255) << 24 | rgb & 0xFFFFFF; }
@@ -26,7 +25,6 @@ final class HudPaint {
     }
     static void drawOuterOutline(DrawContext context, float x, float y, float width, float height, int thickness, int color) {
         if (thickness <= 0) return;
-        // Snap each edge independently so fractional HUD bounds don't add a gap outside the background.
         int left = Math.round(x), top = Math.round(y);
         int right = Math.round(x + width), bottom = Math.round(y + height);
         context.fill(left - thickness, top - thickness, right + thickness, top, color);

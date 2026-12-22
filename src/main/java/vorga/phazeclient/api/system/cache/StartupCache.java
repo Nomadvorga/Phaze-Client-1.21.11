@@ -12,7 +12,6 @@ import java.util.zip.CRC32;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
-/** Bounded, disposable data cache. Never stores executable objects or GPU handles. */
 public final class StartupCache {
     private static final int MAGIC = 0x50485A43, VERSION = 1;
     public static final int MAX_ENTRY_BYTES = 32 * 1024 * 1024;
@@ -66,7 +65,6 @@ public final class StartupCache {
                 }
             }
         } catch (IOException | RuntimeException ignored) {
-            // A corrupt/unwritable cache is never a startup failure.
             misses++;
             return null;
         }
@@ -96,13 +94,11 @@ public final class StartupCache {
             writes++;
             trim();
         } catch (IOException | RuntimeException ignored) {
-            // The caller already has the freshly prepared data.
         } finally {
             if (temporary != null) try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
         }
     }
 
-    /** Includes our compact panorama thumbnails in the same disk budget. */
     public synchronized void trim() {
         try (var paths = Files.walk(directory, 2)) {
             List<Path> files = paths.filter(Files::isRegularFile)

@@ -2,10 +2,6 @@ package vorga.phazeclient.implement.features.modules.other;
 
 import net.minecraft.util.math.MathHelper;
 
-/**
- * 1:1 Clean-room cloth physics engine based on WaveyCapes (tr7zw) stick simulation.
- * 16 point masses connected by rigid distance constraints with torso clipping avoidance and inertia.
- */
 public final class CapePhysicsSimulation {
     public static final int PART_COUNT = 16;
 
@@ -28,9 +24,6 @@ public final class CapePhysicsSimulation {
 
     public void reset() {
         for (int i = 0; i < PART_COUNT; i++) {
-            // The rest pose is a straight cloth strip hanging from the
-            // collar. A diagonal x/y seed makes the first segment rotate 45°
-            // and lifts the whole cape even while the player is standing.
             x[i] = 0;
             y[i] = -i;
             z[i] = 0;
@@ -42,12 +35,6 @@ public final class CapePhysicsSimulation {
         lastUpdateTick = Long.MIN_VALUE;
     }
 
-    /**
-     * Advances the simulation at Minecraft's fixed 20 TPS, while render
-     * frames continue to interpolate between the previous and current pose.
-     * This keeps physics independent of FPS and avoids applying one tick's
-     * movement several times on high-refresh displays.
-     */
     public void updateForTick(
             long tick,
             float forwardDelta,
@@ -89,12 +76,10 @@ public final class CapePhysicsSimulation {
             return;
         }
 
-        // Save previous positions for frame interpolation
         System.arraycopy(x, 0, prevX, 0, PART_COUNT);
         System.arraycopy(y, 0, prevY, 0, PART_COUNT);
         System.arraycopy(z, 0, prevZ, 0, PART_COUNT);
 
-        // Player movement delta on anchor point 0
         double changeX = forwardDelta + (isSneaking && !sneaking ? 3.0 : 0.0);
         double changeY = (verticalDelta * heightMultiplier) + (isSneaking && !sneaking ? 1.0 : 0.0);
         double changeZ = -strafeDelta * strafeMultiplier;
@@ -104,19 +89,14 @@ public final class CapePhysicsSimulation {
         y[0] += (float) changeY;
         z[0] += (float) changeZ;
 
-        // Apply downward gravity (fixed 50ms timescale factor)
         float fall = (isUnderwater ? gravityStrength / 10.0f : gravityStrength) * 0.05f;
         for (int i = 1; i < PART_COUNT; i++) {
             y[i] -= fall;
         }
 
-        // Keep the same short-rope constraints as the public WaveyCapes
-        // simulation: prevent a segment from folding back through its
-        // neighbour before the distance solver runs.
         preventHardBends();
         preventSelfClipping(32);
 
-        // Prevent cape clipping into player body
         for (int i = 1; i < PART_COUNT; i++) {
             if (x[i] - x[0] > 0) {
                 x[i] = x[0];
@@ -132,7 +112,6 @@ public final class CapePhysicsSimulation {
             }
         }
 
-        // Relaxation solver: 3 passes backwards
         for (int iter = 0; iter < 3; iter++) {
             for (int a = PART_COUNT - 2; a >= 0; a--) {
                 direction(a, a + 1);
@@ -142,7 +121,6 @@ public final class CapePhysicsSimulation {
 
         preventSelfClipping(32);
 
-        // Limit length: rigidly lock segment lengths to prevent stretching/springiness
         for (int a = 0; a < PART_COUNT - 1; a++) {
             direction(a, a + 1);
             x[a + 1] = x[a] - dirX;

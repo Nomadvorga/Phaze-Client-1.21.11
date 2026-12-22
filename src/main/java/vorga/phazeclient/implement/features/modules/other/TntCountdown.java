@@ -79,12 +79,10 @@ public class TntCountdown extends Module {
         return "trap_timer.png";
     }
 
-    /** Starts a clean capture window immediately before WorldRenderer extracts this frame's entities. */
     public static void beginOverlayFrame() {
         PENDING.clear();
     }
 
-    /** Snapshots render-state values during extraction, before queued entity rendering can run. */
     public static void captureTimer(TntEntityRenderState state) {
         TntCountdown module = getInstance();
         if (state == null || module == null || !module.showText.isValue() || IrisCompat.isShadowPass()) return;
@@ -93,7 +91,6 @@ public class TntCountdown extends Module {
                 labelPosition == null ? null : new Vec3d(labelPosition.x, labelPosition.y, labelPosition.z), state.light));
     }
 
-    /** Records captured labels into the late world batch before that batch is drawn. */
     public static void renderCapturedTimers(Vec3d cameraPosition, Quaternionf cameraRotation) {
         try {
             if (!WorldOverlayRenderer.isRecording() || cameraPosition == null || cameraRotation == null) return;
@@ -117,7 +114,6 @@ public class TntCountdown extends Module {
         MatrixStack matrices = new MatrixStack();
         matrices.push();
         try {
-            // Render-state positions are interpolated world coordinates; the overlay view is already camera-relative.
             matrices.translate(timer.x - cameraPosition.x, timer.y - cameraPosition.y, timer.z - cameraPosition.z);
             matrices.translate(label.x, label.y + LABEL_LIFT, label.z);
             matrices.multiply(cameraRotation);
@@ -129,7 +125,6 @@ public class TntCountdown extends Module {
                         -1.0f, textRenderer.fontHeight + 1.0f, BACKGROUND_COLOR);
             }
 
-            // SEE_THROUGH keeps the glyph layer legible; the background above uses an explicit no-depth batch too.
             VertexConsumerProvider consumers = WorldOverlayRenderer.CONSUMERS;
             textRenderer.draw(text.asOrderedText(), textX, 0.0f, color, false,
                     matrices.peek().getPositionMatrix(), consumers,

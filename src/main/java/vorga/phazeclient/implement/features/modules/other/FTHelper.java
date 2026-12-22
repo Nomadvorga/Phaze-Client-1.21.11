@@ -281,13 +281,6 @@ public final class FTHelper extends Module {
         return client != null && client.player != null ? client.player.getPitch() : 0.0F;
     }
 
-    // ---- Snowball tracking (formerly SnowballTracker module) -----------
-    // The snowball-tracker functionality used to live in a separate
-    // module; the user merged it into FT helper since this module
-    // already exposes the toggle for "снежок заморозка" and the two
-    // were always used together. The state and tick lifecycle are
-    // ported verbatim from SnowballTracker - render side reads
-    // {@link #getTrackedSnowballs()} once per frame.
     private final List<TrackedSnowball> tracked = new ArrayList<>();
     public void trackSnowball(SnowballEntity snowball) {
         if (!isEnabled() || !snezhokZamorozkaEnabled.isValue() || snowball == null) {

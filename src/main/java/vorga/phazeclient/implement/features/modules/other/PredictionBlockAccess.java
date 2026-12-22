@@ -13,7 +13,6 @@ import net.minecraft.world.World;
 import net.minecraft.world.border.WorldBorder;
 import net.minecraft.world.chunk.WorldChunk;
 
-/** Live block reads with a tiny per-simulation chunk cache, not a stale block/shape snapshot. */
 final class PredictionBlockAccess {
     private static final int CHUNK_CACHE_SIZE = 16;
     private final BlockView view;
@@ -32,8 +31,6 @@ final class PredictionBlockAccess {
     BlockHitResult collision(Vec3d start, Vec3d end, WorldBorder border) {
         this.start = start;
         this.end = end;
-        // Vanilla's voxel traversal, epsilon, tie ordering and raycast-shape normals are retained.
-        // FluidHandling.NONE never needs the extra fluid lookup done by BlockView.raycast.
         BlockHitResult hit = BlockView.raycast(start, end, this,
                 PredictionBlockAccess::raycastBlock, PredictionBlockAccess::miss);
         if (border != null && border.contains(start) && !border.contains(hit.getPos())) {
@@ -48,7 +45,6 @@ final class PredictionBlockAccess {
     private BlockHitResult raycastBlock(BlockPos pos) {
         BlockState state = blockState(pos);
         if (state.isAir()) return null;
-        // Context-sensitive and neighbour-dependent shapes still see the REAL world and shooter.
         var shape = state.getCollisionShape(view, pos, shapeContext);
         return shape.isEmpty() ? null : view.raycastBlock(start, end, pos, shape, state);
     }

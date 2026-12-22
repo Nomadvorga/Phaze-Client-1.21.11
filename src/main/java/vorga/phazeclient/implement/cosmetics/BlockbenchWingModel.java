@@ -821,7 +821,6 @@ final class BlockbenchWingModel {
     private static void emitBatch(float[] data, VertexConsumer out,
                                    MatrixStack.Entry position, int light, int color) {
         Matrix4f posMat = position.getPositionMatrix();
-        // GUI projection reverses the player's usual winding. Match that baseline after attachment flips.
         float determinant = posMat.determinant3x3();
         boolean gui = CosmeticsRenderer.isRenderingPreview() || vorga.phazeclient.implement.hud.PaperDollRenderer.isDrawing();
         boolean reverse = gui ? determinant > 0 : determinant < 0;

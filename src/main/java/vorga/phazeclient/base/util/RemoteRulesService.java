@@ -373,8 +373,6 @@ public final class RemoteRulesService {
             manifestRetryAtMs = 0L;
             manifestRetryDelayMs = MANIFEST_RETRY_MIN_MS;
         } catch (ManifestRejectedException rejected) {
-            // A stable 4xx (for example, a bad signature) cannot be fixed by
-            // retrying. Keep it marked as handled for this client session.
             LOG.warn("manifest upload rejected: {}", rejected.getMessage());
         } catch (Throwable failure) {
             manifestUploaded.set(false);
@@ -427,8 +425,6 @@ public final class RemoteRulesService {
         body.addProperty("signature", signature);
         int status = sendManifest(body);
         if (status == 400 || status == 415 || status == 403) {
-            // Older servers ignore payloadEncoding and try to verify the gzip
-            // bytes as the signed JSON. Retry once with their original format.
             body.remove("payloadEncoding");
             body.addProperty("payload", Base64.getEncoder().encodeToString(manifestBytes));
             status = sendManifest(body);

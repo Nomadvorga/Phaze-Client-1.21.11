@@ -182,14 +182,6 @@ public final class FTHelperRenderer {
                 module.resolveBoxColor(), FILL_ALPHA_SCALE, 2.0F);
     }
 
-    /**
-     * Per-frame snowball-tracker pass. Walks the FT helper's tracked
-     * "снежок заморозка" list and paints a flat ring under each
-     * live snowball. The tracking lives in {@link FTHelper} now -
-     * the standalone SnowballTracker module was retired so the
-     * single FT helper exposes both detection and rendering for
-     * every FunTime ability in one place.
-     */
     public static void renderSnowballs(MatrixStack matrices, Vec3d cameraPos, RenderTickCounter tickCounter) {
         FTHelper module = FTHelper.getInstance();
         if (module == null || !module.isEnabled() || !module.snezhokZamorozkaEnabled.isValue()) return;

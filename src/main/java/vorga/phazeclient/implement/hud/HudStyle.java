@@ -1,6 +1,5 @@
 package vorga.phazeclient.implement.hud;
 
-/** Shared widget dimensions, colours and legacy layer identifiers. */
 final class HudStyle {
     private HudStyle() { }
     static final float BASE_WIDTH = 60, BASE_HEIGHT = 20, HUD_TEXT_SIZE = 8;

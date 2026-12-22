@@ -3,28 +3,6 @@
 uniform sampler2D MainSampler;
 uniform sampler2D MainDepthSampler;
 
-// 1.21.11 removed loose uniforms entirely - UniformType only offers
-// UNIFORM_BUFFER / TEXEL_BUFFER, and a post-effect pass gets its values from a
-// named std140 block declared in the post_effect JSON. The member ORDER here
-// must match the order of the "MotionBlurConfig" entries in
-// assets/phazeclient/post_effect/motion_blur.json, because PostEffectPass packs
-// the buffer by walking that list through Std140Builder in sequence.
-//
-// std140 layout of this block (offsets in bytes):
-//   mvInverse            0    mat4, 64
-//   projInverse         64    mat4, 64
-//   prevModelView      128    mat4, 64
-//   prevProjection     192    mat4, 64
-//   cameraPos          256    vec3 occupies 16 (12 + 4 pad)
-//   prevCameraPos      272    vec3 occupies 16
-//   view_res           288    vec2, 8
-//   BlendFactor        296    float
-//   inverseSamples     300    float
-//   handDepthThreshold 304    float
-//   motionBlurSamples  308    int
-//   halfSamples        312    int
-//   blurAlgorithm      316    int
-//   total              320
 layout(std140) uniform MotionBlurConfig {
     mat4 mvInverse;
     mat4 projInverse;
@@ -78,19 +56,12 @@ void main() {
 
     float depth = texelFetch(MainDepthSampler, texel, 0).x;
     
-    // Исключаем руки из размытия
-    // Руки рендерятся с depth близким к 0 (очень близко к камере)
-    // Используем настраиваемый порог для точной настройки
     if (depth < handDepthThreshold) {
         color = source;
         return;
     }
     
     vec3 previousPosition = reproject(vec3(texCoord, depth));
-    // A post-effect can be scheduled before its history buffer has received a
-    // first frame (resource reload, world join, or another renderer). Never
-    // turn that transient state into a black frame: pass the source through
-    // until the next valid history sample arrives.
     if (previousPosition.z < 0.0) {
         color = source;
         return;
@@ -101,14 +72,6 @@ void main() {
 
     vec2 totalOffset = BlendFactor * velocity;
 
-    // Ранний выход при пренебрежимо малом смещении.
-    //
-    // Выборки распределены по отрезку длиной totalOffset вокруг texCoord.
-    // Если весь этот отрезок короче четверти пикселя, все выборки попадают
-    // в один и тот же тексель, и цикл просто пересчитывает исходный пиксель:
-    // sqrt(sum(c*c) / N) == c. Порог намеренно консервативный - разница
-    // заведомо ниже кванта 1/255, поэтому качество не страдает, а
-    // неподвижная камера перестаёт стоить целого прохода с выборками.
     vec2 safeResolution = max(view_res, vec2(1.0));
     vec2 spanPixels = totalOffset * safeResolution;
     if (dot(spanPixels, spanPixels) < 0.0625) {

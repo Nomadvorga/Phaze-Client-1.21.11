@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 
-/** Includes chat's direct DrawnTextConsumer path, which bypasses DrawContext.drawText. */
 @Mixin(GuiRenderState.class)
 public abstract class GuiRenderStateBatchMixin {
     @Inject(method = {"addItem", "addText", "addSpecialElement", "addSimpleElement", "addSimpleElementToCurrentLayer"},

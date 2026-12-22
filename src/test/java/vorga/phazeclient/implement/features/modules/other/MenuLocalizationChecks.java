@@ -11,7 +11,6 @@ import vorga.phazeclient.implement.menu.MenuUiSettings;
 
 import java.util.List;
 
-/** Checks the display/storage boundary without loading a saved user config. */
 public final class MenuLocalizationChecks {
     private static int checks;
 

@@ -30,7 +30,6 @@ import java.util.Locale;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 
-/** Game-state strings and version-sensitive lookups for HUD widgets. */
 final class HudInfoText {
     private HudInfoText() { }
     static String formatDurabilityText(ArmorHud module, ItemStack stack) {

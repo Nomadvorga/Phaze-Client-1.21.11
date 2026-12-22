@@ -6,7 +6,6 @@ import net.minecraft.client.gl.RenderPipelines;
 
 import java.util.List;
 
-/** Compact, row-local preview; assets never come from the enabled pack stack. */
 public final class PackPreviewRenderer {
     private static final int HEIGHT = 44;
     private static final int ICON_SIZE = 16;

@@ -9,13 +9,11 @@ import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.api.system.shape.implement.Blur;
 import vorga.phazeclient.api.system.snapshot.CardSnapshotCache;
 
-/** Call on the render thread at resource reload/stop, before the graphics context is destroyed. */
 public final class HudRenderLifecycle {
     private HudRenderLifecycle() {}
 
     public static void cleanup() {
         RenderSystem.assertOnRenderThread();
-        // Restore caller targets before deleting captures; never draw abandoned queued geometry.
         Runnable[] steps = {
                 GuiBatch::discard,
                 HudBuffer::abortAllCaptures,

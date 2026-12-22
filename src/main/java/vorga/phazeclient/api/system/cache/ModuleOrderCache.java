@@ -6,7 +6,6 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/** Caches derived ordering only; module instances and callbacks always belong to this launch. */
 public final class ModuleOrderCache {
     private static String lastSignature;
     private static List<Module> lastOrder;

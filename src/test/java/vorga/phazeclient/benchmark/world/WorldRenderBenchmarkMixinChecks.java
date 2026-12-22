@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
 
-/** Checks named-jar selectors/callback descriptors without initializing Minecraft or applying mixins. */
 public final class WorldRenderBenchmarkMixinChecks {
     private static final String BASE = "vorga/phazeclient/mixins/test/WorldRenderBenchmarkTestMixins$";
     private WorldRenderBenchmarkMixinChecks() { }

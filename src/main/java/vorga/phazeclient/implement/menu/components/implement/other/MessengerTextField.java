@@ -15,7 +15,6 @@ import vorga.phazeclient.implement.menu.MenuStyle;
 
 import java.util.function.Predicate;
 
-/** Shared one-line messenger/waypoint input, with code-point-safe editing and caret scrolling. */
 final class MessengerTextField implements QuickImports {
     static final float HEIGHT = 18.0F;
     private static final float TEXT_SIZE = 6.6F;

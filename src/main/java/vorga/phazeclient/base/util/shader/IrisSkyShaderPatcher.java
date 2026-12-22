@@ -4,21 +4,6 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Iris shader-pack sky patcher used by the GlShader compile hook.
- *
- * <p>Scope:
- * <ul>
- *   <li>Direct sky passes such as {@code gbuffers_skybasic},
- *       {@code gbuffers_skytextured}, {@code d0_sky_map}, etc.</li>
- *   <li>Composite passes that assemble the final sky only on pixels
- *       where the depth buffer says "this is sky" (used by packs like
- *       Sildur's).</li>
- * </ul>
- *
- * <p>The patcher stays fail-open. If the source doesn't look like one
- * of the recognised sky paths, it's returned unchanged.
- */
 public final class IrisSkyShaderPatcher {
 
     private static final String PATCH_MARKER = "phaze_apply_sky_tint";

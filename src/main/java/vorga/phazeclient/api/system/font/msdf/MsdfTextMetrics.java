@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.system.font.msdf;
 
-/** CPU-only advance/scale rules shared by layout, MSDF drawing and fallback. */
 public final class MsdfTextMetrics {
     public static final float DEFAULT_THICKNESS = 0.05F;
     public static final float DEFAULT_GLYPH_SPACING = DEFAULT_THICKNESS * 0.5F;

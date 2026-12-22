@@ -4,7 +4,6 @@ import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
-/** Movement-only screen-space origin; aiming and world travel never accumulate a visual offset. */
 final class HeldLineAnchor {
     private static final double RETURN_RATE = 12.0;
     private static final long SETTLE_NANOS = 100_000_000L;
@@ -22,9 +21,6 @@ final class HeldLineAnchor {
     Vec3d updateForLaunch(Object world, Object owner, Object type, long tick, long now,
                          Matrix4f projection, Matrix4f modelView, Matrix4f worldView, Matrix4f inverse,
                          Vec3d camera, Vec3d launch, Vec3d aimMotion, Vec3d movement, ProjectilePhysics.Profile profile) {
-        // Aim determines reference depth ONLY. The origin's displacement comes from player movement.
-        // The fixed flight phase is independent of collision/line length and of the visual stem.
-        // Eight primitive air steps only: no world queries or additional trajectory prediction.
         double x = launch.x, y = launch.y, z = launch.z;
         double vx = aimMotion.x, vy = aimMotion.y, vz = aimMotion.z;
         double drag = (double) 0.99F;
@@ -58,8 +54,6 @@ final class HeldLineAnchor {
         forward.set(projection).mul(modelView).mul(worldView);
         forward.transform(point.set((float) (referenceX - camera.x), (float) (referenceY - camera.y),
                 (float) (referenceZ - camera.z), 1));
-        // A direction (w=0) excludes camera/view-bob translation and the launch's off-center bias.
-        // Rebase the movement on the exact crosshair, not on a previously aimed world point.
         forward.transform(motionPoint.set((float) movementX, (float) movementY, (float) movementZ, 0));
         double depth = (double) point.w + motionPoint.w;
         boolean visible = point.w > 1.0E-4F && Float.isFinite(point.w) && depth > 1.0E-4 && Double.isFinite(depth)
@@ -77,13 +71,10 @@ final class HeldLineAnchor {
             lastMotionTime = now;
         }
         if (visible && moving) {
-            // Follow the full CURRENT movement, without a cap, damping or cumulative left/right drift.
             offsetX = x;
             offsetY = y;
             lastMotionTime = now;
         } else if (!reset) {
-            // Camera rotation never refreshes this timer. Only stopping player movement starts return.
-            // Integrate only the idle part of this frame for an FPS-independent return.
             double idleSeconds = Math.max(0, (now - Math.max(time, lastMotionTime + SETTLE_NANOS)) * 1.0E-9);
             double decay = Math.exp(-RETURN_RATE * idleSeconds);
             offsetX *= decay;

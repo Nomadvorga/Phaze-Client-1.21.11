@@ -29,7 +29,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
-/** Real shader/FBO checks on deterministic images, without a world, network actions or user configs. */
 public final class HudBlurClientTest implements FabricClientGameTest {
     private int checks;
     private int largestDifference;
@@ -111,7 +110,6 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                         compare(actual, warm, result.textureWidth,
                                 HudBlurPlanner.scale(region, width, height, result.textureWidth, result.textureHeight), 0,
                                 "warm cached plan produces identical pixels");
-                    // Screen UVs must work for both even and odd sizes with direct half-resolution sampling.
                     mask(result, maskResult, width, height, 0, 0.0F);
                     mask(reference, maskReference, width, height, 0, 0.0F);
                     byte[] fullExpected = read(maskReference), fullActual = read(maskResult);
@@ -124,7 +122,6 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                     compare(read(maskReference), read(maskResult), width, new HudBlurPlanner.Rect(0, 0, width, height), 1,
                             "bounded fine filter equals its five-tap reference");
                 }
-                // Both algorithm boundaries must converge to the same image from either side.
                 passes.invoke(blur, reference, 8.001F, wholeRegions);
                 mask(input, maskReference, width, height, 4, 1.0F);
                 mask(reference, input, maskResult, width, height, 5, 8.001F);
@@ -186,13 +183,11 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                         "disposed plans rebuild with current source pixels");
             check(GL11C.glGetError() == GL11C.GL_NO_ERROR, "blur stages leave no GL error");
         } finally {
-            // Blur owns the injected input/half/quarter buffers and any lazily allocated slots.
             blur.cleanup();
             for (Framebuffer framebuffer : new Framebuffer[]{reference, result, fine, maskReference, maskResult}) framebuffer.delete();
         }
     }
 
-    /** Independent fullscreen kernel, with no sparse geometry or prepared-plan cache. */
     private static void referenceKawase(Blur blur, Method pass, Framebuffer half, Framebuffer quarterA,
                                         Framebuffer quarterB, Framebuffer output, float radius, Object whole) throws Exception {
         pass.invoke(blur, null, half, quarterA, radius * 0.14F, true, whole);
@@ -388,7 +383,6 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         } finally { target.delete(); source.delete(); }
     }
 
-    /** A positive pixel control catches item-atlas preparation redirecting the entire final pass. */
     private void capturedTextAndItems(net.minecraft.client.MinecraftClient client) {
         SimpleFramebuffer target = framebuffer(256, 192);
         try {
@@ -419,7 +413,6 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         } finally { target.delete(); }
     }
 
-    /** Coalescing widgets must preserve text/items under later translucent backgrounds. */
     private void solidBatchOrdering(net.minecraft.client.MinecraftClient client) {
         SimpleFramebuffer target = framebuffer(256, 192);
         try {
@@ -462,7 +455,6 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         RenderSystem.setProjectionMatrix(ClientGpu.orthoYDown(256, 192), ProjectionType.ORTHOGRAPHIC);
     }
 
-    /** Independent immediate kernel versus deferred masks, including overlap, transforms and two inputs. */
     private void deferredBlurComposite(net.minecraft.client.MinecraftClient client) {
         SimpleFramebuffer target = framebuffer(256, 192), source = framebuffer(256, 192), original = framebuffer(256, 192);
         try {
@@ -576,7 +568,6 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         }
     }
 
-    /** Same uniform block the rounded contour used to push into the mask shader. */
     private static void contour(Framebuffer source, Framebuffer target, float x, float y, float w, float h, float r, int mode, float strength) {
         GpuTextureView color = RenderSystem.outputColorTextureOverride;
         GpuTextureView depth = RenderSystem.outputDepthTextureOverride;
@@ -601,7 +592,6 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         }
     }
 
-    /** Synthetic 17-widget prepass A/B, not game FPS. Query readback is outside CPU timing. */
     private void benchmarkSubmissions() throws Exception {
         Blur blur = new Blur();
         SimpleFramebuffer input = framebuffer(1920, 1080), half = framebuffer(960, 540);

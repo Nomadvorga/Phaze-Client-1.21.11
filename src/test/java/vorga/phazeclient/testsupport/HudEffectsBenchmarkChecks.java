@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** CPU-only executable checks; does not initialize Minecraft, LWJGL, a game window, or a GPU. */
 public final class HudEffectsBenchmarkChecks {
     private static int checks;
 

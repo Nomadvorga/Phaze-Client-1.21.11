@@ -9,7 +9,6 @@ import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.sound.SoundEvents;
 
 public abstract class AbstractComponent implements Component, QuickImports, ResizableMovable {
-    /** Render lower layers without exposing the active overlay's pointer to them. */
     public static final int INACTIVE_MOUSE = Integer.MIN_VALUE / 4;
 
     protected static boolean inViewport(double mouseX, double mouseY, float x, float y, float width, float height) {

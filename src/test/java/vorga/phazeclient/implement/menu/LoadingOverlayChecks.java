@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** Runs the production constructor classification and tick gate without starting Minecraft or GL. */
 public final class LoadingOverlayChecks {
     private static final String MIXIN = "vorga/phazeclient/mixins/SplashOverlayMixin";
     private static final String LOADING = "vorga/phazeclient/implement/menu/loading/";

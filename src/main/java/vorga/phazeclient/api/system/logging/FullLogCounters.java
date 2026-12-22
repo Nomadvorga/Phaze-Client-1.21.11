@@ -12,7 +12,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Numeric, single-writer counters. Names and aggregation never run on the render hot path. */
 final class FullLogCounters {
     static final int EXPECTED = 0, ENTER = 1, RETURN_OK = 2;
     private static final VarHandle ELEMENT = MethodHandles.arrayElementVarHandle(Slot[].class);
@@ -43,7 +42,6 @@ final class FullLogCounters {
         final Source source;
         final String method, owners, via;
         final boolean feature;
-        // Low bit is the cached feature gate; upper bits identify one activation.
         volatile long gate;
 
         Site(int id, Source source, Key key) {
@@ -67,9 +65,7 @@ final class FullLogCounters {
         final Site site;
         final long gate;
         final String thread;
-        // Only the owning thread writes these fields; release/acquire publishes to the collector.
         long expected, entered, calls, returns, pending;
-        // Only the collector writes cursors; producers never reset counters under its feet.
         long seenExpected, seenCalls, seenReturns;
         long seenPending, missingSince;
 

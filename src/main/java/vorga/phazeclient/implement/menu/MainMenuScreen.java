@@ -75,11 +75,8 @@ public class MainMenuScreen extends TitleScreen {
     private static final Identifier ICON_CROSS = Identifier.of("phaze", "textures/menu/cross.png");
     private static final Identifier ICON_DOWNLOAD = Identifier.of("phaze", "textures/menu/arrow_download.png");
     private static final Identifier ICON_RESET = Identifier.ofVanilla("textures/reset.png");
-    /** MSDF text sits on a baseline at y + 0.7 em and its caps/ascenders reach ~0.70 em above it. */
     private static final float MSDF_CAP_HEIGHT = 0.70F;
-    /** One spacing unit for every edge and block gap inside the theme modals. */
     private static final float THEME_MODAL_GAP = 12.0F;
-    /** Unscaled outline drawn by renderThemeModalPanel; gaps are measured from its inner edge. */
     private static final float THEME_MODAL_BORDER = 1.0F;
     private static final float THEME_TITLE_TEXT_SIZE = 14.0F;
     private static final float THEME_SECTION_TEXT_SIZE = 9.4F;
@@ -160,7 +157,6 @@ public class MainMenuScreen extends TitleScreen {
     private float themeCardClipY;
     private float themeCardClipW;
     private float themeCardClipH;
-    /** Card names clip to their own box intersected with the scrolling card viewport. */
     private final SettingLabel.Clip themeCardNameClip = new SettingLabel.Clip() {
         @Override
         public void push(Matrix4f matrix, float x, float y, float width, float height) {
@@ -377,7 +373,6 @@ public class MainMenuScreen extends TitleScreen {
             renderFooterTexts(context, overlayW, overlayH);
             float blurRadius = Math.max(0.0F, Theme.getInstance().getMenuBlurRadius());
             if (blurRadius > 0.0F) {
-                // Submit the complete menu before taking the modal's blur snapshot.
                 GuiBatch.flush();
                 Blur.INSTANCE.captureMenuOverlayFrame();
                 Blur.INSTANCE.renderGaussianOverlay(ShapeProperties.create(context.getMatrices(), 0.0F, 0.0F, overlayW, overlayH)
@@ -707,7 +702,6 @@ public class MainMenuScreen extends TitleScreen {
         float scale = phaze$menuScale();
         String title = Lang.translate("Theme Selector");
         float textSize = TOOLTIP_TITLE_SIZE * scale;
-        // Height matches the button it sits beside; the side padding copies the resulting vertical padding.
         float h = themeSelectorButton.getHeight();
         float pad = (h - capHeight(textSize)) / 2.0F;
         float w = MsdfFonts.bold().getInkWidth(title, textSize) + pad * 2.0F;
@@ -939,7 +933,6 @@ public class MainMenuScreen extends TitleScreen {
 
         int rowCount = (presets.size() + 3) / 4;
         float rowStep = layout.cardTotalHeight + layout.cardsGap;
-        // Scrolling ends where the last row's name/dot ends, so it rests one gap above the footer like the clip edge.
         float contentHeight = (rowCount - 1) * rowStep + layout.cardContentHeight;
         themeSelectorCardMaxScroll = Math.max(0.0F, contentHeight - layout.cardsViewportH);
         themeSelectorCardScrollTarget = Math.max(0.0F, Math.min(themeSelectorCardMaxScroll, themeSelectorCardScrollTarget));
@@ -993,12 +986,9 @@ public class MainMenuScreen extends TitleScreen {
         int previewOutline = selected
                 ? lerpArgb(0xFF165A41, 0xFF2DB37F, hoverAnim)
                 : lerpArgb(0xFF242A37, 0xFF5C6A85, hoverAnim);
-        // Tint layers cover the whole thumbnail, edge included, and the outline goes on top of them,
-        // so the rim brightens and dims together with the rest of the card.
         renderPanoramaPresetPreview(context, preset, previewX, previewY, previewW, previewOutline, alpha);
 
         if (preset.isRemote()) {
-            // Remote cards stay visibly unavailable until their archive is installed.
             rectangle.render(ShapeProperties.create(context.getMatrices(), previewX, previewY, previewW, previewH)
                     .round(menuRadius(7.0F))
                     .softness(1.0F)
@@ -1088,11 +1078,6 @@ public class MainMenuScreen extends TitleScreen {
                     .outlineColor(scaleColorAlpha(lerpArgb(0xFF6C242B, 0xFFB1404D, deleteHoverAnim), alpha))
                     .color(scaleColorAlpha(lerpArgb(0xB92A0D14, 0xE5411C28, deleteHoverAnim), alpha))
                     .build());
-            // This badge is tiny after the main-menu scale is applied. At
-            // 5.7 units the two diagonal MSDF strokes collapsed to roughly
-            // one screen pixel, and the old X-only half-pixel offset made
-            // one arm noticeably softer than the other. Give the glyph
-            // enough screen coverage and keep it exactly centered.
             float deleteIconSize = 7.4F * layout.scale;
             renderIconInkCentered(
                     context,
@@ -1157,14 +1142,7 @@ public class MainMenuScreen extends TitleScreen {
         return new ThemeCardDeleteBadgeLayout(badgeTextSize, badgePaddingX, badgeW, badgeH, badgeX, badgeY, deleteSize, deleteX, badgeY, cornerRound);
     }
 
-    /** The thumbnail's anti-aliased rim blends into {@code rimColor}, so it must follow the animated outline color. */
     private void renderPanoramaPresetPreview(DrawContext context, MenuUiSettings.PanoramaDescriptor preset, float x, float y, float size, int rimColor, float alpha) {
-        // A card only draws its thumbnail. Calling getRenderer() here used
-        // to instantiate the full panorama and, for a custom ZIP, decode
-        // and upload all six cube faces as soon as its row entered the
-        // scroll viewport. That was the large hitch when opening/scrolling
-        // the selector. Full faces are now loaded only when a preset is
-        // actually selected for the main-menu background.
         Identifier preview = preset.previewTexture();
         if (!preset.hasPreviewTexture()) {
             rectangle.render(ShapeProperties.create(context.getMatrices(), x, y, Math.max(1.0F, size), Math.max(1.0F, size))
@@ -1192,10 +1170,6 @@ public class MainMenuScreen extends TitleScreen {
         );
     }
 
-    /**
-     * Each modal level stacks the same full-screen dim: the selector gets exactly the dim the
-     * panorama got when the selector opened, and the panorama behind both gets it twice.
-     */
     private void renderThemeSettingsBackdrop(DrawContext context, float alpha) {
         context.getMatrices().pushMatrix();
         context.getMatrices().translate(0.0F, 0.0F);
@@ -1231,11 +1205,6 @@ public class MainMenuScreen extends TitleScreen {
                 .build());
     }
 
-    /**
-     * Clips to a rectangle in the current matrix space, rounded once in framebuffer pixels.
-     * DrawContext.enableScissor snaps to whole GUI pixels (2-4 screen pixels), which left the
-     * clipped cards a visibly different distance from the footer than the panel edge.
-     */
     private void enableOverlayScissor(DrawContext context, float x, float y, float width, float height) {
         GuiBatch.flush();
         BatchedRectangle.flushIfBatching();
@@ -1417,7 +1386,6 @@ public class MainMenuScreen extends TitleScreen {
                 0.0F
         );
 
-        // Right-aligned to the content edge and sharing the title's baseline.
         MsdfRenderer.renderText(
                 MsdfFonts.medium(),
                 valueLabel,
@@ -1441,7 +1409,6 @@ public class MainMenuScreen extends TitleScreen {
                 .build());
 
         float knobSize = trackHeight + 5.0F * layout.scale;
-        // The fill ends at the knob centre; while the knob covers all of it, its anti-aliased rim would still show.
         float fillWidth = trackWidth * clampedProgress;
         if (fillWidth > knobSize / 2.0F) {
             rectangle.render(ShapeProperties.create(context.getMatrices(), trackX, trackY, fillWidth, trackHeight)
@@ -1473,10 +1440,6 @@ public class MainMenuScreen extends TitleScreen {
         );
     }
 
-    /**
-     * Two-line tooltip above a button. The box is sized from the visible content so the padding is the same on
-     * all four sides: title cap top, line-two bottom, leftmost and rightmost ink.
-     */
     private void renderTwoLineTooltip(DrawContext context, MainMenuButtonWidget button, String title, Identifier icon, float iconHeight, String line) {
         if (button == null || !button.isHovered()) {
             return;
@@ -1522,7 +1485,6 @@ public class MainMenuScreen extends TitleScreen {
                 .build());
     }
 
-    /** Distance from every screen edge to the nearest visible element of the main menu chrome. */
     private int screenMargin() {
         return Math.max(8, Math.round(10.0F * phaze$menuScale()));
     }
@@ -1562,7 +1524,6 @@ public class MainMenuScreen extends TitleScreen {
         return (1.0F / 1.4F) * MenuUiSettings.getInstance().getGuiScale();
     }
 
-    /** Radii are authored for the default GUI scale and follow the user's GUI scale. */
     private static float menuRadius(float radius) {
         return radius * MenuUiSettings.getInstance().getGuiScale() / MenuUiSettings.DEFAULT_GUI_SCALE;
     }
@@ -1709,7 +1670,6 @@ public class MainMenuScreen extends TitleScreen {
         return height * UiMsdfIconAtlas.ink(icon).height();
     }
 
-    /** Draws an icon whose visible shape, not its padded atlas cell, is centred on the given point. */
     private static void renderIconInkCentered(DrawContext context, Identifier icon, float centerX, float centerY, float height,
                                               int color, float msdfThickness, float msdfSmoothness) {
         UiMsdfIconAtlas.IconInk ink = UiMsdfIconAtlas.ink(icon);
@@ -1734,7 +1694,6 @@ public class MainMenuScreen extends TitleScreen {
         return centerX - (font.getInkLeft(text, size) + font.getInkRight(text, size)) * 0.5F;
     }
 
-    /** MSDF y is the cap top, so this centres the cap height on a line. */
     private static float textYForCapCenter(float size, float centerY) {
         return centerY - MSDF_CAP_HEIGHT * size * 0.5F;
     }
@@ -1902,7 +1861,6 @@ public class MainMenuScreen extends TitleScreen {
         l.panelW = panelW;
         l.panelH = panelH;
 
-        // Every visible edge (border, clip edge, text cap/baseline, icon shape) keeps one gap to its neighbour.
         float gap = THEME_MODAL_GAP * scale;
         float inset = THEME_MODAL_BORDER + gap;
         l.gap = gap;
@@ -1939,7 +1897,6 @@ public class MainMenuScreen extends TitleScreen {
         l.cardTotalHeight = l.cardPreviewH + 18.0F * scale;
         float nameCap = capHeight(THEME_CARD_NAME_SIZE * scale);
         float badgeSize = THEME_CARD_BADGE_SIZE * scale;
-        // Last visible pixel of a card: the name baseline or the selection dot centred on the name, whichever is lower.
         l.cardContentHeight = l.cardPreviewH + THEME_CARD_NAME_OFFSET * scale + Math.max(nameCap, (nameCap + badgeSize) * 0.5F);
 
         float footerTextSize = THEME_FOOTER_TEXT_SIZE * scale;
@@ -1970,7 +1927,6 @@ public class MainMenuScreen extends TitleScreen {
         float labelCap = capHeight(THEME_SLIDER_TITLE_SIZE * scale);
         float trackHeight = THEME_SLIDER_TRACK_HEIGHT * scale;
         float sectionStep = labelCap + innerGap + trackHeight + innerGap + capHeight(THEME_SLIDER_SUBTITLE_SIZE * scale) + gap;
-        // Height follows the content so the last subtitle keeps the same gap to the bottom border as the title has to the top.
         float contentH = titleCap + gap + sectionStep * 3.0F - gap;
 
         ThemeSettingsLayout l = new ThemeSettingsLayout();
@@ -2377,7 +2333,6 @@ public class MainMenuScreen extends TitleScreen {
         String displayText = themeSelectorSearchQuery.isEmpty() && !themeSelectorSearchFocused ? Lang.translate("Search...") : themeSelectorSearchQuery;
         float textSize = 8.7F * layout.scale;
         int textColor = scaleColorAlpha(themeSelectorSearchQuery.isEmpty() && !themeSelectorSearchFocused ? 0xFF9099AD : 0xFFE6ECFA, alpha);
-        // Side padding equals the vertical space around the cap height.
         float pad = (layout.searchH - capHeight(textSize)) / 2.0F;
         float textX = textXForInkLeft(MsdfFonts.medium(), displayText, textSize, layout.searchX + pad);
         float textY = layout.searchY + pad;
@@ -2544,12 +2499,6 @@ public class MainMenuScreen extends TitleScreen {
                 }
             }
 
-            // phaze$menuScale() includes the historical 1 / 1.4 layout
-            // baseline. Text and icons were already authored at their
-            // correct size before GUI scaling was added, so applying that
-            // baseline to them a second time makes GUI scale 1.0 render at
-            // roughly 71% of the original size. Only apply the user-facing
-            // GUI scale here; widget geometry continues to use menuScale.
             float contentScale = screen != null
                     ? MenuUiSettings.getInstance().getGuiScale()
                     : 1.0F;
@@ -2557,7 +2506,6 @@ public class MainMenuScreen extends TitleScreen {
             boolean compactIconButton = label.isEmpty();
             float size = ((compactIconButton ? 8.6F : 10.6F) / 1.3F) * contentScale;
             int textColor = lerpArgb(0xFFB8BCC8, 0xFFDCE1EC, hoverAnim);
-            // Icon and label are centred as one group by their visible ink, both on the button's centre line.
             float centerX = this.getX() + this.width / 2.0F;
             float centerY = this.getY() + this.height / 2.0F;
             boolean hasLabel = !label.isEmpty();
@@ -2626,7 +2574,6 @@ public class MainMenuScreen extends TitleScreen {
     private record FittedIconRect(float x, float y, float width, float height) {
     }
 
-    /** Filled once per frame by getThemeSelectorLayout. Text y values are cap tops. */
     private static final class ThemeSelectorLayout {
         private float scale;
         private float gap;

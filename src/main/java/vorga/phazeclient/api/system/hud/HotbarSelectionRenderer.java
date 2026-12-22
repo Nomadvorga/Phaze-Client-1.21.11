@@ -8,7 +8,6 @@ import net.minecraft.client.texture.Scaling;
 import net.minecraft.util.Atlases;
 import net.minecraft.util.Identifier;
 
-/** Default/stretch sprites crop UVs without splitting the GUI queue with a GPU scissor. */
 public final class HotbarSelectionRenderer {
     private HotbarSelectionRenderer() {}
 
@@ -28,7 +27,6 @@ public final class HotbarSelectionRenderer {
             context.drawGuiTexture(pipeline, texture, width, height,
                     x1 - x, y1 - y, x1, y1, x2 - x1, y2 - y1);
         } else {
-            // Tile/nine-slice resource packs retain vanilla semantics and nested clip restoration.
             context.enableScissor(left, top, right, bottom);
             try { context.drawGuiTexture(pipeline, texture, x, y, width, height); }
             finally { context.disableScissor(); }

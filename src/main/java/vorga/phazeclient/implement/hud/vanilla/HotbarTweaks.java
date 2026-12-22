@@ -17,7 +17,6 @@ import vorga.phazeclient.implement.features.modules.other.ItemHighlighter;
 import vorga.phazeclient.implement.features.modules.other.MaceIndicator;
 import java.util.function.DoubleUnaryOperator;
 
-/** Deferred GUI hotbar additions: selector, cooldown digits and utility fills. */
 public final class HotbarTweaks {
     private static final int SLOT_PX = 20, BG_W = 182, BG_H = 22;
     private static final HotbarSlideAnimation SLIDE = new HotbarSlideAnimation();
@@ -88,7 +87,6 @@ public final class HotbarTweaks {
             if (useHealing) fillSlot(context, x, y, healing.colorForPreparedStack(stack));
         }
     }
-    /** Compatibility hook: DrawContext now owns draw ordering and render state. */
     public static void flush(DrawContext context) { }
     private static void fillSlot(DrawContext context, int x, int y, int color) {
         if ((color >>> 24) != 0) context.fill(x, y, x + 16, y + 16, color);

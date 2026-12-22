@@ -34,7 +34,6 @@ import java.util.zip.ZipOutputStream;
 
 import static org.lwjgl.opengl.GL11C.*;
 
-/** Run in an isolated game-test directory; the panorama fixture is created and removed by this test. */
 public final class StartupCacheClientTest implements FabricClientGameTest {
     private static int checks;
 
@@ -55,9 +54,6 @@ public final class StartupCacheClientTest implements FabricClientGameTest {
             } else if ("false".equalsIgnoreCase(expectWarm)) {
                 check(cache.writes() >= 8, "cold launch builds the compact asset cache");
             } else {
-                // The ordinary regression task deliberately reuses its isolated game folder.
-                // Accept either a complete cold load or validated warm/partial-cache reuse;
-                // the explicit property above keeps both strict launch modes available.
                 check(cache.hits() + cache.writes() >= 8,
                         "launch restores or builds fonts, atlas pixels and module order");
                 check(cache.misses() == cache.writes(), "every missing startup entry is rebuilt");
@@ -111,10 +107,8 @@ public final class StartupCacheClientTest implements FabricClientGameTest {
         try {
             context.runOnClient(client -> {
                 MenuPanoramaRegistry.reload();
-                // This fixture was added after startup; prepare its own textures explicitly.
                 for (Runnable task : MenuPanoramaRegistry.startupTextureTasks()) task.run();
             });
-            // DashLoader's real-reload hooks are covered below, without synthetic ResourceReloads.
             for (boolean custom : dashCompat ? new boolean[0] : new boolean[]{true, false}) {
                 AtomicInteger callbacks = new AtomicInteger();
                 int generation = StartupPreloader.generation();

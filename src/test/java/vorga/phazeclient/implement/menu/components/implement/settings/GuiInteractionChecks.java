@@ -22,7 +22,6 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Offline cursor-state and GUI-versus-chat readout regression checks; no window or user config required. */
 public final class GuiInteractionChecks {
     private static final String CURSOR = "vorga/phazeclient/api/system/cursor/CursorManager";
     private static final String SETTINGS = "vorga/phazeclient/implement/menu/components/implement/settings/";
@@ -61,7 +60,6 @@ public final class GuiInteractionChecks {
         check(calls(method(menu, "render")).stream().anyMatch(call -> call.owner.equals(menu.name)
                         && call.name.equals("applyMenuTransform")), "rendering uses the tested coordinate transform");
 
-        // Keep only the production pure transform: no menu singleton, window, theme or config initialization.
         menu.superName = "java/lang/Object";
         menu.interfaces.clear();
         menu.fields.clear();
@@ -154,7 +152,6 @@ public final class GuiInteractionChecks {
         for (String fieldName : List.of("x", "y", "height")) {
             background.fields.add(new org.objectweb.asm.tree.FieldNode(Opcodes.ACC_PUBLIC, fieldName, "F", null, null));
         }
-        // AbstractComponent owns float dimensions; only copy pure layout helpers, with their owner adjusted below.
         background.methods.removeIf(method -> !List.of("footerStartY", "configRowStartY", "configViewportY", "configViewportHeight", "configContentHeight").contains(method.name));
         for (MethodNode method : background.methods) for (AbstractInsnNode instruction : method.instructions) {
             if (instruction instanceof FieldInsnNode field && field.name.equals("height")) field.owner = background.name;
@@ -366,7 +363,6 @@ public final class GuiInteractionChecks {
                 {constant(messenger, "REQUEST_CARD_HEIGHT"), constant(messenger, "REQUEST_ROW_STEP")}
         };
         float headerInset = constant(messenger, "HEADER_TEXT_INSET");
-        // Isolate only the actual pure layout methods: no Minecraft window, avatar service or user configuration.
         messenger.superName = "java/lang/Object";
         messenger.fields.clear();
         messenger.methods.removeIf(method -> !List.of("inside", "cardIndex", "listBottom", "headerRightTextX").contains(method.name));

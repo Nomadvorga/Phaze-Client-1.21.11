@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-/** No Minecraft, Gson, JUnit, network, or OpenGL required. */
 public final class PackPreviewAssetLogicTest {
     private static int checks;
 
@@ -34,7 +33,7 @@ public final class PackPreviewAssetLogicTest {
         try (var files = compiler.getStandardFileManager(diagnostics, null, null)) {
             JavacTask parser = (JavacTask) compiler.getTask(null, files, diagnostics,
                     List.of("-proc:none", "--release", "21"), null, files.getJavaFileObjects(path));
-            parser.parse(); // Syntax only: no dependency resolution, type analysis, class output or mod build.
+            parser.parse();
             check(diagnostics.getDiagnostics().stream().noneMatch(d -> d.getKind() == Diagnostic.Kind.ERROR),
                     "Minecraft-facing loader parses as Java 21: " + diagnostics.getDiagnostics());
         }

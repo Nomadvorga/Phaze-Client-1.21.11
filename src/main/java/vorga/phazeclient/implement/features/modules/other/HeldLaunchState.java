@@ -2,7 +2,6 @@ package vorga.phazeclient.implement.features.modules.other;
 
 import net.minecraft.util.math.Vec3d;
 
-/** Tick-sampled launch inputs for immediate mouse aim without tick-stepped movement. */
 final class HeldLaunchState {
     private Object world, owner;
     private Predictions.HeldType type;

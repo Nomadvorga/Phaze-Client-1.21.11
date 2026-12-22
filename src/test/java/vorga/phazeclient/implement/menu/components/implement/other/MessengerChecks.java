@@ -22,10 +22,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.zip.GZIPOutputStream;
 
-/**
- * Drives the real {@link MessengerService} against a local fake chat API, plus the
- * messenger view's error classification. Needs no game, GL context or network.
- */
 public final class MessengerChecks {
     private static final List<String> calls = new CopyOnWriteArrayList<>();
     private static final CountDownLatch closeStreams = new CountDownLatch(1);
@@ -146,7 +142,6 @@ public final class MessengerChecks {
     private static final String GROUP_ID = "abcdef0123456789abcdef0123456789";
     private static final String JOINED_ID = "fedcba9876543210fedcba9876543210";
 
-    /** @nick mentions, and point cards becoming, changing and leaving the shared world list. */
     private static void mentionsAndSharedPoints(MessengerService service, MessengerService.Message card) throws Exception {
         check(service.mentionsMe("@Tester глянь") && service.mentionsMe("эй, @tester!") && service.mentionsMe("(@TESTER)"),
                 "a mention matches the nick case-insensitively at word bounds");
@@ -185,7 +180,6 @@ public final class MessengerChecks {
                 "a deleted card leaves the chat and the world");
     }
 
-    /** A card's server name is shown only when it hashes to the card's server key. */
     private static void pointCardServerNames() throws Exception {
         java.lang.reflect.Method parse = MessengerService.class.getDeclaredMethod("attachmentOf", com.google.gson.JsonElement.class);
         parse.setAccessible(true);
@@ -285,7 +279,6 @@ public final class MessengerChecks {
         return constructor.newInstance();
     }
 
-    /** A live stream must not leave the initial snapshot missing for the entire game launch. */
     private static void startupState() throws Exception {
         calls.clear();
         MessengerService healthy = isolatedService();
@@ -368,7 +361,6 @@ public final class MessengerChecks {
         }
     }
 
-    /** One malformed endpoint must not prevent unrelated state from loading or SSE from starting. */
     private static void malformedStatePart() throws Exception {
         bootstrapStatus = 503;
         malformedFriendResponses.set(2);
@@ -388,7 +380,6 @@ public final class MessengerChecks {
         }
     }
 
-    /** Sessions, snapshots and errors retain the same meaning when the server compresses JSON. */
     private static void compressedResponses() throws Exception {
         calls.clear();
         missingCompressionHeaders.set(0);
@@ -415,7 +406,6 @@ public final class MessengerChecks {
         }
     }
 
-    /** A lost login response must not cause a consumed one-time proof to be replayed. */
     private static void signedSessionRecovery() throws Exception {
         MessengerService service = isolatedService();
         signedChallenges.clear();

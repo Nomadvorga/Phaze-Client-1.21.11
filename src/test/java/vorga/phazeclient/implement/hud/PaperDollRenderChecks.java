@@ -27,7 +27,6 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
-/** CPU-only extraction budgets and deferred-state ownership; no world, window or GPU is created. */
 public final class PaperDollRenderChecks {
     private static int checks;
 
@@ -68,7 +67,6 @@ public final class PaperDollRenderChecks {
         CountingRenderer renderer = renderer();
         List<EntityRenderState> pending = new ArrayList<>();
         for (int frame = 0; frame < 40; frame++) {
-            // Idle animation time and moving poses both change even if the HUD settings are untouched.
             renderer.age = frame + 0.375F;
             EntityRenderState state = PaperDollRenderer.extractRenderState(renderer, null, 0.375F);
             check(state.age == renderer.age, "every submission sees the current idle/moving animation time");
@@ -173,7 +171,6 @@ public final class PaperDollRenderChecks {
     }
 
     private static CountingRenderer renderer() throws Exception {
-        // Only the fixture bypasses construction: a real renderer context requires GPU-backed texture atlases.
         Class<?> unsafeType = Class.forName("sun.misc.Unsafe");
         Field field = unsafeType.getDeclaredField("theUnsafe");
         field.setAccessible(true);

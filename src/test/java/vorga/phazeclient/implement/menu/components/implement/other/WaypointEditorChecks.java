@@ -14,7 +14,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Headless bytecode contracts for the native 1.21.11 waypoint editor; no visual/FPS claim. */
 public final class WaypointEditorChecks {
     private static final String EDITOR = "vorga/phazeclient/implement/menu/components/implement/other/WaypointEditorModal";
     private static int checks;

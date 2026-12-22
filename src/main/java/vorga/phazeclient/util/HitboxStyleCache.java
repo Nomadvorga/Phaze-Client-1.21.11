@@ -2,7 +2,6 @@ package vorga.phazeclient.util;
 
 import net.minecraft.client.render.DrawStyle;
 
-/** Render-thread cache for the immutable styles shared by entity hitboxes. */
 public final class HitboxStyleCache {
     private final Entry normal = new Entry();
     private final Entry targeted = new Entry();

@@ -14,7 +14,6 @@ import vorga.phazeclient.api.system.shape.implement.Blur;
 import vorga.phazeclient.implement.hud.CustomHudRenderer;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkProbe;
 
-/** Register only in the dedicated benchmark test mod. Never include in a production mixin config. */
 public final class HudEffectsBenchmarkMixins {
     private HudEffectsBenchmarkMixins() {}
 

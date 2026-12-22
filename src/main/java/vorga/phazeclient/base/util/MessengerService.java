@@ -37,31 +37,17 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
-/**
- * Background HTTP/SSE transport for the private messenger.
- *
- * <p>A game launch costs the API three requests: a session, one bootstrap with
- * everything the messenger shows, and one long-lived event stream. Presence,
- * friend changes, requests, groups and blocks then arrive as stream events;
- * nothing is polled except the teammate list while the player is on a server.
- * Lists are replaced as immutable snapshots so the render thread never observes
- * a half-rebuilt list.
- */
 public final class MessengerService {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
     private static final int READ_TIMEOUT_MS = 15_000;
     private static final int SESSION_TIMEOUT_MS = 10_000;
     private static final int SESSION_ATTEMPTS = 3;
-    /** The server pings the SSE stream every 25 seconds; three missed pings means it is dead. */
     private static final long SSE_STALL_TIMEOUT_MS = 90_000L;
     private static final int MAX_LOCAL_MESSAGES = 100;
-    /** Keep each response comfortably below the intermittent truncated-body threshold. */
     private static final int HISTORY_PAGE_SIZE = 20;
 
-    /** Server error codes for a direct message refused because of a block. */
     public static final String BLOCKED_BY_RECIPIENT = "blocked_by_recipient";
     public static final String RECIPIENT_BLOCKED = "recipient_blocked";
-    /** Status prefix for a message the server's moderation refused; the rest is the reason code. */
     public static final String MESSAGE_BLOCKED = "Message blocked: ";
     public static final String FRIEND_REQUEST_SELF = "friend_request_self";
 
@@ -73,7 +59,6 @@ public final class MessengerService {
         return Holder.INSTANCE;
     }
 
-    /** The admin panel's sender; it has no profile, friends or presence. */
     public static final String ADMIN_USER_ID = "000000000000000000000000000000ad";
 
     public static boolean isAdmin(String userId) {
@@ -91,14 +76,8 @@ public final class MessengerService {
 
     public record ChatUser(String id, String username) {}
 
-    /** A known server a friend chose to share; {@code address} is what "join" connects to. */
     public record ServerInfo(String name, String address) {}
 
-    /**
-     * {@code server} is the host the sender named, already checked to hash to {@code serverKey}, or null.
-     * {@code color} (RGB) and {@code display} (bits: 1 name, 2 highlight, 4 beam, 8 distance) are -1 when absent.
-     * {@code realm} is the anarchy the sender was on ("Анархия-103"), or null.
-     */
     public record Attachment(String type, String serverKey, String dimension, int x, int y, int z, String configId,
                              String server, int color, int display, String realm) {
         public boolean isPoint() {
@@ -129,13 +108,11 @@ public final class MessengerService {
 
     public record GroupInvite(long id, String groupId, String groupName, String inviterId, String inviterUsername) {}
 
-    /** A group mate's marker in the world; shown only on the same server and dimension. {@code label} is Admin's caption. */
     public record Ping(String userId, String username, String label, String serverKey, String dimension,
                        int x, int y, int z, long expiresAt) {}
 
     public enum NoticeKind { MESSAGE, FRIEND_ONLINE, FRIEND_REQUEST, GROUP_INVITE, PING, MENTION, POINT }
 
-    /** Something worth an in-game toast; the toast layer decides whether to show it. {@code ping} is set for PING. */
     public record Notice(NoticeKind kind, String username, String text, String conversationId, Ping ping) {}
 
     private record HttpResult(int status, String body) {}
@@ -179,10 +156,8 @@ public final class MessengerService {
     private volatile int sharedPointsVersion = -1;
     private final Map<String, Boolean> presence = new ConcurrentHashMap<>();
     private final Map<String, ServerInfo> servers = new ConcurrentHashMap<>();
-    /** Highest sequence each conversation was reported read up to, so a read is sent once. */
     private final Map<String, Long> readSent = new ConcurrentHashMap<>();
     private final CopyOnWriteArrayList<Ping> pings = new CopyOnWriteArrayList<>();
-    /** Users this launch already asked; a repeat click is answered locally instead of by the server. */
     private final Set<String> sentFriendRequests = ConcurrentHashMap.newKeySet();
     private final Set<String> friendRequestsInFlight = ConcurrentHashMap.newKeySet();
     private volatile CopyOnWriteArrayList<Message> globalMessages = new CopyOnWriteArrayList<>();
@@ -190,7 +165,6 @@ public final class MessengerService {
     private volatile String token;
     private volatile boolean streamConnected;
     private volatile boolean stateLoaded;
-    /** Only the I/O executor touches the retry task and its backoff. No polling after a successful load. */
     private ScheduledFuture<?> stateRetry;
     private long stateRetryDelayMs = 5_000L;
     private volatile boolean shareServer;
@@ -206,7 +180,6 @@ public final class MessengerService {
     private MessengerService() {
     }
 
-    /** Called once from client init: everything runs on daemon threads, game loading never waits. */
     public void start() {
         if (!started.compareAndSet(false, true)) return;
         io.execute(this::ensureSessionAndRefresh);
@@ -234,7 +207,6 @@ public final class MessengerService {
         return status;
     }
 
-    /** When {@link #getStatus()} was last written; a repeated identical error refreshes it. */
     public long getStatusChangedAt() {
         return statusChangedAt;
     }
@@ -244,17 +216,14 @@ public final class MessengerService {
         statusChangedAt = System.currentTimeMillis();
     }
 
-    /** The local player's own presence: online exactly while the event stream is open. */
     public boolean isConnected() {
         return streamConnected;
     }
 
-    /** Drops a stale send/action error, e.g. when the user switches to another conversation. */
     public void clearError() {
         if (token != null && !token.isBlank()) setStatus("Online");
     }
 
-    /** Shows a block error the client already knows about without asking the server. */
     public void reportBlocked(String code) {
         setStatus(code);
     }
@@ -263,7 +232,6 @@ public final class MessengerService {
         return conversations;
     }
 
-    /** Online friends first, each group in the server's alphabetical order. */
     public List<Friend> getFriends() {
         List<Friend> sorted = new ArrayList<>(friends);
         sorted.sort(Comparator.comparing((Friend friend) -> !isUserOnline(friend.id())));
@@ -274,7 +242,6 @@ public final class MessengerService {
         return requests;
     }
 
-    /** Requests the local player sent that nobody answered yet. */
     public List<FriendRequest> getOutgoingRequests() {
         return outgoing;
     }
@@ -305,7 +272,6 @@ public final class MessengerService {
         return total;
     }
 
-    /** Refresh incoming and outgoing friend requests without blocking the render thread. */
     public void refreshRequestsAsync() {
         if (!requestsRefreshInFlight.compareAndSet(false, true)) return;
         io.execute(() -> {
@@ -321,7 +287,6 @@ public final class MessengerService {
         return blocked;
     }
 
-    /** True when this user blocked the local player; their avatar is then shown anonymised. */
     public boolean isBlockedBy(String userId) {
         return userId != null && blockedBy.contains(userId);
     }
@@ -346,14 +311,12 @@ public final class MessengerService {
         return RemoteRulesService.getInstance().getOnlineCount();
     }
 
-    /** Pure memory read: presence is pushed by the server, never polled. */
     public boolean isUserOnline(String userId) {
         if (userId == null || userId.isBlank()) return false;
         if (currentUser != null && userId.equals(currentUser.id())) return streamConnected;
         return presence.getOrDefault(userId, false);
     }
 
-    /** The known server a friend or group mate shares, while they are online. */
     public ServerInfo getServer(String userId) {
         if (userId == null || !isUserOnline(userId)) return null;
         return servers.get(userId);
@@ -373,12 +336,10 @@ public final class MessengerService {
         return Collections.unmodifiableList(globalMessages);
     }
 
-    /** Lowercase nicknames of group mates on the same server, refreshed by {@link #refreshTeammatesAsync}. */
     public Set<String> getTeammates() {
         return teammates;
     }
 
-    /** Pings younger than their lifetime; older ones are dropped here. */
     public List<Ping> getActivePings() {
         long now = System.currentTimeMillis();
         pings.removeIf(ping -> now > ping.expiresAt());
@@ -416,7 +377,6 @@ public final class MessengerService {
         return selectedConversation;
     }
 
-    /** The conversation on screen; its messages count as read while it stays selected. */
     public void selectConversation(String conversationId) {
         selectedConversation = conversationId;
         if (conversationId == null) return;
@@ -430,10 +390,6 @@ public final class MessengerService {
         }
     }
 
-    /**
-     * Clears the conversation's badge now and tells the server once per new
-     * last message; repeated calls for an already-read conversation cost nothing.
-     */
     public void markRead(String conversationId) {
         if (conversationId == null || GLOBAL_CONVERSATION_ID.equals(conversationId)) return;
         List<Message> list = getMessages(conversationId);
@@ -467,7 +423,6 @@ public final class MessengerService {
         sendWithAttachment(conversationId, text, null, completion);
     }
 
-    /** {@code attachment} is the validated card body; the server re-checks every field. */
     public void sendWithAttachment(String conversationId, String text, JsonObject attachment, Consumer<Boolean> completion) {
         if (conversationId == null || text == null || text.isBlank()) return;
         String trimmed = text.trim();
@@ -497,7 +452,6 @@ public final class MessengerService {
         });
     }
 
-    /** Rewrites one of our own point cards; everyone who sees the card gets the new point. */
     public void editPoint(String conversationId, long messageId, String text, JsonObject attachment, Consumer<Boolean> completion) {
         if (conversationId == null || messageId <= 0L || attachment == null || text == null || text.isBlank()) return;
         String trimmed = text.trim();
@@ -522,7 +476,6 @@ public final class MessengerService {
         });
     }
 
-    /** Deletes one of our own point cards for everyone. */
     public void deletePoint(String conversationId, long messageId, Consumer<Boolean> completion) {
         if (conversationId == null || messageId <= 0L) return;
         io.execute(() -> {
@@ -542,15 +495,12 @@ public final class MessengerService {
         });
     }
 
-    /** A point card shared in one of our conversations; the world shows it to every member. */
     public record SharedPoint(String conversationId, Message message) {}
 
-    /** Bumped on every change to any conversation's messages, so callers can cache what they derive. */
     public int messagesVersion() {
         return messagesVersion;
     }
 
-    /** The newest shared point cards across direct chats and groups, newest first. */
     public List<SharedPoint> sharedPoints() {
         int version = messagesVersion;
         List<SharedPoint> cached = sharedPointsCache;
@@ -570,7 +520,6 @@ public final class MessengerService {
         return result;
     }
 
-    /** "@Nick" anywhere in the text, not inside a longer name; case-insensitive like Minecraft names. */
     public boolean mentionsMe(String text) {
         ChatUser me = currentUser;
         if (text == null || me == null || me.username() == null || me.username().isEmpty()) return false;
@@ -635,11 +584,6 @@ public final class MessengerService {
         });
     }
 
-    /**
-     * Sends a friend request by chat user id. The server stores it, so a player who
-     * is offline finds it in their requests the next time the mod starts. If that
-     * player already asked us, their request is accepted instead of crossing it.
-     */
     public void sendFriendRequest(String userId, Consumer<Boolean> completion) {
         if (userId == null || userId.isBlank() || !friendRequestsInFlight.add(userId)) return;
         io.execute(() -> {
@@ -652,7 +596,6 @@ public final class MessengerService {
         });
     }
 
-    /** True once this launch knows a request to {@code userId} is waiting for an answer. */
     public boolean hasSentFriendRequest(String userId) {
         if (userId == null) return false;
         if (sentFriendRequests.contains(userId)) return true;
@@ -660,7 +603,6 @@ public final class MessengerService {
         return false;
     }
 
-    /** True when {@code userId} is the local player, as far as this launch already knows. */
     public boolean isSelf(String userId) {
         ChatUser me = currentUser;
         return userId != null && me != null && userId.equals(me.id());
@@ -701,7 +643,6 @@ public final class MessengerService {
         return true;
     }
 
-    /** Withdraws a request the local player sent. */
     public void cancelFriendRequest(long requestId, Consumer<Boolean> completion) {
         io.execute(() -> {
             if (!ensureSessionSync()) {
@@ -836,9 +777,7 @@ public final class MessengerService {
         });
     }
 
-    /* ---- groups ------------------------------------------------------ */
 
-    /** Creates a group and invites {@code inviteIds}; completes with the new group id or null. */
     public void createGroup(String name, Collection<String> inviteIds, Consumer<String> completion) {
         io.execute(() -> {
             if (!ensureSessionSync()) {
@@ -962,7 +901,6 @@ public final class MessengerService {
         });
     }
 
-    /* ---- privacy, teammates and pings -------------------------------- */
 
     public void setShareServer(boolean share, Consumer<Boolean> completion) {
         boolean previous = shareServer;
@@ -982,7 +920,6 @@ public final class MessengerService {
         });
     }
 
-    /** One request; skipped while the previous answer is still in flight. */
     public void refreshTeammatesAsync() {
         if (groups.isEmpty()) {
             teammates = Set.of();
@@ -1094,17 +1031,13 @@ public final class MessengerService {
     private boolean stateResponseOk(HttpResult result, String name) {
         if (result.status == 200) return true;
         if (result.status == 401) token = null;
-        // 599 is a local transport failure, already logged with the actual exception in request().
         if (result.status != 599) LOG.warn("Messenger {} unavailable: HTTP {}", name, result.status);
         return false;
     }
 
-    /** One request for the whole messenger state; failures use the individual endpoints and retry. */
     private boolean bootstrap() {
-        // Message bodies are fetched below in small pages. The server keeps the
-        // old monolithic response as its default for older clients.
         HttpResult result = request("GET", "/api/chat/bootstrap?history=none", null, true);
-        if (result.status == 404) return false; // Compatibility with servers predating bootstrap.
+        if (result.status == 404) return false;
         if (!stateResponseOk(result, "bootstrap")) return false;
         try {
             JsonObject root = JsonParser.parseString(result.body).getAsJsonObject();
@@ -1160,7 +1093,6 @@ public final class MessengerService {
                 messages.clear();
                 globalMessages = new CopyOnWriteArrayList<>();
             } else {
-                // Compatibility with an older server that ignores history=none.
                 JsonObject history = root.getAsJsonObject("messages");
                 for (Map.Entry<String, JsonElement> entry : history.entrySet()) {
                     messages.put(entry.getKey(), messageList(entry.getValue().getAsJsonArray()));
@@ -1290,7 +1222,7 @@ public final class MessengerService {
 
     private boolean refreshGroups() {
         HttpResult result = request("GET", "/api/chat/groups", null, true);
-        if (result.status == 404) return true; // Older servers have no group support.
+        if (result.status == 404) return true;
         if (!stateResponseOk(result, "groups")) return false;
         JsonObject root = JsonParser.parseString(result.body).getAsJsonObject();
         List<Group> next = new ArrayList<>();
@@ -1350,9 +1282,6 @@ public final class MessengerService {
                 body.addProperty("clientId", clientId);
                 body.addProperty("username", username);
                 if (identity != null) {
-                    // A challenge is single-use. If the session response is lost
-                    // between the edge and the game, never resend the same proof:
-                    // obtain and sign a completely new challenge instead.
                     HttpResult challenge = requestFreshOnce("POST", "/api/chat/challenge", "{}", false,
                             SESSION_TIMEOUT_MS, protocol);
                     if (challenge.status == 200) {
@@ -1375,9 +1304,6 @@ public final class MessengerService {
                         continue;
                     }
                 }
-                // This request is deliberately not retried by the transport.
-                // The outer loop creates a fresh proof first, so a response lost
-                // after the database commit cannot make the next attempt invalid.
                 HttpResult result = requestFreshOnce("POST", "/api/chat/session", body.toString(), false,
                         SESSION_TIMEOUT_MS, protocol);
                 if (result.status == 201) {
@@ -1447,11 +1373,6 @@ public final class MessengerService {
         return true;
     }
 
-    /**
-     * Loads at most the newest {@link #MAX_LOCAL_MESSAGES} messages using small
-     * pages. The API returns every page in chronological order, so older pages
-     * are prepended until the complete local history is reconstructed.
-     */
     private CopyOnWriteArrayList<Message> loadHistoryPages(String endpoint, String name) {
         List<Message> loaded = new ArrayList<>(MAX_LOCAL_MESSAGES);
         long before = -1L;
@@ -1544,7 +1465,6 @@ public final class MessengerService {
                 }
             }, 15L, 15L, TimeUnit.SECONDS);
             if (resync || !stateLoaded) {
-                // Also covers a session that first succeeded here after the startup login failed.
                 io.execute(this::refreshState);
             }
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(
@@ -1689,7 +1609,6 @@ public final class MessengerService {
                 }
                 case "ping" -> {
                     String userId = root.get("userId").getAsString();
-                    // Only Admin's pings carry a caption and their own lifetime.
                     boolean admin = isAdmin(userId);
                     long lifetime = admin && root.has("durationSec")
                             ? Math.max(5, Math.min(600, root.get("durationSec").getAsInt())) * 1_000L : PING_LIFETIME_MS;
@@ -1826,7 +1745,6 @@ public final class MessengerService {
         }
     }
 
-    /** Applies {@code update} and moves the conversation to the top, as the server orders them. */
     private boolean updateConversation(String conversationId, UnaryOperator<Conversation> update) {
         List<Conversation> next = new ArrayList<>(conversations.size());
         Conversation updated = null;
@@ -1840,7 +1758,6 @@ public final class MessengerService {
         return true;
     }
 
-    /** Applies {@code update} in place, keeping the order. */
     private boolean replaceConversation(String conversationId, UnaryOperator<Conversation> update) {
         List<Conversation> next = new ArrayList<>(conversations.size());
         boolean found = false;
@@ -1936,7 +1853,6 @@ public final class MessengerService {
         );
     }
 
-    /** Unknown card types are dropped, not guessed at: an old client simply shows the caption. */
     private static Attachment attachmentOf(JsonElement element) {
         if (element == null || !element.isJsonObject()) return null;
         try {
@@ -1952,7 +1868,6 @@ public final class MessengerService {
                     if (!valid) yield null;
                     String server = object.has("server") && object.get("server").isJsonPrimitive()
                             ? object.get("server").getAsString() : null;
-                    // Shown only when it really is that server: the name is never trusted on its own.
                     if (server != null && (server.length() > 253 || !HOST.matcher(server).matches()
                             || !serverKey.equals(vorga.phazeclient.implement.messenger.ChatWorld.keyOf(server)))) {
                         server = null;
@@ -2100,7 +2015,6 @@ public final class MessengerService {
         }
     }
 
-    /** The nickname as the server normalizes it; the login signature covers this exact value. */
     private static String chatUsername() {
         String name = currentUsername();
         if (name == null) return null;

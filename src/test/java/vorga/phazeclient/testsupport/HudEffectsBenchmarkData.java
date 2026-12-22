@@ -27,7 +27,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
-/** CPU-only benchmark contract. Never serializes a source configuration into a report. */
 public final class HudEffectsBenchmarkData {
     public static final String PREFIX = "phaze.hudEffectsBench.";
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
@@ -63,7 +62,6 @@ public final class HudEffectsBenchmarkData {
         return Collections.unmodifiableMap(result);
     }
 
-    /** The JSON and byte array stay private to the fixture; output uses filename/hash only. */
     public record Profile(String filename, String sha256, byte[] bytes, JsonObject config) {
         public int scale() { return filename.endsWith("_x3.Phaze") ? 3 : 1; }
         public String effect() { return filename.substring(0, filename.length() - "_x1.Phaze".length()); }
@@ -99,7 +97,6 @@ public final class HudEffectsBenchmarkData {
         return List.copyOf(profiles);
     }
 
-    /** Exact filenames only. No directory scans, backups, vorga, or optional stress profiles. */
     public static List<Profile> select(List<Profile> profiles, String selection, String orderSeed) {
         List<Profile> result = new ArrayList<>();
         if (selection == null) result.addAll(profiles);
@@ -132,7 +129,6 @@ public final class HudEffectsBenchmarkData {
         }
     }
 
-    /** Render-thread-only, preallocated, no logging, allocation, synchronization, or dropped outliers. */
     public static final class Frames {
         private final long warmupNanos;
         private final long sampleNanos;
@@ -215,7 +211,6 @@ public final class HudEffectsBenchmarkData {
         return sorted[low] + (sorted[high] - sorted[low]) * (position - low);
     }
 
-    /** Per-case journal first, then cumulative JSON and CSV. Every file is forced before publication. */
     public static final class Report {
         private final Path directory;
         private final Map<String, Object> metadata;

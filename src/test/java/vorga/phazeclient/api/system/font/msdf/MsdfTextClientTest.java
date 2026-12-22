@@ -33,7 +33,6 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Opt-in render-thread regression checks. Root owns Fabric client-test entrypoint registration. */
 public final class MsdfTextClientTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -116,11 +115,6 @@ public final class MsdfTextClientTest implements FabricClientGameTest {
         }
     }
 
-    /**
-     * 1.21.11 feeds the MSDF effects to the shader as the MsdfEffects uniform block. An undersized block
-     * buffer makes that upload fail the way a missing uniform failed before, on the deferred and the
-     * immediate path alike.
-     */
     private static void earlyFailure(MsdfFont font, Matrix4f matrix) throws Exception {
         Field effects = field(MsdfRenderer.class, "effectsBuffer");
         GpuBuffer undersized = RenderSystem.getDevice().createBuffer(() -> "phaze/test undersized MSDF effects",
@@ -135,7 +129,6 @@ public final class MsdfTextClientTest implements FabricClientGameTest {
             check(MsdfRenderer.isUsingFallback(), "rejected uniform block selects fallback");
             Throwable diagnostic = MsdfRenderer.getLastFailure();
             check(diagnostic.getMessage().contains("MsdfEffects"), "failure diagnostic names the missing uniform block");
-            // The fallback is drawn by vanilla's GuiRenderer, which owns raster state like any GUI pass.
             check(global.equals(Global.capture()), "failure and fallback restore projection, model-view, targets and scissor");
             MsdfRenderer.renderText(font, "AV Цвет", 7, -1, matrix, 20, 60, 0);
             GuiBatch.flush();
@@ -165,7 +158,6 @@ public final class MsdfTextClientTest implements FabricClientGameTest {
             }
         };
         glyphField.set(font, injected);
-        // Latin and Cyrillic glyphs are served from a direct array; empty it so lookups reach the map.
         MsdfGlyph[] direct = (MsdfGlyph[]) field(MsdfFont.class, "directGlyphs").get(font);
         MsdfGlyph[] directOriginal = direct.clone();
         java.util.Arrays.fill(direct, null);
@@ -199,7 +191,6 @@ public final class MsdfTextClientTest implements FabricClientGameTest {
         GlStateManager._colorMask(true, false, true, false);
     }
 
-    /** Restore the entry state while keeping vanilla's cache and the driver coherent. */
     private record RasterState(boolean blend, boolean cull, boolean depthTest, boolean depthWrite,
                                int depthFunction, int sourceRgb, int destinationRgb,
                                int sourceAlpha, int destinationAlpha,
@@ -257,8 +248,6 @@ public final class MsdfTextClientTest implements FabricClientGameTest {
             for (int flag : new int[]{GL11.GL_BLEND, GL11.GL_CULL_FACE, GL11.GL_DEPTH_TEST, GL11.GL_SCISSOR_TEST}) {
                 values.add(GL11.glIsEnabled(flag) ? 1 : 0);
             }
-            // Program, VAO, buffer and texture bindings belong to the 1.21.11 render pass, which sets them
-            // through GlStateManager's cache and, like vanilla GUI draws, does not roll them back.
             for (int parameter : new int[]{GL11.GL_DEPTH_WRITEMASK, GL11.GL_DEPTH_FUNC,
                     GL14.GL_BLEND_SRC_RGB, GL14.GL_BLEND_DST_RGB, GL14.GL_BLEND_SRC_ALPHA, GL14.GL_BLEND_DST_ALPHA,
                     GL13.GL_ACTIVE_TEXTURE}) {
@@ -273,7 +262,6 @@ public final class MsdfTextClientTest implements FabricClientGameTest {
         }
     }
 
-    /** The global state 1.21.11 keeps instead of a shader colour; per-draw tints live in DynamicTransforms. */
     private record Global(Matrix4f modelView, GpuBufferSlice projection, ProjectionType projectionType,
                           GpuTextureView colorTarget, GpuTextureView depthTarget, List<Integer> scissor) {
         private static Global capture() {

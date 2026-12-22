@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Headless v1.2 UI regressions; extracted production methods never open a window or load user config. */
 public final class MenuV12Checks {
     private static final String MENU = "vorga/phazeclient/implement/menu/";
     private static final String COMPONENTS = MENU + "components/implement/";

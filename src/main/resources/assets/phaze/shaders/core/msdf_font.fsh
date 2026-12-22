@@ -1,6 +1,5 @@
 #version 330
 
-// Per-glyph MSDF parameters are vertex attributes; optional run effects use std140.
 in vec2 TexCoord;
 in vec4 FragColor;
 in vec4 vMsdfParams;
@@ -8,9 +7,9 @@ in vec2 GlobalPos;
 
 layout(std140) uniform MsdfEffects {
     vec4 OutlineColor;
-    vec4 EffectFlags; // outline enabled, outline thickness, fadeout enabled, text x
-    vec4 Fadeout; // start, end, max width, label fade enabled
-    vec4 LabelFadeBounds; // left, right, ramp width, unused
+    vec4 EffectFlags;
+    vec4 Fadeout;
+    vec4 LabelFadeBounds;
     vec4 LabelFadeStrength;
 };
 

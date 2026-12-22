@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Matches the visible chat line across style boundaries and skips outgoing echoes. */
 public final class MentionHighlight extends Module {
     private static final MentionHighlight INSTANCE = new MentionHighlight();
     public final SectionSetting matchSection = new SectionSetting("Match");
@@ -123,15 +122,6 @@ public final class MentionHighlight extends Module {
             return original;
         }
 
-        // Self-author skip: parse the sender name out of the chat
-        // header and bail if it equals our own username. Covers the
-        // common server formats:
-        //   <Vorga> hi
-        //   [VIP] Vorga: hi
-        //   [Lobby] [Owner] Vorga » hi
-        // Done before the trigger search because our own username is
-        // also a valid trigger - matching it on our own messages was
-        // pinging the user every time they typed.
         MinecraftClient mcc = MinecraftClient.getInstance();
         String selfName = (mcc != null && mcc.player != null)
                 ? mcc.player.getGameProfile().name()
@@ -143,15 +133,6 @@ public final class MentionHighlight extends Module {
         Matcher matches = resolveTriggers(selfName).matcher(flat);
         if (!matches.find()) return original;
 
-        // Self-echo skip: only swallow the row if it actually
-        // contains our recently-sent content. The earlier "consume
-        // first incoming mention" approach mis-fired whenever a
-        // teammate pinged you within seconds of your own send -
-        // their message got silently muted because the latch was
-        // still armed. Match by substring (server prefixes the line
-        // with "<Vorga>" / "[VIP] Vorga ›" etc.) and decay the
-        // window so a missed echo can't permanently mute future
-        // pings.
         long now = System.currentTimeMillis();
         String pending = lastOutgoing;
         if (pending != null && !pending.isEmpty()) {
@@ -202,8 +183,6 @@ public final class MentionHighlight extends Module {
         return Pattern.compile(pattern, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
     }
 
-    // Both passes use Minecraft's formatting iterator. Its callback index restarts for each
-    // component, so track UTF-16 offsets in the entire visible line for regex ranges.
     private static Text rebuildWithHighlights(Text original, String flat, Matcher matches, Style highlight) {
         MutableText result = Text.empty();
         class Runs implements net.minecraft.text.CharacterVisitor {
@@ -320,32 +299,7 @@ public final class MentionHighlight extends Module {
         return matched >= 2;
     }
 
-    /**
-     * Heuristic: does the message header identify <em>us</em> as
-     * the author? Walks the leading portion of the row up to the
-     * first {@code :} / {@code »} / {@code &gt;} (the typical chat
-     * separators) and checks whether our username appears there.
-     *
-     * <p>The detector is intentionally simple - it does not try to
-     * parse rank tags, prefixes, etc. The rule is "if the player's
-     * name shows up before the first separator, treat the row as
-     * self-authored". This matches every server format we've seen
-     * in testing:
-     * <ul>
-     *   <li>{@code <Vorga> hi}</li>
-     *   <li>{@code [VIP] Vorga: hi}</li>
-     *   <li>{@code [Lobby] [Owner] Vorga » hi}</li>
-     * </ul>
-     * Edge case: if our username happens to appear inside a rank
-     * tag (e.g. a player nicknamed "Vorga" with a custom title
-     * "Vorga the Magnificent" said by someone else), we'd still
-     * skip - but in practice usernames don't repeat in tag text on
-     * MC servers.
-     */
     private boolean isSelfAuthored(String flat, String selfName) {
-        // Cap the header window so a long body containing our name
-        // doesn't trip the heuristic. 80 chars covers any realistic
-        // rank prefix + name combination on the servers we target.
         int max = Math.min(flat.length(), 80);
         int sep = -1;
         for (int i = 0; i < max; i++) {

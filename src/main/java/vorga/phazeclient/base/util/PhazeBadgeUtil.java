@@ -39,7 +39,6 @@ public final class PhazeBadgeUtil {
             new BadgeTexture(CODE_BADGE_ICON, 16),
             new BadgeTexture(Identifier.of("phaze", "textures/gui/phaze_code_badge_small.png"), 12)
     };
-    // 1.21.11 represents the font as a StyleSpriteSource, rather than a bare identifier.
     public static final StyleSpriteSource.Font BADGE_FONT =
             new StyleSpriteSource.Font(Identifier.of("phaze", "badge"));
     public static final int NO_BADGE = 0;
@@ -74,12 +73,10 @@ public final class PhazeBadgeUtil {
         ).isPresent();
     }
 
-    /** Compatibility for the 1.21.11 label renderer; spaces no longer count as a badge. */
     public static boolean hasBadgePadding(Text text) {
         return hasBadge(text);
     }
 
-    /** A visible wrapped line identifies its own badge, without ticks or per-frame bookkeeping. */
     public static int badgeAt(OrderedText line) {
         firstMark = NO_BADGE;
         if (line != null) line.accept(FIRST_MARK);
@@ -99,7 +96,6 @@ public final class PhazeBadgeUtil {
         return prefixed.append(text);
     }
 
-    /** Keep decorative/blank opening lines above the slot beside the actual sender. */
     public static Text withChatBadge(Text text, String sender, boolean codeBadge) {
         if (text == null || hasBadge(text)) return text;
         int lineStart = senderLineStart(text.getString(), sender);
@@ -230,7 +226,6 @@ public final class PhazeBadgeUtil {
         int left = Math.round(center.x * guiScale - drawPixels / 2.0F);
         int top = Math.round(center.y * guiScale - drawPixels / 2.0F);
 
-        // DrawContext snapshots the 2D pose into the new GUI draw state at submission.
         matrices.pushMatrix();
         try {
             matrices.identity().scale(1.0F / guiScale, 1.0F / guiScale);

@@ -3,7 +3,6 @@ package vorga.phazeclient.api.system.hud;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
-/** Exact resolve coverage/generation key; tint, mask and alpha are applied only by the live composite. */
 public final class HudBlurResolveKey {
     private final Object source, target;
     private final long sourceRevision, refresh;

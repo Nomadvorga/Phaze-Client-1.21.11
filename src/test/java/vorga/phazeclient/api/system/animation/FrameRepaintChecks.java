@@ -5,7 +5,6 @@ import vorga.phazeclient.api.system.shape.batched.GuiDrawStats;
 import vorga.phazeclient.base.util.color.ColorUtil;
 import vorga.phazeclient.base.util.math.MathUtil;
 
-/** Deadline and invalidation checks without sleeping or creating a Minecraft client. */
 public final class FrameRepaintChecks {
     private static int checks;
 

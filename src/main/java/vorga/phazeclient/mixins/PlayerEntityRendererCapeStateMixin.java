@@ -12,10 +12,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.implement.features.modules.other.OldAnimations;
 
-/**
- * Third-person sword block pose. Custom capes are drawn by
- * {@link CapeFeatureRendererMixin}; skin textures no longer carry an Identifier cape.
- */
 @Mixin(PlayerEntityRenderer.class)
 public abstract class PlayerEntityRendererCapeStateMixin {
     @Inject(

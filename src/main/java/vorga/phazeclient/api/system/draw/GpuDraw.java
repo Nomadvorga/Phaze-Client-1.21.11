@@ -55,7 +55,6 @@ public final class GpuDraw {
                 null, null, null, null, null, null, null);
     }
 
-    /** Metadata-only RenderLayer adapter: no entity phases or Iris wrapping. */
     public static void drawWithTextures(RenderPipeline pipeline, BuiltBuffer built,
                                         Map<String, RenderSetup.Texture> textures, Matrix4f modelView) {
         drawWithTextures(pipeline, built, textures, modelView, WHITE);
@@ -67,7 +66,6 @@ public final class GpuDraw {
                 tint, null, null, null, null, textures, null, null);
     }
 
-    /** Ordered GUI stream: views and samplers stay strongly referenced until this render pass ends. */
     public static void drawTextureSlots(RenderPipeline pipeline, BuiltBuffer built,
                                         GpuTextureView[] views, GpuSampler[] samplers, Matrix4f modelView) {
         if (views.length != 8 || samplers.length != 8) throw new IllegalArgumentException("Eight GUI slots required");

@@ -14,7 +14,6 @@ void main() {
     vec4 color = vec4(0.0);
     float total = 0.0;
     
-    // Simple Gaussian blur
     for (float x = -Radius; x <= Radius; x++) {
         for (float y = -Radius; y <= Radius; y++) {
             float weight = exp(-(x * x + y * y) / (2.0 * Radius * Radius));

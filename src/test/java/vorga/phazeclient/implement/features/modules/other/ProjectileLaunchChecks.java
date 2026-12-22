@@ -3,7 +3,6 @@ package vorga.phazeclient.implement.features.modules.other;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
-/** Offline checks for the deterministic part of Minecraft 1.21.4 projectile launch velocity. */
 public final class ProjectileLaunchChecks {
     private static final double EPSILON = 1.0E-10;
     private static int checks;
@@ -87,7 +86,6 @@ public final class ProjectileLaunchChecks {
         }
     }
 
-    /** ProjectileEntity.setVelocity(shooter, pitch, yaw, roll, speed, 0), without random spread. */
     private static Vec3d referenceLaunch(Predictions.HeldType type, float yaw, float pitch, double speed,
                                          Vec3d movement, boolean onGround) {
         float radians = (float) Math.PI / 180.0F;

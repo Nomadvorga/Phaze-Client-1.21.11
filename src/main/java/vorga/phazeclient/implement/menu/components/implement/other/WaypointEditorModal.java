@@ -54,11 +54,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Create / edit dialog for one waypoint, opened from the Waypoints module list
- * and from coordinate cards in messenger chats. Every colour comes from the
- * menu theme; the panel itself is always opaque.
- */
 public class WaypointEditorModal extends AbstractComponent {
     private static final float W = 310.0F;
     private static final float H = 204.0F;
@@ -126,18 +121,11 @@ public class WaypointEditorModal extends AbstractComponent {
     private long deleteArmedUntil;
     private String error;
     private ColorSetting colorSetting;
-    /** The host (and anarchy) the point belongs to, shown next to the title; null when unknown. */
     private String serverLabel;
-    /** Chat modes: the anarchy the card is on, or null. */
     private String realm;
-    /**
-     * Chat modes: the primary button hands the point here instead of saving locally.
-     * {@code sending} tells a new card from an edit of our own; {@code onDelete} removes it for everyone.
-     */
     private CardSubmit onSubmit;
     private Runnable onDelete;
     private boolean sending;
-    /** Presentation state survives releasing the chat callbacks during the closing fade. */
     private boolean editingCard;
     private boolean cardDeletable;
 
@@ -155,7 +143,6 @@ public class WaypointEditorModal extends AbstractComponent {
                 || codePoint == '-' || codePoint == '.' || codePoint == ',');
     }
 
-    /** A new, unsaved waypoint at the player's position, in the theme's accent colour. */
     public static Waypoint draftHere(String name) {
         MinecraftClient client = MinecraftClient.getInstance();
         String dimension = ChatWorld.dimension();
@@ -173,7 +160,6 @@ public class WaypointEditorModal extends AbstractComponent {
         return 0xFF000000 | (MenuStyle.CHIP_ACTIVE & 0x00FFFFFF);
     }
 
-    /** Share mode: the point is set up here, then handed over for a new chat card on the current server. */
     public void openForSend(Waypoint draft, CardSubmit onSend) {
         open(ChatWorld.serverKey(), draft, false, ChatWorld.serverLabel());
         if (!open) return;
@@ -182,7 +168,6 @@ public class WaypointEditorModal extends AbstractComponent {
         sending = true;
     }
 
-    /** Our own chat card: saving rewrites it for everyone, Delete removes it for everyone. */
     public void openForCardEdit(String serverKey, String cardRealm, Waypoint card, String serverLabel,
                                 CardSubmit onSave, Runnable onRemove) {
         open(serverKey, card, false, serverLabel);
@@ -205,7 +190,6 @@ public class WaypointEditorModal extends AbstractComponent {
         return id != 0L || cardDeletable;
     }
 
-    /** {@code existing} marks a stored waypoint: the title says Edit and Delete is offered. */
     public void open(String worldKey, Waypoint waypoint, boolean existing, String serverLabel) {
         Waypoint clean = WaypointStore.sanitize(waypoint);
         if (clean == null) return;
@@ -268,7 +252,6 @@ public class WaypointEditorModal extends AbstractComponent {
         return y + (height - H) / 2.0F;
     }
 
-    /* ---- render -------------------------------------------------------- */
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
@@ -372,7 +355,6 @@ public class WaypointEditorModal extends AbstractComponent {
         divider(context, mx + PAD, my + 116.0F, W - PAD * 2.0F);
     }
 
-    /** The arrows at the edges cycle; the centered block icon and name slide together. */
     private void renderDimensionSelector(DrawContext context, float[] box, int mouseX, int mouseY) {
         Matrix3x2fStack matrices = context.getMatrices();
         rectangle.render(ShapeProperties.create(matrices, box[0], box[1], box[2], box[3])
@@ -390,7 +372,6 @@ public class WaypointEditorModal extends AbstractComponent {
         text(context, font, ">", ARROW_SIZE, rightArrowX,
                 arrowY, MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, 0.7F + 0.3F * right));
 
-        // Center between the arrows' visible edges, not their padded advance boxes.
         float areaX = leftArrowX + font.getInkRight("<", ARROW_SIZE);
         float areaW = rightArrowX + font.getInkLeft(">", ARROW_SIZE) - areaX;
         float iconY = box[1] + (box[3] - DIMENSION_ICON_SIZE) / 2.0F;
@@ -447,7 +428,6 @@ public class WaypointEditorModal extends AbstractComponent {
         }
     }
 
-    /** Deferred native GUI geometry keeps rounded UVs and the contour's one-pixel AA fringe. */
     private static void dimensionSprite(DrawContext context, Sprite sprite, TextureSetup textures,
                                         HudRoundedContour contour, float x, float y, int color) {
         context.state.addSimpleElement(new DimensionSpriteState(new Matrix3x2f(context.getMatrices()),
@@ -491,7 +471,6 @@ public class WaypointEditorModal extends AbstractComponent {
                     int edge = i == 0 ? i : i + 1;
                     float edgeX = contour.innerX(edge), edgeY = contour.innerY(edge);
                     float outerX = contour.outerX(edge);
-                    // Match the winding of the filled strips on both side fringes.
                     boolean left = i == 0;
                     float firstX = left ? outerX : edgeX, secondX = left ? edgeX : outerX;
                     int firstColor = left ? clear : color, secondColor = left ? color : clear;
@@ -520,7 +499,6 @@ public class WaypointEditorModal extends AbstractComponent {
         return new float[]{box[0] + box[2] - ARROW_HIT, box[1], ARROW_HIT, box[3]};
     }
 
-    /** The vanilla worlds, plus the one the player or the point is in when it is a server's own. */
     private List<String> dimensionChoices() {
         List<String> choices = new ArrayList<>(List.of(DIMENSIONS));
         String here = ChatWorld.dimension();
@@ -590,7 +568,6 @@ public class WaypointEditorModal extends AbstractComponent {
         }
     }
 
-    /* ---- pieces ------------------------------------------------------- */
 
     private void sectionLabel(DrawContext context, Identifier icon, String label, float labelX, float labelY) {
         UiMsdfIconAtlas.renderIconInkFitted(context, icon, labelX + 3.5F, labelY + SECTION_SIZE / 2.0F - 0.3F,
@@ -667,7 +644,6 @@ public class WaypointEditorModal extends AbstractComponent {
         return cut + "...";
     }
 
-    /* ---- layout ------------------------------------------------------- */
 
     private float rightColumnX(float mx) {
         return mx + PAD + LEFT_W + COLUMN_GAP;
@@ -719,7 +695,6 @@ public class WaypointEditorModal extends AbstractComponent {
         return MathUtil.isHovered(mouseX, mouseY, bounds[0], bounds[1], bounds[2], bounds[3]);
     }
 
-    /* ---- input -------------------------------------------------------- */
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
@@ -817,11 +792,9 @@ public class WaypointEditorModal extends AbstractComponent {
         for (int index = 0; index < fields.length; index++) fields[index].setFocused(index == next);
     }
 
-    /* ---- actions ------------------------------------------------------ */
 
     private void setToCurrent() {
         MinecraftClient client = MinecraftClient.getInstance();
-        // A chat card is keyed by server alone and carries its anarchy; a local waypoint's key holds both.
         String key = onSubmit != null ? ChatWorld.serverKey() : WaypointStore.currentWorldKey();
         String here = ChatWorld.dimension();
         if (client.player == null || key == null || here == null) return;
@@ -895,7 +868,6 @@ public class WaypointEditorModal extends AbstractComponent {
         String name = WaypointStore.cleanName(nameField.value());
         if (name.isEmpty()) name = Lang.t("waypoints.default_name");
         if (onSubmit != null) {
-            // A new card carries the sender's own server; an edited one may move to any server, never to singleplayer.
             boolean allowed = sending ? worldKey.equals(ChatWorld.serverKey()) : !worldKey.startsWith("sp-");
             if (!allowed) {
                 error = Lang.t("waypoints.no_server");
@@ -949,7 +921,6 @@ public class WaypointEditorModal extends AbstractComponent {
         return null;
     }
 
-    /* ---- text --------------------------------------------------------- */
 
     private String createdLabel() {
         if ((id == 0L && !chatCard()) || createdAt <= 0L) return Lang.t("waypoints.unsaved");

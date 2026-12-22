@@ -18,7 +18,6 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Exercises refresh decisions and real CPU-side matrix/scissor ownership, with no GPU device. */
 public final class MenuFrameCacheChecks {
     private static int checks;
 
@@ -180,7 +179,6 @@ public final class MenuFrameCacheChecks {
     }
 
     private static DrawContext context() throws Exception {
-        // Only the fixture skips the constructor, whose sprite-holder dependency requires a live client.
         Class<?> unsafeType = Class.forName("sun.misc.Unsafe");
         Field unsafe = unsafeType.getDeclaredField("theUnsafe"); unsafe.setAccessible(true);
         DrawContext context = (DrawContext) unsafeType.getMethod("allocateInstance", Class.class).invoke(unsafe.get(null), DrawContext.class);

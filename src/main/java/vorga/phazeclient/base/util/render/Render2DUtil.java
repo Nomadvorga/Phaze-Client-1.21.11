@@ -69,8 +69,6 @@ public class Render2DUtil implements QuickImports {
         if (id != null) {
             float uvMin = (float) uvSize / textureSize;
             float uvMax = (uvSize + (float) regionSize) / textureSize;
-            // The photo needs the same contour as its rim; a rounded background alone
-            // cannot mask a later opaque textured quad on the main-menu framebuffer.
             drawRoundedTexturedQuad(matrix, id, x, y, size, size, y, y + size, round,
                     uvMin, uvMax, uvMin, uvMax, color);
         }

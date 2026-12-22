@@ -20,11 +20,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Optional CPU/allocation comparison with the previous packed replay path, writing the
- * same vertices to real native BufferBuilders. No window, GPU submission or FPS claim.
- * Geometry creation, texture loading, model posing and pixel comparisons are outside samples.
- */
 public final class ThreeDSkinsCpuBenchmark {
     private static final MatrixStack IDENTITY = new MatrixStack();
     private static volatile long consumedBytes;
@@ -55,7 +50,6 @@ public final class ThreeDSkinsCpuBenchmark {
                     double[] before = new double[rounds], after = new double[rounds];
                     long[] beforeAlloc = new long[rounds], afterAlloc = new long[rounds];
                     for (int round = 0; round < rounds; round++) {
-                        // Alternate paired order so the optimized version does not always run hotter.
                         for (int order = 0; order < 2; order++) {
                             boolean optimized = ((round + order) & 1) != 0;
                             long allocated = bean.getCurrentThreadAllocatedBytes();
@@ -92,7 +86,6 @@ public final class ThreeDSkinsCpuBenchmark {
                 int color = (player & 1) == 0 ? 0xFFFFFFFF : 0x26FFFFFF;
                 RenderLayer layer = fixture.layers[player & 1];
                 {
-                    // This is the new production ownership boundary: six poses and shared geometry.
                     MatrixStack.Entry[] poses = new MatrixStack.Entry[6];
                     for (int part = 0; part < 6; part++) poses[part] = fixture.poses[player][part].copy();
                     queue.api.submitCustom(IDENTITY, layer, (ignored, consumer) -> {

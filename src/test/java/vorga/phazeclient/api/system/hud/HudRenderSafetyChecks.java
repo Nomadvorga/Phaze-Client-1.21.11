@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
-/** Offline exception/state-boundary checks; real framebuffer checks live in RenderSafetyClientTest. */
 public final class HudRenderSafetyChecks {
     private static int checks;
     private static final String HUD = "vorga/phazeclient/api/system/hud/";
@@ -90,7 +89,7 @@ public final class HudRenderSafetyChecks {
         for (boolean batch : new boolean[]{false, true}) {
             BufferBuilder broken = batch ? Render2DBuffers.beginBatch(VertexFormats.POSITION_COLOR)
                     : Render2DBuffers.begin(VertexFormats.POSITION_COLOR);
-            broken.vertex(-123, -456, -789); // Deliberately omit COLOR; endNullable would throw.
+            broken.vertex(-123, -456, -789);
             if (batch) Render2DBuffers.discardBatch(); else Render2DBuffers.discardImmediate();
             BufferBuilder clean = batch ? Render2DBuffers.beginBatch(VertexFormats.POSITION)
                     : Render2DBuffers.begin(VertexFormats.POSITION);
@@ -145,7 +144,6 @@ public final class HudRenderSafetyChecks {
     }
 
     private static boolean hasFinally(MethodNode m) {
-        // javac emits Throwable handlers for try-with-resources and catch-all handlers for explicit finally.
         return m.tryCatchBlocks.stream().anyMatch(t -> t.type == null || "java/lang/Throwable".equals(t.type));
     }
     private static int index(MethodNode m, String name) {

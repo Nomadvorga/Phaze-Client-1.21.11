@@ -27,7 +27,6 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
-/** Cached resource-pack metadata and one owned, bounded, asynchronously decoded icon. */
 public class PackDisplayHud extends RectHudModule {
     private static final PackDisplayHud INSTANCE = new PackDisplayHud();
     public static final int ICON_SIZE = 28;
@@ -142,7 +141,6 @@ public class PackDisplayHud extends RectHudModule {
         cachedDrawIconHeight = Math.max(1, Math.round((float) ICON_SIZE * cachedIconHeight / longest));
     }
     public void onResourcesReloaded(MinecraftClient client) {
-        // Invalidate a decode already in flight even before the next visible HUD frame.
         iconGeneration++; observedProfiles = null; textStale = true; iconStale = true; invalidateHud();
     }
     public void releaseIcon(MinecraftClient client) {

@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Visual 3x references use the actual HUD renderer and a server-backed player. */
 public final class HudScaleClientTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {

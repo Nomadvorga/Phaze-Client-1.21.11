@@ -24,12 +24,6 @@ import vorga.phazeclient.api.system.hud.HudPassState;
 
 import java.util.Arrays;
 
-/**
- * One ordered native QUADS upload for rectangles, MSDF and images. Minecraft's vertex format
- * exposes no instance divisor: repeating flat primitive data at four vertices preserves the
- * source stream's ordering/coalescing without a private GL VAO, thread, or upload path.
- * Clip, text effects and texture slot are primitive data, never batch keys.
- */
 final class NativeGuiStream {
     static final int RECT = 0, MSDF = 1, TEXTURE = 2;
     private static final int MAX_QUADS = 8192;
@@ -93,8 +87,6 @@ final class NativeGuiStream {
             captureTarget = HudBuffer.activeCaptureTarget;
             captureFramebuffer = HudBuffer.activeCaptureFramebuffer;
         }
-        // This is RenderSystem's CPU-owned pass state, not a GL state query. Capture/vanilla
-        // scopes may temporarily disable the hardware clip while preserving GuiClipState.
         var clip = RenderSystem.getScissorStateForRenderTypeDraws();
         clipLeft = clip.isEnabled() ? clip.getX() : -Float.MAX_VALUE;
         clipBottom = clip.isEnabled() ? clip.getY() : -Float.MAX_VALUE;
@@ -184,7 +176,6 @@ final class NativeGuiStream {
                     throw new IllegalStateException("Native GUI pipeline failed: " + PIPELINE.getLocation());
                 validated = true;
             }
-            // All declared samplers must be bound even when the stream contains only rectangles.
             GpuTextureView fallback = textureCount == 0 ? MinecraftClient.getInstance().getTextureManager()
                     .getTexture(Identifier.ofVanilla("missingno")).getGlTextureView() : textures[0];
             GpuSampler fallbackSampler = textureCount == 0 ? RenderSystem.getSamplerCache()
@@ -194,7 +185,6 @@ final class NativeGuiStream {
             try (HudPassState ignored = HudPassState.capture()) {
                 RenderSystem.outputColorTextureOverride = colorTarget;
                 RenderSystem.outputDepthTextureOverride = depthTarget;
-                // Clipping is primitive-local; the caller's most recent hardware scissor is irrelevant.
                 RenderSystem.disableScissorForRenderTypeDraws();
                 GuiProjection.begin();
                 try { GpuDraw.drawTextureSlots(PIPELINE, built, textures, samplers, GuiProjection.guiModelView(POSE)); }

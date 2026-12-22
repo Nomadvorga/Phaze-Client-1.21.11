@@ -12,7 +12,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Checks the compiled viewport integration without initializing Minecraft, a window or a GPU. */
 public final class MessengerClipChecks {
     private static final String VIEW = "vorga/phazeclient/implement/menu/components/implement/other/MessengerViewComponent";
     private static final String BATCH = "vorga/phazeclient/api/system/shape/batched/GuiBatch";

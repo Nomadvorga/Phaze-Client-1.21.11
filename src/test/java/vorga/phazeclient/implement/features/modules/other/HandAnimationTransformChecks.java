@@ -7,7 +7,6 @@ import net.minecraft.util.math.RotationAxis;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
-/** Offline regression checks for Change Hand offsets combined with classic item animations. */
 public final class HandAnimationTransformChecks {
     private static final float EPSILON = 0.0001F;
     private static final float[] PROGRESS = {0, 0.0001F, 0.05F, 0.15F, 0.25F, 0.5F, 0.75F, 0.95F, 0.9999F, 1};
@@ -49,7 +48,6 @@ public final class HandAnimationTransformChecks {
         }
     }
 
-    /** 1.8 ItemRenderer rotations, with the fixed -45-degree modern model-basis conversion. */
     private static Matrix4f referenceSwing(int sign, float progress, float equip) {
         float root = MathHelper.sqrt(progress);
         float sinRoot = MathHelper.sin(root * (float) Math.PI);
@@ -75,7 +73,6 @@ public final class HandAnimationTransformChecks {
                     Arm renderedArm = mainHand ? mainArm : mainArm.getOpposite();
                     int armSign = renderedArm == Arm.RIGHT ? 1 : -1;
                     for (float z : new float[]{-2.5F, -0.75F, 0, 0.35F, 0.75F, 2.5F}) {
-                        // Give the other hand different values to catch accidentally shared settings.
                         hand.mainHandX.setValue(0.23F);
                         hand.mainHandY.setValue(-0.17F);
                         hand.mainHandZ.setValue(mainHand ? z : 0.41F);

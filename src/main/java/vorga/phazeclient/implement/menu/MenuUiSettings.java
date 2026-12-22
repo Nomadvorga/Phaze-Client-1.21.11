@@ -59,12 +59,10 @@ public final class MenuUiSettings {
         return customMainMenuEnabled;
     }
 
-    /** Bootstrap-safe state: reading this never initializes the Settings module. */
     public static boolean isCustomLoadingScreenEnabled() {
         return customLoadingScreenEnabled;
     }
 
-    /** Mirrors the persisted module setting into bootstrap-safe state. */
     public static void syncCustomLoadingScreenEnabled(boolean enabled) {
         customLoadingScreenEnabled = enabled;
     }

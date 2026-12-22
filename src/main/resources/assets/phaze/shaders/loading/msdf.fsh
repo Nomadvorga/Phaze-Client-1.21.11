@@ -14,7 +14,6 @@ float median(vec3 value) {
 
 void main() {
     vec2 uv = UvRect.xy + QuadUV * UvRect.zw;
-    // The RGB median, not the MTSDF alpha channel, reconstructs sharp MSDF corners.
     float distance = median(texture(Atlas, uv).rgb) - 0.5;
     vec2 unitRange = vec2(DistanceRange) / AtlasSize;
     vec2 screenTexSize = 1.0 / max(fwidth(uv), vec2(0.000001));

@@ -110,7 +110,6 @@ public final class MsdfRenderer {
 
     public static VertexFormat format() { return FORMAT; }
 
-    /** Position, UV, color, then the per-vertex range / thickness / smoothness used by {@code msdf_font}. */
     public static void vertex(BufferBuilder builder, Matrix4f matrix, float x, float y, float z,
                               float u, float v, int color, float range, float thickness, float smoothness) {
         builder.vertex(matrix, x, y, z).texture(u, v).color(color);
@@ -121,7 +120,6 @@ public final class MsdfRenderer {
         org.lwjgl.system.MemoryUtil.memPutFloat(ptr + 12L, 0.0F);
     }
 
-    /** One MSDF draw. {@code drawGlyphs} counts it in {@link GuiDrawStats#msdfDraws}. */
     public static void drawBatched(BuiltBuffer built, com.mojang.blaze3d.textures.GpuTextureView texture,
                                    TextEffects effects, float textX) {
         try (TextRenderState ignored = new TextRenderState()) {
@@ -158,7 +156,6 @@ public final class MsdfRenderer {
             try {
                 texture = font.getTextureView();
             } catch (Exception failure) {
-                // Font-resource failures retain the existing fallback, after preceding primitives.
                 GuiBatch.flush();
                 reportFailure(failure);
                 fallback(font, text, size, thickness, color, matrix, x, y, z);
@@ -238,7 +235,6 @@ public final class MsdfRenderer {
 
     static void drawGlyphs(BuiltBuffer built, com.mojang.blaze3d.textures.GpuTextureView texture,
                                     TextEffects effects, float textX) {
-        // An invalid pipeline would skip the draw silently; failing here selects the vanilla fallback instead.
         if (!RenderSystem.getDevice().precompilePipeline(PIPELINE).isValid()) {
             throw new IllegalStateException("Missing MSDF shader: " + PIPELINE.getLocation());
         }
@@ -290,7 +286,6 @@ public final class MsdfRenderer {
         });
         GuiProjection.begin();
         try {
-            // Vanilla promotes vertex alpha 1..3 to opaque; multiply alpha in DynamicTransforms instead.
             textRenderer.draw(text, 0, 0, color | 0xFF000000, false, scaled, consumers,
                     TextRenderer.TextLayerType.NORMAL, 0, 15728880);
             Vector4f tint = new Vector4f(1, 1, 1, (color >>> 24) / 255F);

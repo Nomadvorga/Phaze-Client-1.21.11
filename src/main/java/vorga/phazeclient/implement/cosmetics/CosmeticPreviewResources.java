@@ -6,7 +6,6 @@ import net.minecraft.resource.SynchronousResourceReloader;
 
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Reload callbacks invalidate CPU keys; GPU resources are released later on the render thread. */
 public final class CosmeticPreviewResources {
     private static final AtomicLong REVISION = new AtomicLong();
     private static ResourceManager registeredManager;

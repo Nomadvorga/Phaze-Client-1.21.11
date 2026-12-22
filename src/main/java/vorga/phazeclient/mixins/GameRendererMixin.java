@@ -42,7 +42,6 @@ public abstract class GameRendererMixin {
         cir.setReturnValue(projection);
     }
 
-    /** Phaze clips mirror into this frame's vanilla scissor stack, so it must be known before any GUI code runs. */
     @com.llamalad7.mixinextras.injector.ModifyExpressionValue(method = "render",
             at = @At(value = "NEW", target = "net/minecraft/client/gui/DrawContext"), require = 1)
     private DrawContext phaze$trackFrameContext(DrawContext context) {

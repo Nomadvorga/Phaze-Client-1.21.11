@@ -136,7 +136,6 @@ public final class FontData {
             return range;
         }
 
-        /** Atlas pixels per em, used by CPU-only ink bounds. */
         public float size() { return size; }
 
         public float width() {

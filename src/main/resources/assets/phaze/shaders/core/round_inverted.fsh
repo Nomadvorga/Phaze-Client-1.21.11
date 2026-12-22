@@ -1,7 +1,5 @@
 #version 330
 
-// Same rounded-box SDF and the same white inversion output as the 1.21.4
-// version; only the parameter source changed from uniforms to varyings.
 in vec4 vInvRect;
 in vec4 vInvRadius;
 in vec2 vInvParams;
@@ -23,9 +21,7 @@ void main() {
 
     float distance = roundedBoxSDF(gl_FragCoord.xy - location - (size / 2.0), size / 2.0, vInvRadius);
 
-    // Edge smoothing that accounts for softness
     float smoothedAlpha = 1.0 - smoothstep(-1.0, softness + 1.0, distance);
 
-    // White, so the inverting blend function flips whatever is underneath
     fragColor = vec4(1.0, 1.0, 1.0, smoothedAlpha);
 }

@@ -15,7 +15,6 @@ import java.util.Set;
 import java.util.HashSet;
 import java.util.stream.Collectors;
 
-/** Real client startup, GUI, singleplayer, HUD, entity rendering and reload smoke test. */
 public final class PortSmokeClientTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {

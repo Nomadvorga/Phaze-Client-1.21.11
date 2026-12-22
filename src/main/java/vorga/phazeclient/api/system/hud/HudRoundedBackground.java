@@ -11,7 +11,6 @@ import net.minecraft.client.texture.TextureSetup;
 import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fc;
 
-/** Solid antialiased contours join the vanilla GUI batch, including text and item ordering. */
 public final class HudRoundedBackground {
     private HudRoundedBackground() {}
 

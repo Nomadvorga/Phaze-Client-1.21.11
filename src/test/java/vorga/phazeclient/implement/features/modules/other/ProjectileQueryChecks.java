@@ -37,7 +37,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-/** Query optimization parity against vanilla voxel traversal and the original two-pass fluid sampler. */
 public final class ProjectileQueryChecks {
     private static int checks;
 
@@ -116,7 +115,6 @@ public final class ProjectileQueryChecks {
         System.out.println("Entity broad-phase queries in 300-step empty flight: 300 -> " + source.queries);
     }
 
-    /** Same collection, eligibility, 0.3F hit margin and strict nearest-hit ordering as ProjectileUtil. */
     private static ProjectileEntityQuery.Contact<Target> referenceEntity(EntitySource source, Vec3d start, Vec3d end, Box search) {
         Target nearest = null;
         Vec3d position = null;

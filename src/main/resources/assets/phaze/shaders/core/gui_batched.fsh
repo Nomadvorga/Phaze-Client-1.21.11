@@ -21,7 +21,6 @@ uniform sampler2D Sampler7;
 
 out vec4 fragColor;
 
-// Explicit branches avoid unsupported dynamically indexed sampler arrays.
 vec4 sampleSlot(int slot, vec2 uv, vec2 dx, vec2 dy) {
     if (slot == 0) return textureGrad(Sampler0, uv, dx, dy);
     if (slot == 1) return textureGrad(Sampler1, uv, dx, dy);
@@ -65,7 +64,6 @@ vec4 shadeRect() {
         return vec4(vColor.rgb, vColor.a * fillCoverage);
     }
 
-    // Same derivative AA, inward stroke and disjoint coverage as final v1.2 round.fsh.
     float distanceAA = length(vec2(dFdx(distance), dFdy(distance)));
     float aa = max(max(distanceAA, softness), 1.0E-4);
     float halfAa = aa * 0.5;
@@ -106,7 +104,6 @@ vec4 shadeMsdf(int slot, vec2 dx, vec2 dy, vec2 texelWidth) {
 }
 
 void main() {
-    // Evaluate derivatives before any pixel-dependent discard, including at fractional clip edges.
     vec2 dx = dFdx(vTexCoord);
     vec2 dy = dFdy(vTexCoord);
     vec2 texelWidth = fwidth(vTexCoord);

@@ -47,7 +47,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
-/** CPU-only live-value, grouping and allocation checks. Creates no client, world, window or GPU. */
 public final class InventoryHudItemsChecks {
     private static int checks;
     private static RegistryWrapper.WrapperLookup registries;
@@ -277,8 +276,6 @@ public final class InventoryHudItemsChecks {
     }
 
     private static void actualSubmissionBudgetsAndPendingStates() throws Exception {
-        // Bypass only constructors which require GPU-backed atlases or a live world.
-        // All item states, scissor/pose bounds and GUI queue methods below are real CPU objects.
         MinecraftClient client = allocate(MinecraftClient.class);
         ClientPlayerEntity player = allocate(ClientPlayerEntity.class);
         PlayerInventory inventory = new PlayerInventory(player, new EntityEquipment());

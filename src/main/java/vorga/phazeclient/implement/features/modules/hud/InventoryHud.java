@@ -42,8 +42,6 @@ public final class InventoryHud extends RectHudModule {
         return INSTANCE;
     }
 
-    // Module discovery also runs before Minecraft's registries are bootstrapped.
-    // Construct ItemStack-backed snapshots only on the first actual inventory use.
     private static final class ItemSnapshots {
         private static final InventoryHudItems ITEMS = new InventoryHudItems();
     }
@@ -67,7 +65,6 @@ public final class InventoryHud extends RectHudModule {
         return ItemSnapshots.ITEMS.overlays;
     }
 
-    /** Called inside the existing inventory-panel transform, before its normal GUI flush. */
     public void renderItems(DrawContext context, MinecraftClient client, int slotOffset, int slotStep,
                             boolean drawCounts) {
         lastSubmittedItems = 0;
@@ -78,9 +75,6 @@ public final class InventoryHud extends RectHudModule {
         itemRenderPasses++;
         if (ITEMS.occupiedCount == 0) return;
 
-        // The deferred GUI queue owns these states after addItem. Never clear or
-        // update them again, including later HUD captures in the same game tick.
-        // Fresh resolution also observes model reloads and animated predicates.
         KeyedItemRenderState[] models = new KeyedItemRenderState[InventoryHudItems.SLOT_COUNT];
         Matrix3x2f pose = new Matrix3x2f(context.getMatrices());
         for (int index = 0; index < ITEMS.occupiedCount; index++) {
@@ -108,7 +102,6 @@ public final class InventoryHud extends RectHudModule {
         }
     }
 
-    // Render-thread counters: successful queue submissions, not screen/readback estimates.
     public static long getItemRenderPasses() { return itemRenderPasses; }
     public static long getSubmittedItems() { return submittedItems; }
     public static long getResolvedItemModels() { return resolvedItemModels; }

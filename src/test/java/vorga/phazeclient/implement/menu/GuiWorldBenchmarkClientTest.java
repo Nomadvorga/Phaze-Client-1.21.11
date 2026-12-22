@@ -19,11 +19,6 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.function.Consumer;
 
-/**
- * Whole in-world frames at 1080p: world alone versus world plus the menu, interleaved per round
- * so background load affects every scene alike. CPU is submission time, GPU a GL_TIME_ELAPSED
- * query around the same frame.
- */
 public final class GuiWorldBenchmarkClientTest implements FabricClientGameTest {
     private static final int ROUNDS = 12;
     private static final int WARMUP_FRAMES = 20;
@@ -133,7 +128,6 @@ public final class GuiWorldBenchmarkClientTest implements FabricClientGameTest {
                     cpu[s][round] = cpuNanos / (double) FRAMES_PER_ROUND / 1_000_000.0;
                     gpu[s][round] = gpuNanos / (double) FRAMES_PER_ROUND / 1_000_000.0;
                     total[s][round] = totalNanos / (double) FRAMES_PER_ROUND / 1_000_000.0;
-                    // CPU and GPU overlap across frames here, as in the real render loop.
                     GL11C.glFinish();
                     long start = System.nanoTime();
                     for (int i = 0; i < FRAMES_PER_ROUND; i++) client.gameRenderer.render(RenderTickCounter.ZERO, true);
@@ -157,7 +151,6 @@ public final class GuiWorldBenchmarkClientTest implements FabricClientGameTest {
         }
     }
 
-    /** Returns {submission nanos, GPU elapsed nanos, nanos including glFinish}. */
     private static long[] frame(MinecraftClient client, int query) {
         GL11C.glFinish();
         long start = System.nanoTime();

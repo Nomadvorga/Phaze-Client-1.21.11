@@ -52,9 +52,6 @@ public final class HolyWorldHelperRenderer {
         if (type == HolyWorldHelper.HighlightType.NONE) return;
 
         var playerBlock = client.player.getBlockPos();
-        // Build overlay vertices around the camera, like Predictions.
-        // Converting absolute world positions to float breaks block-aligned
-        // geometry once the player is far from spawn.
         float centerX = (float) (playerBlock.getX() + 0.5 - cameraPos.x);
         float centerY = (float) (playerBlock.getY() + 1.0 - cameraPos.y);
         float centerZ = (float) (playerBlock.getZ() + 0.5 - cameraPos.z);

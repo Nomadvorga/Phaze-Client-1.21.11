@@ -18,7 +18,6 @@ import vorga.phazeclient.api.system.shape.batched.GuiDrawStats;
 import vorga.phazeclient.base.util.render.Render2DUtil;
 import vorga.phazeclient.testsupport.ClientGpu;
 
-/** Actual native-pipeline pixels and draw counts for mixed order, local clips, slots and capture abort. */
 public final class NativeGuiStreamClientTest implements FabricClientGameTest {
     @Override public void runTest(ClientGameTestContext context) {
         context.waitFor(client -> client.getOverlay() == null);
@@ -88,7 +87,6 @@ public final class NativeGuiStreamClientTest implements FabricClientGameTest {
                     BatchedRectangle.beginScope();
                     try {
                         rect(shapePose, 0, 0, 64, 64, 0xFFFFFFFF);
-                        // Explicit abort must drop every primitive before scope/projection cleanup.
                         capture.close(false);
                     } finally { BatchedRectangle.endScope(); }
                 }
@@ -123,7 +121,6 @@ public final class NativeGuiStreamClientTest implements FabricClientGameTest {
     }
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
 
-    /** Exercises the exact cropped-photo overload used by MainMenuScreen, not a surrogate mask. */
     private static final class RoundedPhoto {
         private static final Identifier TEXTURE = Identifier.of("phaze", "test/rounded-photo-crop");
         private static final int CLEAR = 0xFF102030, RIM = 0xFF305070, TINT = 0x80C08040;
@@ -139,7 +136,7 @@ public final class NativeGuiStreamClientTest implements FabricClientGameTest {
                 check(image != null, "rounded photo fixture has a native image");
                 for (int y = 0; y < 16; y++) {
                     for (int x = 0; x < 16; x++) {
-                        int color = 0xFFFF00FF; // Must not replace the inset 4 / size 8 crop.
+                        int color = 0xFFFF00FF;
                         if (x >= 4 && x < 12 && y >= 4 && y < 12)
                             color = SOURCE[(y >= 8 ? 2 : 0) + (x >= 8 ? 1 : 0)];
                         if (x >= 7 && x <= 8 && y >= 7 && y <= 8) color = CENTER;
@@ -155,8 +152,6 @@ public final class NativeGuiStreamClientTest implements FabricClientGameTest {
                 byte[] rim = render(client, target, null, 7, TINT, false, false);
                 byte[] photo = render(client, target, TEXTURE, 7, TINT, false, false);
                 byte[] square = render(client, target, TEXTURE, 0, TINT, false, false);
-                // All four 2x2 corner blocks must equal the background-only render. The
-                // square control proves the supplied photo would visibly cover each corner.
                 for (int cornerY : new int[]{8, 54}) for (int cornerX : new int[]{8, 54}) {
                     for (int y = cornerY; y < cornerY + 2; y++) for (int x = cornerX; x < cornerX + 2; x++) {
                         rgb(photo, x, y, pixel(rim, x, y), "photo excludes rounded corner " + x + "," + y);
@@ -179,7 +174,6 @@ public final class NativeGuiStreamClientTest implements FabricClientGameTest {
 
                 byte[] movedRim = render(client, target, null, 7, TINT, true, false);
                 byte[] moved = render(client, target, TEXTURE, 7, TINT, true, false);
-                // Translate(5,9), scale(.75,.5): tile bounds become (11,13)..(47,37).
                 sample(moved, movedRim, 20, 19, SOURCE[0], "transformed crop top-left");
                 sample(moved, movedRim, 38, 19, SOURCE[1], "transformed crop top-right");
                 sample(moved, movedRim, 20, 31, SOURCE[2], "transformed crop bottom-left");
@@ -219,7 +213,6 @@ public final class NativeGuiStreamClientTest implements FabricClientGameTest {
             try (HudCapture capture = HudCapture.begin(target);
                  GuiProjection.TargetSize ignored = GuiProjection.targetSize(64 * inverseScale, 64 * inverseScale)) {
                 if (clipped) RenderSystem.enableScissorForRenderTypeDraws(20, 64 - 16 - 18, 18, 18);
-                // Exactly MainMenuScreen.renderPanoramaPresetPreview's rounded/cropped API.
                 Render2DUtil.drawTexture(draw, id, 8, 8, 48, radius, 4, 8, 16, RIM, tint);
                 check(matrices.m00() == before.m00() && matrices.m01() == before.m01()
                                 && matrices.m10() == before.m10() && matrices.m11() == before.m11()

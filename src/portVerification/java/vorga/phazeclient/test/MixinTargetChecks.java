@@ -12,7 +12,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
-/** Offline selector audit. Actual Mixin application still needs a client smoke run. */
 public final class MixinTargetChecks {
     private static final String MIXIN = "Lorg/spongepowered/asm/mixin/";
     private static final Map<String, ClassNode> CLASSES = new HashMap<>();
@@ -55,7 +54,6 @@ public final class MixinTargetChecks {
         if (!ERRORS.isEmpty()) throw new AssertionError("Mixin target audit failed; see " + report);
     }
 
-    /** A valid accessor still fails at runtime if the config never installs its interface. */
     private static void auditConsumedMixins(String root, Set<String> registered) throws Exception {
         Path output = Path.of("build/classes/java/main");
         check(Files.isDirectory(output), output.toString(), "production bytecode is available");
@@ -285,7 +283,6 @@ public final class MixinTargetChecks {
             }
             found |= matches > 0 && (ordinal < 0 || ordinal < matches);
         }
-        // NEW may use the constructor descriptor, which is checked as an invocation above.
         check(found, name, hook + " @At(" + kind + ", ordinal=" + ordinal + ") " + selector);
     }
 

@@ -13,11 +13,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Messenger choices that never leave this computer: toast switches, teammate
- * highlighting and the private notes kept about friends. Stored as
- * {@code <minecraft>/Phaze/files/messenger.json}; written on change, atomically.
- */
 public final class MessengerPrefs {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
     public static final int NOTE_MAX = 64;
@@ -26,7 +21,6 @@ public final class MessengerPrefs {
 
     private final Map<String, String> notes = new ConcurrentHashMap<>();
     private static final int MAX_HIDDEN_POINTS = 2_000;
-    /** Shared point cards (by message id) this player chose not to see in the world. */
     private final java.util.Set<Long> hiddenPoints = ConcurrentHashMap.newKeySet();
     private volatile int hiddenVersion;
     private volatile boolean toasts = true;
@@ -38,7 +32,6 @@ public final class MessengerPrefs {
     private MessengerPrefs() {
     }
 
-    /** Read on every nametag and HUD frame: after the first load this is one volatile read. */
     public static MessengerPrefs get() {
         if (!INSTANCE.loaded) INSTANCE.ensureLoaded();
         return INSTANCE;
@@ -84,7 +77,6 @@ public final class MessengerPrefs {
         return hiddenPoints.contains(messageId);
     }
 
-    /** Bumped whenever a point is hidden or shown again, so renderers can cache. */
     public int hiddenVersion() {
         return hiddenVersion;
     }
@@ -93,7 +85,6 @@ public final class MessengerPrefs {
         if (messageId <= 0L) return;
         boolean changed = hidden ? hiddenPoints.add(messageId) : hiddenPoints.remove(messageId);
         if (!changed) return;
-        // Message ids only grow: the smallest belongs to the oldest card, likely long gone from the chat.
         while (hiddenPoints.size() > MAX_HIDDEN_POINTS) {
             hiddenPoints.stream().min(Long::compare).ifPresent(hiddenPoints::remove);
         }
@@ -105,7 +96,6 @@ public final class MessengerPrefs {
         return userId == null ? "" : notes.getOrDefault(userId, "");
     }
 
-    /** Blank removes the note; control characters and overflow are cut, never stored. */
     public void setNote(String userId, String note) {
         if (userId == null || !userId.matches("[0-9a-f]{32}")) return;
         String clean = note == null ? "" : note.replaceAll("\\p{Cntrl}", " ").strip();

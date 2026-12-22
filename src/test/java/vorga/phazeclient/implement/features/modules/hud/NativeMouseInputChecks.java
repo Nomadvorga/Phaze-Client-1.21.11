@@ -12,7 +12,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** CPU-only native-input boundary checks. No GLFW initialization, real HWNDs, desktop input or GPU. */
 public final class NativeMouseInputChecks {
     private static final long WINDOW = 42;
     private static final Pointer TARGET = new Pointer(0x540556);

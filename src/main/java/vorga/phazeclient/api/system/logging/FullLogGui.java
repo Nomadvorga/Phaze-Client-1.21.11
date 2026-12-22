@@ -8,7 +8,6 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Only called from mixins targeting Phaze's own GUI classes. */
 public final class FullLogGui {
     private static final ClassValue<List<Field>> FIELDS = new ClassValue<>() {
         @Override

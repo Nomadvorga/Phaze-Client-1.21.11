@@ -127,8 +127,6 @@ public abstract class HandledScreenMixin {
         if (container == null) {
             return;
         }
-        // RecipeBookScreen renders through renderMain in 1.21.11, bypassing
-        // HandledScreen.render. All handled inventories share this tooltip hook.
         module.renderPreview(context, mouseX, mouseY, container, stack);
         ci.cancel();
     }
@@ -144,7 +142,6 @@ public abstract class HandledScreenMixin {
         phaze$resetGuiRenderState();
     }
 
-    // Recipe-book screens call renderMain directly. The slot translation is popped at RETURN.
     @Inject(method = "renderMain", at = @At("RETURN"), require = 1)
     private void phaze$drawUtilityHighlights(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         HealingHelper healing = HealingHelper.getInstance();

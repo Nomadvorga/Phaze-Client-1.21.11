@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Offline checks for vanilla debug charts, pack icons/text, HUD scale and background opacity. */
 public final class HudCompatibilityChecks {
     private static int checks;
 
@@ -60,7 +59,7 @@ public final class HudCompatibilityChecks {
                     || target.toString().startsWith("render("));
             check(!(renderTarget && cancellable), "Custom F3 must not cancel vanilla chart rendering");
             if (targets.contains("drawText") || targets.contains("drawText" + textDescriptor)) {
-                if (!cancellable) continue; // StreamerMode/FakeFps may rewrite the same vanilla columns.
+                if (!cancellable) continue;
                 textHook = true;
                 check(cancellable && Integer.valueOf(1).equals(annotationValue(inject, "require")),
                         "the shared text-column replacement is a required cancellable hook");
@@ -75,7 +74,6 @@ public final class HudCompatibilityChecks {
                 int rightSkipIndex = -1;
                 for (AbstractInsnNode instruction : method.instructions) {
                     if (method.instructions.indexOf(instruction) >= drawIndex) break;
-                    // Instance callback arguments: this=0, DrawContext=1, List=2, left=3, CallbackInfo=4.
                     if (!(instruction instanceof VarInsnNode variable) || variable.getOpcode() != Opcodes.ILOAD
                             || variable.var != 3) continue;
                     AbstractInsnNode branch = nextInstruction(instruction);
@@ -308,13 +306,12 @@ public final class HudCompatibilityChecks {
             if (!RectHudModule.class.isAssignableFrom(type) && type != ArmorHud.class) continue;
             for (String method : List.of("getMaxHudScale", "getRenderHudScale")) {
                 Class<?> scaleOwner = type == ArmorHud.class ? ArmorHud.class
-                        : type == BossBarHud.class && method.equals("getRenderHudScale") ? BossBarHud.class : RectHudModule.class;
+                        : (type == BossBarHud.class || type == ScoreboardHud.class) && method.equals("getRenderHudScale")
+                        ? type : RectHudModule.class;
                 check(type.getMethod(method).getDeclaringClass() == scaleOwner,
-                        type.getSimpleName() + ": shared limit with an explicit native baseline for Boss Bar");
+                        type.getSimpleName() + ": shared limit with native baselines for Boss Bar and Scoreboard");
             }
             hudCount++;
-            // Item-based HUD singletons need Minecraft registries. Their shared
-            // final limit is checked above; all instances are exercised in the client test.
             if (!samples.contains(type)) continue;
             Object hud = type.getMethod("getInstance").invoke(null);
             Method getScale = type.getMethod("getHudScale");

@@ -18,7 +18,6 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Proxy;
 
-/** CPU-only execution of the actual compiled queue + state adapter, intercepting the final primitive draw. */
 public final class PredictionWorldCircleChecks {
     private static final String PREFIX = "vorga/phazeclient/implement/features/modules/other/";
     private static final String CAPTURE = PREFIX + "PredictionWorldCircleChecks";

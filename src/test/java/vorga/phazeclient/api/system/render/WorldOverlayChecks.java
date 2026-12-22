@@ -30,7 +30,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Headless checks of world matrices, actual geometry, batch order and original providers; no GL context. */
 public final class WorldOverlayChecks {
     private static final String PIPELINE = "vorga/phazeclient/api/system/render/WorldOverlayRenderer";
     private static final String RENDER_SYSTEM = "com/mojang/blaze3d/systems/RenderSystem";
@@ -436,7 +435,6 @@ public final class WorldOverlayChecks {
             append.invoke(null, builder, matrices.peek(), edge, 0F, 0F, 0F, 1F, 1F, 1F, 0.5F);
             try (BuiltBuffer built = builder.end()) {
                 int nx = built.getBuffer().get(16), nz = built.getBuffer().get(18);
-                // Quaternion rotation and signed-byte normal packing can round -1 to -126/-127.
                 check(Math.abs(nx) <= 1 && Math.abs(nz + 127) <= 1,
                         "HolyWorld cached edge tangent follows its local transform: " + nx + ", " + nz);
             }

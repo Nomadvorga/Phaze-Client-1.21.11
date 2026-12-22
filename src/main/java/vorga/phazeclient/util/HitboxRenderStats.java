@@ -2,7 +2,6 @@ package vorga.phazeclient.util;
 
 import java.util.Arrays;
 
-/** Optional render-thread submission proof. Disabled during ordinary rendering and timed frames. */
 public final class HitboxRenderStats {
     private static boolean enabled;
     private static int[] entityIds = new int[64];
@@ -21,7 +20,6 @@ public final class HitboxRenderStats {
         reset();
     }
 
-    /** Call immediately before the whole frame whose submissions are being checked. */
     public static void reset() {
         mainBoxes = 0;
         customStyles = 0;
@@ -32,7 +30,6 @@ public final class HitboxRenderStats {
         if (enabled) customStyles++;
     }
 
-    /** Called only after the primary hitbox geometry has been emitted. */
     public static void recordMainBox(int entityId, boolean highlighted) {
         if (!enabled) return;
         if (mainBoxes == entityIds.length) entityIds = Arrays.copyOf(entityIds, entityIds.length * 2);

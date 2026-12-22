@@ -2,7 +2,6 @@ package vorga.phazeclient.implement.hud;
 
 import net.minecraft.util.math.MathHelper;
 
-/** Pure geometry and easing shared by HUD layout and animation. */
 final class HudMath {
     private HudMath() { }
     static float wrap360(float angle) {

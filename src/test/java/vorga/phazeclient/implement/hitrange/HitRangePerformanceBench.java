@@ -13,7 +13,6 @@ import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import java.util.Locale;
 
-/** CPU-only comparison of 1/10/50 complete circles, including Filled's separate outline and quad sorting. */
 public final class HitRangePerformanceBench {
     private static volatile long sink;
 

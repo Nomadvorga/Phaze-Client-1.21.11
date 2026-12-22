@@ -19,10 +19,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
-/** One bounded queue and one disk owner per diagnostic session. */
 final class FullLogWriter implements AutoCloseable {
     private static final Pattern MANAGED_NAME = Pattern.compile("full-summary-\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}-\\d{3}-[a-z0-9]+-\\d+\\.log");
-    // Only disk workers acquire this lock. A restarting session must not delete a draining file.
     private static final Set<Path> OPEN_PARTS = new HashSet<>();
     private record Entry(String text, boolean flush) {}
     private static final Entry WAKEUP = new Entry("", false);
@@ -82,7 +80,6 @@ final class FullLogWriter implements AutoCloseable {
     private void run() {
         long lastFlush = System.nanoTime();
         try {
-            // Opening directories/files and retention never run on the UI thread, including enable.
             Files.createDirectories(directory);
             openPart();
             while (accepting || !queue.isEmpty() || dropped.get() != 0) {
@@ -134,7 +131,6 @@ final class FullLogWriter implements AutoCloseable {
         if (current != dictionaryText) {
             byte[] updated = current.getBytes(StandardCharsets.UTF_8);
             if (output != null && partBytes > 0 && partBytes + updated.length > partLimit) {
-                // Finish with the dictionary reserved for these records. New IDs get a new part.
                 finishPart();
                 part++;
                 openPart();
@@ -223,7 +219,6 @@ final class FullLogWriter implements AutoCloseable {
         } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
     }
 
-    /** Stop accepting and wake an idle writer; draining stays on its owner thread. */
     synchronized void requestClose() {
         if (!accepting) return;
         accepting = false;

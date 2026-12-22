@@ -22,7 +22,6 @@ public abstract class WorldRendererOverlaysMixin {
                                           Matrix4f projection, Matrix4f cullingProjection,
                                           GpuBufferSlice fog, Vector4f fogColor, boolean sky,
                                           CallbackInfo ci) {
-        // In 1.21.11 the second matrix includes bob/nausea; the third is culling-only.
         vorga.phazeclient.implement.cosmetics.CosmeticsRenderer.beginWorldFrame(view, projection, camera, counter.getTickProgress(false));
         WorldOverlayRenderer.beginFrame(view, projection, camera, counter);
     }

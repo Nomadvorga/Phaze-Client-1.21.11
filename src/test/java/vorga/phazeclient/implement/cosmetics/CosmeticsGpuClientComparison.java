@@ -84,7 +84,6 @@ final class CosmeticsGpuClientComparison {
             for (int i = 0; i < count; i++) {
                 MatrixStack matrices = new MatrixStack();
                 matrices.translate(128 + (i - count / 2) * 7, 128, -(count - i) * 70);
-                // Exercise ordinary and reflected bones, including both in one instanced trail batch.
                 matrices.scale(fit, time == 0 || (i & 1) != 0 ? fit : -fit, fit);
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(bounds.frontIsXAxis() ? 90 : 180));
                 matrices.translate(-bounds.centerX(), -bounds.centerY(), -bounds.centerZ());

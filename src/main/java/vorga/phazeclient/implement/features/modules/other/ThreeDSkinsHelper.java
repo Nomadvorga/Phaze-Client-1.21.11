@@ -14,13 +14,6 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
 import net.minecraft.client.model.ModelPart;
 
-/**
- * 3D Skins renderer that operates in pure additive/subtractive mode:
- * 1. preRender: Hides the vanilla 2D second layers on the model so vanilla does not draw them.
- * 2. postRender: Renders clean extruded 3D voxels attached directly to the model's limb transforms.
- *
- * ModelPart.cuboids and the native entity pipelines remain under renderer ownership.
- */
 public final class ThreeDSkinsHelper {
 
     private static boolean activeForCurrentEntity = false;
@@ -90,10 +83,6 @@ public final class ThreeDSkinsHelper {
                 mesh.render(entry, consumer, light, net.minecraft.client.render.OverlayTexture.DEFAULT_UV, -1));
     }
 
-    /**
-     * Must run before the model is submitted: the queued model draw calls setAngles(state) later,
-     * and that copies the layer visibility from the render state onto the model parts.
-     */
     public static void preRender(PlayerEntityRenderState state) {
         activeForCurrentEntity = false;
         currentBaked = null;
@@ -121,11 +110,9 @@ public final class ThreeDSkinsHelper {
         currentBaked = baked;
         currentIsSlim = state.skinTextures != null && state.skinTextures.model() == PlayerSkinType.SLIM;
 
-        // Replace vanilla flat 2D layers with 3D voxels, keeping the player's skin-part choices.
         ThreeDSkinsMesh leftSleeve = currentIsSlim ? baked.leftSleeveSlim : baked.leftSleeveWide;
         ThreeDSkinsMesh rightSleeve = currentIsSlim ? baked.rightSleeveSlim : baked.rightSleeveWide;
         drawHat = state.hatVisible && module.hat3D.isValue() && !baked.hat.isEmpty();
-        // Vanilla spectators have a head only, regardless of their body skin toggles.
         drawJacket = !state.spectator && state.jacketVisible && module.jacket3D.isValue() && !baked.jacket.isEmpty();
         drawLeftSleeve = !state.spectator && state.leftSleeveVisible && module.sleeves3D.isValue() && leftSleeve != null && !leftSleeve.isEmpty();
         drawRightSleeve = !state.spectator && state.rightSleeveVisible && module.sleeves3D.isValue() && rightSleeve != null && !rightSleeve.isEmpty();
@@ -141,7 +128,6 @@ public final class ThreeDSkinsHelper {
         currentState = state;
     }
 
-    /** Production deferred path: capture six small poses, never an entity-sized vertex array. */
     public static void submit(PlayerEntityModel model, PlayerEntityRenderState state, MatrixStack matrices,
                               OrderedRenderCommandQueue queue, int light, int overlay) {
         postRender(model, state, matrices, null, queue, light, overlay);
@@ -177,7 +163,6 @@ public final class ThreeDSkinsHelper {
         }
 
         try {
-            // Features only pose the shared model when the entity has features to draw.
             model.setAngles(state);
 
             boolean translucent = state.invisible && !state.invisibleToPlayer;
@@ -190,8 +175,6 @@ public final class ThreeDSkinsHelper {
             if (pose.count == 0) return;
             draw(pose, layer, vertexConsumers, queue, light, overlay, color);
 
-            // submitCustom does not use vanilla's OutlineVertexConsumerProvider.
-            // Submit the extra outline explicitly for visible/ghost glowing players.
             if (state.hasOutline()) {
                 RenderLayer outline = layer.isOutline() ? layer : layer.getAffectedOutline().orElse(null);
                 if (outline != null) draw(pose, outline, vertexConsumers, queue,
@@ -226,7 +209,6 @@ public final class ThreeDSkinsHelper {
         return pose;
     }
 
-    /** Owned by the queue; no mutable model/state/cache entries are read during replay. */
     private static final class SkinPose {
         private final ThreeDSkinsMesh[] meshes = new ThreeDSkinsMesh[6];
         private final MatrixStack.Entry[] entries = new MatrixStack.Entry[6];

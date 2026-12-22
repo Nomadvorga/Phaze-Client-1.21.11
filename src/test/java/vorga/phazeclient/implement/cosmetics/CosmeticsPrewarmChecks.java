@@ -6,7 +6,6 @@ import java.util.Queue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Controlled completions exercise the production handoff without a window or GPU. */
 public final class CosmeticsPrewarmChecks {
     private static int checks;
 

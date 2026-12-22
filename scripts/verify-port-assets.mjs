@@ -24,8 +24,6 @@ function pngSize(file) {
     return { width, height };
 }
 const assetFiles = walk(join(root, 'assets'));
-// A local ignored resource can make a developer build pass while disappearing
-// from every fresh checkout. Check Git's ignore rules as well as file contents.
 if (existsSync(join(project, '.git'))) {
     const runtimeAssets = assetFiles.filter(file => /\.(png|mcmeta|json|fsh|vsh|glsl|ogg|svg|ttf|otf|zip)$/i.test(file));
     const ignored = spawnSync('git', ['check-ignore', '--stdin'], {

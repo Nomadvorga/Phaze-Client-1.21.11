@@ -11,8 +11,6 @@ import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
 @Pseudo
 @Mixin(targets = "dev.tr7zw.exordium.components.BufferInstance", remap = false)
 public abstract class ExordiumBufferInstanceMixin {
-    // Exordium 1.x passes the current GUI context and returns a boolean; 2.1.x changed
-    // this API to a no-argument capture method. Callback-only handlers match either form.
     @Inject(method = "renderBuffer", at = @At("HEAD"), require = 0, remap = false)
     private void phaze$beforeRenderBuffer(CallbackInfoReturnable<Boolean> cir) {
         ExordiumAnimationBridge.beforeBufferRender(this, null);

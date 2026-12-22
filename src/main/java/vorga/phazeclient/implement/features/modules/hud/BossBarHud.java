@@ -18,7 +18,6 @@ import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import java.util.Arrays;
 import java.util.Collection;
 
-/** Knobs and cached layout for the vanilla boss-bar draw path. */
 public final class BossBarHud extends RectHudModule {
     private static final BossBarHud INSTANCE = new BossBarHud();
     public static final Text PREVIEW_NAME = Text.literal("Boss Bar");
@@ -55,7 +54,6 @@ public final class BossBarHud extends RectHudModule {
     @Override
     public void setState(boolean state) {
         if (state && !isEnabled() && !isServerLocked()) {
-            // Apply before the state-change callback saves the newly enabled module.
             resetAutomaticPosition();
         }
         super.setState(state);

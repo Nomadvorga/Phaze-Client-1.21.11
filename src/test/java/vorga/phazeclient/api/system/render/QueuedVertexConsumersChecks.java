@@ -15,7 +15,6 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Native text-format parity, including vertices that never write a normal. No GL context. */
 public final class QueuedVertexConsumersChecks {
     private static int checks;
 
@@ -65,7 +64,6 @@ public final class QueuedVertexConsumersChecks {
 
     private static void emit(VertexConsumer consumer, MatrixStack matrices, int count) {
         for (int index = 0; index < count; index++) {
-            // Text quads end at light(), unlike model vertices, which end at normal().
             consumer.vertex(matrices.peek().getPositionMatrix(), index * 0.5F, index % 4, -0.01F)
                     .color(0x9012AB34).texture(index % 2, (index >> 1) % 2).light(0x00F000F0);
         }

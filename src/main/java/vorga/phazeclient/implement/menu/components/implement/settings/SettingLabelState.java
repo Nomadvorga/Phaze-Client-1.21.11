@@ -1,6 +1,5 @@
 package vorga.phazeclient.implement.menu.components.implement.settings;
 
-/** GL-free label geometry and one-shot marquee, driven by monotonic nanoseconds. */
 public final class SettingLabelState {
     public static final int WIDTH_TRANSITION_MS = 200;
     public static final long WIDTH_TRANSITION_NANOS = WIDTH_TRANSITION_MS * 1_000_000L;

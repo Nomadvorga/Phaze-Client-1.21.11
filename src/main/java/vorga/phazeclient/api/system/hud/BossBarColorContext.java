@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.system.hud;
 
-/** Scope used only for boss-bar progress, never its label or background. */
 public final class BossBarColorContext {
     private static int tint = 0xFFFFFFFF;
     private BossBarColorContext() {}

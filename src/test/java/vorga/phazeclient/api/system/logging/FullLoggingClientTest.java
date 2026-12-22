@@ -23,7 +23,6 @@ import vorga.phazeclient.implement.menu.components.implement.settings.CheckboxCo
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Real Fabric/Mixin smoke test. Select it in an isolated full-logs client test directory. */
 public final class FullLoggingClientTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -75,7 +74,6 @@ public final class FullLoggingClientTest implements FabricClientGameTest {
         });
         context.waitTicks(5);
         context.runOnClient(client -> {
-            // This must pass through transformed Phaze GUI code, not a direct logger call.
             CheckboxComponent component = (CheckboxComponent) MenuScreen.INSTANCE.getModuleDetailComponent()
                     .getSettingComponents().stream()
                     .filter(row -> row.getSetting() == Theme.getInstance().hideAllOtherCosmetics).findFirst().orElseThrow();
@@ -103,7 +101,6 @@ public final class FullLoggingClientTest implements FabricClientGameTest {
             check(System.nanoTime() - started < 250_000_000L, "Disable never waits for disk drain on render thread");
             check(!FullLog.isEnabled(), "Full Logs setting stops writer");
         });
-        // Only the test runner waits; production toggles detach/drain in the background.
         FullLog.stop();
         try {
             StringBuilder text = new StringBuilder();

@@ -1,6 +1,5 @@
 package vorga.phazeclient.implement.update;
 
-/** A verified update entry selected for the running Minecraft version. */
 public record UpdateCandidate(
         String version,
         String minecraftVersion,

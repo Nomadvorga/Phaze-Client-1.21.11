@@ -13,7 +13,6 @@ import net.minecraft.client.util.math.MatrixStack;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Replays public vanilla submission operations; never inspects reference implementation classes. */
 final class SkinLayersRuntimeCapture extends OrderedRenderCommandQueueImpl {
     record Draw(String pipeline, List<float[]> vertices) {}
     final List<Draw> draws = new ArrayList<>();

@@ -1,6 +1,5 @@
 package vorga.phazeclient.base.util.render;
 
-/** Render-owned incremental texture clock; changing speed never rescales the epoch. */
 public final class GlintTextureClock {
     private boolean active;
     private long previousRealMs, textureMs;

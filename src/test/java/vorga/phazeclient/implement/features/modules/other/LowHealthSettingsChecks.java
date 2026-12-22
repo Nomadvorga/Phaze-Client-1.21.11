@@ -8,7 +8,6 @@ import vorga.phazeclient.base.util.Lang;
 
 import java.util.List;
 
-/** Standalone settings-contract checks; no saved configuration or game world is needed. */
 public final class LowHealthSettingsChecks {
     private static int checks;
 

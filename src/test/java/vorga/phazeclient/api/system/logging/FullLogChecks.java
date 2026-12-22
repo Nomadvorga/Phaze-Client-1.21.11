@@ -21,7 +21,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Real disk round trips and JVM verification of transformed methods, without a game/window. */
 public final class FullLogChecks {
     private static final String SOURCE = "vorga.phazeclient.mixins.LogProbeFixture";
     private static final String FEATURE = "vorga/phazeclient/implement/features/modules/other/HitColor";
@@ -102,8 +101,6 @@ public final class FullLogChecks {
             allocation.setThreadAllocatedMemoryEnabled(true);
             long thread = Thread.currentThread().threadId();
             for (int sample = 0; sample < 3; sample++) disabledLoop(id);
-            // Class loading/OSR and the management bean itself may allocate once.
-            // Measure the warmed loop, not that one-time VM initialization.
             long bytes = Long.MAX_VALUE;
             for (int sample = 0; sample < 3; sample++) {
                 long before = allocation.getThreadAllocatedBytes(thread);
@@ -119,7 +116,6 @@ public final class FullLogChecks {
         for (int index = 0; index < 200_000; index++) FullLog.probe(id, FullLogCounters.ENTER);
     }
 
-    /** Check actual named 1.21.11 bytecode, without initializing any Minecraft class. */
     private static void mixinTargets() throws Exception {
         int checked = 0;
         for (String suffix : List.of("Client", "Input", "Mouse", "Connection", "Interaction", "Crosshair", "Gui", "Hud")) {
@@ -160,7 +156,6 @@ public final class FullLogChecks {
                 }
             }
         }
-        // These are the render descriptors used by existing mixins that the plugin instruments.
         check(bytecode("net/minecraft/client/gui/hud/InGameHud").methods.stream().anyMatch(method -> method.name.equals("render")
                 && method.desc.equals("(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/client/render/RenderTickCounter;)V")), "1.21.11 HUD render descriptor");
         check(bytecode("net/minecraft/client/render/GameRenderer").methods.stream().anyMatch(method -> method.name.equals("render")
@@ -445,7 +440,6 @@ public final class FullLogChecks {
             for (var instruction : method.instructions) if (instruction instanceof MethodInsnNode call && call.owner.endsWith("/FullLog")) return true;
             return false;
         }), "Leave vanilla/other-mod methods unchanged");
-        // No frame recomputation: exercise the exact stack-neutral transformer contract.
         ClassWriter bytes = new ClassWriter(0);
         node.accept(bytes);
         Class<?> fixture = new ClassLoader(FullLogChecks.class.getClassLoader()) {
@@ -529,7 +523,6 @@ public final class FullLogChecks {
 
     private static void aggregationLimit(Path directory) throws Exception {
         FullLog.start(directory);
-        // Suppress the scheduled collector for this deliberately full interval only.
         synchronized (FullLog.class) {
             for (int index = 0; index < 600; index++) FullLog.event("UNIQUE", "key-" + index, "value-" + index);
             FullLog.critical("PRIORITY", "survives-full-pending-buffer");

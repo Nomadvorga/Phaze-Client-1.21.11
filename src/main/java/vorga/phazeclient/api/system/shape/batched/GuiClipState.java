@@ -1,9 +1,5 @@
 package vorga.phazeclient.api.system.shape.batched;
 
-/**
- * Mirror of the scissor box last submitted through Phaze or the GUI renderer.
- * 1.21.11 GUI draws are deferred, so the box is also re-applied when that queue is flushed.
- */
 public final class GuiClipState {
     private static boolean enabled;
     private static int x, y, width, height;

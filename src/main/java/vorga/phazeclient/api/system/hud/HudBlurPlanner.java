@@ -3,7 +3,6 @@ package vorga.phazeclient.api.system.hud;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Previous layout is only a preparation hint; live draws validate radius, region and revision. */
 public final class HudBlurPlanner {
     public static final int MAX_REQUESTS = 128;
     private List<Request> previous = new ArrayList<>(MAX_REQUESTS), current = new ArrayList<>(MAX_REQUESTS);

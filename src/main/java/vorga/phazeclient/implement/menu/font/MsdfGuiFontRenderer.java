@@ -12,7 +12,6 @@ import java.awt.Font;
 import java.util.HashMap;
 import java.util.Map;
 
-/** FontRenderer-compatible adapter; all measurement paths remain CPU-only. */
 public final class MsdfGuiFontRenderer extends FontRenderer implements GuiTextRenderer {
     private static final int LAYOUT_CACHE_LIMIT = 512;
     private final float size;

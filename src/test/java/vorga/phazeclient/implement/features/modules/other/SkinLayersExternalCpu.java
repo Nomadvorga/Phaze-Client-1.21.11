@@ -16,7 +16,6 @@ import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import java.util.Locale;
 
-/** Native-buffer replay benchmark through the public reference Mesh API; no reference code inspection. */
 final class SkinLayersExternalCpu {
     private static volatile long consumed;
 

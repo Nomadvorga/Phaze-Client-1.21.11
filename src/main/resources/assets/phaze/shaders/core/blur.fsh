@@ -8,19 +8,6 @@ in vec4 FragColor;
 uniform sampler2D Sampler0;
 uniform sampler2D Sampler1;
 
-// 1.21.11 has no loose uniforms. Member order must match
-// Blur.writeCompositeConfig - vec4s first so the std140 16-byte alignment
-// costs no padding:
-//   Radius     @0  (16)
-//   TintColor  @16 (16)
-//   Size       @32 (8)
-//   Smoothness @40 (4)
-//   BlurRadius @44 (4)
-//   FrameMix   @48 (4)
-//   RectMask   @52 (4)
-//   BlurMode   @56 (4)
-//   BlurScreenSize @64 (8)
-//   MaskPadding    @72 (8) = 80
 #ifdef PHAZE_GUI_BLUR
 flat in vec4 Radius;
 flat in vec2 Size;
@@ -72,9 +59,6 @@ vec3 sampleBlurCurrent() {
         return texture(Sampler0, texCoord).rgb;
     }
 
-    // Soup blur.fsh port: gaussian pair sampling.
-    // The source shader is separable; here we do horizontal + vertical in one masked pass
-    // so it works on Minecraft's HUD blur pipeline without an extra broken FBO pass.
     const vec2 DIRS[2] = vec2[](
         vec2(1.000000, 0.000000),
         vec2(0.000000, 1.000000)
@@ -173,24 +157,6 @@ vec3 sampleBlurKawase() {
         return texture(Sampler0, texCoord).rgb;
     }
 
-    // Real Kawase, single-pass collapse. Classic Kawase is multiple
-    // tiny passes with growing offsets (0.5, 1.5, 2.5, ...), each pass
-    // sampling 4 diagonal taps. Multi-pass Kawase produces a wide
-    // visual blur for very few samples - the canonical "blur with
-    // 4 taps that looks like 35-tap Gaussian" trick.
-    //
-    // We collapse the pass loop into one fragment shader by emitting
-    // every ring at once and accumulating. Sample count: up to
-    // 1 + 6 * 4 = 25 taps, vs. 64 for the separable Gaussian path
-    // and 192 for the Soup radial - 2.5x to 7.7x cheaper at matching
-    // perceptual radius.
-    //
-    // Without per-ring weighting a single-pass Kawase shows visible
-    // banding at the ring edges (the original algorithm hides this by
-    // ping-ponging between FBOs which spatially low-passes between
-    // rings). To compensate we apply a Gaussian falloff per ring so
-    // outer rings contribute progressively less - this matches the
-    // smoothness of multi-pass Kawase without the second framebuffer.
 
     int passes = int(clamp(BlurRadius * 0.5, 1.0, 6.0));
     float invPasses = 1.0 / float(passes);
@@ -203,22 +169,14 @@ vec3 sampleBlurKawase() {
             continue;
         }
 
-        // Ring offset in pixels, mapped so the outermost ring lands at
-        // {@code BlurRadius} regardless of how many rings we run.
         float passOffset = (float(p) + 0.5) * BlurRadius * invPasses;
         vec2 o = texel * passOffset;
 
-        // The four diagonal taps - canonical Kawase pattern.
         vec3 ring = texture(Sampler0, texCoord + vec2( o.x,  o.y)).rgb
                   + texture(Sampler0, texCoord + vec2( o.x, -o.y)).rgb
                   + texture(Sampler0, texCoord + vec2(-o.x,  o.y)).rgb
                   + texture(Sampler0, texCoord + vec2(-o.x, -o.y)).rgb;
 
-        // Gaussian-shaped per-ring falloff: outer rings contribute
-        // less so the cumulative result reads as a smooth bell curve
-        // rather than a stack of flat rings. Sigma here (1.5 * passes)
-        // is wide enough that all rings get a meaningful weight while
-        // still tapering toward the edge.
         float fp = float(p);
         float sigma = max(1.0, float(passes) * 0.6);
         float w = exp(-0.5 * (fp * fp) / (sigma * sigma));
@@ -239,12 +197,10 @@ vec3 sampleBlurBox() {
         return texture(Sampler0, texCoord).rgb;
     }
 
-    // Box blur - simple average of neighboring pixels
     int radius = int(clamp(BlurRadius, 1.0, 8.0));
     vec3 acc = vec3(0.0);
     int sampleCount = 0;
 
-    // Sample in a box around the pixel
     for (int x = -radius; x <= radius; x++) {
         for (int y = -radius; y <= radius; y++) {
             vec2 offset = vec2(float(x), float(y)) * texel;
@@ -282,11 +238,6 @@ vec3 sampleBlur() {
 
 void main() {
     float alpha = FragColor.a;
-    // Rectangular consumers (especially world-space nametags) bypass the
-    // rounded SDF explicitly. Inferring this from Radius alone is unsafe
-    // when the same shader program is reused by menu and world draws:
-    // deferred uniform uploads can otherwise expose the previous rounded
-    // menu radius for one draw and clip a nametag's corners.
     if (RectMask == 0) {
         vec2 halfSize = Size * 0.5;
         float distance = rdist(halfSize - FragCoord * Size, halfSize, Radius);
@@ -294,7 +245,6 @@ void main() {
         alpha *= 1.0 - smoothstep(-0.5 * edgeWidth, 0.5 * edgeWidth, distance);
     }
 
-    // Reject the identical zero-coverage fragments before the expensive blur taps.
     if (alpha == 0.0) {
         discard;
     }

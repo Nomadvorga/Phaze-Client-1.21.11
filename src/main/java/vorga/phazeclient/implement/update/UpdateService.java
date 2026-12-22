@@ -36,7 +36,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.jar.JarFile;
 
-/** Checks and stages Phaze updates without blocking the client thread. */
 public final class UpdateService {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeUpdates");
     private static final String MODRINTH_PROJECT = "phazeclient";
@@ -88,7 +87,6 @@ public final class UpdateService {
         return UpdatePreferences.get().isIgnored(version);
     }
 
-    /** Applies to every main-menu instance for the rest of this client process. */
     public static void dismissNoticeUntilRestart() {
         INSTANCE.noticeDismissed = true;
     }
@@ -97,7 +95,6 @@ public final class UpdateService {
         return version != null && !INSTANCE.noticeDismissed && !isIgnored(version);
     }
 
-    /** Numeric comparison used for client versions such as 1.2 and 1.12. */
     public static int compareVersions(String left, String right) {
         int[] a = numericParts(left);
         int[] b = numericParts(right);

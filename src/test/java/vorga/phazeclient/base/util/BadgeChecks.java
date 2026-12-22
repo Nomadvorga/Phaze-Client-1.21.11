@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** Headless checks of where the badge slot lands in chat, nametag and TAB text. */
 public final class BadgeChecks {
     private static int checks;
 

@@ -8,14 +8,6 @@ import vorga.phazeclient.implement.features.modules.other.ThreeDSkinsVoxelizer.V
 
 import java.util.*;
 
-/**
- * Clean-room 3D skin layer voxelizer.
- * Extrudes outer skin layers into real 3D volume with:
- * - Exact 1x1 texel bounds (no texture bleeding or distortion)
- * - Closed inward faces (no hollow voids or see-through gaps when looking from angles)
- * - Coplanar neighbor face culling (removes hidden internal quads)
- * - Seamless edge alignment across all 6 directional faces
- */
 final class ThreeDSkinsLegacyVoxelizer {
 
 
@@ -49,12 +41,8 @@ final class ThreeDSkinsLegacyVoxelizer {
     private static final int MESH_LIMIT = 512;
     private static final long MESH_BYTE_LIMIT = 96L * 1024 * 1024;
     private static final long RETRY_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
-    // Java-owned alpha masks survive geometry invalidation without retaining native memory.
-    // All cache access is synchronized, including capture on the downloader thread.
     private static final Map<Identifier, SkinSource> SOURCES = new LinkedHashMap<>(16, 0.75f, true);
     private static final Map<Identifier, Long> RETRIES = new LinkedHashMap<>(16, 0.75f, true);
-    // Geometry depends only on the occupancy mask and current depth, not texture RGB/alpha
-    // values above the occupancy threshold. Different textures still bind independently.
     private static final Map<SkinSource, BakedSkinLayers> MESHES = new LinkedHashMap<>(16, 0.75f, true);
     private static long meshBytes;
 
@@ -100,7 +88,6 @@ final class ThreeDSkinsLegacyVoxelizer {
 
         try {
             net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
-            // Texture ownership belongs to the client thread. Never close its image.
             if (client == null || !client.isOnThread()) return null;
             if (client != null && client.getTextureManager() != null) {
                 var tex = client.getTextureManager().getTexture(skinId);
@@ -112,8 +99,6 @@ final class ThreeDSkinsLegacyVoxelizer {
             }
         } catch (RuntimeException ignored) {}
 
-        // A dynamic image can appear after an earlier lookup missed, without the skin
-        // downloader callback. Keep checking client-owned textures before throttling I/O.
         long now = System.nanoTime();
         Long retry = RETRIES.get(skinId);
         if (retry != null && now - retry < RETRY_NANOS) return null;
@@ -138,11 +123,9 @@ final class ThreeDSkinsLegacyVoxelizer {
         return null;
     }
 
-    /** Capture while the caller still owns a live image; never retain or close it. */
     public static synchronized void capture(Identifier id, NativeImage image) {
         if (id == null || image == null) return;
         try {
-            // Geometry and UVs below intentionally target the vanilla 64x64 layout.
             if (image.getWidth() != 64 || image.getHeight() != 64) {
                 SOURCES.remove(id);
                 RETRIES.remove(id);
@@ -172,7 +155,6 @@ final class ThreeDSkinsLegacyVoxelizer {
         BakedSkinLayers existing = MESHES.get(image);
         if (existing != null) return existing;
         BakedSkinLayers layers = new BakedSkinLayers(image, ThreeDSkins.getInstance().voxelThickness.getValue());
-        // Empty overlays are cached too, and already queued meshes remain valid on eviction.
         MESHES.put(image, layers);
         meshBytes += layers.packedBytes;
         while (MESHES.size() > MESH_LIMIT || meshBytes > MESH_BYTE_LIMIT) {
@@ -196,7 +178,6 @@ final class ThreeDSkinsLegacyVoxelizer {
                                    float dilation,
                                    int texU, int texV,
                                    float thickness) {
-        // 1. FRONT face (NORTH): width = sizeX, height = sizeY, texOffset = (sizeZ, sizeZ)
         voxelizePlane(image, dest,
                 sizeX, sizeY,
                 texU + sizeZ, texV + sizeZ,
@@ -204,7 +185,6 @@ final class ThreeDSkinsLegacyVoxelizer {
                 sizeX, sizeY, sizeZ,
                 dilation, thickness, PlaneType.NORTH);
 
-        // 2. BACK face (SOUTH): width = sizeX, height = sizeY, texOffset = (sizeZ + sizeX + sizeZ, sizeZ)
         voxelizePlane(image, dest,
                 sizeX, sizeY,
                 texU + sizeZ + sizeX + sizeZ, texV + sizeZ,
@@ -212,7 +192,6 @@ final class ThreeDSkinsLegacyVoxelizer {
                 sizeX, sizeY, sizeZ,
                 dilation, thickness, PlaneType.SOUTH);
 
-        // 3. RIGHT face (WEST): width = sizeZ, height = sizeY, texOffset = (0, sizeZ)
         voxelizePlane(image, dest,
                 sizeZ, sizeY,
                 texU, texV + sizeZ,
@@ -220,7 +199,6 @@ final class ThreeDSkinsLegacyVoxelizer {
                 sizeX, sizeY, sizeZ,
                 dilation, thickness, PlaneType.WEST);
 
-        // 4. LEFT face (EAST): width = sizeZ, height = sizeY, texOffset = (sizeZ + sizeX, sizeZ)
         voxelizePlane(image, dest,
                 sizeZ, sizeY,
                 texU + sizeZ + sizeX, texV + sizeZ,
@@ -228,7 +206,6 @@ final class ThreeDSkinsLegacyVoxelizer {
                 sizeX, sizeY, sizeZ,
                 dilation, thickness, PlaneType.EAST);
 
-        // 5. TOP face (UP): width = sizeX, height = sizeZ, texOffset = (sizeZ, 0)
         voxelizePlane(image, dest,
                 sizeX, sizeZ,
                 texU + sizeZ, texV,
@@ -236,7 +213,6 @@ final class ThreeDSkinsLegacyVoxelizer {
                 sizeX, sizeY, sizeZ,
                 dilation, thickness, PlaneType.UP);
 
-        // 6. BOTTOM face (DOWN): width = sizeX, height = sizeZ, texOffset = (sizeZ + sizeX, 0)
         voxelizePlane(image, dest,
                 sizeX, sizeZ,
                 texU + sizeZ + sizeX, texV,
@@ -262,147 +238,124 @@ final class ThreeDSkinsLegacyVoxelizer {
                 int v = startV + py;
                 if (!isSolid(image, u, v)) continue;
 
-                // Precise UVs for this pixel with 0.005f inward margin to prevent bilinear filter edge bleed
                 float u0 = (u + 0.005f) / 64.0f;
                 float u1 = (u + 0.995f) / 64.0f;
                 float v0 = (v + 0.005f) / 64.0f;
                 float v1 = (v + 0.995f) / 64.0f;
 
-                // Compute exact 3D voxel box bounds [x0, x1] x [y0, y1] x [z0, z1]
                 float x0, x1, y0, y1, z0, z1;
                 boolean cullLeft = false, cullRight = false, cullTop = false, cullBottom = false;
 
                 switch (plane) {
                     case NORTH -> {
-                        // Facing -Z (Front). px goes +X, py goes +Y
                         x0 = baseX - dilation + px;
                         x1 = x0 + 1.0f;
                         y0 = baseY - dilation + py;
                         y1 = y0 + 1.0f;
-                        z0 = baseZ - dilation - thickness; // outward
-                        z1 = baseZ - dilation;             // inward
+                        z0 = baseZ - dilation - thickness;
+                        z1 = baseZ - dilation;
 
-                        cullLeft   = px > 0 && isSolid(image, startU + px - 1, v);          // -X (WEST)
-                        cullRight  = px < planeW - 1 && isSolid(image, startU + px + 1, v);  // +X (EAST)
-                        cullTop    = py > 0 && isSolid(image, u, startV + py - 1);          // -Y (UP)
-                        cullBottom = py < planeH - 1 && isSolid(image, u, startV + py + 1);  // +Y (DOWN)
+                        cullLeft   = px > 0 && isSolid(image, startU + px - 1, v);
+                        cullRight  = px < planeW - 1 && isSolid(image, startU + px + 1, v);
+                        cullTop    = py > 0 && isSolid(image, u, startV + py - 1);
+                        cullBottom = py < planeH - 1 && isSolid(image, u, startV + py + 1);
 
-                        // Outward face: NORTH (always visible)
                         quads.add(quadNorth(x0, x1, y0, y1, z0, u0, v0, u1, v1));
-                        // Side faces
                         if (!cullLeft)   quads.add(quadWest(x0, y0, y1, z0, z1, u0, v0, u1, v1));
                         if (!cullRight)  quads.add(quadEast(x1, y0, y1, z0, z1, u0, v0, u1, v1));
                         if (!cullTop)    quads.add(quadUp(x0, x1, y0, z0, z1, u0, v0, u1, v1));
                         if (!cullBottom) quads.add(quadDown(x0, x1, y1, z0, z1, u0, v0, u1, v1));
                     }
                     case SOUTH -> {
-                        // Facing +Z (Back). In skin texture, px=0 is player's left (+X), so px is inverted
                         x0 = baseX - dilation + (sizeX - 1 - px);
                         x1 = x0 + 1.0f;
                         y0 = baseY - dilation + py;
                         y1 = y0 + 1.0f;
-                        z0 = baseZ + sizeZ + dilation;             // inward
-                        z1 = baseZ + sizeZ + dilation + thickness; // outward
+                        z0 = baseZ + sizeZ + dilation;
+                        z1 = baseZ + sizeZ + dilation + thickness;
 
-                        // Inverted X: px - 1 is towards +X (EAST), px + 1 is towards -X (WEST)
-                        cullRight  = px > 0 && isSolid(image, startU + px - 1, v);          // +X (EAST)
-                        cullLeft   = px < planeW - 1 && isSolid(image, startU + px + 1, v);  // -X (WEST)
-                        cullTop    = py > 0 && isSolid(image, u, startV + py - 1);          // -Y (UP)
-                        cullBottom = py < planeH - 1 && isSolid(image, u, startV + py + 1);  // +Y (DOWN)
+                        cullRight  = px > 0 && isSolid(image, startU + px - 1, v);
+                        cullLeft   = px < planeW - 1 && isSolid(image, startU + px + 1, v);
+                        cullTop    = py > 0 && isSolid(image, u, startV + py - 1);
+                        cullBottom = py < planeH - 1 && isSolid(image, u, startV + py + 1);
 
-                        // Outward face: SOUTH
                         quads.add(quadSouth(x0, x1, y0, y1, z1, u0, v0, u1, v1));
-                        // Side faces
                         if (!cullLeft)   quads.add(quadWest(x0, y0, y1, z0, z1, u0, v0, u1, v1));
                         if (!cullRight)  quads.add(quadEast(x1, y0, y1, z0, z1, u0, v0, u1, v1));
                         if (!cullTop)    quads.add(quadUp(x0, x1, y0, z0, z1, u0, v0, u1, v1));
                         if (!cullBottom) quads.add(quadDown(x0, x1, y1, z0, z1, u0, v0, u1, v1));
                     }
                     case WEST -> {
-                        // Facing -X (Right). px=0 touches Back (+Z), px=sizeZ-1 touches Front (-Z)
-                        x0 = baseX - dilation - thickness; // outward
-                        x1 = baseX - dilation;             // inward
+                        x0 = baseX - dilation - thickness;
+                        x1 = baseX - dilation;
                         y0 = baseY - dilation + py;
                         y1 = y0 + 1.0f;
                         z0 = baseZ - dilation + (sizeZ - 1 - px);
                         z1 = z0 + 1.0f;
 
-                        // Inverted Z: px - 1 is towards +Z (SOUTH), px + 1 is towards -Z (NORTH)
                         boolean cullBack  = px > 0 && isSolid(image, startU + px - 1, v);
                         boolean cullFront = px < planeW - 1 && isSolid(image, startU + px + 1, v);
                         cullTop    = py > 0 && isSolid(image, u, startV + py - 1);
                         cullBottom = py < planeH - 1 && isSolid(image, u, startV + py + 1);
 
-                        // Outward face: WEST
                         quads.add(quadWest(x0, y0, y1, z0, z1, u0, v0, u1, v1));
-                        // Side faces
                         if (!cullFront)  quads.add(quadNorth(x0, x1, y0, y1, z0, u0, v0, u1, v1));
                         if (!cullBack)   quads.add(quadSouth(x0, x1, y0, y1, z1, u0, v0, u1, v1));
                         if (!cullTop)    quads.add(quadUp(x0, x1, y0, z0, z1, u0, v0, u1, v1));
                         if (!cullBottom) quads.add(quadDown(x0, x1, y1, z0, z1, u0, v0, u1, v1));
                     }
                     case EAST -> {
-                        // Facing +X (Left). px=0 touches Front (-Z), px=sizeZ-1 touches Back (+Z)
-                        x0 = baseX + sizeX + dilation;             // inward
-                        x1 = baseX + sizeX + dilation + thickness; // outward
+                        x0 = baseX + sizeX + dilation;
+                        x1 = baseX + sizeX + dilation + thickness;
                         y0 = baseY - dilation + py;
                         y1 = y0 + 1.0f;
                         z0 = baseZ - dilation + px;
                         z1 = z0 + 1.0f;
 
-                        // Standard Z: px - 1 is towards -Z (NORTH), px + 1 is towards +Z (SOUTH)
                         boolean cullFront = px > 0 && isSolid(image, startU + px - 1, v);
                         boolean cullBack  = px < planeW - 1 && isSolid(image, startU + px + 1, v);
                         cullTop    = py > 0 && isSolid(image, u, startV + py - 1);
                         cullBottom = py < planeH - 1 && isSolid(image, u, startV + py + 1);
 
-                        // Outward face: EAST
                         quads.add(quadEast(x1, y0, y1, z0, z1, u0, v0, u1, v1));
-                        // Side faces
                         if (!cullFront)  quads.add(quadNorth(x0, x1, y0, y1, z0, u0, v0, u1, v1));
                         if (!cullBack)   quads.add(quadSouth(x0, x1, y0, y1, z1, u0, v0, u1, v1));
                         if (!cullTop)    quads.add(quadUp(x0, x1, y0, z0, z1, u0, v0, u1, v1));
                         if (!cullBottom) quads.add(quadDown(x0, x1, y1, z0, z1, u0, v0, u1, v1));
                     }
                     case UP -> {
-                        // Facing -Y (Top). px goes +X. py=0 touches Back (+Z), py=sizeZ-1 touches Front (-Z)
                         x0 = baseX - dilation + px;
                         x1 = x0 + 1.0f;
-                        y0 = baseY - dilation - thickness; // outward
-                        y1 = baseY - dilation;             // inward
+                        y0 = baseY - dilation - thickness;
+                        y1 = baseY - dilation;
                         z0 = baseZ - dilation + (sizeZ - 1 - py);
                         z1 = z0 + 1.0f;
 
-                        cullLeft  = px > 0 && isSolid(image, startU + px - 1, v);          // -X (WEST)
-                        cullRight = px < planeW - 1 && isSolid(image, startU + px + 1, v);  // +X (EAST)
-                        boolean cullBack  = py > 0 && isSolid(image, u, startV + py - 1);          // +Z (SOUTH)
-                        boolean cullFront = py < planeH - 1 && isSolid(image, u, startV + py + 1);  // -Z (NORTH)
+                        cullLeft  = px > 0 && isSolid(image, startU + px - 1, v);
+                        cullRight = px < planeW - 1 && isSolid(image, startU + px + 1, v);
+                        boolean cullBack  = py > 0 && isSolid(image, u, startV + py - 1);
+                        boolean cullFront = py < planeH - 1 && isSolid(image, u, startV + py + 1);
 
-                        // Outward face: UP
                         quads.add(quadUp(x0, x1, y0, z0, z1, u0, v0, u1, v1));
-                        // Side faces
                         if (!cullLeft)  quads.add(quadWest(x0, y0, y1, z0, z1, u0, v0, u1, v1));
                         if (!cullRight) quads.add(quadEast(x1, y0, y1, z0, z1, u0, v0, u1, v1));
                         if (!cullFront) quads.add(quadNorth(x0, x1, y0, y1, z0, u0, v0, u1, v1));
                         if (!cullBack)  quads.add(quadSouth(x0, x1, y0, y1, z1, u0, v0, u1, v1));
                     }
                     case DOWN -> {
-                        // Facing +Y (Bottom). px goes +X. py=0 touches Front (-Z), py=sizeZ-1 touches Back (+Z)
                         x0 = baseX - dilation + px;
                         x1 = x0 + 1.0f;
-                        y0 = baseY + sizeY + dilation;             // inward
-                        y1 = baseY + sizeY + dilation + thickness; // outward
+                        y0 = baseY + sizeY + dilation;
+                        y1 = baseY + sizeY + dilation + thickness;
                         z0 = baseZ - dilation + py;
                         z1 = z0 + 1.0f;
 
-                        cullLeft  = px > 0 && isSolid(image, startU + px - 1, v);          // -X (WEST)
-                        cullRight = px < planeW - 1 && isSolid(image, startU + px + 1, v);  // +X (EAST)
-                        boolean cullFront = py > 0 && isSolid(image, u, startV + py - 1);          // -Z (NORTH)
-                        boolean cullBack  = py < planeH - 1 && isSolid(image, u, startV + py + 1);  // +Z (SOUTH)
+                        cullLeft  = px > 0 && isSolid(image, startU + px - 1, v);
+                        cullRight = px < planeW - 1 && isSolid(image, startU + px + 1, v);
+                        boolean cullFront = py > 0 && isSolid(image, u, startV + py - 1);
+                        boolean cullBack  = py < planeH - 1 && isSolid(image, u, startV + py + 1);
 
-                        // Outward face: DOWN
                         quads.add(quadDown(x0, x1, y1, z0, z1, u0, v0, u1, v1));
-                        // Side faces
                         if (!cullLeft)  quads.add(quadWest(x0, y0, y1, z0, z1, u0, v0, u1, v1));
                         if (!cullRight) quads.add(quadEast(x1, y0, y1, z0, z1, u0, v0, u1, v1));
                         if (!cullFront) quads.add(quadNorth(x0, x1, y0, y1, z0, u0, v0, u1, v1));
@@ -413,7 +366,6 @@ final class ThreeDSkinsLegacyVoxelizer {
         }
     }
 
-    // Quad builders with exact Minecraft vertex winding and normals
 
     private static VoxelQuad quadNorth(float x0, float x1, float y0, float y1, float z, float u0, float v0, float u1, float v1) {
         VoxelVertex[] verts = new VoxelVertex[4];

@@ -5,7 +5,6 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.util.BufferAllocator;
 
-/** Owned allocators: failed Phaze geometry cannot poison Minecraft's shared tessellator. */
 public final class Render2DBuffers {
     private static BufferAllocator immediate, batch;
     private Render2DBuffers() {}

@@ -39,7 +39,6 @@ public final class GuiProjection {
             targetHeight = height;
             activeTargetSize = this;
         }
-        /** GUI elements queued under this size are deferred; draw them before the projection reverts. */
         @Override public void close() {
             if (closed) return;
             if (activeTargetSize != this) throw new IllegalStateException("GUI target sizes must close in reverse order");

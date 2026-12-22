@@ -6,7 +6,6 @@ import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.BufferAllocator;
 import java.util.LinkedHashMap;
 
-/** One stream per material, shared by every visible player in this world pass. */
 final class CosmeticsWorldBatch implements VertexConsumerProvider {
     private final LinkedHashMap<RenderLayer, BufferAllocator> layers = new LinkedHashMap<>();
     private BufferAllocator fallback;

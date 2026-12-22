@@ -10,7 +10,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Uploads the per-draw chunk clock while Sodium's terrain program is bound. */
 public final class SodiumChunkAnimatorUniforms {
     private static final float[] DIRECTION = new float[3];
     private static final float[] VALUES = new float[256];

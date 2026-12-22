@@ -6,7 +6,6 @@ import java.awt.GraphicsEnvironment;
 import java.awt.font.FontRenderContext;
 import java.awt.geom.AffineTransform;
 
-/** Shared CPU metrics for measurement and atlas packing; measurement never touches textures. */
 public final class FontGlyphMetrics {
     private static final FontRenderContext CONTEXT = new FontRenderContext(new AffineTransform(), true, false);
     private static Font[] fallbackFonts;

@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Real renderer entry points with Phaze alone, compared against saved black-box submissions. */
 public final class SkinLayersRuntimeClientTest implements FabricClientGameTest {
     @Override public void runTest(ClientGameTestContext context) {
         context.waitFor(client -> client.getOverlay() == null);

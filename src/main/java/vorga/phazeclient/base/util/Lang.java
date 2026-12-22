@@ -6,30 +6,11 @@ import net.minecraft.text.Text;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Tiny i18n dispatcher for the client's user-facing strings.
- *
- * <p>Two locales right now: {@link #EN} (default) and {@link #RU}.
- * Add a third by extending the static map below; lookup falls back
- * to the EN entry when a key is missing in the active locale, so a
- * partially-translated locale still renders something sane instead
- * of crashing on a {@code null} text.
- *
- * <p>Module names + category labels are intentionally NOT keyed
- * here - the user explicitly asked for those to stay in their
- * canonical (English) form regardless of locale.
- *
- * <p>Active locale is read from {@link
- * vorga.phazeclient.implement.features.modules.client.Theme#language}
- * which routes through SelectSetting + the standard config save
- * pipeline, so the choice survives restarts.
- */
 public final class Lang {
 
     public static final String EN = "English";
     public static final String RU = "Русский";
 
-    /** Active locale key. Updated by Settings when its language changes. */
     private static volatile String active = EN;
 
     public static void setActive(String locale) {
@@ -44,12 +25,6 @@ public final class Lang {
         return active;
     }
 
-    /**
-     * Returns an unbracketed item name in Phaze's language, with vanilla
-     * rarity/name formatting. Custom names (including translatable component
-     * names and written-book titles) retain their native Text and styles.
-     * Append this Text directly; converting it to a String loses its colors.
-     */
     public static Text itemName(ItemStack stack) {
         return ItemNameLocalization.getName(stack, RU.equals(active));
     }
@@ -60,23 +35,10 @@ public final class Lang {
             String v = table.get(key);
             if (v != null) return v;
         }
-        // EN fallback: lookup in EN_TABLE so a missing translation
-        // returns the English text rather than a raw key tag like
-        // {@code "modal.share.title"}.
         String fallback = EN_TABLE.get(key);
         return fallback != null ? fallback : key;
     }
 
-    /**
-     * Translates a free-form English string to the active locale.
-     * Used by setting names / module descriptions where the source
-     * text IS the canonical English wording (no separate "key" /
-     * "value" pair). Falls back to the input when no translation
-     * is registered, so unknown strings render verbatim.
-     *
-     * <p>Module / category names skip this on purpose - the user
-     * explicitly asked for those to remain English.
-     */
     public static String translate(String english) {
         if (english == null || english.isEmpty()) return english;
         if (!RU.equals(active)) return english;
@@ -84,9 +46,6 @@ public final class Lang {
         return v != null ? v : english;
     }
 
-    /* ============================================================ */
-    /* Tables                                                        */
-    /* ============================================================ */
 
     private static final Map<String, String> EN_TABLE = new HashMap<>();
     private static final Map<String, String> RU_TABLE = new HashMap<>();
@@ -119,7 +78,6 @@ public final class Lang {
         en("updates.failed_toast", "Try again from the main menu");
         ru("updates.failed_toast", "Повторите попытку в главном меню");
 
-        // Modal: SHARE
         en("modal.share.title", "Create Key");
         en("modal.share.subtitle.prefix", "Config");
         en("modal.share.placeholder", "Number of uses");
@@ -127,18 +85,15 @@ public final class Lang {
         en("modal.cloud.title", "Cloud Configs");
         en("modal.cloud.subtitle", "Share a config or load one by code");
 
-        // Modal: RENAME
         en("modal.rename.title", "Rename Config");
         en("modal.rename.placeholder", "New name");
         en("modal.rename.primary", "Save");
 
-        // Modal: IMPORT
         en("modal.import.title", "Load Config from Key");
         en("modal.import.subtitle", "Enter the code from your friend");
         en("modal.import.placeholder", "nomad-9wxf-49k7");
         en("modal.import.primary", "Load");
 
-        // Buttons / common
         en("button.cancel", "Cancel");
         en("status.loading", "Loading...");
         en("status.server_unreachable", "Server unreachable");
@@ -172,14 +127,12 @@ public final class Lang {
         en("status.rename_failed", "Rename failed");
         en("status.rename_error", "Rename error");
 
-        // Module categories
         en("category.all", "ALL");
         en("category.hud", "HUD");
         en("category.utilities", "UTILITIES");
         en("category.other", "OTHER");
         en("category.search", "SEARCH");
 
-        // Configs view kebab popup
         en("kebab.share", "Share");
         en("kebab.rename", "Rename");
         en("kebab.delete", "Delete");
@@ -188,11 +141,9 @@ public final class Lang {
         en("trap_timer.middle", " ends ");
         en("trap_timer.suffix", " seconds");
 
-        // Sidebar / general
         en("sidebar.new_config", "NEW CONFIG");
         en("sidebar.edit_hud", "EDIT HUD LAYOUT");
 
-        // Cosmetics
         en("cosmetics.title", "Cosmetics");
         en("cosmetics.subtitle", "Phaze cosmetic collection");
         en("cosmetics.collection", "Collection");
@@ -463,7 +414,6 @@ public final class Lang {
         en("cosmetics.name.snowman", "Snowman Head");
         en("cosmetics.name.witch", "Witch Hat");
 
-        // Messenger
         en("messenger.title", "GLOBAL CHAT");
         en("messenger.global", "Global Chat");
         en("messenger.friends", "Friends");
@@ -622,7 +572,6 @@ public final class Lang {
         en("messenger.error_not_friend", "You can invite only your friends.");
         en("messenger.confirm", "Click again to confirm");
 
-        // Runtime notifications use the client locale, never Minecraft's locale.
         en("alert.armor.low", " is about to break!");
         en("alert.armor.low_feminine", " is about to break!");
         en("alert.armor.low_plural", " are about to break!");
@@ -687,8 +636,6 @@ public final class Lang {
         ru("alert.screencopy.failed", "Не удалось скопировать снимок экрана: ");
         ru("alert.screencopy.unavailable", "системный буфер обмена и мост недоступны");
 
-        // Offline fallback for every humanoid armor material, plus elytra.
-        // Normally the corresponding client-locale resource-pack entry wins.
         itemName("leather_helmet", "Leather Cap", "Кожаный шлем");
         itemName("leather_chestplate", "Leather Tunic", "Кожаная куртка");
         itemName("leather_leggings", "Leather Pants", "Кожаные штаны");
@@ -720,7 +667,6 @@ public final class Lang {
         itemName("turtle_helmet", "Turtle Shell", "Черепаший панцирь");
         itemName("elytra", "Elytra", "Элитры");
 
-        // ---- RU translations -----------------------------------
         ru("modal.cloud.title", "Облачные конфиги");
         ru("modal.cloud.subtitle", "Поделись конфигом или загрузи по коду");
         ru("modal.share.title", "Создание ключа");
@@ -1270,12 +1216,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Better Death", "Улучшенная смерть");
         SETTING_TRANSLATIONS.put("Better F3", "Улучшенный F3");
         SETTING_TRANSLATIONS.put("Bind", "Бинд");
-        // Per-slot Binds module labels - the module preallocates 8
-        // slots numbered 1..8 and synthesises three settings per
-        // slot ({@code "Bind N"} section, {@code "Bind N Key"} bind,
-        // {@code "Bind N Message"} text). Adding the localized
-        // entries here lets the existing Lang.translate dispatch
-        // pick them up without touching the module's storage keys.
         for (int i = 1; i <= 8; i++) {
             SETTING_TRANSLATIONS.put("Bind " + i, "Бинд " + i);
             SETTING_TRANSLATIONS.put("Bind " + i + " Key", "Бинд " + i + " - клавиша");
@@ -1530,14 +1470,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Keybind", "Бинд");
         SETTING_TRANSLATIONS.put("Language", "Язык");
         SETTING_TRANSLATIONS.put("Last modified", "Изменён");
-        // ---- Theme names ----
-        // Translated as a friendly Russian phrase rather than a
-        // literal word-for-word so the picker reads naturally in
-        // the same way the English originals do (e.g. "Mocha Gold"
-        // is a coffee-and-gold mood, not "мокка золото"). Each
-        // entry is also a fixed key in {@code MenuPalettes.byName}
-        // - storage stays English so configs save / load on either
-        // locale, only the displayed label changes.
         SETTING_TRANSLATIONS.put("Lunar Blue", "Синий Лунар");
         SETTING_TRANSLATIONS.put("Mocha Gold", "Мокка с золотом");
         SETTING_TRANSLATIONS.put("Custom Color", "Свой цвет");
@@ -1563,14 +1495,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Violet", "Фиолетовый");
         SETTING_TRANSLATIONS.put("Ocean", "Океан");
         SETTING_TRANSLATIONS.put("Layout", "Расположение");
-        // ---- Select-value lexicon ----
-        // Centralised pool of localised choice labels used by every
-        // SelectSetting in the project. Stored here (instead of next
-        // to each module) so the wording can be tuned in one place;
-        // storage keys remain English so saved configs are
-        // language-agnostic and any
-        // {@code .getSelected().equals("Linear")}-style logic in
-        // module code keeps working untouched.
         SETTING_TRANSLATIONS.put("Linear", "Линейная");
         SETTING_TRANSLATIONS.put("Fast", "Быстрая");
         SETTING_TRANSLATIONS.put("Balanced", "Сбалансированная");
@@ -1626,25 +1550,19 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Hindi", "Хинди");
         SETTING_TRANSLATIONS.put("Vietnamese", "Вьетнамский");
         SETTING_TRANSLATIONS.put("Indonesian", "Индонезийский");
-        // ArmorHud / RectHudModule durability mode
         SETTING_TRANSLATIONS.put("Units", "Единицы");
         SETTING_TRANSLATIONS.put("Percent", "Проценты");
-        // Consumable.layout
         SETTING_TRANSLATIONS.put("Column", "Столбец");
         SETTING_TRANSLATIONS.put("Table", "Таблица");
-        // InventoryHud.source
         SETTING_TRANSLATIONS.put("Main", "Основной");
         SETTING_TRANSLATIONS.put("Ender Chest", "Эндер-сундук");
-        // MemoryHud.format
         SETTING_TRANSLATIONS.put("Percentage", "Проценты");
         SETTING_TRANSLATIONS.put("Megabytes", "Мегабайты");
         SETTING_TRANSLATIONS.put("Gigabytes", "Гигабайты");
-        // MovementSpeedHud.precision
         SETTING_TRANSLATIONS.put("Nearest", "Ближайшее");
         SETTING_TRANSLATIONS.put("1 Decimal", "1 знак");
         SETTING_TRANSLATIONS.put("2 Decimals", "2 знака");
         SETTING_TRANSLATIONS.put("3 Decimals", "3 знака");
-        // PaperDoll
         SETTING_TRANSLATIONS.put("Doll", "Кукла");
         SETTING_TRANSLATIONS.put("Doll Head Locked", "Голова куклы");
         SETTING_TRANSLATIONS.put("How the doll's head reacts to your movement", "Как голова куклы реагирует на ваши движения");
@@ -1671,31 +1589,21 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Hide During Screens", "Скрывать в меню");
         SETTING_TRANSLATIONS.put("Hide the doll while any screen (inventory, menus) is open", "Скрывать куклу, пока открыт любой экран (инвентарь, меню)");
         SETTING_TRANSLATIONS.put("Shows a small live preview of your player in a corner of the screen", "Показывает маленькую живую копию вашего игрока в углу экрана");
-        // Saturation.mode
         SETTING_TRANSLATIONS.put("Yellow Bar", "Жёлтая полоса");
         SETTING_TRANSLATIONS.put("Second Hunger Bar", "Вторая полоса голода");
-        // TrapTimer.mode
         SETTING_TRANSLATIONS.put("Normal", "Обычный");
         SETTING_TRANSLATIONS.put("Dragon", "Дракон");
-        // WeatherChanger.weatherType
         SETTING_TRANSLATIONS.put("Clear", "Ясно");
         SETTING_TRANSLATIONS.put("Rain", "Дождь");
         SETTING_TRANSLATIONS.put("Thunder", "Гроза");
-        // NoFluid.mode (Water/Lava already share lexicon needs)
         SETTING_TRANSLATIONS.put("Water", "Вода");
         SETTING_TRANSLATIONS.put("Lava", "Лава");
-        // MouseClicker.hand
         SETTING_TRANSLATIONS.put("Right", "Правая");
-        // Translator.provider
         SETTING_TRANSLATIONS.put("Google", "Google");
         SETTING_TRANSLATIONS.put("Apify", "Apify");
-        // Predictions / FTHelper neutral preset
         SETTING_TRANSLATIONS.put("Black", "Чёрный");
         SETTING_TRANSLATIONS.put("Quickly selects matching hotbar items on hotkey press", "Быстрый выбор предметов по нажатию клавиш");
         SETTING_TRANSLATIONS.put("Select the first matching item in your hotbar", "Выбирает первый подходящий предмет в хотбаре");
-        // Consumable.itemTypes (vanilla item names; localised for the
-        // Russian audience - storage stays English so each entry maps
-        // back to the canonical ItemRegistry id without ambiguity).
         SETTING_TRANSLATIONS.put("Snowball", "Снежок");
         SETTING_TRANSLATIONS.put("Egg", "Яйцо");
         SETTING_TRANSLATIONS.put("Wind Charge", "Заряд ветра");
@@ -1709,10 +1617,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Ender Pearl", "Жемчуг эндера");
         SETTING_TRANSLATIONS.put("Firework Rocket", "Фейерверк");
         SETTING_TRANSLATIONS.put("Experience Bottle", "Бутылочка опыта");
-        // BetterF3.sections multiselect (sub-set of the F3 overlay).
-        // {@code Coordinates}, {@code Biome}, {@code Light},
-        // {@code Dimension}, {@code Server}, {@code Memory},
-        // {@code Time}, {@code System} are the F3 overlay categories.
         SETTING_TRANSLATIONS.put("Coordinates", "Координаты");
         SETTING_TRANSLATIONS.put("Facing", "Направление");
         SETTING_TRANSLATIONS.put("Biome", "Биом");
@@ -2268,8 +2172,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Hide Auras", "Скрыть Ауры");
         SETTING_TRANSLATIONS.put("Hide Jackets", "Скрыть Куртки");
 
-        // Main-menu / configs UI strings that are not module or
-        // category names and should therefore localize to Russian.
         SETTING_TRANSLATIONS.put("Active", "Активная");
         SETTING_TRANSLATIONS.put("Applies to Main Menu, Mod Menu, Sodium and other screens", "Применяется к главному меню, Mod Menu, Sodium и другим экранам");
         SETTING_TRANSLATIONS.put("Castle", "Замок");
@@ -2321,8 +2223,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Saturation", "Насыщенность");
         SETTING_TRANSLATIONS.put("Open", "Открыть");
 
-        // Settings and descriptions only: module titles bypass this dictionary.
-        // Identifiers, selected values and config keys stay canonical English.
         SETTING_TRANSLATIONS.put("Pack Organizer", "Органайзер ресурспаков");
         SETTING_TRANSLATIONS.put("Pack Previews", "Превью ресурспаков");
         SETTING_TRANSLATIONS.put("Show real pack textures and resource details when hovering a pack", "Показывать реальные текстуры и данные пака при наведении");
@@ -2400,7 +2300,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Level Up", "Повышение уровня");
         SETTING_TRANSLATIONS.put("Anvil", "Наковальня");
 
-        // Template variables and persisted keys stay canonical English in every locale.
         SETTING_TRANSLATIONS.put("Context", "Контекст");
         SETTING_TRANSLATIONS.put("Menu", "Меню");
         SETTING_TRANSLATIONS.put("Discord Rich Presence: separate menu, singleplayer and server templates",

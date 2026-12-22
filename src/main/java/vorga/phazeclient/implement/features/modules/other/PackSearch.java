@@ -2,7 +2,6 @@ package vorga.phazeclient.implement.features.modules.other;
 
 import java.util.Locale;
 
-/** Presentation-only matching: no pack is enabled, disabled, or reordered here. */
 public final class PackSearch {
     private PackSearch() {
     }
@@ -13,7 +12,6 @@ public final class PackSearch {
     }
 
     private static boolean contains(String text, String needle) {
-        // Pack authors often embed legacy formatting codes in their titles.
         return text.replaceAll("§.", "").toLowerCase(Locale.ROOT).contains(needle);
     }
 }

@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.system.hud;
 
-/** Preserve position as a fraction of usable space, including right/bottom anchoring. */
 public final class HudPositionMath {
     private HudPositionMath() {}
 

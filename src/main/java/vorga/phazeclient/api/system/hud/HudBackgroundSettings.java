@@ -3,7 +3,6 @@ package vorga.phazeclient.api.system.hud;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
-/** Legacy profile conversion and the displayed-to-rendered corner-radius contract. */
 public final class HudBackgroundSettings {
     private HudBackgroundSettings() {}
 

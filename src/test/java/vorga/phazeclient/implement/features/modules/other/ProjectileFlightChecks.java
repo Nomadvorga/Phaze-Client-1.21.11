@@ -12,7 +12,6 @@ import net.minecraft.util.math.Vec3d;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Offline regression checks exercise the SAME flight loop used by held and live predictions. */
 public final class ProjectileFlightChecks {
     private static int checks;
 
@@ -56,7 +55,6 @@ public final class ProjectileFlightChecks {
         near(ProjectilePhysics.bowSpeed(bowPull(20)), 3.0, 0, "full bow charge");
     }
 
-    /** BowItem.getPullProgress, without loading the game registries in a standalone JVM. */
     private static float bowPull(int ticks) {
         float pull = (float) ticks / 20.0F;
         return Math.min((pull * pull + 2.0F * pull) / 3.0F, 1.0F);
@@ -309,7 +307,6 @@ public final class ProjectileFlightChecks {
                     nearest = hit.get();
                 }
             }
-            // Null entity is intentional: these checks test collision geometry without a running game.
             return nearest == null ? null : new EntityHitResult(null, nearest);
         }
 

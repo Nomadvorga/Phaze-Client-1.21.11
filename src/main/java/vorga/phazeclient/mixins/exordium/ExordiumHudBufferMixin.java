@@ -17,7 +17,6 @@ public abstract class ExordiumHudBufferMixin {
 
     @Inject(method = "prepare", at = @At("HEAD"), remap = false)
     private void phaze$refreshBossBar(DrawContext context, CallbackInfoReturnable<Object> cir) {
-        // A fresh live draw also avoids displaying the old cached color for one extra frame.
         if (ExordiumAnimationBridge.shouldRefreshHudBuffer(this)) hasCache = false;
     }
 

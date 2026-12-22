@@ -16,7 +16,6 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Geometry/input and metadata regressions for the final rectangular config grid. */
 public final class ConfigsViewChecks {
     private static int checks;
 

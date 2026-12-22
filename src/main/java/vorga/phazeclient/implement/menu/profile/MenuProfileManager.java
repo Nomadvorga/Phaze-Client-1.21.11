@@ -312,10 +312,6 @@ public final class MenuProfileManager implements QuickImports {
             }
 
             if (module instanceof RectHudModule rectHudModule) {
-                // Both axes and the reference screen in one call: the
-                // single-axis setters each rescale to the live screen
-                // first, so calling them in turn would rescale the value
-                // the previous call just wrote.
                 if (moduleData.has("hud_x_ratio") && moduleData.has("hud_y_ratio")) {
                     rectHudModule.setHudPositionRatio(moduleData.get("hud_x_ratio").getAsFloat(), moduleData.get("hud_y_ratio").getAsFloat());
                 } else if (moduleData.has("hud_x") && moduleData.has("hud_y")) {

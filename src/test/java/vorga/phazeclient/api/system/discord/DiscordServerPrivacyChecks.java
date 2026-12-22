@@ -5,7 +5,6 @@ import java.util.Map;
 
 import static vorga.phazeclient.api.system.discord.DiscordPresenceRenderer.Mode;
 
-/** Standalone offline checks; compile with the renderer using only javac/java. */
 public final class DiscordServerPrivacyChecks {
     private static final Map<String, String> STALE_VALUES = Map.ofEntries(
             Map.entry("server", "private.example.test"),

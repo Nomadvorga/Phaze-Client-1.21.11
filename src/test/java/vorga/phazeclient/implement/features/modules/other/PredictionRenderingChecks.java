@@ -14,7 +14,6 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Offline checks for screen-center anchoring and render-only smoothness at arbitrary frame rates. */
 public final class PredictionRenderingChecks {
     private static final Object WORLD = new Object();
     private static final Object OWNER = new Object();
@@ -249,7 +248,6 @@ public final class PredictionRenderingChecks {
                             near(leftScreen.y, -rightScreen.y, 1E-5, "view tilt cannot add a permanent offset to mirrored movement");
                             check(rightScreen.x > 0.02, "movement remains visible rather than being pinned to the crosshair");
 
-                            // Forward/backward movement must not inherit the translated camera's left/right bias.
                             for (double speed : new double[]{0.28, -0.28}) {
                                 Vec3d alongAim = new Vec3d(look.x, look.y, look.z).multiply(speed);
                                 Vec3d origin = anchor.updateForLaunch(WORLD, OWNER, profile, 0, 33_333_333L,
@@ -378,7 +376,6 @@ public final class PredictionRenderingChecks {
             }
         }
 
-        // A clipped next vertex must not re-enable the old world-space hook.
         List<Vec3d> clipped = List.of(camera.add(0, 0, -0.1), camera.add(0, 0, -1),
                 camera.add(0, -0.2, -2), camera.add(0, 0.2, 1));
         HeldPredictionView view = new HeldPredictionView();
@@ -389,7 +386,6 @@ public final class PredictionRenderingChecks {
         view.setLineOrigin(unproject(inverse, camera, 0, -0.4F, -0.95F), forward, inverse, camera);
         boundedStem(view, forward, camera, "next physical vertex behind the camera");
 
-        // When the join itself is behind the camera, constrain the fallback in world space.
         List<Vec3d> behind = List.of(camera.add(0, 0, -0.1), camera.add(0, -0.2, -1),
                 camera.add(0, -0.4, 1), camera.add(0, 0.2, 2));
         physical = new Predictions.TrajectoryResult(behind, behind.getLast(), HitResult.Type.MISS, Direction.UP, null);
@@ -455,8 +451,6 @@ public final class PredictionRenderingChecks {
             int join = HeldPredictionView.STEM_SEGMENTS;
             Vec3d incoming = point(view, join).subtract(point(view, join - 1)).normalize();
             Vec3d outgoing = point(view, join + 1).subtract(point(view, join)).normalize();
-            // A backwards tangent cannot be matched without overshooting the fixed join.
-            // Keep tangent matching where it fits; require bounded geometry in every case.
             if (tangentFits(point(view, join).subtract(origin), outgoing)) {
                 compatibleJoins++;
                 check(incoming.dotProduct(outgoing) > 0.9999, "compatible connector rejoins the ballistic tangent smoothly");
@@ -542,7 +536,6 @@ public final class PredictionRenderingChecks {
                                 b = project(forward, camera, point(view, i));
                                 c = project(forward, camera, point(view, i + 1));
                                 Vec3d incoming = b.subtract(a), outgoing = c.subtract(b);
-                                // Ignore subpixel differences dominated by float projection rounding.
                                 if (screenLengthSquared(incoming) < 1E-12 || screenLengthSquared(outgoing) < 1E-12) continue;
                                 check(screenCos(incoming, outgoing) > 0.8,
                                         "perspective does not turn a smooth world-space stem into a visible sharp hook: fov="
@@ -622,7 +615,6 @@ public final class PredictionRenderingChecks {
                 vector(new Vec3d(view.x(view.size() - 1), view.y(view.size() - 1), view.z(view.size() - 1)),
                         view.impact(), 0, "marker and line endpoint share the same interpolated point");
             }
-            // The next tick's zero-delta frame is the same position as the previous tick's final frame.
             Vec3d boundary = view.impact();
             Predictions.TrajectoryResult next = trajectory(0.6, 30, 0);
             update(view, 102, 0, next);

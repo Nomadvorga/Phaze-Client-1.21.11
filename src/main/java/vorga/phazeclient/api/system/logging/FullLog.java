@@ -16,7 +16,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Safe before Minecraft/Main exist. Keep game and module classes out of this class. */
 public final class FullLog {
     private static final AtomicLong SEQUENCE = new AtomicLong();
     private static final ArrayDeque<String> MIXIN_HISTORY = new ArrayDeque<>();
@@ -77,7 +76,6 @@ public final class FullLog {
         summaries.scheduleAtFixedRate(FullLog::flushNow, INTERVAL_MILLIS, INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
     }
 
-    /** Detach immediately; the UI must never join a thread performing disk I/O. */
     public static synchronized void stopAsync() {
         DRAINING.removeIf(FullLogWriter::isClosed);
         FullLogWriter current = writer;
@@ -91,7 +89,6 @@ public final class FullLog {
         DRAINING.add(current);
     }
 
-    /** Only shutdown/tests wait for detached sessions, outside the lifecycle monitor. */
     public static void stop() {
         List<FullLogWriter> closing;
         synchronized (FullLog.class) {
@@ -154,7 +151,6 @@ public final class FullLog {
         return text.length() <= length ? text : text.substring(0, length) + " [TRUNCATED]";
     }
 
-    /** The timer is the normal publisher; stopping drains one final partial interval. */
     static synchronized void flushNow() { flushAt(System.nanoTime()); }
 
     static synchronized void flushAt(long now) {
@@ -271,7 +267,6 @@ public final class FullLog {
 
     public static void mixinSetup(String detail) {
         if (!detail.startsWith("APPLY_BEGIN ")) {
-            // Called under Mixin's class-loading lock: never acquire the lifecycle monitor.
             synchronized (MIXIN_HISTORY) {
                 if (MIXIN_HISTORY.size() == 2048) MIXIN_HISTORY.removeFirst();
                 MIXIN_HISTORY.addLast(detail);

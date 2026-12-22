@@ -49,7 +49,6 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.zip.CRC32;
 
-/** Native GLFW input and actual world-backed HUD rendering. All files and options stay in build/. */
 public final class HudEditorClientTest implements FabricClientGameTest {
     private static int checks;
 
@@ -361,7 +360,6 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                 frozen.assertUnchanged();
             }
 
-            // Blur toggles must invalidate the selected widget immediately.
             HudOptimizer.getInstance().blurBackgroundFps.setValue(30);
             FpsHud.getInstance().backgroundPreset.setSelected("Custom Color");
             FpsHud.getInstance().backgroundBlurRadius.setValue(0);
@@ -448,8 +446,6 @@ public final class HudEditorClientTest implements FabricClientGameTest {
     }
 
     private static void prepareNativeDepthState() {
-        // MsdfTextClientTest seeds raw GL_GEQUAL without updating GlStateManager's cache.
-        // Cross another cached value so a stale LEQUAL cannot skip the native entity baseline.
         GlStateManager._depthFunc(GL11C.GL_ALWAYS);
         GlStateManager._depthFunc(GL11C.GL_LEQUAL);
     }

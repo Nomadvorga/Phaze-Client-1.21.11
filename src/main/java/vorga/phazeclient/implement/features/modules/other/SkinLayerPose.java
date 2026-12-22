@@ -2,7 +2,6 @@ package vorga.phazeclient.implement.features.modules.other;
 
 import net.minecraft.client.util.math.MatrixStack;
 
-/** Local model-space transforms measured from the reference's default public API. */
 final class SkinLayerPose {
     static final int HEAD = 0, BODY = 1, ARM_RIGHT = 2, ARM_LEFT = 3, LEG = 4, SKULL = 5;
 
@@ -12,8 +11,6 @@ final class SkinLayerPose {
         float depth = ThreeDSkins.getInstance().voxelThickness.getValue() / .65f;
         if (part == HEAD || part == SKULL) {
             float scale = (part == HEAD ? 1.18f : 1.1f) + (part == HEAD ? .18f : .1f) * (depth - 1);
-            // Preserve the observed operation order: collapsing these three
-            // translations shifts a few edge pixels in rotated player poses.
             matrices.translate(0, -.25f, 0);
             matrices.scale(scale, scale, scale);
             matrices.translate(0, .25f, 0);

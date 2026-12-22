@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.system.hud;
 
-/** Cached inner/outer contours, separated by one physical pixel along the edge normal. */
 public final class HudRoundedContour {
     private static final HudRoundedContour[] CACHE = new HudRoundedContour[128];
     private static final int[] NEXT = new int[32];

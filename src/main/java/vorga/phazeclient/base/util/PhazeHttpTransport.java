@@ -16,13 +16,6 @@ import java.util.concurrent.TimeoutException;
 import javax.net.ssl.SSLSession;
 import java.util.zip.GZIPInputStream;
 
-/**
- * The common API transport used by the rules and messenger services.
- *
- * <p>Prefer HTTP/1.1 for tunnel compatibility. Explicitly retryable requests
- * recover from failed pooled connections using fresh clients, with HTTP/2 as
- * the final fallback. Writes are never implicitly retried here.
- */
 final class PhazeHttpTransport {
     private static final int MAX_RETRIES = 3;
     private static final HttpClient CLIENT = newClient(HttpClient.Version.HTTP_1_1);
@@ -47,10 +40,6 @@ final class PhazeHttpTransport {
         }
     }
 
-    /**
-     * Retries only transport/server failures. Recovery attempts use new clients:
-     * a tunnel can silently discard a pooled connection without closing it.
-     */
     static HttpResponse<byte[]> sendRetrying(HttpRequest request) throws IOException, InterruptedException {
         IOException last = null;
         for (int attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -63,7 +52,6 @@ final class PhazeHttpTransport {
                 } else {
                     response = sendFresh(request, version);
                 }
-                // A truncated compressed body is a failed read, even after HTTP 200.
                 if (response.statusCode() >= 200 && response.statusCode() < 300) body(response);
                 if (!retryableStatus(response.statusCode()) || attempt + 1 >= MAX_RETRIES) return response;
             } catch (IOException failure) {
@@ -102,10 +90,6 @@ final class PhazeHttpTransport {
     }
 
     static HttpResponse<java.io.InputStream> sendStream(HttpRequest request) throws IOException, InterruptedException {
-        // Do not retain the client that owned the previous SSE connection. A
-        // VPN can keep a dead HTTP/2 connection in its pool long enough for a
-        // reconnect to inherit it. The response owns this client and closes it
-        // when the caller closes the response body.
         HttpClient client = newClient(HttpClient.Version.HTTP_1_1);
         try {
             HttpResponse<java.io.InputStream> response = client.send(

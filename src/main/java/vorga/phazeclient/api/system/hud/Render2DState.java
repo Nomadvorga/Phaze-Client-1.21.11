@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.system.hud;
 
-/** GPU-pass equivalent of the source GL scope. Blend/cull/depth are immutable pipeline state. */
 public final class Render2DState implements AutoCloseable {
     private static int depth;
     private static final Render2DState JOINED = new Render2DState(false);

@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-/** Cached, independently constructed skin shells and exposed voxel walls. */
 public final class ThreeDSkinsVoxelizer {
     public record VoxelVertex(float x, float y, float z, float u, float v) {}
     public record VoxelQuad(VoxelVertex[] vertices, Vector3f normal) {}
@@ -92,7 +91,6 @@ public final class ThreeDSkinsVoxelizer {
         return null;
     }
 
-    /** Copy only alpha classes while the caller still owns the live image. */
     public static synchronized void capture(Identifier id, NativeImage image) {
         if (id == null || image == null) return;
         try {

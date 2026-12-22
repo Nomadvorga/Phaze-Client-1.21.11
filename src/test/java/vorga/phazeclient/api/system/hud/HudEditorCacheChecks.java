@@ -14,7 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-/** Deterministic cadence/transform checks and contracts for the real editor dispatch. No GL/FPS claim. */
 public final class HudEditorCacheChecks {
     private static final String HUD = "vorga/phazeclient/api/system/hud/";
     private static int checks;
@@ -61,7 +60,6 @@ public final class HudEditorCacheChecks {
             check(clock.due(start), "changing the refresh setting resets its schedule");
         }
 
-        // A selected static widget has its own lower budget even if neighbours have a live background.
         HudAnimationRefreshClock parent = new HudAnimationRefreshClock(120);
         HudAnimationRefreshClock selected = new HudAnimationRefreshClock(30);
         int parentCount = 0, selectedCount = 0;

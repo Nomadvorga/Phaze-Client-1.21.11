@@ -5,7 +5,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
-/** Menu-only bounded font cache; gameplay HUD keeps its own backend. */
 public final class GuiFonts {
     private static final int CACHE_LIMIT = 128;
     private static final Map<Key, MsdfGuiFontRenderer> CACHE = new LinkedHashMap<>(16, 0.75F, true) {

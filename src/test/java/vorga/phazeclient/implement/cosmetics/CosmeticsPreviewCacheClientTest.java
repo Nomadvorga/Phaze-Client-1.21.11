@@ -33,7 +33,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Coordinator-run fixture: actual native cache/island routing, invalidation and page cleanup. */
 public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTest {
     public static volatile WorldRenderFrameSampler sampler;
     public static int specialPreparations;
@@ -80,8 +79,6 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                                 && thumbnails.equals(retained)
                                 && CosmeticGuiElementRenderer.hasCachedThumbnail(CosmeticsState.DEFAULT_WING),
                         "Closing a temporary Fabric renderer discarded shared catalog thumbnails");
-                // Switching to ZERO can change every card's pose. Allow the four-card budget
-                // to drain across real raster windows even when eight frames take under 16 ms.
                 long warmUntil = System.nanoTime() + 3 * CosmeticCatalogAnimation.BUDGET_NANOS;
                 for (int i = 0; i < 8 || System.nanoTime() < warmUntil; i++) {
                     client.gameRenderer.render(RenderTickCounter.ZERO, true);
@@ -214,7 +211,6 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
         System.out.println("Category clicks passed: Utilities, Other, HUD, All; no menu drag");
     }
 
-    /** Normal loop measurements; no manual renders, readbacks or glFinish in the sample windows. */
     private static void benchmark(ClientGameTestContext context) {
         context.getInput().resizeWindow(1920, 1080);
         context.runOnClient(client -> {

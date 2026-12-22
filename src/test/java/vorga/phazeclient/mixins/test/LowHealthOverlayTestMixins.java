@@ -19,7 +19,6 @@ import vorga.phazeclient.implement.features.modules.other.LowHealthOverlayProbe;
 import vorga.phazeclient.implement.features.modules.other.LowHealthWarning;
 
 
-/** Test-mod-only observers. No cancellation, redirects, or replacement rendering. */
 public final class LowHealthOverlayTestMixins {
     private LowHealthOverlayTestMixins() {}
 
@@ -65,7 +64,6 @@ public final class LowHealthOverlayTestMixins {
         @Inject(method = "render", at = @At("TAIL"))
         private void hud(CallbackInfo ci) { LowHealthOverlayProbe.hud(); }
 
-        // Observe the populated-objective overload, not the empty sidebar dispatcher.
         @Inject(method = "renderScoreboardSidebar(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/scoreboard/ScoreboardObjective;)V", at = @At("TAIL"))
         private void scoreboard(CallbackInfo ci) { LowHealthOverlayProbe.scoreboard(); }
     }

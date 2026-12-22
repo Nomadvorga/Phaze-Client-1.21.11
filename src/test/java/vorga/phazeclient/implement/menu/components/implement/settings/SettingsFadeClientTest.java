@@ -24,13 +24,12 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
 
-/** Opt-in real-shader regression test; the main suite owns entrypoint registration. */
 public final class SettingsFadeClientTest implements FabricClientGameTest {
     private static final String TEXT = "M".repeat(40);
     private static final float SIZE = 16;
     private static final float PIXEL_SCALE = 3.375F;
     private static final float TEXT_Y = 4;
-    private static final int COLOR = 0xB86ACEE8; // Translucent, non-neutral tint tests all RGB channels.
+    private static final int COLOR = 0xB86ACEE8;
     private static final int PLAIN_STEP = 104;
     private static final int GUARD = 12;
     private static final Case[] CASES = {
@@ -96,9 +95,6 @@ public final class SettingsFadeClientTest implements FabricClientGameTest {
                     check((actual & 0xFFFFFF) == 0, at(testCase, "ink escaped clip/parent", x, y));
                     if (channel(original, 0) >= peakBlue - 2) clippedInk++;
                 } else {
-                    // Screenshots have opaque alpha. On black, C = tint * sourceAlpha;
-                    // faded/reference RGB is therefore the effective alpha multiplier.
-                    // Identical glyph positions also cancel MSDF edge antialiasing.
                     float expected = expectedFade(fixture, x + 0.5F);
                     for (int shift : new int[]{0, 8, 16}) {
                         check(Math.abs(channel(actual, shift) - channel(original, shift) * expected) <= 2.5F,
@@ -114,8 +110,6 @@ public final class SettingsFadeClientTest implements FabricClientGameTest {
                     }
                 }
 
-                // This text was submitted immediately after the label, at the same X
-                // but an integer-pixel Y offset. Leaked fade uniforms affect it too.
                 int plainOriginal = reference.getColorArgb(x, y + PLAIN_STEP);
                 int plainActual = faded.getColorArgb(x, y + PLAIN_STEP);
                 for (int shift : new int[]{0, 8, 16}) {
@@ -152,8 +146,6 @@ public final class SettingsFadeClientTest implements FabricClientGameTest {
                     bestY = y;
                 }
             }
-            // Reject AA edges/empty columns, so quantization and coverage cannot
-            // manufacture apparent extra levels in an old eight-band renderer.
             if (bestBlue < peakBlue - 1) continue;
             float ratio = channel(faded.getColorArgb(x, bestY), 0) / (float) bestBlue;
             check(Math.abs(ratio - expectedFade(fixture, x + 0.5F)) <= 0.018F,
@@ -230,9 +222,6 @@ public final class SettingsFadeClientTest implements FabricClientGameTest {
                 int scale = (int) guiScale;
                 check(scale >= 1 && Math.abs(guiScale - scale) < 0.0001,
                         "fixture requires the integer GUI scale used by ScissorManager");
-                // Align scissor bounds to GUI pixels, but scale the glyphs/fade by
-                // a fractional framebuffer factor. GlobalPos is CPU-transformed
-                // GUI space, not framebuffer space or untransformed text space.
                 int left = aligned(32, scale), top = aligned(24, scale);
                 int pixelWidth = aligned(324, scale), pixelHeight = aligned(80, scale);
                 viewport = new Clip(left, top, left + pixelWidth, top + pixelHeight);
@@ -258,7 +247,6 @@ public final class SettingsFadeClientTest implements FabricClientGameTest {
                     renderFaded(context, textX, labelWidth, labelHeight, scale, now);
                 }
 
-                // No intervening MSDF draw may reset the fade before this probe.
                 MsdfRenderer.renderText(font, TEXT, SIZE, COLOR, GuiMatrix.mat4(matrices),
                         0, TEXT_Y + PLAIN_STEP / PIXEL_SCALE, 0);
                 check(!MsdfRenderer.isUsingFallback(), testCase.name() + ": drawing did not trigger fallback");
@@ -273,7 +261,6 @@ public final class SettingsFadeClientTest implements FabricClientGameTest {
             Matrix4f matrix = GuiMatrix.mat4(matrices);
             ScissorManager scissor = Main.getInstance().getScissorManager();
             if (testCase.parent()) {
-                // Parent is deliberately narrower AND shorter than the label.
                 scissor.push(new Matrix4f(), parent.left() / (float) guiScale, parent.top() / (float) guiScale,
                         (parent.right() - parent.left()) / (float) guiScale,
                         (parent.bottom() - parent.top()) / (float) guiScale);
@@ -291,8 +278,6 @@ public final class SettingsFadeClientTest implements FabricClientGameTest {
                     }
                 } else {
                     if (testCase.tail()) {
-                        // Re-arm inside the stable tail hold on every frame; no
-                        // wall-clock sleeps, reflection, or marquee timing races.
                         label.state().updateHover(false, now);
                         label.state().updateHover(true, now - SettingLabelState.TRAVEL_NANOS
                                 - SettingLabelState.HOLD_NANOS / 2);
@@ -305,8 +290,6 @@ public final class SettingsFadeClientTest implements FabricClientGameTest {
                     }
                 }
                 if (testCase.parent()) {
-                    // A child pop must restore its parent, not disable scissoring.
-                    // This magenta guard is outside the parent but inside our scan.
                     context.fill(-2, 0, 0, 3, 0xFFFF00FF);
                     GuiBatch.flush();
                 }

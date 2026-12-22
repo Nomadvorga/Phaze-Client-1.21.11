@@ -12,7 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** All mutable probe state belongs to the render thread. Only the test-fixture mixins call this. */
 public final class HudEffectsBenchmarkProbe {
     private static HudEffectsBenchmarkProbe active;
     private static boolean frameHookSeen;
@@ -72,7 +71,6 @@ public final class HudEffectsBenchmarkProbe {
         HudEffectsBenchmarkData.check(frames.done(), "Frame window did not finish");
     }
 
-    /** Tail-to-tail intervals include normal ticks, world + HUD rendering, swap and loop overhead. */
     public static void frame(MinecraftClient client, boolean tick) {
         frameHookSeen = true;
         HudEffectsBenchmarkProbe probe = active;
@@ -111,7 +109,6 @@ public final class HudEffectsBenchmarkProbe {
         return active != null && active.diagnostics && active.frames.sampling() && active.failure == null;
     }
 
-    /** CPU wall time only in the separate diagnostic window; never timed during the FPS sample. */
     public static void beginCpuSection(int section) {
         if (!recordingDiagnostics()) return;
         HudEffectsBenchmarkProbe p = active;
@@ -165,7 +162,6 @@ public final class HudEffectsBenchmarkProbe {
         b[0] = x; b[1] = y; b[2] = width; b[3] = height;
     }
 
-    /** Diagnostic event counts are not FPS samples and never get merged with frame statistics. */
     public Map<String, Object> diagnosticResult(List<String> expectedWidgets, int width, int height) {
         verify();
         HudEffectsBenchmarkData.check(expectedBatchHz != 0 || batchCaptures == 0 && childCaptures == 0 && blurSnapshots == 0,

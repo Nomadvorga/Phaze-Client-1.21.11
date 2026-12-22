@@ -18,7 +18,6 @@ import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Real cache policy, native raster keys and live-path bytecode checks; no window or GPU. */
 public final class CosmeticsPreviewCacheChecks {
     private static int checks;
 

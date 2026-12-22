@@ -10,7 +10,6 @@ import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
 import vorga.phazeclient.implement.features.modules.other.Animations;
 import vorga.phazeclient.implement.features.modules.hud.TabEditor;
 
-/** Renders the closing slide after the tab key is released. */
 public final class TabListSlide {
     private static boolean tabWasOpenedThisCycle;
     private TabListSlide() { }

@@ -9,7 +9,6 @@ import org.objectweb.asm.tree.MethodNode;
 
 import java.io.InputStream;
 
-/** Headless bytecode contract checks; these do not execute OpenGL or measure FPS. */
 public final class RenderLifecycleChecks {
     private static final String ROOT = "vorga/phazeclient/";
     private static int checks;

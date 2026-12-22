@@ -110,7 +110,6 @@ public final class UiMsdfIconAtlas {
                 quadWidth, quadHeight, color, true);
     }
 
-    /** Source v1.2 API: fit and centre the visible ink, retaining the normal atlas orientation. */
     public static boolean renderIconInkFitted(MatrixStack matrix, Identifier icon, float centerX, float centerY,
                                              float maxInkWidth, float maxInkHeight, int color,
                                              float thickness, float smoothness) {

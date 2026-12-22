@@ -2,7 +2,6 @@ package vorga.phazeclient.api.system.shape;
 
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 
-/** Verifies the render-depth guard used to prevent recursive vanilla GUI submissions. */
 public final class GuiBatchReentrancyChecks {
     public static void main(String[] args) {
         check(!GuiBatch.isRenderingVanillaGui(), "starts outside a vanilla GUI render");
@@ -16,7 +15,6 @@ public final class GuiBatchReentrancyChecks {
         GuiBatch.exitVanillaGuiRender();
         check(!GuiBatch.isRenderingVanillaGui(), "outer render exit clears the guard");
 
-        // Defensive unmatched exits must not underflow and make a later frame look nested.
         GuiBatch.exitVanillaGuiRender();
         check(!GuiBatch.isRenderingVanillaGui(), "unmatched exits are harmless");
         System.out.println("GUI batch reentrancy checks passed: 5");

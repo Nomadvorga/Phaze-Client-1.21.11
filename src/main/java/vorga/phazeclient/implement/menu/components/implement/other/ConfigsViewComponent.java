@@ -171,7 +171,6 @@ public class ConfigsViewComponent extends AbstractComponent {
                             float listX, float listY, float listW, float listBottom,
                             float fadeAlpha) {
         Matrix3x2fStack matrix = context.getMatrices();
-        // Keep 1.21.11 GUI geometry native while using the final v1.2 atlas API.
         cardIconMatrices.peek().getPositionMatrix().set(GuiMatrix.mat4(matrix));
         ConfigManager mgr = ConfigManager.getInstance();
         String[] names = mgr.getConfigList();

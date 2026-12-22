@@ -20,15 +20,12 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Item names for client notifications, independently of Minecraft's selected language. */
 public final class ClientItemNames {
     private static final Pattern ARGUMENT = Pattern.compile("%(?:(\\d+)\\$)?([A-Za-z%]|$)");
-    // Exactly two resource dictionaries; no cache indexed by item stacks, names or players.
     private static volatile Dictionaries dictionaries;
 
     private ClientItemNames() { }
 
-    /** Invoke from the client resource reload listener, including the initial reload. */
     public static synchronized void reload(ResourceManager manager) {
         dictionaries = new Dictionaries(
                 TranslationStorage.load(manager, List.of("en_us"), false),
@@ -57,11 +54,6 @@ public final class ClientItemNames {
         return capture(stack).text();
     }
 
-    /**
-     * Keeps the unresolved original name for repeated alerts and the final break alert.
-     * Translate only when emitting a message, so a locale switch needs no name-cache flush.
-     * Custom names, book titles and an actual item_name override stay verbatim, with styles.
-     */
     public static final class Name {
         private final Item item;
         private final Text raw;
@@ -102,7 +94,6 @@ public final class ClientItemNames {
             String pattern = lookup(translated.getKey(), translated.getFallback(), tables, russian);
             result = format(pattern, translated.getArgs(), tables, russian);
         } else {
-            // Literal parts and all their formatting are never translated by string matching.
             result = source.copyContentOnly();
         }
         result.setStyle(source.getStyle());
@@ -122,7 +113,6 @@ public final class ClientItemNames {
         return builtIn != null ? builtIn : fallback != null ? fallback : key;
     }
 
-    /** Minecraft's %s / %1$s grammar, keeping Text arguments as styled Text. */
     private static MutableText format(String pattern, Object[] args, Dictionaries tables, boolean russian) {
         MutableText result = Text.empty();
         Matcher matcher = ARGUMENT.matcher(pattern);
@@ -145,7 +135,6 @@ public final class ClientItemNames {
                 result.append(argument instanceof Text text
                         ? localize(text, tables, russian) : Text.literal(String.valueOf(argument)));
             } else {
-                // Malformed pack entries cannot interrupt an alert or mutate Minecraft's language.
                 return Text.literal(pattern);
             }
             cursor = matcher.end();
@@ -164,7 +153,6 @@ public final class ClientItemNames {
             try (InputStream input = Language.class.getResourceAsStream("/assets/minecraft/lang/en_us.json")) {
                 if (input != null) Language.load(input, values::put);
             } catch (IOException ignored) {
-                // Resource packs and the small armor fallback remain available offline.
             }
             return Map.copyOf(values);
         }

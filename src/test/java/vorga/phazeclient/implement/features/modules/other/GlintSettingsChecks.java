@@ -5,7 +5,6 @@ import com.google.gson.JsonPrimitive;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Checks the settings contract consumed by the stable two-column detail layout. */
 public final class GlintSettingsChecks {
     private static final List<String> MODES = List.of("Custom", "Rainbow", "Turquoise", "Golden", "Ruby");
     private static int checks;
@@ -35,7 +34,6 @@ public final class GlintSettingsChecks {
 
             checkTransitions(glint, glint.mode::selected, ".selected");
             checkTransitions(glint, glint.mode::setSelected, ".setSelected");
-            // Match config loading: pass the raw English JSON string to setSelected.
             checkTransitions(glint, value -> glint.mode.setSelected(new JsonPrimitive(value).getAsString()),
                     "raw config value");
             for (String mode : MODES) {

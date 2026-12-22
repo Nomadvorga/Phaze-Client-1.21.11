@@ -5,7 +5,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.screen.Screen;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 
-/** Verifies top-tab clicks are routed before an open detail view can consume them. */
 public final class MenuTopTabClientTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -85,7 +84,6 @@ public final class MenuTopTabClientTest implements FabricClientGameTest {
     private record SavedState(Screen screen, vorga.phazeclient.api.feature.module.Module module,
                               boolean cosmetics) {}
 
-    /** Width lookup is isolated so the fixture uses the same MSDF atlas as the menu. */
     private static final class MsdfWidth {
         private static float width(String text, float size) {
             return vorga.phazeclient.api.system.font.msdf.MsdfFonts.bold().getWidth(text, size);
