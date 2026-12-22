@@ -12,12 +12,9 @@ import vorga.phazeclient.mixins.NativeImageGetColorInvoker;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.ByteArrayInputStream;
 import java.io.OutputStream;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.net.HttpURLConnection;
 import java.nio.file.Files;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Path;
@@ -46,7 +43,26 @@ public final class MenuPanoramaRegistry {
 
     private static final Map<String, CustomPanoramaDescriptor> CUSTOM_PANORAMAS = new LinkedHashMap<>();
     private static final Map<String, RemotePanoramaDescriptor> REMOTE_PANORAMAS = new LinkedHashMap<>();
-    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
+    private static final ExecutorService PREVIEWS = Executors.newFixedThreadPool(2,
+            Thread.ofPlatform().daemon().name("Phaze Panorama Preview ", 1).factory());
+    private static final ExecutorService ARCHIVES = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().daemon().name("Phaze Panorama Archive").factory());
+
+    private static HttpURLConnection openDownload(URI uri) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
+        connection.setConnectTimeout(5000);
+        connection.setReadTimeout(10000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setUseCaches(false);
+        try {
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + status);
+            return connection;
+        } catch (IOException | RuntimeException error) {
+            connection.disconnect();
+            throw error;
+        }
+    }
     private static final ExecutorService FACE_DECODERS = Executors.newFixedThreadPool(
             Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors())), action -> {
                 Thread thread = new Thread(action, "Phaze Panorama Decoder");
@@ -58,6 +74,7 @@ public final class MenuPanoramaRegistry {
     private static volatile long lastFolderSignature = Long.MIN_VALUE;
     private static volatile long lastRefreshCheckMs = 0L;
     private static volatile boolean stopped;
+    private static volatile int remoteStateEpoch;
 
     private MenuPanoramaRegistry() {
     }
@@ -286,6 +303,7 @@ public final class MenuPanoramaRegistry {
 
     public static synchronized void reload() {
         if (stopped) return;
+        remoteStateEpoch++;
         ensureDirectoryExists();
         MinecraftClient client = MinecraftClient.getInstance();
         List<Path> archives = listArchives();
@@ -350,6 +368,7 @@ public final class MenuPanoramaRegistry {
         try {
             boolean deleted = Files.deleteIfExists(panorama.archivePath);
             if (!deleted) return false;
+            remoteStateEpoch++;
             CUSTOM_PANORAMAS.remove(normalizedId);
             panorama.close(client);
             List<Path> archives = listArchives();
@@ -370,6 +389,8 @@ public final class MenuPanoramaRegistry {
         }
         CUSTOM_PANORAMAS.clear();
         for (RemotePanoramaDescriptor remote : REMOTE_PANORAMAS.values()) remote.close(client);
+        PREVIEWS.shutdownNow();
+        ARCHIVES.shutdownNow();
         FACE_DECODERS.shutdown();
     }
 
@@ -868,6 +889,10 @@ public final class MenuPanoramaRegistry {
         private final URI previewUri;
         private final Identifier previewTextureId;
         private final AtomicBoolean downloading = new AtomicBoolean(false);
+        private volatile long retryPreviewAtMs;
+        private boolean downloaded;
+        private long downloadedCheckedMs;
+        private int downloadedEpoch = -1;
         private final AtomicBoolean previewLoading = new AtomicBoolean(false);
         private final AtomicLong downloadedBytes = new AtomicLong();
         private volatile long totalBytes = -1L;
@@ -899,50 +924,39 @@ public final class MenuPanoramaRegistry {
         }
 
         private boolean isDownloaded() {
-            return Files.isRegularFile(getPanoramasDirectory().resolve(archiveName));
+            long now = System.currentTimeMillis();
+            if (downloadedEpoch != remoteStateEpoch || now - downloadedCheckedMs >= RESCAN_INTERVAL_MS) {
+                downloadedEpoch = remoteStateEpoch;
+                downloadedCheckedMs = now;
+                downloaded = Files.isRegularFile(getPanoramasDirectory().resolve(archiveName));
+            }
+            return downloaded;
         }
 
         private void ensurePreview() {
+            if (stopped || previewTexture != null || System.currentTimeMillis() < retryPreviewAtMs) return;
             MinecraftClient client = MinecraftClient.getInstance();
-            if (stopped || previewTexture != null || client == null || !previewLoading.compareAndSet(false, true)) return;
-
+            if (client == null || !previewLoading.compareAndSet(false, true)) return;
             Path cacheFile = previewCacheFile(sanitizeTextureToken(id), 0L);
-            CompletableFuture.runAsync(() -> {
-                NativeImage cached = readCachedPreview(cacheFile);
-                if (cached != null) {
-                    installPreview(client, cached);
-                    return;
-                }
-                if (stopped) {
+            PREVIEWS.execute(() -> {
+                if (stopped) return;
+                try {
+                    NativeImage image = readCachedPreview(cacheFile);
+                    if (image == null) {
+                        HttpURLConnection connection = openDownload(previewUri);
+                        try (InputStream input = connection.getInputStream()) {
+                            image = downscaleSquare(cropToSquare(NativeImage.read(input)), PREVIEW_CACHE_SIZE);
+                        } finally {
+                            connection.disconnect();
+                        }
+                        writeCachedPreview(cacheFile, image, sanitizeTextureToken(id));
+                    }
+                    installPreview(client, image);
+                } catch (IOException | RuntimeException error) {
+                    retryPreviewAtMs = System.currentTimeMillis() + 60_000L;
                     previewLoading.set(false);
-                    return;
+                    if (!stopped) System.err.println("[Phaze] preview " + id + " failed: " + error);
                 }
-
-                HttpRequest request = HttpRequest.newBuilder(previewUri).GET().build();
-                HTTP_CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray())
-                        .thenAcceptAsync(response -> {
-                            if (stopped || response.statusCode() < 200 || response.statusCode() >= 300) {
-                                previewLoading.set(false);
-                                return;
-                            }
-                            try {
-                                NativeImage image = downscaleSquare(
-                                        cropToSquare(NativeImage.read(new ByteArrayInputStream(response.body()))),
-                                        PREVIEW_CACHE_SIZE);
-                                writeCachedPreview(cacheFile, image, sanitizeTextureToken(id));
-                                installPreview(client, image);
-                            } catch (Throwable error) {
-                                previewLoading.set(false);
-                                System.err.println("[Phaze] remote panorama preview failed: " + error);
-                            }
-                        })
-                        .exceptionally(error -> {
-                            previewLoading.set(false);
-                            return null;
-                        });
-            }).exceptionally(error -> {
-                previewLoading.set(false);
-                return null;
             });
         }
 
@@ -1017,40 +1031,34 @@ public final class MenuPanoramaRegistry {
             totalBytes = -1L;
 
             Path temporary = target.resolveSibling(archiveName + ".part");
-            HttpRequest request = HttpRequest.newBuilder(downloadUri).GET().build();
-            HTTP_CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream())
-                    .thenAcceptAsync(response -> {
-                        try {
-                            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                                throw new IOException("HTTP " + response.statusCode());
-                            }
-                            totalBytes = response.headers().firstValueAsLong("Content-Length").orElse(-1L);
-                            try (InputStream input = response.body(); OutputStream output = Files.newOutputStream(temporary)) {
-                                byte[] buffer = new byte[64 * 1024];
-                                int read;
-                                while ((read = input.read(buffer)) >= 0) {
-                                    output.write(buffer, 0, read);
-                                    downloadedBytes.addAndGet(read);
-                                }
-                            }
-                            try (ZipFile ignored = new ZipFile(temporary.toFile())) {
-
-                            }
-                            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                            selectDownloaded();
-                        } catch (Throwable error) {
-                            try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
-                            System.err.println("[Phaze] remote panorama download failed: " + error);
-                        } finally {
-                            downloading.set(false);
+            ARCHIVES.execute(() -> {
+                HttpURLConnection connection = null;
+                try {
+                    if (stopped) return;
+                    connection = openDownload(downloadUri);
+                    totalBytes = connection.getContentLengthLong();
+                    try (InputStream input = connection.getInputStream();
+                         OutputStream output = Files.newOutputStream(temporary)) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = input.read(buffer)) >= 0) {
+                            if (stopped) throw new IOException("client stopped");
+                            output.write(buffer, 0, read);
+                            downloadedBytes.addAndGet(read);
                         }
-                    })
-                    .exceptionally(error -> {
-                        try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
-                        downloading.set(false);
-                        System.err.println("[Phaze] remote panorama download failed: " + error);
-                        return null;
-                    });
+                    }
+                    try (ZipFile ignored = new ZipFile(temporary.toFile())) {
+                    }
+                    Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                    selectDownloaded();
+                } catch (IOException | RuntimeException error) {
+                    try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
+                    if (!stopped) System.err.println("[Phaze] remote panorama download failed: " + error);
+                } finally {
+                    if (connection != null) connection.disconnect();
+                    downloading.set(false);
+                }
+            });
         }
 
         private void selectDownloaded() {

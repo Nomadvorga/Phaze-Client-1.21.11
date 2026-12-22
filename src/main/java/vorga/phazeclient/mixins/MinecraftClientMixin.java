@@ -20,6 +20,8 @@ import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.mojang.blaze3d.systems.RenderSystem;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -30,6 +32,7 @@ import vorga.phazeclient.implement.features.modules.other.FastExp;
 import vorga.phazeclient.implement.features.modules.other.HitRange;
 import vorga.phazeclient.implement.features.modules.other.NoRender;
 import vorga.phazeclient.implement.menu.MainMenuScreen;
+import vorga.phazeclient.implement.menu.MenuUiSettings;
 
 @Mixin(MinecraftClient.class)
 public abstract class MinecraftClientMixin {
@@ -43,6 +46,16 @@ public abstract class MinecraftClientMixin {
     @Shadow @Mutable private static int currentFps;
 
     @Shadow public Screen currentScreen;
+
+    @ModifyExpressionValue(method = "render", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/option/InactivityFpsLimiter;update()I"))
+    private int phaze$limitMaxMenuFps(int fps) {
+        if (fps != MenuUiSettings.MAX_GUI_FPS_LIMIT || !MenuUiSettings.limitsMenuFps((MinecraftClient) (Object) this)) {
+            return fps;
+        }
+        RenderSystem.limitDisplayFPS(fps);
+        return Integer.MAX_VALUE;
+    }
 
     @Inject(method = "hasOutline(Lnet/minecraft/entity/Entity;)Z",
             at = @At("HEAD"),

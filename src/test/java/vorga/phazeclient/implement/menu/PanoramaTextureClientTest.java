@@ -32,9 +32,47 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
     private static final int[] FACE_TO_PANORAMA = {1, 3, 5, 4, 0, 2};
     private int checks;
 
+    private void verifyPreviewBackoff(ClientGameTestContext context) {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        com.sun.net.httpserver.HttpServer server = null;
+        try {
+            server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/preview", exchange -> {
+                try (exchange) {
+                    requests.incrementAndGet();
+                    exchange.sendResponseHeaders(503, -1);
+                }
+            });
+            server.start();
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/preview";
+            var constructor = Class.forName(MenuPanoramaRegistry.class.getName() + "$RemotePanoramaDescriptor")
+                    .getDeclaredConstructor(String.class, String.class, String.class, String.class, String.class);
+            constructor.setAccessible(true);
+            var remote = (MenuUiSettings.PanoramaDescriptor) constructor.newInstance(
+                    "offline-test", "Offline", "offline-test.zip", url, url);
+            context.runOnClient(client -> remote.previewTexture());
+            context.waitFor(client -> !((java.util.concurrent.atomic.AtomicBoolean) field(remote, "previewLoading")).get());
+            context.runOnClient(client -> {
+                check((long) field(remote, "retryPreviewAtMs") > System.currentTimeMillis() + 50_000, "Offline preview cooldown");
+                for (int i = 0; i < 10000; i++) remote.previewTexture();
+                check(!((java.util.concurrent.atomic.AtomicBoolean) field(remote, "previewLoading")).get()
+                        && requests.get() == 1, "Grid redraws must not retry offline previews");
+                setField(remote, "retryPreviewAtMs", 0L);
+                remote.previewTexture();
+            });
+            context.waitFor(client -> requests.get() == 2 && (long) field(remote, "retryPreviewAtMs") > 0);
+            System.out.println("Panorama backoff passed: 10000 redraws, 1 request, retry after cooldown");
+        } catch (IOException | ReflectiveOperationException error) {
+            throw new AssertionError(error);
+        } finally {
+            if (server != null) server.stop(0);
+        }
+    }
+
     @Override
     public void runTest(ClientGameTestContext context) {
         context.waitFor(client -> client.getOverlay() == null);
+        verifyPreviewBackoff(context);
         context.runOnClient(this::verifyImmutablePreview);
         Path fixture = context.computeOnClient(client -> createFixture());
         String id = "custom:" + fixture.getFileName().toString().toLowerCase(Locale.ROOT);

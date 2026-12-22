@@ -918,6 +918,9 @@ public class MenuScreen extends Screen implements QuickImports {
         if (messengerView.isOpen() && messengerView.keyPressed(keyCode, scanCode, modifiers)) {
             return true;
         }
+        if (cosmeticsView.isOpen() && cosmeticsView.keyPressed(keyCode, scanCode, modifiers)) {
+            return true;
+        }
         if (backgroundComponent.keyPressed(keyCode, scanCode, modifiers)) {
             return true;
         }
@@ -991,6 +994,9 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
         if (messengerView.isOpen() && messengerView.charTyped(chr, modifiers)) {
+            return true;
+        }
+        if (cosmeticsView.isOpen() && cosmeticsView.charTyped(chr, modifiers)) {
             return true;
         }
         if (backgroundComponent.charTyped(chr, modifiers)) {

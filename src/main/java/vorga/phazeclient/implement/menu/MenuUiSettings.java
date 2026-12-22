@@ -12,6 +12,7 @@ public final class MenuUiSettings {
     public static final int DEFAULT_GUI_FPS_LIMIT = 240;
     public static final int MIN_GUI_FPS_LIMIT = 10;
     public static final int MAX_GUI_FPS_LIMIT = 260;
+
     public static final float DEFAULT_GUI_SCALE = 1.0F;
     public static final float MIN_GUI_SCALE = 0.9F;
     public static final float MAX_GUI_SCALE = 1.5F;
@@ -40,6 +41,10 @@ public final class MenuUiSettings {
 
     public int getGuiFpsLimit() {
         return guiFpsLimit;
+    }
+
+    public static boolean limitsMenuFps(MinecraftClient client) {
+        return client.world == null && client.currentScreen != null;
     }
 
     public float getGuiScale() {

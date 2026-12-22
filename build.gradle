@@ -179,7 +179,9 @@ tasks.named('processTestResources') {
     def crowdOnly = project.hasProperty('crowdOnly')
     inputs.property 'crowdOnly', crowdOnly
     def cosmeticsPreviewOnly = project.hasProperty('cosmeticsPreviewOnly')
-    def updateNoticeOnly = project.hasProperty('updateNoticeOnly')
+    def panoramaOnly = project.hasProperty('panoramaOnly')
+    def updateNoticeOnly = project.hasProperty('updateNoticeOnly') || panoramaOnly
+    inputs.property 'panoramaOnly', panoramaOnly
     def diamondArmorOnly = project.hasProperty('diamondArmorOnly')
     def skinLayersOnly = project.hasProperty('skinLayersOnly')
     inputs.property 'skinLayersOnly', skinLayersOnly
@@ -230,6 +232,7 @@ tasks.named('processTestResources') {
                 : diamondArmorOnly ? ['DiamondArmorClientTest']
                 : crowdOnly ? ['CosmeticsCrowdClientTest']
                 : cosmeticsPreviewOnly ? ['CosmeticsPreviewCacheClientTest']
+                : panoramaOnly ? ['PanoramaTextureClientTest']
                 : updateNoticeOnly ? ['MainMenuUpdateNoticeClientTest']
                 : guiVisualOnly ? ['NativeGuiStreamClientTest', 'MessengerViewportClientTest', 'CursorClientTest']
                 : roundedOutlineOnly ? ['RoundedOutlineClientTest']

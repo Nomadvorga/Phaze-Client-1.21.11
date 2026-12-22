@@ -63,6 +63,26 @@ public final class HudScaleClientTest implements FabricClientGameTest {
                 creator.setDifficulty(Difficulty.PEACEFUL);
             }).create();
             world.getClientWorld().waitForChunksRender();
+            context.runOnClient(client -> {
+                var settings = vorga.phazeclient.implement.menu.MenuUiSettings.getInstance();
+                var limiter = client.getInactivityFpsLimiter();
+                limiter.onInput();
+                int original = settings.getGuiFpsLimit();
+                int game = limiter.update();
+                try {
+                    client.setScreen(vorga.phazeclient.implement.menu.MenuScreen.INSTANCE);
+                    for (int fps : new int[]{20, 45, 260}) {
+                        settings.setGuiFpsLimit(fps);
+                        check(limiter.update() == game, "In-world menus ignore main-menu limit: " + fps);
+                    }
+                    settings.setGuiFpsLimit(20);
+                    client.setScreen(null);
+                    check(limiter.update() == game, "Closing the menu restores game FPS");
+                } finally {
+                    settings.setGuiFpsLimit(original);
+                    client.setScreen(null);
+                }
+            });
             world.getServer().runOnServer(server -> {
                 var player = server.getPlayerManager().getPlayerList().getFirst();
                 player.equipStack(EquipmentSlot.HEAD, new ItemStack(Items.DIAMOND_HELMET));

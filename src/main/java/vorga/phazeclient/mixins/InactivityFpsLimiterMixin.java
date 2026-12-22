@@ -5,25 +5,20 @@ import net.minecraft.client.option.InactivityFpsLimiter;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import vorga.phazeclient.implement.menu.MenuUiSettings;
 
 @Mixin(InactivityFpsLimiter.class)
 public class InactivityFpsLimiterMixin {
     @Shadow @Final private MinecraftClient client;
 
-    @Inject(method = "update", at = @At("RETURN"), cancellable = true)
-    private void phaze$applyCustomGuiFpsLimit(CallbackInfoReturnable<Integer> cir) {
-        if (this.client == null || this.client.getWindow() == null || this.client.getWindow().isMinimized()) {
-            return;
+    @WrapMethod(method = "update")
+    private int phaze$applyCustomGuiFpsLimit(Operation<Integer> original) {
+        if (client != null && MenuUiSettings.limitsMenuFps(client) && client.getWindow() != null
+                && !client.getWindow().isMinimized()) {
+            return MenuUiSettings.getInstance().getGuiFpsLimit();
         }
-
-        if (this.client.world != null || this.client.currentScreen == null) {
-            return;
-        }
-
-        cir.setReturnValue(MenuUiSettings.getInstance().getGuiFpsLimit());
+        return original.call();
     }
 }

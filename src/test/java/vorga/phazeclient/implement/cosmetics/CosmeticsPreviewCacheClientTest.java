@@ -21,6 +21,9 @@ import vorga.phazeclient.api.system.shape.batched.GuiDrawStats;
 import vorga.phazeclient.benchmark.world.WorldRenderFrameSampler;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.MenuScreen;
+import net.minecraft.client.input.CharInput;
+import net.minecraft.client.input.KeyInput;
+import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.implement.menu.MenuUiSettings;
 import vorga.phazeclient.implement.menu.components.implement.category.CategoryComponent;
 import net.minecraft.client.gui.Click;
@@ -151,6 +154,7 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 MenuScreen.INSTANCE.openCosmeticsView();
                 client.gameRenderer.render(RenderTickCounter.ZERO, true);
                 require(frame(view) != null && frame(view) != frame, "Page reopen reused a closed owner");
+                verifySearch();
                 System.out.println("Cosmetics preview client checks passed: idle 128 quads, 0 captures, 0 rasters; immediate invalidation and close/reopen");
             });
             System.out.println("Cosmetics preview cache screenshot: " + context.takeScreenshot("cosmetics-preview-cache"));
@@ -184,6 +188,46 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
             });
             world.close();
         }
+    }
+
+    private static void verifySearch() {
+        MenuScreen menu = MenuScreen.INSTANCE;
+        var view = view();
+        try {
+            var layout = CosmeticsViewComponent.class.getDeclaredMethod("layout");
+            var catalog = CosmeticsViewComponent.class.getDeclaredMethod("allCatalogItems");
+            layout.setAccessible(true);
+            catalog.setAccessible(true);
+            Object search = get(layout.invoke(view), "search");
+            double scale = (float) get(menu, "overlayRenderScale");
+            double zoom = MenuUiSettings.getInstance().getGuiScale();
+            double cx = menu.x + menu.width * .5, cy = menu.y + menu.height * .5;
+            double x = (float) get(search, "x") + (float) get(search, "width") * .5;
+            double y = (float) get(search, "y") + (float) get(search, "height") * .5;
+            var click = new Click(scale * (cx + (x - cx) * zoom), scale * (cy + (y - cy) * zoom), new MouseInput(0, 0));
+            menu.mouseClicked(click, false);
+            menu.mouseReleased(click);
+            require((boolean) get(view, "searchFocused"), "Click did not focus cosmetics search");
+            for (char c : "Крылья".toCharArray()) menu.charTyped(new CharInput(c, 0));
+            require("Крылья".equals(get(view, "searchQuery")), "Cyrillic input lost");
+            var selectAll = new KeyInput(GLFW.GLFW_KEY_A, 0, GLFW.GLFW_MOD_CONTROL);
+            var backspace = new KeyInput(GLFW.GLFW_KEY_BACKSPACE, 0, 0);
+            menu.keyPressed(selectAll);
+            for (char c : "angel_wingsx".toCharArray()) menu.charTyped(new CharInput(c, 0));
+            require(((java.util.List<?>) catalog.invoke(view)).isEmpty(), "Invalid query still matched");
+            menu.keyPressed(backspace);
+            var matches = (java.util.List<?>) catalog.invoke(view);
+            require(matches.stream().anyMatch(item -> "angel_wings".equals(get(item, "id")))
+                    && "angel_wings".equals(get(view, "searchQuery")), "Backspace did not restore Angel Wings");
+            menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_ESCAPE, 0, 0));
+            require(!(boolean) get(view, "searchFocused") && view.isOpen(), "Escape did not release search focus");
+            menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_F, 0, GLFW.GLFW_MOD_CONTROL));
+            menu.keyPressed(selectAll);
+            menu.keyPressed(backspace);
+            menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_ENTER, 0, 0));
+            require("".equals(get(view, "searchQuery")) && !(boolean) get(view, "searchFocused"), "Search did not clear");
+            System.out.println("Cosmetics search passed: click, Cyrillic, selection, filtering, backspace, Escape, Ctrl+F, Enter");
+        } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
     }
 
     private static void verifyCategoryClicks(net.minecraft.client.MinecraftClient client) {

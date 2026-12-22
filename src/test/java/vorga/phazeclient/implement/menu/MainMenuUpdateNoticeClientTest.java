@@ -26,7 +26,21 @@ public final class MainMenuUpdateNoticeClientTest implements FabricClientGameTes
                 new UpdateCandidate("99.1", "1.21.11", "PhazeClient-test.jar", "https://example.invalid/PhazeClient-test.jar",
                         null, UpdateCandidate.Source.MODRINTH)));
         try {
-            context.runOnClient(client -> client.setScreen(menu));
+            context.runOnClient(client -> {
+                client.setScreen(menu);
+                var settings = MenuUiSettings.getInstance();
+                int original = settings.getGuiFpsLimit();
+                try {
+                    for (int fps : new int[]{20, 45, 260}) {
+                        settings.setGuiFpsLimit(fps);
+                        int actual = client.getInactivityFpsLimiter().update();
+                        check(actual == fps, "Main menu FPS limit " + fps + ", got " + actual
+                                + ", minimized=" + client.getWindow().isMinimized() + ", screen=" + client.currentScreen);
+                    }
+                } finally {
+                    settings.setGuiFpsLimit(original);
+                }
+            });
             context.waitTicks(20);
             checkLayout(context, menu);
             context.takeScreenshot("update-notice-main-menu");
