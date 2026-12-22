@@ -71,7 +71,7 @@ public final class CosmeticsThumbnailChecks {
     }
 
     private static void realWingsAreNotBakedWithTheScreenClip() throws Exception {
-        for (String fixture : List.of("Wimgs.bbmodel", "Fluffy Wings 1.0.zip")) {
+        for (String fixture : List.of("angel_wings.bbmodel", "butterfly_wings.bbmodel")) {
             BlockbenchWingModel model = BlockbenchWingModel.load(
                     Path.of("src/main/resources/assets/phaze/cosmetics/models", fixture));
             Field texturesField = BlockbenchWingModel.class.getDeclaredField("textures");
@@ -110,7 +110,7 @@ public final class CosmeticsThumbnailChecks {
     }
 
     private static Vertices record(BlockbenchWingModel model, int width, int height) {
-        BlockbenchWingModel.Bounds bounds = model.bounds();
+        BlockbenchWingModel.Bounds bounds = model.catalogBounds();
         float fit = Math.min(width * 0.84F / (bounds.frontIsXAxis() ? bounds.depth() : bounds.width()),
                 height * 0.84F / bounds.height());
         MatrixStack matrices = new MatrixStack();
@@ -130,7 +130,7 @@ public final class CosmeticsThumbnailChecks {
             ScreenRect transformed = textureQuad.transform(pose);
             ScreenRect parent = new ScreenRect(transformed.getLeft() + 9, transformed.getTop() + 3,
                     transformed.width() - 18, transformed.height() - 6);
-            CosmeticGuiElementState state = new CosmeticGuiElementState("Fluffy Wings", 200, 80, 300, 120,
+            CosmeticGuiElementState state = new CosmeticGuiElementState("Angel Wings", 200, 80, 300, 120,
                     1, 7, pose, parent);
             check(state.pose().equals(pose) && state.scissorArea().equals(parent),
                     "cached thumbnail keeps its menu pose and screen-space parent clip");
@@ -142,13 +142,13 @@ public final class CosmeticsThumbnailChecks {
         for (float scale : new float[]{0.65F, 0.88F, 1, 1.5F}) {
             Matrix3x2f pose = new Matrix3x2f().translate(19, -7).scale(scale);
             ScreenRect clip = new ScreenRect(200, 100, 100, 100).transform(pose);
-            check(!new CosmeticGuiElementState("Wimgs", 210, 40, 290, 80, 1, 7, pose, clip).isVisible(),
+            check(!new CosmeticGuiElementState("Angel Wings", 210, 40, 290, 80, 1, 7, pose, clip).isVisible(),
                     "a visible card footer must not wait for its model clipped above the catalog");
-            check(!new CosmeticGuiElementState("Wimgs", 210, 201, 290, 241, 1, 7, pose, clip).isVisible(),
+            check(!new CosmeticGuiElementState("Angel Wings", 210, 201, 290, 241, 1, 7, pose, clip).isVisible(),
                     "a card at the bottom edge must not wait for its model below the catalog");
-            check(new CosmeticGuiElementState("Wimgs", 210, 80, 290, 120, 1, 7, pose, clip).isVisible(),
+            check(new CosmeticGuiElementState("Angel Wings", 210, 80, 290, 120, 1, 7, pose, clip).isVisible(),
                     "partially clipped model previews still request their missing thumbnails");
-            check(!new CosmeticGuiElementState("Wimgs", 210, 120, 290, 160, 0, 7, pose, clip).isVisible(),
+            check(!new CosmeticGuiElementState("Angel Wings", 210, 120, 290, 160, 0, 7, pose, clip).isVisible(),
                     "fully transparent previews do not request a raster Minecraft will discard");
         }
     }

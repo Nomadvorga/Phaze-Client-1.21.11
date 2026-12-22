@@ -58,7 +58,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
                 && marker.phaze$previewSelection() != null) {
             CosmeticsRenderer.renderPreview(
                     marker.phaze$previewSelection(), marker.phaze$previewAlpha(),
-                    marker.phaze$previewYaw(),
+                    marker.phaze$previewYaw(), marker.phaze$hideEquipped(), false, null,
                     () -> phaze$renderCosmetics(playerState, state, matrices, queue));
             return;
         }
@@ -72,14 +72,16 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
             OrderedRenderCommandQueue queue
     ) {
         boolean preview = CosmeticsRenderer.isRenderingPreview();
-        QueuedVertexConsumers queued = preview ? null : QueuedVertexConsumers.borrow();
         VertexConsumerProvider consumers = preview
                 ? CosmeticsRenderer.previewVertexConsumers()
-                : queued;
+                : CosmeticsRenderer.worldConsumers();
+        QueuedVertexConsumers queued = null;
+        if (consumers == null) consumers = queued = QueuedVertexConsumers.borrow();
 
         EntityModel<?> model = ((LivingEntityRenderer<?, ?, ?>) (Object) this).getModel();
         try {
             if (model instanceof PlayerEntityModel playerModel) {
+                CosmeticsRenderer.renderLimbCosmetics(matrices, consumers, playerState, playerModel, state.light);
                 MatrixStack.Entry stableLightingEntry = matrices.peek();
                 matrices.push();
                 playerModel.body.applyTransform(matrices);

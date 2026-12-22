@@ -50,14 +50,14 @@ public abstract class CapeFeatureRendererMixin
         String selection = CosmeticsRenderer.capeSelectionFor(state);
         if (CosmeticsState.isCape(selection)) {
             ci.cancel();
-            if (!CosmeticsRenderer.shouldRenderFor(state)) return;
+
             Identifier texture = CosmeticsRenderer.capeTexture(selection);
             if (texture == null) return;
             matrices.push();
             if (wavy) {
                 getContextModel().body.applyTransform(matrices);
                 WavyCapeRenderer.renderWavyCape(matrices, queue, texture, light, state,
-                        CosmeticsState.PHAZE_CAPE.equalsIgnoreCase(selection));
+                        false);
             } else {
                 queue.submitModel(model, state, matrices, RenderLayers.entitySolid(texture),
                         light, OverlayTexture.DEFAULT_UV, state.outlineColor, null);

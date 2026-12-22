@@ -32,6 +32,9 @@ public final class NametagHud extends RectHudModule {
         toggleMessage.setFullWidth(true);
         hideInF1.setFullWidth(true);
         replaceOwnNameColor.setFullWidth(true);
+        settings().remove(showBrackets);
+        settings().remove(cornerRounding);
+        settings().remove(otherSection);
         setup(nametagSection, nametagTextShadow, thirdPersonNametag, toggleMessage, hideInF1, replaceOwnNameColor);
     }
 

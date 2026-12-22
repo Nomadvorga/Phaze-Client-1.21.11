@@ -23,6 +23,11 @@ public abstract class WorldRendererOverlaysMixin {
                                           GpuBufferSlice fog, Vector4f fogColor, boolean sky,
                                           CallbackInfo ci) {
         // In 1.21.11 the second matrix includes bob/nausea; the third is culling-only.
+        vorga.phazeclient.implement.cosmetics.CosmeticsRenderer.beginWorldFrame(view, projection, camera, counter.getTickProgress(false));
         WorldOverlayRenderer.beginFrame(view, projection, camera, counter);
+    }
+    @Inject(method = "render", at = @At("RETURN"))
+    private void phaze$endCosmetics(CallbackInfo ci) {
+        vorga.phazeclient.implement.cosmetics.CosmeticsRenderer.endWorldFrame();
     }
 }

@@ -48,9 +48,16 @@ public final class UiMsdfIconAtlas {
     private UiMsdfIconAtlas() {
     }
 
-    public static void warmup() {
-        synchronized (UiMsdfIconAtlas.class) {
-            ensureAtlasLoaded();
+    public static synchronized void warmup() {
+        if (RenderSystem.isOnRenderThread() && ensureAtlasLoaded()) {
+            prepareTexture();
+        }
+    }
+
+    private static void prepareTexture() {
+        if (!filterApplied && atlasTexture != null) {
+
+            filterApplied = true;
         }
     }
 

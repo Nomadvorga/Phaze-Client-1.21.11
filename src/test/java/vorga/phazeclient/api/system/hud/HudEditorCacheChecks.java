@@ -83,8 +83,8 @@ public final class HudEditorCacheChecks {
             for (int blurFps : new int[]{10, 60, 120, 180, 240, 360}) {
                 check(HudRefreshPolicy.batch(configured, false, blurFps) == configured,
                         "idle chat/menu keep the configured budget");
-                check(HudRefreshPolicy.batch(configured, true, blurFps) == Math.max(configured, blurFps),
-                        "shared blur budget is preserved");
+                check(HudRefreshPolicy.batch(configured, true, blurFps) == Math.max(configured, Math.max(120, blurFps)),
+                        "shared blur retains the 120 Hz minimum and any higher configured budget");
                 for (boolean blur : new boolean[]{false, true}) {
                     int expected = Math.max(configured, blur ? blurFps : 1);
                     check(HudRefreshPolicy.edited(configured, blur, blurFps) == expected,

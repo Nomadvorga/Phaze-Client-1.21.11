@@ -195,7 +195,8 @@ public class ConfigsViewComponent extends AbstractComponent {
         scissorManager.push(GuiMatrix.mat4(matrix), listX, listY, listW, listBottom - listY);
         try {
             float cardW = (listW - CARD_GAP * (CARD_COLUMNS - 1)) / CARD_COLUMNS;
-            boolean withinViewport = MathUtil.isHovered(mouseX, mouseY, listX, listY, listW, listH);
+            boolean withinViewport = inViewport(mouseX, mouseY, (int) listX, (int) listY,
+                    (int) (listX + listW) - (int) listX, (int) listBottom - (int) listY);
             for (int i = 0; i < names.length; i++) {
                 int column = i % CARD_COLUMNS;
                 int row = i / CARD_COLUMNS;

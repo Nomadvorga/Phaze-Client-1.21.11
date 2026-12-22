@@ -8,7 +8,11 @@ import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 public final class PaperDoll extends RectHudModule {
     public static final String HEAD_FLOATY = "Floaty", HEAD_STATIC = "Static", HEAD_LOCKED = "Locked";
     public static final String HEAD_FLOATY_HORIZONTAL = "Floaty Horizontal", HEAD_STATIC_HORIZONTAL = "Static Horizontal";
-    public static final float BASE_DOLL_SIZE = 25, BASE_WIDTH = 50, BASE_HEIGHT = 60, FEET_X = 25, FEET_Y = 55;
+    public static final float BASE_DOLL_SIZE = 25, BASE_WIDTH = 50, BASE_HEIGHT = 60, FEET_Y = 55;
+
+    public static float panelWidth(float scale) {
+        return Math.max(12, BASE_WIDTH * scale - 14);
+    }
     private static final PaperDoll INSTANCE = new PaperDoll();
     public final SectionSetting dollSection = new SectionSetting("Doll");
     public final SelectSetting headMode = new SelectSetting("Doll Head Locked", "How the doll's head reacts to your movement")

@@ -19,7 +19,7 @@ public final class InventoryHud extends RectHudModule {
 
     private InventoryHud() {
 
-        super("inventory_hud", "Inventory", 22.0F, 22.0F, 1.5F);
+        super("inventory_hud", "Inventory");
 
         background.setVisible(() -> false);
         backgroundPreset.setVisible(() -> false);
@@ -31,6 +31,8 @@ public final class InventoryHud extends RectHudModule {
 
         mainSection.setVisible(() -> false);
         colorSection.setVisible(() -> false);
+        settings().remove(otherSection);
+        settings().remove(cornerRounding);
 
         drawCounts.setFullWidth(true);
         setup(drawCounts);

@@ -479,6 +479,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         listClipBottom = bottom;
         ScissorManager scissor = pushViewportClip(context, listX, listTop, listW, bottom);
         try {
+            if (!inViewport(mouseX, mouseY, listX, listTop, listW, bottom - listTop)) mouseX = mouseY = INACTIVE_MOUSE;
             for (int index = 0; index < friends.size(); index++) {
                 float rowY = listTop - offset + index * COMPACT_FRIEND_STEP;
                 if (rowY + COMPACT_FRIEND_ROW < listTop || rowY > bottom) continue;
@@ -577,6 +578,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         listClipBottom = listBottom;
         ScissorManager scissor = pushViewportClip(context, contentX, listTop, contentW, listBottom);
         try {
+            if (!inViewport(mouseX, mouseY, contentX, listTop, contentW, listBottom - listTop)) mouseX = mouseY = INACTIVE_MOUSE;
             if (section == Section.GLOBAL) {
                 renderGlobalMessages(context, contentX, listTop, contentW, listBottom, mouseX, mouseY);
             } else if (conversationOpen) {
@@ -1804,6 +1806,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         listClipBottom = listBottom;
         ScissorManager scissor = pushViewportClip(context, listX, listTop, listW, listBottom);
         try {
+            if (!inViewport(mouseX, mouseY, listX, listTop, listW, listBottom - listTop)) mouseX = mouseY = INACTIVE_MOUSE;
             float offset = clampListScroll(friends.size(), DIRECT_ROW_STEP, DIRECT_CARD_HEIGHT, listBottom - listTop);
             for (int index = 0; index < friends.size(); index++) {
                 float rowY = listTop - offset + index * DIRECT_ROW_STEP;
@@ -2240,6 +2243,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         membersScroll = Math.max(0.0D, Math.min(Math.max(0.0D, total - (listBottom - listTop)), membersScroll));
         ScissorManager scissor = pushViewportClip(context, panelX, listTop, panelW, listBottom);
         try {
+            if (!inViewport(mouseX, mouseY, panelX, listTop, panelW, listBottom - listTop)) mouseX = mouseY = INACTIVE_MOUSE;
             for (int index = 0; index < group.members().size(); index++) {
                 float rowY = listTop - (float) membersScroll + index * MEMBER_STEP;
                 if (rowY + MEMBER_ROW < listTop || rowY > listBottom) continue;

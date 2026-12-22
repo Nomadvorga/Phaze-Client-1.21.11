@@ -188,21 +188,12 @@ public class Main implements ModInitializer {
         if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.ShiftTap.class) == null) {
             moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.ShiftTap.getInstance());
         }
-        if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.AutoNear.class) == null) {
-            moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.AutoNear.getInstance());
-        }
-        if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.AutoReissue.class) == null) {
-            moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.AutoReissue.getInstance());
-        }
         if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.HudOptimizer.class) == null) {
             moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.HudOptimizer.getInstance());
             vorga.phazeclient.implement.features.modules.other.HudOptimizer.getInstance().setState(true);
         }
         if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.FreeLook.class) == null) {
             moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.FreeLook.getInstance());
-        }
-        if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.PotionAuto.class) == null) {
-            moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.PotionAuto.getInstance());
         }
         if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.HitboxCustomizer.class) == null) {
             moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.HitboxCustomizer.getInstance());
@@ -245,9 +236,6 @@ public class Main implements ModInitializer {
         }
         if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.ItemPickupLogger.class) == null) {
             moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.ItemPickupLogger.getInstance());
-        }
-        if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.AutoEat.class) == null) {
-            moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.AutoEat.getInstance());
         }
         if (moduleProvider.get(vorga.phazeclient.implement.features.modules.other.ArmorNotifier.class) == null) {
             moduleProvider.getModules().add(vorga.phazeclient.implement.features.modules.other.ArmorNotifier.getInstance());

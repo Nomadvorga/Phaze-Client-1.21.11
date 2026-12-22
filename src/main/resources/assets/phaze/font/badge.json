@@ -1,6 +1,13 @@
 {
   "providers": [
     {
+      "type": "bitmap",
+      "file": "phaze:font/world_badges.png",
+      "height": 8,
+      "ascent": 7,
+      "chars": ["\uE002\uE003"]
+    },
+    {
       "type": "space",
       "advances": {
         "\uE000": 8,

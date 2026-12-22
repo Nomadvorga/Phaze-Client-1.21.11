@@ -37,7 +37,7 @@ public final class CosmeticPlayerPreviewInputs {
                 player.isGliding(), player.isSwimming(), player.getVehicle(), player.isUsingItem(), player.getActiveHand(),
                 player.hurtTime > 0, player.isFrozen(), player.isUsingRiptide(), player.isOnFire(), player.getStuckArrowCount(),
                 player.getStingerCount(), player.getShoulderParrotVariant(true), player.getShoulderParrotVariant(false),
-                player.hasExtraEars(), cosmetics.isHideElytra(), cosmetics.getWingMotion(), cosmetics.getPetFollowIntensity());
+                player.hasExtraEars(), cosmetics.isWingEquipped(), 1f, cosmetics.getPetFollowIntensity());
     }
 
     public Animation animation(ClientPlayerEntity player, PlayerEntityRenderState captured, String selection,
@@ -51,7 +51,7 @@ public final class CosmeticPlayerPreviewInputs {
         for (ItemStack stack : equipment) active |= stack.hasGlint();
         float age = player.age + 1.0F;
         CosmeticPreviewFrame.Motion motion = CosmeticPreviewFrame.motion(age, CosmeticsRenderer.previewSeconds(now),
-                pixelsPerUnit, CosmeticsState.getInstance().getWingMotion(), CosmeticsState.isWing(selection),
+                pixelsPerUnit, 1f, CosmeticsState.isWing(selection),
                 CosmeticsState.isPet(selection), active ? now / (1_000_000_000L / 60L) : 0, capeFrame);
         return new Animation(motion, angle(player.bodyYaw, pixelsPerUnit), angle(player.headYaw, pixelsPerUnit),
                 angle(player.getPitch(), pixelsPerUnit), player.getLeaningPitch(1.0F));

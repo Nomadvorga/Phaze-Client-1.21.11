@@ -9,7 +9,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Pure, single-pass formatting shared by the live presence and its settings preview. */
 public final class DiscordPresenceRenderer {
     public static final List<String> TOKENS = List.of(
             "{activity}", "{biome}", "{client_version}", "{dimension}", "{fps}",
@@ -23,7 +22,6 @@ public final class DiscordPresenceRenderer {
 
     public enum Mode { MENU, SINGLEPLAYER, MULTIPLAYER }
 
-    /** Values are copied, so an already-published snapshot cannot change during rendering. */
     public record Context(Mode mode, Map<String, String> values) {
         public Context {
             mode = mode == null ? Mode.MENU : mode;
@@ -31,7 +29,20 @@ public final class DiscordPresenceRenderer {
         }
     }
 
-    public record Privacy(boolean showServerName, boolean showWorldName, boolean showCoordinates) { }
+    public record Privacy(boolean showServerName, boolean showWorldName, boolean showCoordinates) {
+        private boolean allows(String name) {
+            return switch (name) {
+                case "server", "server_name" -> showServerName;
+                case "world_name" -> showWorldName;
+                case "x", "y", "z" -> showCoordinates;
+                default -> true;
+            };
+        }
+
+        public List<String> availableTokens() {
+            return TOKENS.stream().filter(token -> allows(token.substring(1, token.length() - 1))).toList();
+        }
+    }
 
     public record Templates(String menuDetails, String menuState,
                             String singleplayerDetails, String singleplayerState,
@@ -50,10 +61,29 @@ public final class DiscordPresenceRenderer {
             case SINGLEPLAYER -> templates.singleplayerState();
             case MULTIPLAYER -> templates.stateTemplate();
         };
-        return new Lines(render(details, context, privacy), render(state, context, privacy));
+        return new Lines(activityLine(details, context, privacy), activityLine(state, context, privacy));
     }
 
-    /** Unknown tokens remain literal; fallback and substituted values are never parsed again. */
+    private static String activityLine(String template, Context context, Privacy privacy) {
+        String text = render(template, context, privacy);
+        if (text.isEmpty()) return "";
+        Matcher token = TOKEN.matcher(template.strip());
+        if (token.matches() && text.chars().allMatch(Character::isDigit)
+                && !value(token.group(1), context, privacy).isBlank()) {
+            if (token.group(1).equals("ping")) return text + " ms";
+            if (text.length() == 1) {
+                return switch (token.group(1)) {
+                    case "fps" -> text + " FPS";
+                    case "health" -> text + " HP";
+                    case "players" -> text.equals("1") ? "1 player" : text + " players";
+                    case "x", "y", "z" -> token.group(1) + "=" + text;
+                    default -> "";
+                };
+            }
+        }
+        return text.codePointCount(0, text.length()) < 2 ? "" : text;
+    }
+
     public static String render(String template, Context context, Privacy privacy) {
         if (template == null || template.isEmpty()) return "";
         Matcher matcher = TOKEN.matcher(template);
@@ -73,6 +103,7 @@ public final class DiscordPresenceRenderer {
     }
 
     private static String value(String token, Context context, Privacy privacy) {
+        if (!privacy.allows(token)) return "";
         Mode mode = context.mode();
         if (token.equals("activity")) {
             return switch (mode) {
@@ -83,16 +114,13 @@ public final class DiscordPresenceRenderer {
         }
         if (mode == Mode.MENU && !GLOBAL.contains(token)) return "";
         if (token.equals("server")) {
-            if (!privacy.showServerName()) return "";
             if (mode == Mode.SINGLEPLAYER) return "Singleplayer";
         }
-        if (token.equals("server_name") && (mode != Mode.MULTIPLAYER || !privacy.showServerName())) return "";
-        if (token.equals("world_name") && (mode != Mode.SINGLEPLAYER || !privacy.showWorldName())) return "";
-        if ((token.equals("x") || token.equals("y") || token.equals("z")) && !privacy.showCoordinates()) return "";
+        if (token.equals("server_name") && mode != Mode.MULTIPLAYER) return "";
+        if (token.equals("world_name") && mode != Mode.SINGLEPLAYER) return "";
         return context.values().getOrDefault(token, "");
     }
 
-    /** Elapsed connection/session time, deliberately independent of the operating system locale. */
     public static String formatDuration(long seconds) {
         seconds = Math.max(0, seconds);
         return seconds < 3600
@@ -100,7 +128,6 @@ public final class DiscordPresenceRenderer {
                 : String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
     }
 
-    /** Worker-owned timing policy; the caller supplies monotonic time and the latest snapshot. */
     static final class PublishPolicy {
         private static final long MIN_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(5);
         private static final long KEEP_ALIVE_NANOS = TimeUnit.SECONDS.toNanos(60);
@@ -110,16 +137,13 @@ public final class DiscordPresenceRenderer {
         private long lastPublishNanos;
         private long lastNonEmptyPublishNanos;
 
-        /** -1 skips a duplicate, 0 publishes now, a positive result schedules a fresh snapshot. */
         long delayNanos(String payload, long nowNanos) {
             if (hasPublished && Objects.equals(lastPayload, payload)
                     && nowNanos - lastPublishNanos < KEEP_ALIVE_NANOS) return -1;
-            // Null is a clear operation, which must always bypass the nonempty publish limit.
             if (payload == null || !hasNonEmptyPublish) return 0;
             return Math.max(0, MIN_INTERVAL_NANOS - (nowNanos - lastNonEmptyPublishNanos));
         }
 
-        /** Call only after IPC has successfully acknowledged the activity. */
         void published(String payload, long nowNanos) {
             hasPublished = true;
             lastPayload = payload;

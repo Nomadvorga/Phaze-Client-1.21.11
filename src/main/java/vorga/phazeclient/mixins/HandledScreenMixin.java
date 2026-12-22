@@ -7,6 +7,7 @@ import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.component.type.ContainerComponent;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
+import net.minecraft.screen.PlayerScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
@@ -143,7 +144,8 @@ public abstract class HandledScreenMixin {
         phaze$resetGuiRenderState();
     }
 
-    @Inject(method = "render", at = @At("RETURN"))
+    // Recipe-book screens call renderMain directly. The slot translation is popped at RETURN.
+    @Inject(method = "renderMain", at = @At("RETURN"), require = 1)
     private void phaze$drawUtilityHighlights(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         HealingHelper healing = HealingHelper.getInstance();
         ItemHighlighter highlighter = ItemHighlighter.getInstance();
@@ -207,10 +209,12 @@ public abstract class HandledScreenMixin {
 
     @Unique
     private boolean phaze$isMainPlayerSlot(Slot slot, PlayerInventory playerInventory) {
-        return slot != null
-                && slot.inventory == playerInventory
-                && slot.getIndex() >= 0
-                && slot.getIndex() < 36;
+        if (slot == null || slot.inventory != playerInventory) return false;
+        int index = slot.getIndex();
+        if ((Object) this instanceof net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen creative && creative.isInventoryTabSelected()) {
+            return index >= PlayerScreenHandler.INVENTORY_START && index < PlayerScreenHandler.HOTBAR_END;
+        }
+        return index >= 0 && index < 36;
     }
 
     @Unique

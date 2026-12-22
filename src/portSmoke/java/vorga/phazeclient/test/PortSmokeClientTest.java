@@ -39,12 +39,16 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             context.waitTicks(5);
             System.out.println("Port smoke scaled GUI screenshot: " + context.takeScreenshot("port-menu-scale-" + scale));
         }
+        verifyMenuResize(context);
         context.runOnClient(client -> {
             MenuScreen.INSTANCE.closeModuleDetail();
             client.setScreen(null);
         });
         try (var world = context.worldBuilder().create()) {
             context.waitFor(client -> client.player != null && client.world != null && client.getOverlay() == null);
+            verifyPetVisibility(context);
+            context.runOnClient(PortSmokeClientTest::verifyVisualWeather);
+            context.runOnClient(vorga.phazeclient.implement.features.modules.other.MentionHighlightChecks::run);
             context.runOnClient(client -> {
                 Set<String> visuals = Set.of("glint_colorizer", "low_health_warning", "predictions",
                         "oldanimations", "hit_range", "hitboxcustomizer", "bossbar_tweaker", "paper_doll",
@@ -120,6 +124,124 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
         System.out.println("Phaze 1.21.11 port smoke PASSED (not a visual equivalence or FPS benchmark)");
     }
 
+    private static void verifyMenuResize(ClientGameTestContext context) {
+        var menu = MenuScreen.INSTANCE;
+        var settings = vorga.phazeclient.implement.menu.MenuUiSettings.getInstance();
+        float previousZoom = settings.getGuiScale();
+        int previousX = menu.getCustomX(), previousY = menu.getCustomY();
+        var picker = new vorga.phazeclient.implement.menu.components.implement.window.implement.settings.color.ColorWindow(
+                new vorga.phazeclient.api.feature.module.setting.implement.ColorSetting("Resize", "").value(0xFFAACCFF));
+        try {
+            context.runOnClient(client -> {
+                picker.position(menu.getOverlayViewportWidth() - 176, menu.getOverlayViewportHeight() - 176).size(176, 176);
+                vorga.phazeclient.implement.menu.components.implement.window.WindowManager.INSTANCE.add(picker);
+                menu.setCustomX(menu.getOverlayViewportWidth() - menu.width);
+                menu.setCustomY(menu.getOverlayViewportHeight() - menu.height);
+                settings.setGuiScale(1.5F);
+            });
+            context.getInput().resizeWindow(640, 360);
+            context.waitTicks(8);
+            context.runOnClient(client -> {
+                double cx = menu.x + menu.width * .5, cy = menu.y + menu.height * .5;
+                int w = menu.getOverlayViewportWidth(), h = menu.getOverlayViewportHeight();
+                if (cx - menu.width * .75 < -.01 || cx + menu.width * .75 > w + .01
+                        || cy - menu.height * .75 < -.01 || cy + menu.height * .75 > h + .01)
+                    throw new AssertionError("Zoomed menu clipped after resize");
+                if (cx + (picker.x - cx) * 1.5 < -.01 || cx + (picker.x + picker.width - cx) * 1.5 > w + .01
+                        || cy + (picker.y - cy) * 1.5 < -.01 || cy + (picker.y + picker.height - cy) * 1.5 > h + .01)
+                    throw new AssertionError("Open color picker clipped after resize");
+                if (!vorga.phazeclient.implement.menu.components.implement.window.WindowManager.INSTANCE.getWindows().contains(picker))
+                    throw new AssertionError("Resize closed the color picker");
+            });
+            System.out.println("Port resize screenshot: " + context.takeScreenshot("port-menu-640-zoom-1.5"));
+        } finally {
+            context.runOnClient(client -> {
+                settings.setGuiScale(previousZoom);
+                menu.setCustomX(previousX);
+                menu.setCustomY(previousY);
+                vorga.phazeclient.implement.menu.components.implement.window.WindowManager.INSTANCE.clear();
+            });
+            context.getInput().resizeWindow(1280, 720);
+            context.waitTicks(8);
+        }
+    }
+
+    private static void verifyPetVisibility(ClientGameTestContext context) {
+        var settings = Theme.getInstance();
+        var state = vorga.phazeclient.implement.cosmetics.CosmeticsState.getInstance();
+        String id = "tiny_fluffy_cloud_dragon_pet";
+        boolean previous = settings.hideMyPets.isValue();
+        String oldPet = state.getSelectedPet();
+        boolean equipped = state.isPetEquipped();
+        try {
+            context.runOnClient(client -> state.setEquipped(id, true));
+            for (var perspective : net.minecraft.client.option.Perspective.values()) {
+                for (boolean hide : new boolean[]{true, false}) {
+                    context.runOnClient(client -> {
+                        settings.hideMyPets.setValue(hide);
+                        client.options.setPerspective(perspective);
+                    });
+                    context.waitTicks(6);
+                    context.runOnClient(client -> {
+                        try {
+                            var field = vorga.phazeclient.implement.cosmetics.CosmeticsRenderer.class.getDeclaredField("LOCAL_PET");
+                            field.setAccessible(true);
+                            var pet = field.get(null);
+                            var active = pet.getClass().getDeclaredField("active");
+                            active.setAccessible(true);
+                            if ((active.get(pet) == null) != (hide && perspective.isFirstPerson()) || !state.isEquipped(id))
+                                throw new AssertionError("Wrong pet state " + perspective + " hide=" + hide);
+                        } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+                    });
+                }
+            }
+            System.out.println("Pet visibility passed in all six perspective/setting combinations");
+        } finally {
+            context.runOnClient(client -> {
+                client.options.setPerspective(net.minecraft.client.option.Perspective.FIRST_PERSON);
+                settings.hideMyPets.setValue(previous);
+                state.setEquipped(id,false);
+                if (equipped) state.setEquipped(oldPet,true);
+            });
+        }
+    }
+
+    private static void verifyVisualWeather(net.minecraft.client.MinecraftClient client) {
+        var weather = vorga.phazeclient.implement.features.modules.other.WeatherChanger.getInstance();
+        boolean enabled = weather.isEnabled();
+        String selected = weather.weatherType.getSelected();
+        float rainDensity = weather.rainDensity.getValue(), snowDensity = weather.snowDensity.getValue();
+        float thunderStrength = weather.thunderStrength.getValue();
+        float rain = client.world.getRainGradient(1), thunder = client.world.getThunderGradient(1);
+        boolean raining = client.world.isRaining(), thundering = client.world.isThundering();
+        try {
+            weather.rainDensity.setValue(42);
+            weather.snowDensity.setValue(64);
+            weather.thunderStrength.setValue(73);
+            weather.setStateSilent(true);
+            for (String mode : new String[]{"Clear", "Rain", "Snow", "Thunder"}) {
+                weather.weatherType.setSelected(mode);
+                float expectedRain = switch (mode) { case "Rain" -> .42f; case "Snow" -> .64f; case "Thunder" -> 1; default -> 0; };
+                if (Math.abs(weather.visualRain(rain) - expectedRain) > .0001
+                        || Math.abs(weather.visualThunder(thunder) - (mode.equals("Thunder") ? .73f : 0)) > .0001)
+                    throw new AssertionError("Wrong visual weather: " + mode);
+                if (client.world.getRainGradient(1) != rain || client.world.getThunderGradient(1) != thunder
+                        || client.world.isRaining() != raining || client.world.isThundering() != thundering)
+                    throw new AssertionError("Visual weather changed world weather: " + mode);
+            }
+            weather.setStateSilent(false);
+            if (weather.visualRain(rain) != rain || weather.visualThunder(thunder) != thunder)
+                throw new AssertionError("Disabled weather override changed vanilla gradients");
+            System.out.println("Visual weather modes preserve world rain and thunder");
+        } finally {
+            weather.weatherType.setSelected(selected);
+            weather.rainDensity.setValue(rainDensity);
+            weather.snowDensity.setValue(snowDensity);
+            weather.thunderStrength.setValue(thunderStrength);
+            weather.setStateSilent(enabled);
+        }
+    }
+
     private static void verifyCatalog() {
         var modules = Main.getInstance().getModuleProvider().getModules();
         Set<String> registered = modules.stream()
@@ -134,8 +256,8 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
                 if (!expected.add(id)) throw new AssertionError("Duplicate signed module: " + id);
                 if (!registered.contains(id)) throw new AssertionError("Signed module is not registered: " + id);
             }
-            if (expected.size() != 101) {
-                throw new AssertionError("Expected the complete 101-module signed v1.2 catalog");
+            if (expected.size() != 97) {
+                throw new AssertionError("Expected the complete 97-module signed v1.3 catalog");
             }
             if (!registered.equals(expected)) throw new AssertionError("Runtime module catalog differs from the signed catalog");
         } catch (IOException exception) {

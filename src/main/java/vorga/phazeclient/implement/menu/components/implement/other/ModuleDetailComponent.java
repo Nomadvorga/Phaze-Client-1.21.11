@@ -10,6 +10,7 @@ import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.setting.Setting;
+import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.SettingComponentAdder;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
@@ -265,8 +266,10 @@ public class ModuleDetailComponent extends AbstractComponent {
 
         float visibleTop = scissorY;
         float visibleBottom = scissorY + scissorHeight;
-        for (AbstractSettingComponent component : settingComponents) {
-            if (!shouldRenderSetting(component.getSetting())) {
+        for (int index = 0; index < settingComponents.size(); index++) {
+            AbstractSettingComponent component = settingComponents.get(index);
+            if (!shouldRenderSetting(component.getSetting())
+                    || (component.getSetting() instanceof SectionSetting && !hasVisibleRows(index))) {
                 continue;
             }
 
@@ -316,8 +319,23 @@ public class ModuleDetailComponent extends AbstractComponent {
         smoothedScroll = MathUtil.interpolateSmooth(2, smoothedScroll, scroll);
     }
 
+    private boolean hasVisibleRows(int headerIndex) {
+        for (int i = headerIndex + 1; i < settingComponents.size(); i++) {
+            Setting row = settingComponents.get(i).getSetting();
+            if (row instanceof SectionSetting) break;
+            if (shouldRenderSetting(row)) return true;
+        }
+        return false;
+    }
+
     private boolean shouldRenderSetting(Setting setting) {
         return setting != null && setting.isVisible();
+    }
+
+    private boolean isComponentVisible(AbstractSettingComponent component, double x, double y) {
+        return x >= settingsPanelX() + 2 && x < settingsPanelX() + settingsPanelWidth() - 2
+                && y >= settingsPanelY() - 4 && y < settingsPanelY() + settingsPanelHeight() - 2
+                && isComponentVisible(component);
     }
 
     private boolean isComponentVisible(AbstractSettingComponent component) {
@@ -368,7 +386,7 @@ public class ModuleDetailComponent extends AbstractComponent {
         }
 
         for (AbstractSettingComponent component : settingComponents) {
-            if (shouldRenderSetting(component.getSetting()) && isComponentVisible(component) && component.isHover(mouseX, mouseY)) {
+            if (shouldRenderSetting(component.getSetting()) && isComponentVisible(component, mouseX, mouseY) && component.isHover(mouseX, mouseY)) {
                 return true;
             }
         }
@@ -394,7 +412,7 @@ public class ModuleDetailComponent extends AbstractComponent {
         }
 
         for (AbstractSettingComponent component : settingComponents) {
-            if (shouldRenderSetting(component.getSetting()) && isComponentVisible(component) && component.isHover(mouseX, mouseY) && component.mouseClicked(mouseX, mouseY, button)) {
+            if (shouldRenderSetting(component.getSetting()) && isComponentVisible(component, mouseX, mouseY) && component.isHover(mouseX, mouseY) && component.mouseClicked(mouseX, mouseY, button)) {
                 return true;
             }
         }
@@ -441,7 +459,7 @@ public class ModuleDetailComponent extends AbstractComponent {
         }
 
         for (AbstractSettingComponent component : settingComponents) {
-            if (shouldRenderSetting(component.getSetting()) && isComponentVisible(component) && component.isHover(mouseX, mouseY)) {
+            if (shouldRenderSetting(component.getSetting()) && isComponentVisible(component, mouseX, mouseY) && component.isHover(mouseX, mouseY)) {
                 component.mouseScrolled(mouseX, mouseY, amount);
             }
         }

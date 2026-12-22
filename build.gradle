@@ -170,6 +170,8 @@ tasks.named('processTestResources') {
     def blurOnly = project.hasProperty('hudBlurOnly')
     def textureFilterOnly = project.hasProperty('textureFilterOnly')
     def hudEditorOnly = project.hasProperty('hudEditorOnly')
+    def hudScaleOnly = project.hasProperty('hudScaleOnly')
+    inputs.property 'hudScaleOnly', hudScaleOnly
     def bossBarOnly = project.hasProperty('bossBarOnly')
     def guiBenchOnly = project.hasProperty('guiBenchOnly')
     def guiBenchWorld = project.hasProperty('guiBenchWorld')
@@ -182,6 +184,8 @@ tasks.named('processTestResources') {
     def nativeGuiStreamOnly = project.hasProperty('nativeGuiStreamOnly')
     def roundedOutlineOnly = project.hasProperty('roundedOutlineOnly')
     def guiVisualOnly = project.hasProperty('guiVisualOnly')
+    def crowdOnly = project.hasProperty('crowdOnly')
+    inputs.property 'crowdOnly', crowdOnly
     def cosmeticsPreviewOnly = project.hasProperty('cosmeticsPreviewOnly')
     def updateNoticeOnly = project.hasProperty('updateNoticeOnly')
     def diamondArmorOnly = project.hasProperty('diamondArmorOnly')
@@ -229,9 +233,10 @@ tasks.named('processTestResources') {
                 return line
             }
         }
-    } else if (blurOnly || textureFilterOnly || hudEditorOnly || bossBarOnly || guiBenchOnly || paperDollOnly || fullLogsOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || updateNoticeOnly || diamondArmorOnly || skinLayersOnly) {
+    } else if (hudScaleOnly || crowdOnly || blurOnly || textureFilterOnly || hudEditorOnly || bossBarOnly || guiBenchOnly || paperDollOnly || fullLogsOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || updateNoticeOnly || diamondArmorOnly || skinLayersOnly) {
         def selected = skinLayersOnly ? [project.hasProperty('skinLayersRuntime') ? 'SkinLayersRuntimeClientTest' : 'SkinLayersReferenceClientTest']
                 : diamondArmorOnly ? ['DiamondArmorClientTest']
+                : crowdOnly ? ['CosmeticsCrowdClientTest']
                 : cosmeticsPreviewOnly ? ['CosmeticsPreviewCacheClientTest']
                 : updateNoticeOnly ? ['MainMenuUpdateNoticeClientTest']
                 : guiVisualOnly ? ['NativeGuiStreamClientTest', 'MessengerViewportClientTest', 'CursorClientTest']
@@ -244,6 +249,7 @@ tasks.named('processTestResources') {
                 : fullLogsOnly ? ['FullLoggingClientTest']
                 : guiBenchOnly ? [guiBenchWorld ? 'GuiWorldBenchmarkClientTest' : 'GuiRenderBenchmarkClientTest']
                 : paperDollOnly ? ['PaperDollClientTest']
+                : hudScaleOnly ? ['HudScaleClientTest']
                 : hudEditorOnly
                 ? ['HudEditorClientTest', 'HudCachedReplayClientTest', 'RenderSafetyClientTest']
                 : bossBarOnly ? ['BossBarClientTest']
@@ -253,7 +259,7 @@ tasks.named('processTestResources') {
             filter { String line ->
                 if (skinLayersOnly && line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-skin-layers-test.mixins.json"]'
                 if (cosmeticsPreviewOnly && line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-cosmetics-preview-test.mixins.json"]'
-                if ((discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || updateNoticeOnly || diamondArmorOnly || skinLayersOnly) && line.trim().startsWith('"mixins"')) return '  "mixins": []'
+                if ((crowdOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || updateNoticeOnly || diamondArmorOnly || skinLayersOnly) && line.trim().startsWith('"mixins"')) return '  "mixins": []'
                 if (line.contains('"vorga.')) {
                     if (!selected.any { line.contains(it) }) return null
                     if (line.contains(selected.last())) return line.replaceFirst(/,\s*$/, '')
@@ -536,6 +542,9 @@ loom {
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=phaze_preview_tests'
             vmArg '-Dphaze.rules.api=http://127.0.0.1:1'
+            if (project.hasProperty('crowdOnly')) vmArg '-Dphaze.cosmetics.performance=true'
+            if (project.hasProperty('cosmeticsVaried')) vmArg '-Dphaze.cosmetics.varied=true'
+            if (project.hasProperty('cosmeticsRounds')) vmArg "-Dphaze.cosmetics.rounds=${project.property('cosmeticsRounds')}"
             if (project.hasProperty('cosmeticsPreviewBenchmark')) vmArg '-Dphaze.cosmetics.benchmark=true'
             if (project.hasProperty('guiBenchProfile')) {
                 vmArg '-Dphaze.guiBench.profile=true'
@@ -717,9 +726,9 @@ tasks.register('verifyReleaseArtifact') {
                 }
             }
             def manifest = new groovy.json.JsonSlurper().parse(readEntry('phaze/module-manifest.json'))
-            if (manifest.clientVersion != '1.2' || manifest.modules.size() != 101
+            if (manifest.clientVersion != project.version.toString() || manifest.modules.size() != 97
                     || manifest.modules.any { it.id == 'shiny_pots' }) {
-                throw new GradleException('Release must contain the 101-module catalog for client 1.2 without Shiny Pots.')
+                throw new GradleException('Release must contain the 97-module catalog for client 1.3 without Shiny Pots.')
             }
             def mixins = new groovy.json.JsonSlurper().parse(readEntry('phaze.mixins.json'))
             if (((mixins.mixins ?: []) + (mixins.client ?: []) + (mixins.server ?: [])).any {
@@ -773,7 +782,7 @@ tasks.register('verifyReleaseArtifact') {
             if (checkedJnaNatives != 7) {
                 throw new GradleException("Expected 7 retained desktop JNA natives, got ${checkedJnaNatives}.")
             }
-            logger.lifecycle("Release artifact verified: client 1.2, 101 signed modules, 256x256 icon, licenses, clean contents, ${checkedJnaNatives} unchanged JNA natives.")
+            logger.lifecycle("Release artifact verified: client 1.3, 97 signed modules, 256x256 icon, licenses, clean contents, ${checkedJnaNatives} unchanged JNA natives.")
         }
     }
 }

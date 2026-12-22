@@ -115,36 +115,7 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess {
         translator.onIncomingChat(message, signature);
     }
 
-    @ModifyExpressionValue(
-            method = "forEachVisibleLine",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/gui/hud/ChatHud$OpacityRule;calculate(Lnet/minecraft/client/gui/hud/ChatHudLine$Visible;)F"
-            ),
-            require = 0
-    )
-    private float phaze$applyFadeIn(float original, @Local ChatHudLine.Visible visible) {
-        Animations module = Animations.getInstance();
-        if (module == null || !module.isChatFadeEnabled()) {
-            return original;
-        }
 
-        if (ExordiumAnimationBridge.isCapturingChat()) {
-            return original;
-        }
-        if (visible == null) {
-            return original;
-        }
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.inGameHud == null) {
-            return original;
-        }
-        float fadeIn = module.computeChatFadeInMultiplier(client.inGameHud.getTicks() - visible.addedTime());
-        if (fadeIn >= 1.0F) {
-            return original;
-        }
-        return original * fadeIn;
-    }
 
     @ModifyExpressionValue(
             method = {
@@ -204,9 +175,7 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess {
         float lifetimeMs = (System.nanoTime() - phaze$lastMessageNanos) / 1_000_000.0F;
 
         float cachedRowAlpha = 1.0F;
-        if (module.isChatFadeEnabled() && lifetimeMs < 200.0F) {
-            cachedRowAlpha = Math.max(0.0F, Math.min(1.0F, (lifetimeMs + 50.0F) / 200.0F));
-        }
+
 
         if (module.isChatSmoothScrollEnabled()
                 && !ChatScrollState.suppressSlide
@@ -237,7 +206,7 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess {
         ExordiumAnimationBridge.updateChatAnimation(
                 phaze$frameDx,
                 phaze$frameDy,
-                cachedRowAlpha,
+                1.0F,
                 phaze$frameActive
         );
     }

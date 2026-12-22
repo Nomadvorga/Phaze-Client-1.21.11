@@ -14,13 +14,13 @@ import net.minecraft.client.gui.render.SpecialGuiElementRenderer;
 import net.minecraft.client.gui.render.state.GuiRenderState;
 import net.minecraft.client.gui.render.state.TexturedQuadGuiElementRenderState;
 import net.minecraft.client.render.DiffuseLighting;
-import net.minecraft.client.render.LightmapTextureManager;
 import net.minecraft.client.render.ProjectionMatrix2;
 import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.fog.FogRenderer;
 import net.minecraft.client.texture.TextureSetup;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.RotationAxis;
 import vorga.phazeclient.api.system.hud.HudPassState;
+import vorga.phazeclient.mixins.GameRendererGuiAccessor;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -38,6 +38,8 @@ public final class CosmeticGuiElementRenderer
     private static long frame;
     private static long submittedFrameId = Long.MIN_VALUE;
     private static long rasterFrame = Long.MIN_VALUE;
+    private static int rastersThisFrame;
+    private static long rasterCount, rasterNanos;
     private static long resourceRevision = Long.MIN_VALUE;
     private static long assetRevision = Long.MIN_VALUE;
     private final ProjectionMatrix2 projection =
@@ -70,7 +72,7 @@ public final class CosmeticGuiElementRenderer
         int width = (state.x2() - state.x1()) * guiScale;
         int height = (state.y2() - state.y1()) * guiScale;
 
-        if (width <= 0 || height <= 0 || state.alpha() <= 0.001F) return;
+        if (width <= 0 || height <= 0 || !state.isVisible()) return;
 
         invalidateChangedAssets();
 
@@ -86,22 +88,37 @@ public final class CosmeticGuiElementRenderer
             thumbnails.remove(key);
             thumbnail = null;
         }
-        if (thumbnail == null) {
-
-            if (rasterFrame == frame) return;
-            if (CosmeticsRenderer.thumbnailModel(state.selection()) == null) return;
-            rasterFrame = frame;
-            evictOverflow();
-            thumbnail = new Thumbnail(width, height);
-            thumbnail.selection = state.selection();
-            thumbnail.asset = CosmeticsRenderer.previewAssetKey(state.selection());
-            thumbnails.put(key, thumbnail);
-            try {
-                rasterise(state, thumbnail, width, height);
-            } catch (RuntimeException | Error error) {
-                thumbnails.remove(key);
-                thumbnail.close();
-                throw error;
+        if (thumbnail == null || thumbnail.animationFrame != state.animationFrame()) {
+            if (rasterFrame != state.frameId()) {
+                rasterFrame = state.frameId();
+                rastersThisFrame = 0;
+            }
+            if (rastersThisFrame >= CosmeticCatalogAnimation.RASTER_BUDGET) {
+                vorga.phazeclient.api.system.animation.FrameRepaint.at(
+                        (state.frameId() + 1) * CosmeticCatalogAnimation.BUDGET_NANOS);
+                if (thumbnail == null) return;
+            } else {
+                if (CosmeticsRenderer.thumbnailModel(state.selection()) == null) return;
+                rastersThisFrame++;
+                if (thumbnail == null) {
+                    evictOverflow();
+                    thumbnail = new Thumbnail(width, height);
+                    thumbnail.selection = state.selection();
+                    thumbnail.asset = CosmeticsRenderer.previewAssetKey(state.selection());
+                    thumbnails.put(key, thumbnail);
+                }
+                try {
+                    long started = System.nanoTime();
+                    rasterise(state, thumbnail, width, height);
+                    thumbnail.animationFrame = state.animationFrame();
+                    thumbnail.rasters++;
+                    rasterCount++;
+                    rasterNanos += System.nanoTime() - started;
+                } catch (RuntimeException | Error error) {
+                    thumbnails.remove(key);
+                    thumbnail.close();
+                    throw error;
+                }
             }
         }
         thumbnail.lastUsedFrame = frame;
@@ -124,6 +141,9 @@ public final class CosmeticGuiElementRenderer
             RenderSystem.setProjectionMatrix(projection.set(width, height), ProjectionType.ORTHOGRAPHIC);
             RenderSystem.outputColorTextureOverride = thumbnail.colorView;
             RenderSystem.outputDepthTextureOverride = thumbnail.depthView;
+            RenderSystem.getModelViewStack().identity();
+            RenderSystem.setShaderFog(((GameRendererGuiAccessor) MinecraftClient.getInstance().gameRenderer)
+                    .phaze$getFogRenderer().getFogBuffer(FogRenderer.FogType.NONE));
             rasteriseUnclipped(() -> {
                 MinecraftClient.getInstance().gameRenderer.getDiffuseLighting()
                         .setShaderLights(DiffuseLighting.Type.ENTITY_IN_UI);
@@ -159,38 +179,9 @@ public final class CosmeticGuiElementRenderer
     }
 
     private boolean renderModel(CosmeticGuiElementState state, MatrixStack matrices,
-                             float width, float height) {
-        BlockbenchWingModel model = CosmeticsRenderer.thumbnailModel(state.selection());
-        if (model == null) return false;
-
-        matrices.push();
-        try {
-            BlockbenchWingModel.Bounds bounds = model.bounds();
-            boolean frontIsXAxis = bounds.frontIsXAxis();
-            float projectedWidth = frontIsXAxis ? bounds.depth() : bounds.width();
-            float fit = Math.min(width * 0.84F / projectedWidth,
-                    height * 0.84F / bounds.height());
-
-            matrices.scale(fit, -fit, fit);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(frontIsXAxis ? 90.0F : 180.0F));
-            String lower = state.selection().toLowerCase(Locale.ROOT);
-            if (lower.contains("ally") || lower.contains("birb")) {
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(45.0F));
-            } else if (lower.contains("turtle")) {
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F));
-            }
-            if (CosmeticsState.isWing(state.selection())
-                    && !CosmeticsState.WIMGS.equalsIgnoreCase(state.selection())
-                    && !CosmeticsState.FLUFFY_WINGS.equalsIgnoreCase(state.selection())) {
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(180.0F));
-            }
-            matrices.translate(-bounds.centerX(), -bounds.centerY(), -bounds.centerZ());
-            model.renderCatalog(matrices, vertexConsumers,
-                    LightmapTextureManager.MAX_LIGHT_COORDINATE, null);
-            return true;
-        } finally {
-            matrices.pop();
-        }
+                              float width, float height) {
+        return CosmeticsRenderer.renderCatalogMannequin(state.selection(), matrices, vertexConsumers, width, height,
+                CosmeticCatalogAnimation.seconds(state.selection(), state.animationFrame()));
     }
 
     private static int premultipliedWhite(float alpha) {
@@ -266,6 +257,8 @@ public final class CosmeticGuiElementRenderer
         private long lastUsedFrame;
         private String selection;
         private Object asset;
+        private long animationFrame = Long.MIN_VALUE;
+        private long rasters;
 
         private Thumbnail(int width, int height) {
             GpuDevice device = RenderSystem.getDevice();

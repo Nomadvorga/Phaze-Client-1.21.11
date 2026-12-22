@@ -200,24 +200,11 @@ public final class HudCompatibilityChecks {
         ClassNode moduleClass = readClass("vorga/phazeclient/implement/features/modules/hud/PackDisplayHud");
         MethodNode render = method(readClass("vorga/phazeclient/implement/hud/CustomHudRenderer"), "renderPackDisplayText");
         List<MethodInsnNode> renderCalls = calls(render);
-        MethodInsnNode left = renderCalls.stream().filter(call -> call.name.equals("getTextStartX")).findFirst().orElseThrow();
-        AbstractInsnNode store = left.getNext();
-        while (store != null && !(store instanceof VarInsnNode variable && variable.getOpcode() == Opcodes.ISTORE)) {
-            store = store.getNext();
-        }
-        check(store != null, "pack text calculates its shared left edge once");
-        int textX = ((VarInsnNode) store).var;
+        check(renderCalls.stream().filter(call -> call.name.equals("getLineX")).count() == 2,
+                "title and cached description lines use their own alignment");
         List<MethodInsnNode> draws = renderCalls.stream().filter(call -> call.name.equals("drawText")).toList();
         check(draws.size() == 2, "one title draw and one cached description-line draw");
-        for (MethodInsnNode draw : draws) {
-            boolean sharedLeft = false;
-            AbstractInsnNode argument = draw.getPrevious();
-            for (int i = 0; argument != null && i < 20; i++, argument = argument.getPrevious()) {
-                sharedLeft |= argument instanceof VarInsnNode variable && variable.getOpcode() == Opcodes.ILOAD && variable.var == textX;
-            }
-            check(sharedLeft, "title and every description line use exactly the same left coordinate");
-        }
-        for (MethodNode hotPath : List.of(render, method(moduleClass, "getPanelBaseWidth"))) {
+        for (MethodNode hotPath : List.of(render, method(moduleClass, "getPanelBaseWidth"), method(moduleClass, "getLineX"))) {
             check(calls(hotPath).stream().noneMatch(call -> call.name.equals("getWidth") || call.name.equals("split")
                             || call.name.equals("splitDescription") || call.name.equals("literal")),
                     "pack text layout and rendering use cached styled lines and measured widths");
@@ -228,7 +215,7 @@ public final class HudCompatibilityChecks {
         PackDisplayHud module = PackDisplayHud.getInstance();
         Map<Field, Object> saved = new HashMap<>();
         for (String name : List.of("cachedIcon", "cachedTextWidth", "cachedDescriptionWidth", "cachedDescription",
-                "cachedDescriptionLines")) {
+                "cachedDescriptionLines", "lineWidths")) {
             Field field = field(PackDisplayHud.class, name);
             saved.put(field, field.get(module));
         }
@@ -241,6 +228,7 @@ public final class HudCompatibilityChecks {
             for (int[] widths : new int[][]{{100, 70}, {20, 160}, {0, 0}, {400, 1000}}) {
                 field(PackDisplayHud.class, "cachedTextWidth").setInt(module, widths[0]);
                 field(PackDisplayHud.class, "cachedDescriptionWidth").setInt(module, widths[1]);
+                field(PackDisplayHud.class, "lineWidths").set(module, new int[]{widths[1]});
                 for (boolean present : new boolean[]{false, true}) {
                     field(PackDisplayHud.class, "cachedIcon").set(module, present ? Identifier.of("phaze", "test/pack_icon") : null);
                     for (boolean showIcon : new boolean[]{false, true}) {
@@ -254,6 +242,11 @@ public final class HudCompatibilityChecks {
                             check(module.getPanelBaseWidth(null) == leftEdge + width + 4,
                                     "the widest visible styled line has equal right padding");
                             check(module.getDescriptionLines(null) == lines, "rendering reuses the cached line list");
+                            int panelWidth = (int) module.getPanelBaseWidth(null);
+                            check(module.getLineX(panelWidth, -1) == (showIcon ? 32 : Math.round((panelWidth - widths[0]) * .5f)),
+                                    "pack title is centred without an icon and aligned beside the icon otherwise");
+                            check(module.getLineX(panelWidth, 0) == (showIcon ? 32 : Math.round((panelWidth - widths[1]) * .5f)),
+                                    "each description line is centred using its cached width");
                         }
                     }
                 }

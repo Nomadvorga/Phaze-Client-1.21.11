@@ -30,13 +30,7 @@ public final class AutoSprint extends Module {
             return;
         }
 
-        if (!isEnabled()) {
-
-            client.options.sprintKey.setPressed(false);
-            return;
-        }
-
-        client.options.sprintKey.setPressed(true);
+        if (!isEnabled()) return;
 
         if (client.player.forwardSpeed > 0
                 && !client.player.isSprinting()

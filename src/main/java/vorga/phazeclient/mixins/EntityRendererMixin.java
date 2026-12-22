@@ -63,10 +63,15 @@ public abstract class EntityRendererMixin {
 
     @Inject(method = "hasLabel(Lnet/minecraft/entity/Entity;D)Z", at = @At("HEAD"), cancellable = true)
     private void phaze$allowOwnNametagInFirstPerson(Entity entity, double squaredDistanceToCamera, CallbackInfoReturnable<Boolean> cir) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (vorga.phazeclient.implement.cosmetics.CosmeticsRenderer.isRenderingPreview() && client != null && client.player == entity) {
+            cir.setReturnValue(true);
+            return;
+        }
+
         NametagHud module = NametagHud.getInstance();
         if (!module.isEnabled()) return;
 
-        MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.options == null || client.player == null) return;
 
         if (module.hideInF1.isValue() && client.options.hudHidden) {

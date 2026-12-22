@@ -53,7 +53,7 @@ public class TextComponent extends AbstractSettingComponent {
         if (typing && myActivationId != ACTIVE_TEXT_COMPONENT_ID) {
             clearFocus();
         }
-        if (!typing && !setting.getTabCompletions().isEmpty()) {
+        if (!typing && (setting.isNameOverride() || !setting.getTabCompletions().isEmpty())) {
             String stored = setting.getText() == null ? "" : setting.getText();
             if (!stored.equals(text)) {
                 text = stored;
@@ -122,8 +122,8 @@ public class TextComponent extends AbstractSettingComponent {
             int start = Math.max(0, Math.min(getStartOfSelection(), text.length()));
             int end = Math.max(0, Math.min(getEndOfSelection(), text.length()));
             if (start < end) {
-                float selectionXStart = rectX + 3 - xOffset + font.getStringWidth(text.substring(0, start));
-                float selectionXEnd = rectX + 3 - xOffset + font.getStringWidth(text.substring(0, end));
+                float selectionXStart = rectX + 3 - xOffset + font.getStringWidth(text.substring(0, start)) - MenuStyle.SELECTION_PADDING;
+                float selectionXEnd = rectX + 3 - xOffset + font.getStringWidth(text.substring(0, end)) + MenuStyle.SELECTION_PADDING;
                 float selectionWidth = selectionXEnd - selectionXStart;
 
                 float selSelH = Math.max(8.0F, cursorHeight + 2.0F);

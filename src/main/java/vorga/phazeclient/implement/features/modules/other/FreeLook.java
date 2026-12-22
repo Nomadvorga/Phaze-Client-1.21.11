@@ -30,6 +30,9 @@ public final class FreeLook extends Module {
 
         keybind.setFullWidth(true);
         hold.setFullWidth(true);
+        hold.onChange(enabled -> {
+            if (enabled && active) deactivate();
+        });
         setup(generalSection, keybind, hold);
     }
 

@@ -1,6 +1,13 @@
 package vorga.phazeclient.mixins;
 
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerInteractionManager;
+import net.minecraft.item.Items;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
 import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
@@ -124,11 +131,16 @@ public abstract class MinecraftClientMixin {
         }
     }
 
-    @Inject(method = "handleInputEvents", at = @At("HEAD"))
-    private void phaze$bypassExperienceBottleCooldown(CallbackInfo ci) {
-        if (FastExp.shouldFastThrow()) {
-            this.itemUseCooldown = 0;
+    @WrapOperation(method = "doItemUse", require = 1, at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/network/ClientPlayerInteractionManager;interactItem(Lnet/minecraft/entity/player/PlayerEntity;Lnet/minecraft/util/Hand;)Lnet/minecraft/util/ActionResult;"))
+    private ActionResult phaze$experienceBottleCooldown(ClientPlayerInteractionManager manager, PlayerEntity player,
+            Hand hand, Operation<ActionResult> original) {
+        boolean bottle = player.getStackInHand(hand).isOf(Items.EXPERIENCE_BOTTLE);
+        ActionResult result = original.call(manager, player, hand);
+        if (bottle && result instanceof ActionResult.Success && FastExp.getInstance().isEnabled()) {
+            itemUseCooldown = Math.min(itemUseCooldown, FastExp.getInstance().cooldownTicks());
         }
+        return result;
     }
 
     @Inject(method = "getFramebuffer", at = @At("HEAD"), cancellable = true, require = 1)

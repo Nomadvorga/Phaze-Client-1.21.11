@@ -175,6 +175,20 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                 drag.assertUnchanged();
             });
         }
+        if (target.model()) {
+            int width = context.computeOnClient(client -> client.getWindow().getWidth());
+            for (int edge : new int[]{0, width - 1}) {
+                context.getInput().setCursorPos(edge, pointer[1]);
+                context.runOnClient(client -> {
+                    render(client, 3);
+                    float[] box = bounds(target);
+                    if (edge == 0) close(box[0], 0, "PaperDoll reaches left edge");
+                    else close(box[0] + box[2], width, "PaperDoll reaches right edge");
+                });
+            }
+            context.getInput().setCursorPos(pointer[0], pointer[1]);
+            render(context, 3);
+        }
         release(context, mouse, target, false);
 
         pointer = point(context, target, true);
@@ -198,7 +212,9 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                 render(client, 3);
                 close(target.scale(), expected, target.label() + ": resize preserves its legacy sensitivity");
                 float pixelScale = target.scale() * 2 * (target.model() ? guiScale : 1);
-                close(bounds(target)[2], ((float[]) hudField("HUD_LAYOUT_BASE_WIDTH"))[target.index()] * pixelScale, "live resize updates the snap width");
+                float expectedWidth = target.model() ? PaperDoll.panelWidth(target.scale() * 2) * guiScale
+                        : ((float[]) hudField("HUD_LAYOUT_BASE_WIDTH"))[target.index()] * pixelScale;
+                close(bounds(target)[2], expectedWidth, "live resize updates the snap width");
                 close(bounds(target)[3], ((float[]) hudField("HUD_LAYOUT_BASE_HEIGHT"))[target.index()] * pixelScale, "live resize updates the snap height");
                 check(field(ScaleSnapOverlay.class, "valueText", null) != null, "scale readout stays live outside the textures");
                 resize.assertUnchanged();
@@ -492,7 +508,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             float[] bounds = bounds(target);
             float coordinateScale = target.model() ? (float) client.getWindow().getScaleFactor() : 1;
             if (!corner) return new double[]{bounds[0] + 20 * coordinateScale, bounds[1] + 20 * coordinateScale};
-            float inset = target.model() ? 7 * coordinateScale : target.index() == 22 ? 5 : 0;
+            float inset = target.index() == 22 ? 5 : 0;
             return new double[]{bounds[0] + bounds[2] - inset, bounds[1] + bounds[3] - (target.index() == 22 ? 5 : 0)};
         });
     }

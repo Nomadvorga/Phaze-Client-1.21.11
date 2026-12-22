@@ -448,7 +448,7 @@ public class PlayerListHudMixin {
         if (baseAlpha == 0 && (color & 0x00FFFFFF) != 0) {
             baseAlpha = 0xFF;
         }
-        int scaledAlpha = Math.max(0, Math.min(255, Math.round(baseAlpha * alphaMultiplier)));
+        int scaledAlpha = Math.max(4, Math.min(255, Math.round(baseAlpha * alphaMultiplier)));
         return (color & 0x00FFFFFF) | (scaledAlpha << 24);
     }
 

@@ -1,5 +1,9 @@
 package vorga.phazeclient.implement.features.modules.client;
 
+import com.google.gson.JsonObject;
+import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
+import vorga.phazeclient.implement.cosmetics.CosmeticsState.CosmeticType;
+import java.util.EnumMap;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
@@ -83,10 +87,51 @@ public final class Theme extends Module {
             .value(Lang.EN, Lang.RU)
             .selected(Lang.EN);
 
-    public final BooleanSetting renderOtherPlayerCosmetics = new BooleanSetting(
-            "Render Other Player Cosmetics",
-            "Render Phaze cosmetics equipped by other players"
-    ).setValue(true);
+    public final BooleanSetting hideMyPets = new BooleanSetting(
+            "Hide My Pets in First Person", "Hide your pets in first-person view").setValue(false);
+    public final BooleanSetting hideAllOtherCosmetics = new BooleanSetting(
+            "Hide All Other Cosmetics", "Hide cosmetics worn by other players").setValue(false);
+    private final EnumMap<CosmeticType, BooleanSetting> hiddenCosmetics = new EnumMap<>(CosmeticType.class);
+
+    public boolean hidesOtherCosmetic(CosmeticType type) {
+        return hideAllOtherCosmetics.isValue() || hiddenCosmetics.get(type).isValue();
+    }
+
+    public void migrateCosmeticVisibility(JsonObject values) {
+        String key = hideAllOtherCosmetics.getRawName();
+        var legacy = values.get("Render Other Player Cosmetics");
+        if (!values.has(key) && legacy != null && legacy.isJsonPrimitive()) {
+            values.addProperty(key, !legacy.getAsBoolean());
+        }
+    }
+
+    private void setupCosmetics() {
+        hideAllOtherCosmetics.setFullWidth(true);
+        hideMyPets.setFullWidth(true);
+        setup(new SectionSetting("Cosmetics"), hideAllOtherCosmetics, hideMyPets);
+        for (CosmeticType type : CosmeticType.values()) {
+            String label = switch (type) {
+                case WING -> "Hide Wings";
+                case HAT -> "Hide Hats";
+                case GLOVES -> "Hide Gloves";
+                case HAND_EFFECT -> "Hide Hand Effects";
+                case BOOTS -> "Hide Boots";
+                case HALO -> "Hide Halos";
+                case BACK -> "Hide Back Pieces";
+                case PET -> "Hide Pets";
+                case TAIL -> "Hide Tails";
+                case TRAIL -> "Hide Trails";
+                case NECK -> "Hide Accessories";
+                case AURA -> "Hide Auras";
+                case JACKET -> "Hide Jackets";
+            };
+            BooleanSetting toggle = new BooleanSetting(label, "Only affects other players")
+                    .setValue(false).visible(() -> !hideAllOtherCosmetics.isValue());
+            toggle.setFullWidth(true);
+            hiddenCosmetics.put(type, toggle);
+            setup(toggle);
+        }
+    }
 
     public final BooleanSetting customLoadingScreen = new BooleanSetting(
             "Custom Loading Screen",
@@ -103,11 +148,10 @@ public final class Theme extends Module {
         hudTextColor.setFullWidth(true);
         language.setFullWidth(true);
         guiScale.setFullWidth(true);
-        renderOtherPlayerCosmetics.setFullWidth(true);
         customLoadingScreen.setFullWidth(true);
         fullLogs.setFullWidth(true);
-        setup(menuTheme, blurRadius, language, hudTextColor, guiScale, renderOtherPlayerCosmetics,
-                customLoadingScreen, fullLogs);
+        setup(menuTheme, blurRadius, language, hudTextColor, guiScale, customLoadingScreen, fullLogs);
+        setupCosmetics();
 
         // Push the initial selection through to the Lang table so
         // any code reading {@link Lang#t} during boot sees the

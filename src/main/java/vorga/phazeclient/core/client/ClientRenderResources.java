@@ -9,7 +9,6 @@ import vorga.phazeclient.api.system.hud.HudRenderLifecycle;
 import vorga.phazeclient.api.system.snapshot.CardSnapshotCache;
 import vorga.phazeclient.implement.features.modules.other.PackPreviewRenderer;
 
-/** GPU cache lifecycle lives on the client thread, never in a JVM shutdown hook. */
 public final class ClientRenderResources {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeRenderResources");
 
@@ -27,6 +26,7 @@ public final class ClientRenderResources {
             release("snapshots", CardSnapshotCache::clearAll);
             release("HUD and 2D caches", HudRenderLifecycle::cleanup);
             release("world overlays", WorldOverlayRenderer::clear);
+            release("cosmetic mesh buffers", vorga.phazeclient.implement.cosmetics.CosmeticsRenderer::releaseRenderBuffers);
             release("pack previews", () -> PackPreviewRenderer.clear(client));
         });
     }
@@ -35,7 +35,6 @@ public final class ClientRenderResources {
         try {
             cleanup.run();
         } catch (RuntimeException failure) {
-            // One failed cache must not prevent all the other owners from releasing theirs.
             LOG.warn("Failed to release {}", name, failure);
         }
     }

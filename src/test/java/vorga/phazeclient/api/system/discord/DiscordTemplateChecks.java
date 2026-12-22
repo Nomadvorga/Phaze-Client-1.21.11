@@ -7,7 +7,6 @@ import java.util.concurrent.TimeUnit;
 
 import static vorga.phazeclient.api.system.discord.DiscordPresenceRenderer.Mode;
 
-/** Pure offline checks: only javac/java are required, with no Minecraft, IPC, Gson or display. */
 public final class DiscordTemplateChecks {
     private static final DiscordPresenceRenderer.Privacy PUBLIC =
             new DiscordPresenceRenderer.Privacy(true, false, false);
@@ -30,7 +29,52 @@ public final class DiscordTemplateChecks {
         immediateClearAndReconnect();
         publishKeepAlive();
         tabCompletion();
+        privacyCompletion();
+        singleplayerPing();
         System.out.println("Discord template checks passed: " + checks);
+    }
+
+    private static void singleplayerPing() {
+        var context = new DiscordPresenceRenderer.Context(Mode.SINGLEPLAYER, Map.of("ping", "0", "biome", "plains"));
+        var ping = new DiscordPresenceRenderer.Templates("", "", "{ping}", "{ping} ms", "", "");
+        var lines = DiscordPresenceRenderer.render(ping, context, PUBLIC);
+        equal(lines.details(), "0 ms", "standalone local ping meets Discord's minimum length");
+        equal(lines.state(), "0 ms", "explicit units are not repeated");
+        var biome = new DiscordPresenceRenderer.Templates("", "", "{biome}", "x", "", "");
+        lines = DiscordPresenceRenderer.render(biome, context, PUBLIC);
+        equal(lines.details(), "plains", "subsequent biome update");
+        equal(lines.state(), "", "one-character edit omitted without hiding details");
+        var numbers = new DiscordPresenceRenderer.Context(Mode.SINGLEPLAYER,
+                Map.of("ping", "7", "fps", "9", "players", "1", "health", "0", "x", "3"));
+        lines = DiscordPresenceRenderer.render(new DiscordPresenceRenderer.Templates("", "", "{ping|--}", "{fps}", "", ""), numbers, PUBLIC);
+        equal(lines.details(), "7 ms", "ping with fallback");
+        equal(lines.state(), "9 FPS", "single digit FPS");
+        lines = DiscordPresenceRenderer.render(new DiscordPresenceRenderer.Templates("", "", "{players}", "{health}", "", ""), numbers, PUBLIC);
+        equal(lines.details(), "1 player", "one player");
+        equal(lines.state(), "0 HP", "zero health");
+        var coordinate = new DiscordPresenceRenderer.Templates("", "", "{x}", "{x|--}", "", "");
+        equal(DiscordPresenceRenderer.render(coordinate, numbers, OPTED_IN).details(), "x=3", "single digit coordinate");
+        equal(DiscordPresenceRenderer.render(coordinate, numbers, PRIVATE).state(), "--", "hidden coordinate fallback");
+    }
+
+    private static void privacyCompletion() {
+        for (int bits = 0; bits < 8; bits++) {
+            var privacy = new DiscordPresenceRenderer.Privacy((bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0);
+            var tokens = privacy.availableTokens();
+            for (String token : DiscordPresenceRenderer.TOKENS) {
+                boolean expected = switch (token) {
+                    case "{server}", "{server_name}" -> privacy.showServerName();
+                    case "{world_name}" -> privacy.showWorldName();
+                    case "{x}", "{y}", "{z}" -> privacy.showCoordinates();
+                    default -> true;
+                };
+                check(tokens.contains(token) == expected, "privacy " + bits + " completion " + token);
+            }
+        }
+        var cycle = new BraceCompletion();
+        var first = cycle.complete("{}", 1, false, OPTED_IN.availableTokens(), 96);
+        var next = cycle.complete(first.text(), first.cursor(), true, PRIVATE.availableTokens(), 96);
+        check(next != null && !next.text().equals("{z}"), "Shift+Tab drops cached private matches");
     }
 
     private static void knownTokens() {
@@ -89,7 +133,7 @@ public final class DiscordTemplateChecks {
             equal(render(token, menu, OPTED_IN), "", "menu suppresses stale world value " + token);
         }
         equal(render("{fps} {mc_version} {client_version} {session_time}", menu, PUBLIC),
-                "144 1.21.4 1.2 02:30", "global values safe in menus");
+                "144 1.21.11 1.3 02:30", "global values safe in menus");
         var singleplayer = new DiscordPresenceRenderer.Context(Mode.SINGLEPLAYER, values());
         equal(render("{activity} / {server} / {server_name|no server}", singleplayer, OPTED_IN),
                 "Singleplayer / Singleplayer / no server", "singleplayer ignores stale multiplayer identity");
@@ -149,7 +193,7 @@ public final class DiscordTemplateChecks {
 
     private static void publishRateAndLatestText() {
         var policy = new DiscordPresenceRenderer.PublishPolicy();
-        long start = -TimeUnit.SECONDS.toNanos(100); // nanoTime has an arbitrary, possibly negative origin.
+        long start = -TimeUnit.SECONDS.toNanos(100);
         check(policy.delayNanos("initial", start) == 0, "first activity publishes immediately");
         policy.published("initial", start);
         check(policy.delayNanos("initial", start + 1) == -1, "identical activity is deduplicated");
@@ -214,7 +258,7 @@ public final class DiscordTemplateChecks {
         return Map.ofEntries(Map.entry("server", "play.example.test"), Map.entry("server_name", "Friends server"),
                 Map.entry("dimension", "overworld"), Map.entry("player", "Alex"), Map.entry("gamemode", "survival"),
                 Map.entry("health", "19"), Map.entry("fps", "144"), Map.entry("ping", "35"), Map.entry("biome", "plains"),
-                Map.entry("players", "7"), Map.entry("mc_version", "1.21.4"), Map.entry("client_version", "1.2"),
+                Map.entry("players", "7"), Map.entry("mc_version", "1.21.11"), Map.entry("client_version", "1.3"),
                 Map.entry("session_time", "02:30"), Map.entry("world_time", "01:15"), Map.entry("world_name", "Private world"),
                 Map.entry("x", "-123"), Map.entry("y", "64"), Map.entry("z", "456"));
     }

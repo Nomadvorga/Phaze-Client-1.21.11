@@ -45,7 +45,6 @@ import static vorga.phazeclient.api.system.animation.Direction.FORWARDS;
 @Getter
 public class MenuScreen extends Screen implements QuickImports {
     private static final double PREFERRED_OVERLAY_SCALE = 2.0D;
-    private static final double MIN_OVERLAY_SCALE = 1.0D;
     private static final int DEFAULT_WIDTH = 462;
     private static final int DEFAULT_HEIGHT = 300;
     private static final int MIN_WIDTH = 382;
@@ -169,17 +168,6 @@ public class MenuScreen extends Screen implements QuickImports {
         super.render(context, mouseX, mouseY, delta);
         int overlayMouseX = (int) Math.round(toMenuCoordinateX(mouseX));
         int overlayMouseY = (int) Math.round(toMenuCoordinateY(mouseY));
-        width = Math.min(DEFAULT_WIDTH, Math.max(MIN_WIDTH, getOverlayViewportWidth() - SCREEN_MARGIN));
-        height = Math.min(DEFAULT_HEIGHT, Math.max(MIN_HEIGHT, getOverlayViewportHeight() - SCREEN_MARGIN));
-
-        if (customX != -1 && customY != -1) {
-            x = customX;
-            y = customY;
-        } else {
-            x = getOverlayViewportWidth() / 2 - width / 2;
-            y = getOverlayViewportHeight() / 2 - height / 2;
-        }
-
         backgroundComponent.position(x, y).size(width, height);
 
         float categoryX = x + CATEGORY_START_X;
@@ -277,6 +265,7 @@ public class MenuScreen extends Screen implements QuickImports {
         h = h * 31L + System.identityHashCode(moduleDetailComponent.isOpen() ? moduleDetailComponent.getModule() : null);
         h = h * 31L + (configsView.isActive() ? 1 : 0) + (cosmeticsView.isOpen() ? 2 : 0)
                 + (messengerView.isOpen() ? 4 : 0) + (messengerView.shouldRender() ? 8 : 0);
+        h = h * 31L + cosmeticsView.catalogAnimationFrame();
         // Published message/error updates must be visible even with a stationary pointer.
         var messenger = vorga.phazeclient.base.util.MessengerService.getInstance();
         h = h * 31L + messenger.messagesVersion();
@@ -1073,10 +1062,28 @@ public class MenuScreen extends Screen implements QuickImports {
         double maxScaleByHeight = framebufferHeight / (double) (MIN_HEIGHT + SCREEN_MARGIN);
         double safePreferredScale = Math.min(PREFERRED_OVERLAY_SCALE, Math.min(maxScaleByWidth, maxScaleByHeight));
 
-        overlayScaleFactor = Math.max(MIN_OVERLAY_SCALE, safePreferredScale);
+        width = Math.min(DEFAULT_WIDTH, Math.max(MIN_WIDTH, (int) (framebufferWidth / safePreferredScale) - SCREEN_MARGIN));
+        height = Math.min(DEFAULT_HEIGHT, Math.max(MIN_HEIGHT, (int) (framebufferHeight / safePreferredScale) - SCREEN_MARGIN));
+        float zoom = MenuUiSettings.getInstance().getGuiScale();
+        overlayScaleFactor = Math.min(safePreferredScale, Math.min(
+                framebufferWidth / (width * (double) zoom + 2),
+                framebufferHeight / (height * (double) zoom + 2)));
         overlayRenderScale = (float) (overlayScaleFactor / currentWindow.getScaleFactor());
         overlayViewportWidth = Math.max(1, (int) Math.floor(framebufferWidth / overlayScaleFactor));
         overlayViewportHeight = Math.max(1, (int) Math.floor(framebufferHeight / overlayScaleFactor));
+        if (customX != -1 && customY != -1) {
+            x = customX = fitMenu(customX, width, overlayViewportWidth, zoom);
+            y = customY = fitMenu(customY, height, overlayViewportHeight, zoom);
+        } else {
+            x = (overlayViewportWidth - width) / 2;
+            y = (overlayViewportHeight - height) / 2;
+        }
+        windowManager.getWindows().forEach(window -> window.fitToViewport());
+    }
+
+    private static int fitMenu(int position, int size, int viewport, float zoom) {
+        int inset = Math.max(0, (int) Math.ceil(size * (zoom - 1) / 2));
+        return Math.max(inset, Math.min(position, viewport - size - inset));
     }
 
     public int getOverlayViewportWidth() {
@@ -1090,11 +1097,18 @@ public class MenuScreen extends Screen implements QuickImports {
     }
 
     public int clampOverlayX(double value, float elementWidth) {
-        return (int) Math.max(0, Math.min(value, getOverlayViewportWidth() - elementWidth));
+        return fitPopup(value, elementWidth, x + width / 2.0, getOverlayViewportWidth());
     }
 
     public int clampOverlayY(double value, float elementHeight) {
-        return (int) Math.max(0, Math.min(value, getOverlayViewportHeight() - elementHeight));
+        return fitPopup(value, elementHeight, y + height / 2.0, getOverlayViewportHeight());
+    }
+
+    private static int fitPopup(double value, float size, double pivot, int viewport) {
+        double zoom = MenuUiSettings.getInstance().getGuiScale();
+        double min = Math.ceil(pivot - pivot / zoom);
+        double max = Math.floor(pivot + (viewport - pivot) / zoom - size);
+        return (int) Math.max(min, Math.min(value, max));
     }
 
     public float toOverlayCoordinate(double value) {

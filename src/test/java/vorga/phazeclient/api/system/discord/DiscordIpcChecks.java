@@ -20,7 +20,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Offline protocol checks. No Discord account, native library or network needed. */
 public final class DiscordIpcChecks {
     private static int checks;
     private enum Reply { OK, ERROR, BLOCK, BAD_JSON, BAD_LENGTH, CLOSE, EOF }
@@ -88,6 +87,20 @@ public final class DiscordIpcChecks {
     }
 
     private static void rejectedAndBrokenReplies() throws Exception {
+        FakePipe rejected = new FakePipe();
+        try (DiscordIpcClient client = client(rejected, 1000)) {
+            check(client.connect(), "connect before activity rejection");
+            rejected.reply = Reply.ERROR;
+            try {
+                client.setActivity(new DiscordRichPresence.Builder().setDetails("0").build());
+                throw new AssertionError("expected rejected activity");
+            } catch (DiscordIpcClient.ActivityRejected expected) {
+                check(client.isConnected(), "rejected edit keeps IPC connected");
+            }
+            rejected.reply = Reply.OK;
+            client.setActivity(new DiscordRichPresence.Builder().setDetails("plains").build());
+            check(rejected.commands.size() == 2, "biome update accepted on the same pipe");
+        }
         for (Reply reply : List.of(Reply.ERROR, Reply.BAD_JSON, Reply.BAD_LENGTH, Reply.CLOSE, Reply.EOF)) {
             FakePipe pipe = new FakePipe();
             try (DiscordIpcClient client = client(pipe, 1000)) {

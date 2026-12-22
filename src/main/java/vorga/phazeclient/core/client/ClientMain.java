@@ -14,6 +14,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
+import vorga.phazeclient.implement.cosmetics.CosmeticsRenderer;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuPanoramaRenderer;
 import vorga.phazeclient.implement.menu.MenuPanoramaRegistry;
@@ -57,6 +58,7 @@ public class ClientMain implements ClientModInitializer {
                 new vorga.phazeclient.implement.hud.PaperDollGuiElementRenderer(context.vertexConsumers()));
         ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(this::onClientStopping);
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.END_MAIN.register(CosmeticsRenderer::drawTrails);
 
         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
             @Override
@@ -80,6 +82,7 @@ public class ClientMain implements ClientModInitializer {
     }
 
     private void onClientTick(MinecraftClient client) {
+        vorga.phazeclient.implement.features.modules.hud.ComboCounterHud.getInstance().expireIfIdle();
         vorga.phazeclient.implement.cosmetics.CosmeticsSyncService.getInstance().tick(client);
         while (OPEN_MENU_KEY.wasPressed()) {
             if (client.currentScreen instanceof MenuScreen) {

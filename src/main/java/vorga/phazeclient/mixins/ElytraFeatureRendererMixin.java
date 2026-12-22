@@ -32,17 +32,17 @@ public abstract class ElytraFeatureRendererMixin {
         CosmeticsState cosmetics = CosmeticsState.getInstance();
         MinecraftClient client = MinecraftClient.getInstance();
         if (!(state instanceof PlayerEntityRenderState playerState)
-                || client.player == null || client.world == null
-                || !cosmetics.isHideElytra()) return;
+                || client.player == null || client.world == null) return;
         if (playerState.id == client.player.getId()) {
             boolean preview = playerState instanceof PreviewMarker marker
                     && marker.phaze$previewSelection() != null;
-            if (cosmetics.isEquipped() || preview || CosmeticsRenderer.isRenderingPreview()) ci.cancel();
+            if (cosmetics.isWingEquipped() || preview || CosmeticsRenderer.isRenderingPreview()) ci.cancel();
             return;
         }
         Entity entity = client.world.getEntityById(playerState.id);
         if (entity instanceof PlayerEntity player
-                && CosmeticsSyncService.getInstance().selectionFor(player.getUuid()) != null) {
+                && CosmeticsRenderer.shouldRenderRemoteWings(player)
+                && CosmeticsSyncService.getInstance().wingSelectionFor(player.getUuid()) != null) {
             ci.cancel();
         }
     }

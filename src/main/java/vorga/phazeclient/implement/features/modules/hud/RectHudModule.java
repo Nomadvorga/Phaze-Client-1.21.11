@@ -27,7 +27,16 @@ public abstract class RectHudModule extends Module {
     public final BooleanSetting textShadow = new BooleanSetting("Text Shadow", "Draw text with vanilla shadow").setValue(true);
     public final BooleanSetting background = new BooleanSetting("Background", "Draw scoreboard-style background").setValue(true);
     public final BooleanSetting showBrackets = new BooleanSetting("Show Brackets", "Show brackets around text when background is disabled").setValue(false).visible(() -> !background.isValue());
-    public final SelectSetting backgroundPreset = new SelectSetting("Background Preset", "Choose preset background style")
+    public final SelectSetting backgroundPreset = createBackgroundPreset(background);
+
+    static SelectSetting createBackgroundPreset(BooleanSetting background) {
+        return new SelectSetting("Background Preset", "Choose preset background style") {
+            @Override
+            public void setSelected(String value) {
+                // Profiles may refer to a retired background preset.
+                super.setSelected(getList().contains(value) ? value : getDefaultSelected());
+            }
+        }
             .value(
                     "Vanilla",
                     "Lunar Blue",
@@ -56,6 +65,7 @@ public abstract class RectHudModule extends Module {
             )
             .selected("Vanilla")
             .visible(() -> background.isValue());
+    }
     public final ValueSetting colorBrightness = new ValueSetting("Color Brightness", "Adjust main color brightness")
             .range(0, 200)
             .setValue(100)

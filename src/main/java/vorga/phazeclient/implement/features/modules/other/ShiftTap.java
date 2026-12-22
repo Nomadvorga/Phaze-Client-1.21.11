@@ -17,8 +17,10 @@ public final class ShiftTap extends Module {
     public final ValueSetting sneakDuration = new ValueSetting("Sneak Duration", "Duration of sneak in milliseconds")
             .range(MIN_DURATION, MAX_DURATION)
             .setValue(50);
-    private long shiftTapEndTime = 0L;
-    private boolean moduleControllingSneak = false;
+
+    private int remainingSamples;
+    private int playerId;
+
     private ShiftTap() {
         super("shifttap", "Shift Tap", ModuleCategory.UTILITIES);
         sneakDuration.setFullWidth(true);
@@ -43,92 +45,27 @@ public final class ShiftTap extends Module {
     public boolean isServerAllowed() {
         return ServerUtil.isShiftTapSupported();
     }
-    public void onTick() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (!isEnabled()) {
-            stopShiftTap();
-            return;
-        }
-        if (mc.player == null || mc.player.isSpectator() || !isWorldSupported()) {
-            stopShiftTap();
-            return;
-        }
-        if (moduleControllingSneak && System.currentTimeMillis() >= shiftTapEndTime) {
-            stopShiftTap();
-        }
-    }
-    public void triggerShiftTapIfPlayerTarget(net.minecraft.entity.Entity target, net.minecraft.entity.player.PlayerEntity attacker) {
-        if (!(target instanceof net.minecraft.entity.player.PlayerEntity victim)
-                || victim.equals(attacker)) {
-            return;
-        }
-        triggerShiftTap();
-    }
+
     public void triggerShiftTap() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (!isEnabled() || mc.player == null || !isWorldSupported()) {
-            if (!isState()) {
-                return;
-            }
-            long now = System.currentTimeMillis();
-            if (now - lastBlockNotifyMs >= BLOCK_NOTIFY_INTERVAL_MS) {
-                lastBlockNotifyMs = now;
-                String reason = phaze$blockReason(mc);
-                net.minecraft.text.MutableText line = net.minecraft.text.Text
-                        .literal("ShiftTap: ").formatted(net.minecraft.util.Formatting.GRAY)
-                        .append(net.minecraft.text.Text.literal(Lang.t("alert.shifttap.blocked") + Lang.t(switch (reason) {
-                            case "not in a world" -> "alert.shifttap.no_world";
-                            case "module disabled" -> "alert.shifttap.disabled";
-                            case "locked by server rules" -> "alert.shifttap.server_rules";
-                            case "server not in the ShiftTap whitelist" -> "alert.shifttap.whitelist";
-                            default -> "alert.unknown";
-                        }))
-                                .formatted(net.minecraft.util.Formatting.RED));
-                mc.execute(() -> {
-                    if (mc.inGameHud != null) {
-                        mc.inGameHud.getChatHud().addMessage(
-                                vorga.phazeclient.base.util.PhazeAnnouncements.systemMessage(line));
-                    }
-                });
-                LOGGER.info("Trigger blocked: {}", reason);
-            }
-            return;
-        }
-        shiftTapEndTime = System.currentTimeMillis() + sneakDuration.getInt();
-        if (!moduleControllingSneak) {
-            mc.options.sneakKey.setPressed(true);
-            moduleControllingSneak = true;
-            LOGGER.info("Engaged sneak for {}ms", sneakDuration.getInt());
-        }
+        var player = MinecraftClient.getInstance().player;
+        if (!isEnabled() || player == null || player.isSpectator() || !isServerAllowed()) return;
+        remainingSamples = Math.ceilDiv(sneakDuration.getInt(), 50);
+        playerId = player.getId();
     }
-    private String phaze$blockReason(MinecraftClient mc) {
-        if (mc.player == null) {
-            return "not in a world";
+
+    public boolean sampleSneak() {
+        if (remainingSamples == 0) return false;
+        var player = MinecraftClient.getInstance().player;
+        if (player == null || playerId != player.getId() || player.isSpectator() || !isEnabled() || !isServerAllowed()) {
+            deactivate();
+            return false;
         }
-        if (!isState()) {
-            return "module disabled";
-        }
-        if (!isEnabled()) {
-            return "locked by server rules";
-        }
-        if (!isWorldSupported()) {
-            return "server not in the ShiftTap whitelist";
-        }
-        return "unknown";
+        remainingSamples--;
+        return true;
     }
-    public void stopShiftTap() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (!moduleControllingSneak) {
-            return;
-        }
-        mc.options.sneakKey.setPressed(false);
-        moduleControllingSneak = false;
-        shiftTapEndTime = 0L;
-    }
-    private boolean isWorldSupported() {
-        return ServerUtil.isShiftTapSupported();
-    }
-    protected void onDisable() {
-        stopShiftTap();
+
+    @Override
+    public void deactivate() {
+        remainingSamples = 0;
     }
 }

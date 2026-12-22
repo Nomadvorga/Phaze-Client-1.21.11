@@ -43,6 +43,11 @@ public class ItemPickerSetting extends Setting {
 
     private String matchName = "";
     private String defaultMatchName = "";
+    private String legacyMatchName;
+
+    public void setLegacyMatchName(String name) {
+        legacyMatchName = name;
+    }
 
     private boolean partialMatch;
     private boolean defaultPartialMatch;
@@ -189,6 +194,9 @@ public class ItemPickerSetting extends Setting {
     }
 
     public void setSerializedState(boolean active, String itemId, String displayName, String matchName, boolean enabled, int highlightColor) {
+        if (legacyMatchName != null && legacyMatchName.equals(matchName) && defaultItemId.equals(itemId)) {
+            matchName = defaultMatchName;
+        }
         boolean changed = this.enabled != enabled || this.highlightColor != highlightColor;
         this.enabled = enabled;
         this.highlightColor = highlightColor;

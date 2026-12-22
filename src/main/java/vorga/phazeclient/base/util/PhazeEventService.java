@@ -141,7 +141,7 @@ public final class PhazeEventService {
                 + URLEncoder.encode(rules.getClientId(), StandardCharsets.UTF_8)
                 // Without a source filter the server fans out every third-party
                 // cosmetic event to this socket too.
-                + "&eventProtocol=2&cosmeticSources=phaze";
+                + "&eventProtocol=2&cosmeticSources=phaze&phazeWatch=1";
 
         HttpURLConnection conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
         try {
@@ -162,12 +162,6 @@ public final class PhazeEventService {
                 LOG.debug("event stream returned {}", status);
                 return;
             }
-
-            connected = true;
-            // Only reset the backoff once a connection actually
-            // succeeded, otherwise a server that accepts and instantly
-            // closes would be retried every five seconds forever.
-            reconnectDelayMs = RECONNECT_MIN_MS;
 
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -231,9 +225,14 @@ public final class PhazeEventService {
                                 .acceptEvent(parsed.getAsJsonObject());
                     }
                 }
-                case "hello" -> vorga.phazeclient.implement.cosmetics.CosmeticsSyncService
-                        .getInstance()
-                        .requestRefresh();
+                case "hello" -> {
+                    JsonObject hello = JsonParser.parseString(data).getAsJsonObject();
+                    String watchId = hello.has("watchId") ? hello.get("watchId").getAsString() : null;
+                    vorga.phazeclient.implement.cosmetics.CosmeticsSyncService.getInstance().requestRefresh(watchId);
+                    // A 200 can also precede an SSE error or a buffered response.
+                    connected = true;
+                    reconnectDelayMs = RECONNECT_MIN_MS;
+                }
                 case "ping" -> { }
                 default -> LOG.debug("unknown event '{}'", event);
             }

@@ -30,12 +30,12 @@ public final class FullLoggingClientTest implements FabricClientGameTest {
         context.waitFor(client -> client.getOverlay() == null);
         Path logs = context.computeOnClient(client -> client.runDirectory.toPath().resolve("Phaze/logs"));
         SavedState saved = context.computeOnClient(client -> new SavedState(
-                fullLogs().isValue(), Theme.getInstance().renderOtherPlayerCosmetics.isValue(),
+                fullLogs().isValue(), Theme.getInstance().hideAllOtherCosmetics.isValue(),
                 FpsHud.getInstance().getHudX(), FpsHud.getInstance().getHudY()));
         try { runChecks(context, logs); }
         finally {
             context.runOnClient(client -> {
-                Theme.getInstance().renderOtherPlayerCosmetics.setValue(saved.cosmetics());
+                Theme.getInstance().hideAllOtherCosmetics.setValue(saved.cosmetics());
                 FpsHud.getInstance().setHudX(saved.hudX());
                 FpsHud.getInstance().setHudY(saved.hudY());
                 fullLogs().setValue(saved.logging());
@@ -78,7 +78,7 @@ public final class FullLoggingClientTest implements FabricClientGameTest {
             // This must pass through transformed Phaze GUI code, not a direct logger call.
             CheckboxComponent component = (CheckboxComponent) MenuScreen.INSTANCE.getModuleDetailComponent()
                     .getSettingComponents().stream()
-                    .filter(row -> row.getSetting() == Theme.getInstance().renderOtherPlayerCosmetics).findFirst().orElseThrow();
+                    .filter(row -> row.getSetting() == Theme.getInstance().hideAllOtherCosmetics).findFirst().orElseThrow();
             double x = component.x + component.width - 20;
             double y = component.y + component.height / 2;
             check(component.mouseClicked(x, y, 0), "Rendered Phaze toggle handles click");
@@ -118,7 +118,7 @@ public final class FullLoggingClientTest implements FabricClientGameTest {
             String all = text.toString();
             check(all.contains("[" + marker + "]"), "Smoke session was written");
             String log = all.substring(all.indexOf("[" + marker + "]"));
-            check(log.contains("CheckboxComponent") && log.contains("Render Other Player Cosmetics"), "GUI identifies exact component/setting");
+            check(log.contains("CheckboxComponent") && log.contains("Hide All Other Cosmetics"), "GUI identifies exact component/setting");
             check(log.contains("CLICK_HANDLED") && log.contains(" x=") && log.contains(" y="), "GUI handled click has coordinates");
             check(log.contains("BUTTON_PRESS") && log.contains("label=" + Lang.translate("Singleplayer")), "Custom main menu button has label");
             check(log.contains("PHAZE_HUD_TRANSFORM") && log.contains("hudX=88.0") && log.contains("hudY=99.0"), "HUD movement captured");

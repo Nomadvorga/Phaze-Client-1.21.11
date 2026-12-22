@@ -29,6 +29,8 @@ public final class PhazeMixinPlugin implements IMixinConfigPlugin {
             FabricLoader.getInstance().isModLoaded("sodium-extra");
 
     private static final Set<String> VANILLA_ONLY = Set.of(
+            "vorga.phazeclient.mixins.WorldRendererAspectMixin",
+            "vorga.phazeclient.mixins.CosmeticsBufferBuilderMixin",
             "vorga.phazeclient.mixins.WorldRendererChunkAnimatorMixin"
     );
 

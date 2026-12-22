@@ -21,6 +21,10 @@ import vorga.phazeclient.api.system.shape.batched.GuiDrawStats;
 import vorga.phazeclient.benchmark.world.WorldRenderFrameSampler;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.MenuScreen;
+import vorga.phazeclient.implement.menu.MenuUiSettings;
+import vorga.phazeclient.implement.menu.components.implement.category.CategoryComponent;
+import net.minecraft.client.gui.Click;
+import net.minecraft.client.input.MouseInput;
 import vorga.phazeclient.implement.menu.components.implement.other.CosmeticsViewComponent;
 
 import java.lang.reflect.Field;
@@ -43,7 +47,6 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
             creator.setDifficulty(Difficulty.PEACEFUL);
         }).create();
         CosmeticsState cosmetics = CosmeticsState.getInstance();
-        float motion = cosmetics.getWingMotion();
         try {
             world.getClientWorld().waitForChunksRender();
             if (Boolean.getBoolean("phaze.cosmetics.benchmark")) {
@@ -51,12 +54,12 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 return;
             }
             context.runOnClient(client -> {
-                cosmetics.setWingMotion(0);
+                CosmeticCatalogClientComparison.verifyLighting(client.runDirectory.toPath());
                 MenuScreen.INSTANCE.openGui();
                 MenuScreen.INSTANCE.animation.setDirectionAndFinish(Direction.FORWARDS);
                 MenuScreen.INSTANCE.openCosmeticsView();
-                require(cosmetics.isAvailable(CosmeticsState.WIMGS), "Missing bundled wing fixture");
-                set(view(), "previewSelection", CosmeticsState.WIMGS);
+                require(cosmetics.isAvailable(CosmeticsState.DEFAULT_WING), "Missing bundled wing fixture");
+                set(view(), "previewSelection", CosmeticsState.DEFAULT_WING);
             });
             context.waitFor(client -> {
                 CosmeticPreviewFrame frame = frame(view());
@@ -65,7 +68,7 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
             context.waitTicks(40);
             context.runOnClient(client -> {
                 CosmeticsViewComponent view = view();
-                require(CosmeticGuiElementRenderer.hasCachedThumbnail(CosmeticsState.WIMGS),
+                require(CosmeticGuiElementRenderer.hasCachedThumbnail(CosmeticsState.DEFAULT_WING),
                         "Visible catalog thumbnail did not finish warming up");
                 int rendererCount = (int) get(null, CosmeticGuiElementRenderer.class, "rendererCount");
                 Map<?, ?> thumbnails = (Map<?, ?>) get(null, CosmeticGuiElementRenderer.class, "thumbnails");
@@ -75,19 +78,26 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 pooled.close();
                 require((int) get(null, CosmeticGuiElementRenderer.class, "rendererCount") == rendererCount
                                 && thumbnails.equals(retained)
-                                && CosmeticGuiElementRenderer.hasCachedThumbnail(CosmeticsState.WIMGS),
+                                && CosmeticGuiElementRenderer.hasCachedThumbnail(CosmeticsState.DEFAULT_WING),
                         "Closing a temporary Fabric renderer discarded shared catalog thumbnails");
-                // Frozen game ticks + zero wing amplitude is genuinely unchanged content.
-                for (int i = 0; i < 8; i++) client.gameRenderer.render(RenderTickCounter.ZERO, true);
+                // Switching to ZERO can change every card's pose. Allow the four-card budget
+                // to drain across real raster windows even when eight frames take under 16 ms.
+                long warmUntil = System.nanoTime() + 3 * CosmeticCatalogAnimation.BUDGET_NANOS;
+                for (int i = 0; i < 8 || System.nanoTime() < warmUntil; i++) {
+                    client.gameRenderer.render(RenderTickCounter.ZERO, true);
+                }
                 CosmeticPreviewFrame frame = frame(view);
                 require(frame != null, "Missing native preview session");
                 long captures = frame.revision(), rasters = frame.rasters(), composites = frame.composites();
                 int preparations = specialPreparations;
                 int menuReplays = GuiDrawStats.menuReplays;
+                long catalogRasters = (long) get(null, CosmeticGuiElementRenderer.class, "rasterCount");
                 for (int i = 0; i < 128; i++) client.gameRenderer.render(RenderTickCounter.ZERO, true);
                 require(frame.revision() == captures && frame.rasters() == rasters,
                         "Idle menu replay captured/rasterised the unchanged entity");
                 require(frame.composites() - composites == 128, "Preview was lost or duplicated between menu layers");
+                require((long) get(null, CosmeticGuiElementRenderer.class, "rasterCount") == catalogRasters,
+                        "Frozen catalog cards repeated their 3D raster");
                 require(GuiDrawStats.menuReplays - menuReplays >= 120,
                         "Catalog thumbnail caches kept repainting the surrounding menu: replays="
                                 + (GuiDrawStats.menuReplays - menuReplays));
@@ -140,36 +150,68 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 require(!frame.isOpen() && frame(view) == null, "Page close retained its CPU session");
                 require(get(null, CosmeticPlayerPreviewRenderer.class, "active") == null,
                         "Page close retained the native target/projection owner");
+                verifyCategoryClicks(client);
                 MenuScreen.INSTANCE.openCosmeticsView();
                 client.gameRenderer.render(RenderTickCounter.ZERO, true);
                 require(frame(view) != null && frame(view) != frame, "Page reopen reused a closed owner");
                 System.out.println("Cosmetics preview client checks passed: idle 128 quads, 0 captures, 0 rasters; immediate invalidation and close/reopen");
             });
             System.out.println("Cosmetics preview cache screenshot: " + context.takeScreenshot("cosmetics-preview-cache"));
+            long[] animationBefore = context.computeOnClient(client -> new long[]{frame(view()).revision(), frame(view()).rasters()});
+            context.waitTicks(4);
+            context.runOnClient(client -> require(frame(view()).revision() > animationBefore[0]
+                            && frame(view()).rasters() > animationBefore[1],
+                    "Advancing game ticks did not animate the retained player preview"));
             long[] beforeWingChange = new long[2];
             context.runOnClient(client -> {
-                require(cosmetics.isAvailable(CosmeticsState.FLUFFY_WINGS), "Missing bundled Fluffy Wings fixture");
+                require(cosmetics.isAvailable("angel_wings"), "Missing bundled Angel Wings fixture");
                 CosmeticPreviewFrame frame = frame(view());
                 beforeWingChange[0] = frame.revision();
                 beforeWingChange[1] = frame.rasters();
-                set(view(), "previewSelection", CosmeticsState.FLUFFY_WINGS);
+                set(view(), "previewSelection", "angel_wings");
             });
             context.waitFor(client -> frame(view()).revision() > beforeWingChange[0]
                     && frame(view()).rasters() > beforeWingChange[1]);
             context.waitTicks(20);
-            System.out.println("Fluffy Wings preview screenshot: " + context.takeScreenshot("cosmetics-fluffy-wings"));
+            System.out.println("Angel Wings preview screenshot: " + context.takeScreenshot("cosmetics-angel-wings"));
             context.getInput().resizeWindow(1920, 1080);
             context.runOnClient(client -> client.options.getGuiScale().setValue(2));
             context.waitTicks(10);
             System.out.println("1080p preview screenshot: " + context.takeScreenshot("cosmetics-preview-1080p"));
+            CosmeticItemIconClientComparison.verify(context);
+            CosmeticCatalogClientComparison.verify(context);
         } finally {
             context.runOnClient(client -> {
-                cosmetics.setWingMotion(motion);
                 MenuScreen.INSTANCE.closeCosmeticsView();
                 client.setScreen(null);
             });
             world.close();
         }
+    }
+
+    private static void verifyCategoryClicks(net.minecraft.client.MinecraftClient client) {
+        MenuScreen menu = MenuScreen.INSTANCE;
+        var tabs = (java.util.List<?>) get(get(menu, "categoryContainerComponent"), "categoryComponents");
+        require(tabs.size() == 4, "Expected All, HUD, Utilities and Other");
+        var left = new MouseInput(0, 0);
+        for (int index : new int[]{2, 3, 1, 0}) {
+            client.gameRenderer.render(RenderTickCounter.ZERO, true);
+            var tab = (CategoryComponent) tabs.get(index);
+            double scale = (float) get(menu, "overlayRenderScale");
+            double zoom = MenuUiSettings.getInstance().getGuiScale();
+            double cx = menu.x + menu.width * .5, cy = menu.y + menu.height * .5;
+            double x = scale * (cx + (tab.x + tab.width * .5 - cx) * zoom);
+            double y = scale * (cy + (tab.y + tab.height * .5 - cy) * zoom);
+            int oldX = menu.x, oldY = menu.y;
+            menu.mouseClicked(new Click(x, y, left), false);
+            require(!(boolean) get(menu, "menuDragging"), "Tab started menu drag: " + tab.getCategory());
+            var moved = new Click(x + 30, y + 15, left);
+            menu.mouseDragged(moved, 30, 15);
+            menu.mouseReleased(moved);
+            require(menu.category == tab.getCategory() && menu.x == oldX && menu.y == oldY,
+                    "Failed to select tab without moving menu: " + tab.getCategory());
+        }
+        System.out.println("Category clicks passed: Utilities, Other, HUD, All; no menu drag");
     }
 
     /** Normal loop measurements; no manual renders, readbacks or glFinish in the sample windows. */
@@ -196,9 +238,8 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                     MenuScreen.INSTANCE.animation.setDirectionAndFinish(Direction.FORWARDS);
                     MenuScreen.INSTANCE.closeCosmeticsView();
                     if (!scene.equals("mods")) {
-                        CosmeticsState.getInstance().setWingMotion(scene.equals("cosmetics-static") ? 0 : 5.5F);
                         MenuScreen.INSTANCE.openCosmeticsView();
-                        set(view(), "previewSelection", CosmeticsState.WIMGS);
+                        set(view(), "previewSelection", CosmeticsState.DEFAULT_WING);
                     }
                 });
                 WorldRenderFrameSampler sample = new WorldRenderFrameSampler(3, 6, .1, 200_000);

@@ -5,6 +5,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 
 public final class ComboCounterHud extends RectHudModule {
+    private static final long TIMEOUT_NANOS = 5_000_000_000L;
     private static final ComboCounterHud INSTANCE = new ComboCounterHud();
 
     public static ComboCounterHud getInstance() {
@@ -17,6 +18,7 @@ public final class ComboCounterHud extends RectHudModule {
     private int combo = 0;
     private LivingEntity lastTarget = null;
     private boolean wasHit = false;
+    private long lastHitNanos;
 
     private ComboCounterHud() {
         super("combo_counter_hud", "Combo Counter", 100.0f, 50.0f, 1.0f);
@@ -25,28 +27,39 @@ public final class ComboCounterHud extends RectHudModule {
     }
 
     public void onAttack(LivingEntity target) {
+        expireIfIdle();
         if (lastTarget == null || !lastTarget.equals(target)) {
             combo = 0;
             lastTarget = target;
             wasHit = false;
         }
         combo++;
+        lastHitNanos = System.nanoTime();
     }
 
     public void onHitByEnemy() {
         combo = 0;
         lastTarget = null;
         wasHit = true;
+        lastHitNanos = System.nanoTime();
+    }
+
+    public void expireIfIdle() {
+        if ((combo != 0 || wasHit) && System.nanoTime() - lastHitNanos >= TIMEOUT_NANOS) resetCombo();
     }
 
     public void onWorldJoin() {
+        resetCombo();
+    }
 
+    public void resetCombo() {
         combo = 0;
         lastTarget = null;
         wasHit = false;
     }
 
     public String getComboText() {
+        expireIfIdle();
         if (combo == 0 && !wasHit) {
             return "No Combo";
         }
@@ -55,6 +68,7 @@ public final class ComboCounterHud extends RectHudModule {
     }
 
     public int getCombo() {
+        expireIfIdle();
         return combo;
     }
 

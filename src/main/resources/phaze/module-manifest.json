@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "manifestVersion": 18,
-  "clientVersion": "1.2",
+  "manifestVersion": 20,
+  "clientVersion": "1.3",
   "modules": [
     {
       "id": "animations",
@@ -29,11 +29,6 @@
       "category": "UTILITIES"
     },
     {
-      "id": "auto_eat",
-      "name": "Auto Eat",
-      "category": "UTILITIES"
-    },
-    {
       "id": "auto_gg",
       "name": "Auto GG",
       "category": "OTHER"
@@ -46,21 +41,6 @@
     {
       "id": "auto_sprint",
       "name": "AutoSprint",
-      "category": "UTILITIES"
-    },
-    {
-      "id": "autonear",
-      "name": "Auto Near",
-      "category": "UTILITIES"
-    },
-    {
-      "id": "autopotion",
-      "name": "Auto Potion",
-      "category": "UTILITIES"
-    },
-    {
-      "id": "autoreissue",
-      "name": "Auto Reissue",
       "category": "UTILITIES"
     },
     {

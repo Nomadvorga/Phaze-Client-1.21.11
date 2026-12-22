@@ -100,8 +100,14 @@ public final class HudScaleClientTest implements FabricClientGameTest {
                 show(InventoryHud.getInstance(), 24, 24);
             });
             screenshot(context, "hud-3x-inventory");
+            context.runOnClient(client -> {
+                InventoryHud.getInstance().resetHudTransform();
+                check(InventoryHud.getInstance().getHudScale() == 1, "Inventory default scale");
+            });
+            screenshot(context, "hud-default-inventory");
             world.getServer().runCommand("scoreboard objectives add hud_scale dummy \"HUD 3x\"");
             world.getServer().runCommand("scoreboard players set First hud_scale 363");
+            world.getServer().runCommand("scoreboard players display name First hud_scale {text:'Wide bold scoreboard',bold:true}");
             world.getServer().runCommand("scoreboard players set Second hud_scale 528");
             world.getServer().runCommand("scoreboard objectives setdisplay sidebar hud_scale");
             context.waitFor(client -> {
@@ -114,6 +120,21 @@ public final class HudScaleClientTest implements FabricClientGameTest {
                 show(ScoreboardHud.getInstance(), 24, 24);
             });
             screenshot(context, "hud-3x-scoreboard");
+            context.runOnClient(client -> ScoreboardHud.getInstance().resetHudTransform());
+            screenshot(context, "hud-auto-scoreboard");
+            context.runOnClient(client -> {
+                check(!ScoreboardHud.getInstance().isPositionInitialized(), "Scoreboard keeps automatic placement");
+                ScoreboardHud.getInstance().setStateSilent(false);
+                ReachHud.getInstance().reverseOrder.setValue(true);
+                show(ReachHud.getInstance(), 24, 24);
+                show(KeystrokesHud.getInstance(), 24, 165);
+                show(PotionHud.getInstance(), 660, 165);
+                PotionHud.getInstance().setHudScale(1.37f);
+                client.setScreen(new net.minecraft.client.gui.screen.ChatScreen("", false));
+            });
+            context.getInput().setCursorPos(742, 202);
+            context.waitTicks(10);
+            screenshot(context, "hud-reverse-keys-potion");
         } finally {
             try {
                 context.runOnClient(client -> client.setScreen(null));
@@ -167,7 +188,7 @@ public final class HudScaleClientTest implements FabricClientGameTest {
 
     private record SavedState(Screen screen, int width, int height, int guiScale, int viewDistance, boolean hidden,
                               boolean pauseOnLostFocus, boolean optimizer, List<SavedHud> huds,
-                              Consumer<Setting> settings, Consumer<Module> modules) {
+                              boolean reverse, boolean scoreboardManual, Consumer<Setting> settings, Consumer<Module> modules) {
         static SavedState capture(MinecraftClient client) {
             List<SavedHud> huds = new ArrayList<>();
             for (Module module : Main.getInstance().getModuleProvider().getModules()) {
@@ -176,12 +197,15 @@ public final class HudScaleClientTest implements FabricClientGameTest {
             return new SavedState(client.currentScreen, client.getWindow().getWidth(), client.getWindow().getHeight(),
                     client.options.getGuiScale().getValue(), client.options.getViewDistance().getValue(),
                     client.options.hudHidden, client.options.pauseOnLostFocus, HudOptimizer.getInstance().state, huds,
+                    ReachHud.getInstance().reverseOrder.isValue(), ScoreboardHud.getInstance().isPositionInitialized(),
                     listener(Setting.class, "globalChangeListener"), listener(Module.class, "globalStateChangeListener"));
         }
 
         void restore(MinecraftClient client) {
             try {
                 huds.forEach(SavedHud::restore);
+                ReachHud.getInstance().reverseOrder.setValue(reverse);
+                ScoreboardHud.getInstance().setPositionInitialized(scoreboardManual);
                 HudOptimizer.getInstance().setStateSilent(optimizer);
                 client.options.getGuiScale().setValue(guiScale);
                 client.options.getViewDistance().setValue(viewDistance);

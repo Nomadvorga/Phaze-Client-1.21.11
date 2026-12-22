@@ -86,7 +86,8 @@ public final class ItemHighlighter extends Module {
         addBuiltIn(all, "Revealing Dust", Items.SUGAR, "явная пыль", 0xFFFFFF, this::shouldShowFunTimeEntries);
         addBuiltIn(all, "Trapka", Items.NETHERITE_SCRAP, "трапка", 0xC2B28C, this::shouldShowFunTimeEntries);
         addBuiltIn(all, "Plate", Items.DRIED_KELP, "пласт", 0x808080, this::shouldShowFunTimeEntries);
-        addBuiltIn(all, "Freeze Snowball", Items.SNOWBALL, "снежок заморозки", 0xADD8E5, this::shouldShowFunTimeEntries);
+        addBuiltIn(all, "Freeze Snowball", Items.SNOWBALL, "снежок заморозка", 0xADD8E5, this::shouldShowFunTimeEntries)
+                .setLegacyMatchName("снежок заморозки");
 
         all.add(holyWorldSection);
         addBuiltIn(all, "Trapka 2", Items.POPPED_CHORUS_FRUIT, "трапка 2|прожаренный плод хоруса", 0xFF8C5A, this::shouldShowHolyWorldEntries);
@@ -201,7 +202,7 @@ public final class ItemHighlighter extends Module {
         return resolvedColor;
     }
 
-    private void addBuiltIn(List<Setting> all, String label, Item item, String matchName, int color, Supplier<Boolean> visible) {
+    private ItemPickerSetting addBuiltIn(List<Setting> all, String label, Item item, String matchName, int color, Supplier<Boolean> visible) {
         ItemPickerSetting setting = new ItemPickerSetting(
                 label,
                 "Tint slots holding " + label.toLowerCase(Locale.ROOT),
@@ -212,6 +213,7 @@ public final class ItemHighlighter extends Module {
         setting.setFullWidth(true);
         entries.add(setting);
         all.add(setting);
+        return setting;
     }
 
     private boolean hasActiveCustomItem() {

@@ -54,10 +54,7 @@ public class SearchComponent extends AbstractComponent {
     private static final float SEARCH_TEXT_SIZE = 6.0F;
     private static final float MSDF_GLYPH_TRACKING = 0.05F * 0.5F * SEARCH_TEXT_SIZE;
     private static final Identifier SEARCH_ICON = Identifier.ofVanilla("textures/search_lunar.png");
-    private static final float INPUT_SCISSOR_X_OFFSET = 7.0F;
     private static final float INPUT_SCISSOR_RIGHT_INSET = 2.0F;
-    private static final float SELECTION_X_OFFSET = 0.0F;
-    private static final float SELECTION_EXPANSION = 1.5F;
     private final Animation hoverAnimation = new DecelerateAnimation().setMs(200).setValue(0.15f);
     private final Animation selectAnimation = new DecelerateAnimation().setMs(200).setValue(1);
 
@@ -168,18 +165,18 @@ public class SearchComponent extends AbstractComponent {
             float inputTextY = MenuStyle.centerMsdfTextY(SEARCH_TEXT_SIZE, y, height);
 
             ScissorManager scissor = Main.getInstance().getScissorManager();
-            scissor.push(GuiMatrix.mat4(matrix), x + INPUT_SCISSOR_X_OFFSET, y,
-                    width - INPUT_SCISSOR_X_OFFSET - INPUT_SCISSOR_RIGHT_INSET, height);
+            float clipInset = textInset - vorga.phazeclient.api.system.font.msdf.MsdfTextMetrics.PEN_OFFSET_X - MenuStyle.SELECTION_PADDING;
+            scissor.push(GuiMatrix.mat4(matrix), x + clipInset, y,
+                    width - clipInset - INPUT_SCISSOR_RIGHT_INSET, height);
 
                 if (typing && hasSelection()) {
                     int s = Math.max(0, Math.min(selStart(), text.length()));
                     int e = Math.max(0, Math.min(selEnd(), text.length()));
                     if (s < e) {
-                        float selX0 = textX + font.getWidth(text.substring(0, s), SEARCH_TEXT_SIZE)
-                                + SELECTION_X_OFFSET - SELECTION_EXPANSION;
-                        float selX1 = textX + font.getWidth(text.substring(0, e), SEARCH_TEXT_SIZE)
-                                + SELECTION_X_OFFSET + SELECTION_EXPANSION;
-                        float selH = 8.0F;
+                        var selection = MenuStyle.selection(font, SEARCH_TEXT_SIZE, text, s, e);
+                    float selX0 = textX + selection.x();
+                    float selX1 = selX0 + selection.width();
+                    float selH = 8.0F;
                         float selY = y + (height - selH) * 0.5F;
                         rectangle.render(ShapeProperties.create(matrix, selX0, selY, selX1 - selX0, selH)
                                 .color(MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, applyGlobalAlpha(textAlpha)))

@@ -1,8 +1,6 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
-import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
-import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 
 public final class ScoreboardHud extends RectHudModule {
     private static final ScoreboardHud INSTANCE = new ScoreboardHud();
@@ -17,6 +15,9 @@ public final class ScoreboardHud extends RectHudModule {
     }
 
     private boolean positionInitialized;
+    public void restorePositionMode(Boolean automatic) {
+        positionInitialized = automatic == null ? getHudX() != 0 || getHudY() != 0 : !automatic;
+    }
     public boolean isPositionInitialized() { return positionInitialized; }
     public void setPositionInitialized(boolean value) { positionInitialized = value; }
     @Override public void setHudPosition(float x, float y, int width, int height) {
@@ -37,7 +38,15 @@ public final class ScoreboardHud extends RectHudModule {
         super("scoreboard_hud", "Scoreboard", 0.0f, 0.0f, 1.0f);
 
         showTitle.setFullWidth(true);
+        settings().remove(showBrackets);
+        settings().remove(cornerRounding);
         setup(showTitle);
+    }
+
+    @Override public float getRenderHudScale() {
+        var client = net.minecraft.client.MinecraftClient.getInstance();
+        return client == null || client.getWindow() == null ? super.getRenderHudScale()
+                : getHudScale() * (float) client.getWindow().getScaleFactor();
     }
 
     @Override

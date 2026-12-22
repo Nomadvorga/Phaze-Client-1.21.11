@@ -71,6 +71,9 @@ public class GroupWindow extends AbstractWindow {
             );
         }
 
+        if (isLimitedHeight && !inViewport(mouseX, mouseY, x, y + 23, width, height - 28)) {
+            mouseX = mouseY = INACTIVE_MOUSE;
+        }
         float offset = 0;
         float totalHeight = 0.0F;
         for (int i = components.size() - 1; i >= 0; i--) {

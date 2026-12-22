@@ -38,6 +38,7 @@ public class PackDisplayHud extends RectHudModule {
     private static final ResourcePackSource FABRIC_MOD_SOURCE = resolveFabricModSource();
     private String cachedPackName = "Default", cachedText = "Default", cachedDescription = "", cachedTextWithDescription = "Default";
     private String cachedProfileId;
+    private int[] lineWidths = new int[0];
     private int cachedTextWidth, cachedDescriptionWidth;
     private Text cachedNameText = Text.literal("Default"), cachedDescriptionText = Text.empty();
     private List<Text> cachedDescriptionLines = List.of();
@@ -86,7 +87,11 @@ public class PackDisplayHud extends RectHudModule {
             cachedTextWithDescription = cachedText + "\n" + cachedDescription;
             cachedNameText = name; cachedDescriptionText = description; cachedDescriptionLines = splitDescription(description);
             cachedTextWidth = client.textRenderer.getWidth(name); cachedDescriptionWidth = 0;
-            for (Text line : cachedDescriptionLines) cachedDescriptionWidth = Math.max(cachedDescriptionWidth, client.textRenderer.getWidth(line));
+            lineWidths = new int[cachedDescriptionLines.size()];
+            for (int i = 0; i < lineWidths.length; i++) {
+                lineWidths[i] = client.textRenderer.getWidth(cachedDescriptionLines.get(i));
+                cachedDescriptionWidth = Math.max(cachedDescriptionWidth, lineWidths[i]);
+            }
             invalidateHud();
         }
     }
@@ -111,6 +116,11 @@ public class PackDisplayHud extends RectHudModule {
     public Text getDescriptionText(MinecraftClient client) { updatePackName(client); return cachedDescriptionText; }
     public boolean hasDescription(MinecraftClient client) { updatePackName(client); return displayDescription.isValue() && !cachedDescription.isBlank(); }
     public List<Text> getDescriptionLines(MinecraftClient client) { updatePackName(client); return cachedDescriptionLines; }
+    public int getLineX(float panelWidth, int line) {
+        if (displayPackIcon.isValue()) return Math.round(getTextStartX());
+        return Math.round((panelWidth - (line < 0 ? cachedTextWidth : lineWidths[line])) * .5f);
+    }
+
     public float getTextStartX() { return (displayPackIcon.isValue() ? ICON_SIZE : 0) + TEXT_PADDING; }
     public float getPanelBaseWidth(MinecraftClient client) {
         updatePackName(client);

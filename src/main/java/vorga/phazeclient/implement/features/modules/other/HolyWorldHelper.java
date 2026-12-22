@@ -39,23 +39,24 @@ public final class HolyWorldHelper extends Module {
             .visible(() -> !boxUseThemeColor.isValue());
     public final SectionSetting nameSection = new SectionSetting("Name Overrides");
     public final TextSetting trapName = new TextSetting("Trap Name", "Held item name for Trap")
-            .setText("трапка").setMax(48);
+            .setText("Трапка").setMax(48);
     public final TextSetting jakesLampName = new TextSetting("Jake's Lamp Name", "Held item name for Jake's Lamp")
-            .setText("светильник джейка").setMax(48);
+            .setText("Светильник джейка").setMax(48);
     public final TextSetting stunName = new TextSetting("Stun Name", "Held item name for Stun")
-            .setText("стан").setMax(48);
+            .setText("Стан").setMax(48);
     public final TextSetting explosiveTrapName = new TextSetting("Explosive Trap Name", "Held item name for Explosive Trap")
-            .setText("взрывная трапка").setMax(48);
+            .setText("Взрывная трапка").setMax(48);
+
     private HolyWorldHelper() {
         super("holyworld_helper", "HolyWorld Helper", ModuleCategory.UTILITIES);
         enabledAbilities.setFullWidth(true);
         fillOpacity.setFullWidth(true);
         boxUseThemeColor.setFullWidth(true);
         boxColorPreset.setFullWidth(true);
-        trapName.setFullWidth(true);
-        jakesLampName.setFullWidth(true);
-        stunName.setFullWidth(true);
-        explosiveTrapName.setFullWidth(true);
+        trapName.setNameOverride(true).setFullWidth(true);
+        jakesLampName.setNameOverride(true).setFullWidth(true);
+        stunName.setNameOverride(true).setFullWidth(true);
+        explosiveTrapName.setNameOverride(true).setFullWidth(true);
         setup(abilitiesSection, enabledAbilities, visualSection, fillOpacity,
                 boxColorSection, boxUseThemeColor, boxColorPreset, nameSection,
                 trapName, jakesLampName, stunName, explosiveTrapName);

@@ -13,7 +13,7 @@ public final class Animations extends Module {
     private static final float TAB_SLIDE_TRAVEL = 18.0F;
     private static final float TAB_SMOOTH_BASE = 0.0015F;
     private static final float TAB_SETTLE_EPSILON = 0.15F;
-    private static final int CHAT_FADE_IN_TICKS = 4;
+
     public final SectionSetting tabSection = new SectionSetting("Tab List");
     public final BooleanSetting tabSlide = new BooleanSetting(
             "Tab Slide",
@@ -40,10 +40,6 @@ public final class Animations extends Module {
             "Easing curve when the tab list closes (Scale / Slide+Scale styles)"
     ).value(Interpolations.getAllNames()).selected("Default");
     public final SectionSetting chatSection = new SectionSetting("Chat");
-    public final BooleanSetting chatFade = new BooleanSetting(
-            "Chat Fade",
-            "Fade in newly received chat messages over a few ticks"
-    ).setValue(true);
     public final BooleanSetting chatSmoothScroll = new BooleanSetting(
             "Message Animation",
             "Slide newly received chat messages into place instead of popping in"
@@ -131,7 +127,7 @@ public final class Animations extends Module {
         tabInterpolationClose.setFullWidth(true);
         tabInterpolationOpen.visible(() -> tabSlide.isValue() && !isTabSlideStyle());
         tabInterpolationClose.visible(() -> tabSlide.isValue() && !isTabSlideStyle());
-        chatFade.setFullWidth(true);
+
         chatSmoothScroll.setFullWidth(true);
         chatMessageAnimationType.setFullWidth(true);
         chatMessageAnimationType.visible(chatSmoothScroll::isValue);
@@ -157,7 +153,7 @@ public final class Animations extends Module {
         smoothF5Interpolation.visible(smoothF5::isValue);
         setup(
                 tabSection, tabSlide, tabAnimationType, tabFade, tabSlideSpeed, tabInterpolationOpen, tabInterpolationClose,
-                chatSection, chatFade, chatSmoothScroll, chatMessageAnimationType, chatSmoothSpeed, chatLeftInterpolation, smoothInputField,
+                chatSection, chatSmoothScroll, chatMessageAnimationType, chatSmoothSpeed, chatLeftInterpolation, smoothInputField,
                 hotbarSection, hotbarSlide, hotbarRollover, hotbarSpeed,
                 cameraSection, smoothF5, smoothF5Speed, smoothF5Interpolation,
                 listsSection, listSmoothScroll, listSpeed, listLinesPerScroll
@@ -168,7 +164,7 @@ public final class Animations extends Module {
     }
     @Override
     public String getDescription() {
-        return "Adds smooth UI animations: chat message fade-in, tab list slide-in/out";
+        return "Adds smooth animations for chat messages and the tab list";
     }
     @Override
     public String getIcon() {
@@ -178,9 +174,7 @@ public final class Animations extends Module {
     public float getIconSize() {
         return 21.0F;
     }
-    public boolean isChatFadeEnabled() {
-        return isEnabled() && chatFade.isValue();
-    }
+
     public boolean isTabSlideEnabled() {
         return isEnabled() && tabSlide.isValue();
     }
@@ -256,15 +250,13 @@ public final class Animations extends Module {
     public Interpolation getSmoothF5Interpolation() {
         return Interpolations.getByName(smoothF5Interpolation.getSelected());
     }
-    public float computeChatFadeInMultiplier(int messageAgeTicks) {
-        if (!isChatFadeEnabled()) {
-            return 1.0F;
-        }
-        if (messageAgeTicks < 0 || messageAgeTicks >= CHAT_FADE_IN_TICKS) {
-            return 1.0F;
-        }
-        return (messageAgeTicks + 1) / (float) CHAT_FADE_IN_TICKS;
-    }
+
+    /**
+     * Updates the tab slide target based on whether the player-list key is
+     * currently held. Should be called once per frame from the InGameHud
+     * mixin BEFORE either branch (open or closing) renders. Returns the
+     * current interpolated Y offset (in GUI pixels, negative = moved up).
+     */
     public float tickTabSlide(boolean keyPressed) {
         if (!isTabSlideEnabled()) {
             tabCurrentOffset = -TAB_SLIDE_TRAVEL;
@@ -356,7 +348,10 @@ public final class Animations extends Module {
     }
     private static final float TAB_TAIL_FADE_THRESHOLD = 0.15F;
     public float currentTabAlpha() {
-        return 1.0F;
+        if (!isTabSlideEnabled()) return 1.0F;
+        if (isTabSlideStyle()) return smoothTabFade(1.0F + tabCurrentOffset / TAB_SLIDE_TRAVEL);
+        float progress = currentTabProgress();
+        return isTabFadeEnabled() ? smoothTabFade(progress) : Math.min(1.0F, progress / TAB_TAIL_FADE_THRESHOLD);
     }
     private static float smoothTabFade(float alpha) {
         float clamped = alpha;

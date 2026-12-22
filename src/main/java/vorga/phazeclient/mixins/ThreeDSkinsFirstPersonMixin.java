@@ -19,5 +19,12 @@ public abstract class ThreeDSkinsFirstPersonMixin {
         var overlay = sleeve ? ThreeDSkinsHelper.firstPersonMesh(skin, model, arm) : null;
         original.call(matrices, queue, light, skin, arm, sleeve && overlay == null);
         if (overlay != null) ThreeDSkinsHelper.submitFirstPerson(matrices, queue, light, skin, model, arm, overlay);
+        var cosmetics = vorga.phazeclient.api.system.render.QueuedVertexConsumers.borrow();
+        try {
+            vorga.phazeclient.implement.cosmetics.CosmeticsRenderer.renderFirstPersonArm(
+                    matrices, cosmetics, light, arm, arm == model.rightArm);
+        } finally {
+            cosmetics.flush(queue);
+        }
     }
 }

@@ -291,7 +291,7 @@ public final class CosmeticsPreviewCacheChecks {
                 "real UI capture, invalidation and corrected native geometry are wired together");
         check(calls(view, "close").contains("releasePlayerPreview") && calls(view, "open").contains("releasePlayerPreview"),
                 "page close/reopen cannot retain the previous preview's owner/resources");
-        check(calls(view, "renderPlayerPreview").contains("island"), "preview remains a live island between the menu's cached layers");
+        check(calls(view, "renderPreview").contains("island"), "preview remains a live island between the menu's cached layers");
         long uploads = view.methods.stream().flatMap(m -> calls(m).stream()).filter("uploadPrewarmed"::equals).count();
         check(uploads == 1 && !calls(view, "render").contains("uploadPrewarmed"),
                 "only the live island pumps assets, never an additional page-capture upload budget");
@@ -312,17 +312,6 @@ public final class CosmeticsPreviewCacheChecks {
         check(calls(renderer, "rasterise").contains("capture")
                         && calls(bytecode("vorga/phazeclient/implement/cosmetics/CosmeticGuiElementRenderer"), "rasterise").contains("capture"),
                 "both native raster paths preserve the complete surrounding HudPassState");
-        Method button = Class.forName(view.name.replace('/', '.')).getDeclaredMethod("previewButtonY", float.class, float.class);
-        button.setAccessible(true);
-        Method details = Class.forName(view.name.replace('/', '.')).getDeclaredMethod("previewDetailsY", float.class, float.class);
-        details.setAccessible(true);
-        for (float height : new float[]{198, 212, 228}) {
-            float y = 41;
-            float detailY = (float) details.invoke(null, y, height);
-            float buttonY = (float) button.invoke(null, y, height);
-            check(detailY + 185 - 16 + 10.5F < buttonY, "compacted slider value stays above the button at height " + height);
-            check(buttonY + 20 < y + height - 16, "compacted button remains inside its smaller panel");
-        }
     }
 
     private static ClassNode bytecode(String name) throws Exception {

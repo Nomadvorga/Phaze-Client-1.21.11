@@ -25,9 +25,12 @@ public final class CosmeticsPlayerPreviewChecks {
     private static int checks;
 
     public static void main(String[] args) throws Exception {
+        net.minecraft.SharedConstants.createGameVersion();
+        net.minecraft.Bootstrap.initialize();
         transformedPlayerStaysInItsPanel();
         parentClipDoesNotMoveOrResizeThePlayer();
-        compactFooterAndInputUseTheSameLayout();
+        fittingRoomControlsStayClear();
+
         System.out.println("Cosmetics player preview checks passed: " + checks);
     }
 
@@ -53,7 +56,7 @@ public final class CosmeticsPlayerPreviewChecks {
             float expectedY = (panelY + 20.0F + areaHeight * 0.5F) * scale + offsetY;
             for (float yaw : new float[]{-180.0F, -90.0F, 18.0F, 90.0F, 180.0F}) {
                 EntityRenderState entity = player(1.8F);
-                EntityGuiElementRenderState preview = CosmeticsViewComponent.playerPreviewState(
+                EntityGuiElementRenderState preview = layout(
                         matrix, null, entity, rotation(yaw), panelX, panelY, panelHeight);
                 check(preview != null && preview.renderState() == entity, "submit the real player state");
                 check(preview.pose().equals(new Matrix3x2f()), "native entity quads have an identity pose");
@@ -77,7 +80,7 @@ public final class CosmeticsPlayerPreviewChecks {
                         "the avatar cannot cover the rotate hint, item name or controls");
             }
         }
-        EntityGuiElementRenderState tall = CosmeticsViewComponent.playerPreviewState(
+        EntityGuiElementRenderState tall = layout(
                 new Matrix3x2f(), null, player(4.0F), rotation(18.0F), 317.0F, 41.0F, 198.0F);
         check(tall != null && project(tall, 4.0F).y > tall.y1() && project(tall, 0).y < tall.y2(),
                 "a scaled player also fits the short panel");
@@ -86,11 +89,11 @@ public final class CosmeticsPlayerPreviewChecks {
     private static void parentClipDoesNotMoveOrResizeThePlayer() {
         Matrix3x2f matrix = new Matrix3x2f().translate(17.0F, -9.0F).scale(0.88F);
         EntityRenderState entity = player(1.8F);
-        EntityGuiElementRenderState full = CosmeticsViewComponent.playerPreviewState(
+        EntityGuiElementRenderState full = layout(
                 matrix, null, entity, rotation(18.0F), 317.0F, 41.0F, 198.0F);
         ScreenRect parent = new ScreenRect(full.x1() + 19, full.y1() + 7,
                 full.x2() - full.x1() - 24, full.y2() - full.y1() - 12);
-        EntityGuiElementRenderState clipped = CosmeticsViewComponent.playerPreviewState(
+        EntityGuiElementRenderState clipped = layout(
                 matrix, parent, entity, rotation(18.0F), 317.0F, 41.0F, 198.0F);
         check(clipped != null && clipped.scissorArea().equals(parent) && clipped.bounds().equals(parent),
                 "an existing screen-space parent clip intersects the preview");
@@ -98,7 +101,7 @@ public final class CosmeticsPlayerPreviewChecks {
                         && clipped.x2() == full.x2() && clipped.y2() == full.y2()
                         && clipped.translation().equals(full.translation()) && clipped.scale() == full.scale(),
                 "partial parent clipping never recentres or rescales the player");
-        check(CosmeticsViewComponent.playerPreviewState(matrix, new ScreenRect(0, 0, 2, 2),
+        check(layout(matrix, new ScreenRect(0, 0, 2, 2),
                 entity, rotation(18.0F), 317.0F, 41.0F, 198.0F) == null,
                 "fully clipped previews submit no native element");
         GuiRenderState queue = new GuiRenderState();
@@ -108,38 +111,46 @@ public final class CosmeticsPlayerPreviewChecks {
         check(submitted.equals(List.of(clipped)), "the corrected state uses the native special-element queue");
     }
 
-    private static void compactFooterAndInputUseTheSameLayout() throws Exception {
-        Method details = CosmeticsViewComponent.class.getDeclaredMethod("previewDetailsY", float.class, float.class);
-        details.setAccessible(true);
-        Method button = CosmeticsViewComponent.class.getDeclaredMethod("previewButtonY", float.class, float.class);
-        button.setAccessible(true);
-        for (float panelHeight : new float[]{198.0F, 212.0F, 228.0F}) {
-            float panelY = 41.0F;
-            float detailsY = (float) details.invoke(null, panelY, panelHeight);
-            check(detailsY + 179.5F < (float) button.invoke(null, panelY, panelHeight),
-                    "the wing slider value ends above the equip/remove button at height " + panelHeight);
-        }
-        ClassNode view = new ClassNode();
-        try (InputStream input = CosmeticsViewComponent.class.getResourceAsStream("CosmeticsViewComponent.class")) {
-            if (input == null) throw new AssertionError("Missing CosmeticsViewComponent bytecode");
-            new ClassReader(input).accept(view, 0);
-        }
-        List<String> submit = calls(view, "renderPlayerPreviewEntity");
-        check(submit.contains("playerPreviewState") && submit.contains("addSpecialElement")
-                        && !submit.contains("disableScissor") && !submit.contains("enableScissor"),
-                "the live path submits the corrected native state without changing the parent's scissor stack");
-        check(calls(view, "renderPlayerPreview").contains("flushIfBatching"),
-                "the panel background flushes before the native player is submitted");
-        check(calls(view, "renderPreview").contains("previewDetailsY")
-                        && calls(view, "mouseClicked").contains("previewDetailsY")
-                        && calls(view, "mouseClicked").contains("playerPreviewArea"),
-                "dragging and slider hits use the same compact geometry as the visible preview");
+    private static EntityGuiElementRenderState layout(Matrix3x2f matrix, ScreenRect clip, EntityRenderState entity,
+            Quaternionf rotation, float x, float y, float height) {
+        float h = 100 + Math.min(0, height - 228);
+        float scale = Math.min(43, (h - 8) / entity.height);
+        return CosmeticsViewComponent.playerPreviewState(matrix, clip, entity, rotation, x + 5, y + 20,
+                132, h, x + 71, y + 20 + (h + scale * entity.height) / 2, scale);
     }
 
     private static EntityRenderState player(float height) {
         EntityRenderState state = new EntityRenderState();
         state.height = height;
         return state;
+    }
+
+    private static void fittingRoomControlsStayClear() throws Exception {
+        var view = new CosmeticsViewComponent();
+        Method layout = CosmeticsViewComponent.class.getDeclaredMethod("layout");
+        layout.setAccessible(true);
+        for (float height : new float[]{198, 212, 228, 320}) {
+            view.position(41, 29).size(460, height);
+            Object geometry = layout.invoke(view);
+            Object panel = property(geometry, "previewPanel"), player = property(geometry, "playerViewport");
+            Object name = property(geometry, "name"), action = property(geometry, "action");
+            check(number(player, "height") > 0 && number(geometry, "previewScale") > 0,
+                    "the player retains a usable viewport at height " + height);
+            check(number(player, "bottom") < number(name, "y") && number(name, "bottom") <= number(panel, "bottom"),
+                    "the player does not cover the cosmetic name at height " + height);
+            check(number(action, "y") > number(panel, "bottom") && number(action, "bottom") <= view.y + height,
+                    "the action button stays clear of the model panel and inside the page");
+        }
+    }
+
+    private static Object property(Object owner, String name) throws Exception {
+        Method accessor = owner.getClass().getDeclaredMethod(name);
+        accessor.setAccessible(true);
+        return accessor.invoke(owner);
+    }
+
+    private static double number(Object owner, String name) throws Exception {
+        return ((Number) property(owner, name)).doubleValue();
     }
 
     private static Quaternionf rotation(float yaw) {

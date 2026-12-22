@@ -4,7 +4,7 @@ import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.MutableText;
-import net.minecraft.text.PlainTextContent;
+import net.minecraft.text.TextVisitFactory;
 import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 import net.minecraft.text.TextColor;
@@ -17,18 +17,20 @@ import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import java.util.ArrayList;
-import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+/** Matches the visible chat line across style boundaries and skips outgoing echoes. */
 public final class MentionHighlight extends Module {
     private static final MentionHighlight INSTANCE = new MentionHighlight();
     public final SectionSetting matchSection = new SectionSetting("Match");
     public final BooleanSetting matchUsername = new BooleanSetting(
             "Match Your Username",
-            "Highlight when someone says your in-game name"
+            "Require your whole username. Disable to match it inside longer names"
     ).setValue(true);
     public final TextSetting extraTriggers = new TextSetting(
             "Extra Triggers",
-            "Comma-separated list of extra words that count as a mention (case-insensitive)"
+            "Comma-separated whole words or phrases (case-insensitive)"
     ).setText("");
     public final SectionSetting visualSection = new SectionSetting("Visual");
     public final BooleanSetting recolor = new BooleanSetting(
@@ -38,7 +40,7 @@ public final class MentionHighlight extends Module {
     public final ColorSetting highlightColor = new ColorSetting(
             "Highlight Color",
             "Color applied to matched substrings"
-    ).setColor(0xFFFFAA00).popupRow();
+    ).setColor(0xFFFFAA00).noAlpha().popupRow();
     public final BooleanSetting bold = new BooleanSetting(
             "Bold",
             "Render the matched substring in bold"
@@ -65,7 +67,9 @@ public final class MentionHighlight extends Module {
     private volatile String lastOutgoing = null;
     private volatile long lastOutgoingAtMs = 0L;
     private long lastSoundAtMs = 0L;
-    private List<Pattern> compiledTriggers = null;
+    private Pattern compiledTriggers;
+    private Pattern authorName;
+    private String authorNameSource;
     private String compiledTriggersFromText = null;
     private MentionHighlight() {
         super("mention_highlight", "Mention Highlight", ModuleCategory.UTILITIES);
@@ -113,11 +117,21 @@ public final class MentionHighlight extends Module {
         if (!isEnabled() || original == null) {
             return original;
         }
-        String flat = original.getString();
+
+        String flat = TextVisitFactory.removeFormattingCodes(original);
         if (flat == null || flat.isEmpty()) {
             return original;
         }
-        String normalizedFlat = normalizeForEcho(flat);
+
+        // Self-author skip: parse the sender name out of the chat
+        // header and bail if it equals our own username. Covers the
+        // common server formats:
+        //   <Vorga> hi
+        //   [VIP] Vorga: hi
+        //   [Lobby] [Owner] Vorga » hi
+        // Done before the trigger search because our own username is
+        // also a valid trigger - matching it on our own messages was
+        // pinging the user every time they typed.
         MinecraftClient mcc = MinecraftClient.getInstance();
         String selfName = (mcc != null && mcc.player != null)
                 ? mcc.player.getGameProfile().name()
@@ -125,24 +139,26 @@ public final class MentionHighlight extends Module {
         if (selfName != null && !selfName.isEmpty() && isSelfAuthored(flat, selfName)) {
             return original;
         }
-        List<Pattern> triggers = resolveTriggers();
-        boolean hit = false;
-        for (Pattern p : triggers) {
-            if (p.matcher(flat).find()) {
-                hit = true;
-                break;
-            }
-        }
-        if (!hit) {
-            return original;
-        }
+
+        Matcher matches = resolveTriggers(selfName).matcher(flat);
+        if (!matches.find()) return original;
+
+        // Self-echo skip: only swallow the row if it actually
+        // contains our recently-sent content. The earlier "consume
+        // first incoming mention" approach mis-fired whenever a
+        // teammate pinged you within seconds of your own send -
+        // their message got silently muted because the latch was
+        // still armed. Match by substring (server prefixes the line
+        // with "<Vorga>" / "[VIP] Vorga ›" etc.) and decay the
+        // window so a missed echo can't permanently mute future
+        // pings.
         long now = System.currentTimeMillis();
         String pending = lastOutgoing;
         if (pending != null && !pending.isEmpty()) {
             long age = now - lastOutgoingAtMs;
             if (age > ECHO_WINDOW_MS) {
                 lastOutgoing = null;
-            } else if (matchesOutgoingEcho(normalizedFlat, pending)) {
+            } else if (matchesOutgoingEcho(normalizeForEcho(flat), pending)) {
                 lastOutgoing = null;
                 return original;
             }
@@ -154,87 +170,70 @@ public final class MentionHighlight extends Module {
         if (!recolor.isValue() && !bold.isValue() && !underline.isValue()) {
             return original;
         }
-        return rebuildWithHighlights(original, triggers);
+
+        return rebuildWithHighlights(original, flat, matches, buildHighlightStyle());
     }
-    private List<Pattern> resolveTriggers() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        String username = (mc != null && mc.player != null && matchUsername.isValue())
-                ? mc.player.getGameProfile().name()
-                : null;
+
+    private Pattern resolveTriggers(String username) {
         String extras = extraTriggers.getText();
-        String key = (username == null ? "" : username) + "\u0000" + (extras == null ? "" : extras);
-        if (compiledTriggers != null && key.equals(compiledTriggersFromText)) {
-            return compiledTriggers;
+        boolean exact = matchUsername.isValue();
+        String key = exact + "\0" + username + "\0" + extras;
+        if (!key.equals(compiledTriggersFromText)) {
+            compiledTriggers = compileTriggers(username, exact, extras);
+            compiledTriggersFromText = key;
         }
-        List<Pattern> built = new ArrayList<>();
-        if (username != null && !username.isEmpty()) {
-            built.add(Pattern.compile(Pattern.quote(username), Pattern.CASE_INSENSITIVE));
-        }
+        return compiledTriggers;
+    }
+
+    private static Pattern compileTriggers(String username, boolean exact, String extras) {
+        var words = new ArrayList<String>();
         if (extras != null) {
             for (String raw : extras.split(",")) {
-                String t = raw.trim();
-                if (t.isEmpty()) continue;
-                built.add(Pattern.compile("\\b" + Pattern.quote(t) + "\\b", Pattern.CASE_INSENSITIVE));
+                String word = raw.strip();
+                if (!word.isEmpty()) words.add(word);
             }
         }
-        compiledTriggers = built;
-        compiledTriggersFromText = key;
-        return built;
+        boolean hasName = username != null && !username.isEmpty();
+        if (hasName && exact) words.add(username);
+        words.sort((a, b) -> Integer.compare(b.length(), a.length()));
+        words.replaceAll(Pattern::quote);
+        String pattern = words.isEmpty() ? "(?!)" : "(?<!\\w)(?:" + String.join("|", words) + ")(?!\\w)";
+        if (hasName && !exact) pattern += "|" + Pattern.quote(username);
+        return Pattern.compile(pattern, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
     }
-    private Text rebuildWithHighlights(Text original, List<Pattern> triggers) {
-        Style highlightStyle = buildHighlightStyle();
-        return walk(original, triggers, highlightStyle);
-    }
-    private Text walk(Text node, List<Pattern> triggers, Style highlight) {
-        Text rewritten = node.getContent() instanceof PlainTextContent ptc
-                ? rewriteSegment(ptc.string(), node.getStyle(), triggers, highlight)
-                : null;
-        MutableText acc;
-        if (rewritten != null) {
-            acc = rewritten.copy();
-        } else {
-            acc = node.copyContentOnly().setStyle(node.getStyle());
-        }
-        for (Text sibling : node.getSiblings()) {
-            acc.append(walk(sibling, triggers, highlight));
-        }
-        return acc;
-    }
-    private Text rewriteSegment(String segment, Style baseStyle, List<Pattern> triggers, Style highlight) {
-        if (segment == null || segment.isEmpty()) {
-            return Text.empty().setStyle(baseStyle);
-        }
-        Pattern combined = combine(triggers);
-        java.util.regex.Matcher m = combined.matcher(segment);
-        if (!m.find()) {
-            return Text.literal(segment).setStyle(baseStyle);
-        }
-        m.reset();
-        MutableText out = Text.empty().setStyle(baseStyle);
-        int last = 0;
-        while (m.find()) {
-            int start = m.start();
-            int end = m.end();
-            if (start > last) {
-                out.append(Text.literal(segment.substring(last, start)).setStyle(baseStyle));
+
+    // Both passes use Minecraft's formatting iterator. Its callback index restarts for each
+    // component, so track UTF-16 offsets in the entire visible line for regex ranges.
+    private static Text rebuildWithHighlights(Text original, String flat, Matcher matches, Style highlight) {
+        MutableText result = Text.empty();
+        class Runs implements net.minecraft.text.CharacterVisitor {
+            int offset, start;
+            boolean hasMatch = true;
+            Style base, applied;
+            boolean highlighted;
+
+            public boolean accept(int ignored, Style style, int codePoint) {
+                if (hasMatch && offset >= matches.end()) hasMatch = matches.find();
+                boolean active = hasMatch && offset >= matches.start();
+                if (style != base || active != highlighted) {
+                    flush();
+                    base = style;
+                    highlighted = active;
+                    applied = active ? highlight.withParent(style) : style;
+                }
+                offset += Character.charCount(codePoint);
+                return true;
             }
-            Style merged = mergeStyles(baseStyle, highlight);
-            out.append(Text.literal(segment.substring(start, end)).setStyle(merged));
-            last = end;
+
+            void flush() {
+                if (start < offset) result.append(Text.literal(flat.substring(start, offset)).setStyle(applied));
+                start = offset;
+            }
         }
-        if (last < segment.length()) {
-            out.append(Text.literal(segment.substring(last)).setStyle(baseStyle));
-        }
-        return out;
-    }
-    private Pattern combine(List<Pattern> triggers) {
-        if (triggers.size() == 1) return triggers.get(0);
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < triggers.size(); i++) {
-            if (i > 0) sb.append('|');
-            sb.append("(?:").append(triggers.get(i).pattern()).append(')');
-        }
-        return Pattern.compile(sb.toString(), Pattern.CASE_INSENSITIVE);
+        Runs runs = new Runs();
+        TextVisitFactory.visitFormatted(original, Style.EMPTY, runs);
+        runs.flush();
+        return result;
     }
     private Style mergeStyles(Style base, Style highlight) {
         Style s = base;
@@ -320,7 +319,33 @@ public final class MentionHighlight extends Module {
         }
         return matched >= 2;
     }
-    private static boolean isSelfAuthored(String flat, String selfName) {
+
+    /**
+     * Heuristic: does the message header identify <em>us</em> as
+     * the author? Walks the leading portion of the row up to the
+     * first {@code :} / {@code »} / {@code &gt;} (the typical chat
+     * separators) and checks whether our username appears there.
+     *
+     * <p>The detector is intentionally simple - it does not try to
+     * parse rank tags, prefixes, etc. The rule is "if the player's
+     * name shows up before the first separator, treat the row as
+     * self-authored". This matches every server format we've seen
+     * in testing:
+     * <ul>
+     *   <li>{@code <Vorga> hi}</li>
+     *   <li>{@code [VIP] Vorga: hi}</li>
+     *   <li>{@code [Lobby] [Owner] Vorga » hi}</li>
+     * </ul>
+     * Edge case: if our username happens to appear inside a rank
+     * tag (e.g. a player nicknamed "Vorga" with a custom title
+     * "Vorga the Magnificent" said by someone else), we'd still
+     * skip - but in practice usernames don't repeat in tag text on
+     * MC servers.
+     */
+    private boolean isSelfAuthored(String flat, String selfName) {
+        // Cap the header window so a long body containing our name
+        // doesn't trip the heuristic. 80 chars covers any realistic
+        // rank prefix + name combination on the servers we target.
         int max = Math.min(flat.length(), 80);
         int sep = -1;
         for (int i = 0; i < max; i++) {
@@ -333,20 +358,10 @@ public final class MentionHighlight extends Module {
         if (sep < 0) {
             return false;
         }
-        String header = flat.substring(0, sep);
-        String lowerHeader = header.toLowerCase();
-        String lowerName = selfName.toLowerCase();
-        int idx = lowerHeader.indexOf(lowerName);
-        while (idx >= 0) {
-            boolean leftOk = idx == 0 || !Character.isLetterOrDigit(lowerHeader.charAt(idx - 1));
-            int after = idx + lowerName.length();
-            boolean rightOk = after >= lowerHeader.length()
-                    || !Character.isLetterOrDigit(lowerHeader.charAt(after));
-            if (leftOk && rightOk) {
-                return true;
-            }
-            idx = lowerHeader.indexOf(lowerName, idx + 1);
+        if (!selfName.equals(authorNameSource)) {
+            authorName = compileTriggers(selfName, true, null);
+            authorNameSource = selfName;
         }
-        return false;
+        return authorName.matcher(flat).region(0, sep).find();
     }
 }

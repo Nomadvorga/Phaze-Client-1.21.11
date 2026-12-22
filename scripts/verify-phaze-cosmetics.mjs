@@ -37,12 +37,12 @@ check(!/graffiti|LEGACY_SOURCE|PhazeRemoteCosmetic/.test(sync),
     'Third-party state/graffiti synchronization remains');
 check(JSON.stringify([...sync.matchAll(/sources\.add\("([^"\n]+)"\)/g)].map(match => match[1]))
     === '["phaze"]', 'Roster requests must ask only for the Phaze source');
-check(sync.includes('if ("phaze".equals(source))')
+check(sync.includes('if (!"phaze".equals(source)) continue;')
     && sync.includes('!"phaze".equals(event.get("source").getAsString())'),
     'Both query responses and pushed events must reject other sources');
-check(JSON.stringify([...sync.matchAll(/request\("([^"\n]+)"/g)].map(match => match[1]).sort())
+check(JSON.stringify([...sync.matchAll(/request\([^,\n]+, "([^"\n]+)"/g)].map(match => match[1]).sort())
     === '["/api/cosmetics/query","/api/cosmetics/state"]', 'Unexpected cosmetic endpoint');
-check(sync.includes('String base = RemoteRulesService.getInstance().getApiBase();')
+check(sync.includes('String apiBase = RemoteRulesService.getInstance().getApiBase();')
     && !/https?:\/\//.test(sync), 'Cosmetics must use the existing configured backend');
 const events = source('base/util/PhazeEventService.java');
 check(events.includes('rules.getApiBase()') && events.includes('cosmeticSources=phaze'),
@@ -52,20 +52,21 @@ for (const code of [sync, events]) {
         'Cosmetic connections must not follow redirects to another service');
 }
 
-// Keep all shipped Phaze models/capes in every artifact, including the
-// separate wing models; deleting the imported catalog must not remove them.
+// Check the v1.3 roster and ensure no old model archives leak into the release.
 const ownRoot = join(main, 'resources/assets/phaze/cosmetics');
 const ownFiles = walk(ownRoot);
-for (const path of ['models/Wimgs.bbmodel', 'models/Fluffy Wings 1.0.zip',
-    'models/aylDWT 4.2.zip', 'models/Goldfish Pet.zip', 'models/Birb v2.0.zip',
-    'models/Turtle Pet.zip']) {
-    check(existsSync(join(ownRoot, path)) && readFileSync(join(ownRoot, path)).length > 0,
-        `Missing Phaze model: ${path}`);
+const models = ownFiles.filter(file => file.endsWith('.bbmodel'));
+check(models.length === 239, 'Expected 239 bundled models');
+check(!ownFiles.some(file => file.endsWith('.zip')), 'Legacy model archives remain');
+for (const path of models) check(readFileSync(path).length > 0, 'Empty model ' + path);
+check(ownFiles.some(file => file.endsWith('captain_coat_cape.bbmodel')), 'Missing cape model');
+const catalog = source('implement/cosmetics/CosmeticsCatalog.java');
+const names = new Set(models.map(file => relative(join(ownRoot,'models'), file)));
+for (const [,kind,id,file] of catalog.matchAll(/(new Definition|bundled)\(0x[0-9a-f]+, "([^"]+)"(?:, "([^"]+)")?/gi)) {
+    const name = kind === 'bundled' ? id + '.bbmodel' : file;
+    check(names.delete(name), 'Unresolved or duplicate model ' + name);
 }
-check(ownFiles.some(file => file.includes('capes')), 'Phaze capes must remain bundled');
-const renderer = source('implement/cosmetics/CosmeticsRenderer.java');
-check(renderer.includes('CosmeticsState.WIMGS') && renderer.includes('CosmeticsState.FLUFFY_WINGS'),
-    'The distinct Phaze wing render paths must remain');
+check(!names.size, 'Unlisted models: ' + [...names].join(', '));
 const build = readFileSync(join(project, 'build.gradle'), 'utf8');
 for (const path of ['assets/pulsecosmetics/**', 'assets/phazecosmetics/**',
     'vorga/phazeclient/implement/cosmetics/bridge/**']) {

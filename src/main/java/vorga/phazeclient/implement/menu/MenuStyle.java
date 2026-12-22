@@ -5,8 +5,24 @@ import vorga.phazeclient.api.system.animation.Direction;
 import vorga.phazeclient.api.system.animation.implement.DecelerateAnimation;
 import vorga.phazeclient.api.system.font.FontRenderer;
 import vorga.phazeclient.api.system.font.msdf.MsdfFont;
+import vorga.phazeclient.api.system.font.msdf.MsdfTextMetrics;
 
 public final class MenuStyle {
+    public static final float SELECTION_PADDING = 1.25F;
+
+    public record Selection(float x, float width) {}
+
+    public static Selection selection(MsdfFont font, float size, String text, int start, int end) {
+        String prefix = text.substring(0, end);
+        float left = font.getInkLeft(prefix, size);
+        if (start > 0) {
+            left += font.getRenderedWidth(text.substring(0, start), size) + MsdfTextMetrics.DEFAULT_GLYPH_SPACING * size;
+        }
+        float right = Character.isWhitespace(text.charAt(end - 1))
+                ? font.getRenderedWidth(prefix, size) : font.getInkRight(prefix, size);
+        return new Selection(left - SELECTION_PADDING, Math.max(0, right - left) + 2 * SELECTION_PADDING);
+    }
+
     private static final float MSDF_CENTER_Y_OFFSET = 1.15F;
     private static final int TRANSITION_MS = 300;
     private static MenuPalette currentPalette = MenuPalettes.LUNAR_BLUE;

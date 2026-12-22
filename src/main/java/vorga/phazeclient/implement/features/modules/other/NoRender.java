@@ -54,6 +54,8 @@ public final class NoRender extends Module {
         particleTypes.visible(() -> !particles.isValue());
         setup(glowing, fire, lowerShield, particles, particleTypes);
     }
+    public boolean shouldHidePrecipitation() { return isEnabled() && (particles.isValue() || rain.isValue()); }
+
     public static NoRender getInstance() {
         return INSTANCE;
     }

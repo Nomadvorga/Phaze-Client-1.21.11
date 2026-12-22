@@ -126,7 +126,8 @@ public class CategoryContainerComponent extends AbstractComponent {
     }
 
     public boolean isInteractiveHover(double mouseX, double mouseY) {
-        return categoryComponents.stream().anyMatch(categoryComponent -> categoryComponent.isHover(mouseX, mouseY));
+        return isCategoryTabHover(mouseX, mouseY)
+                || categoryComponents.stream().anyMatch(categoryComponent -> categoryComponent.isHover(mouseX, mouseY));
     }
 
     public boolean isCategoryTabHover(double mouseX, double mouseY) {

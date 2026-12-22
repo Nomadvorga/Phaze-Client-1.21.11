@@ -98,8 +98,7 @@ public final class ExordiumAnimationBridge {
         Animations animations = Animations.getInstance();
         boolean hotbarEnabled = animations != null && animations.isHotbarSlideEnabled();
         boolean tabEnabled = animations != null && animations.isTabSlideEnabled();
-        boolean chatEnabled = animations != null
-                && (animations.isChatSmoothScrollEnabled() || animations.isChatFadeEnabled());
+        boolean chatEnabled = animations != null && animations.isChatSmoothScrollEnabled();
 
         if (hotbarEnabled != lastHotbarEnabled) {
             hotbarPrepared = false;

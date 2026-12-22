@@ -11,6 +11,7 @@ import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
+import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.mixins.ChatHudAccessor;
 import vorga.phazeclient.mixins.NativeImageGetColorInvoker;
 
@@ -277,12 +278,14 @@ public final class ChatHelper extends Module {
                     }
                 }
                 if (!phaze$copyViaWindowsClipboardBridgeNativeImage(image)) {
-                    phaze$sendClipboardError(messageReceiver, vorga.phazeclient.base.util.Lang.t("alert.screencopy.failed")
-                            + vorga.phazeclient.base.util.Lang.t("alert.screencopy.unavailable"));
+                    phaze$sendClipboardError(messageReceiver, Lang.RU.equals(Lang.getActive())
+                            ? "Screencopy: не удалось скопировать изображение — основной способ и резервный мост недоступны"
+                            : "Screencopy Failed: native + bridge unavailable");
                 }
             } catch (Throwable err) {
-                phaze$sendClipboardError(messageReceiver,
-                        vorga.phazeclient.base.util.Lang.t("alert.screencopy.failed") + err);
+                phaze$sendClipboardError(messageReceiver, (Lang.RU.equals(Lang.getActive())
+                        ? "Screencopy: не удалось скопировать изображение: "
+                        : "Screencopy Failed: ") + err);
             }
         }, "Phaze-Screencopy");
         t.setDaemon(true);

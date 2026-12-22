@@ -15,6 +15,13 @@ import java.util.List;
 public class TextSetting extends Setting {
     private String text;
     private String defaultText;
+    private boolean nameOverride;
+    private String legacyDefault;
+
+    public void setSerializedText(String value) {
+        setText(legacyDefault != null && legacyDefault.equals(value) ? defaultText : value);
+    }
+
     private int min = 0;
     private int max = Integer.MAX_VALUE;
     private Consumer<String> onChangeCallback;

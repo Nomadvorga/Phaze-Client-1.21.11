@@ -20,11 +20,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-/**
- * Source-visible Discord IPC, adapted from the project's Java IPC implementation.
- * One worker owns request/response I/O: synchronous Windows pipe handles must not
- * have a reader blocking a concurrent writer. Closing never waits for that worker.
- */
 final class DiscordIpcClient implements AutoCloseable {
     private static final int HANDSHAKE = 0, FRAME = 1, CLOSE = 2, PING = 3, PONG = 4;
     private static final int MAX_FRAME_BYTES = 1024 * 1024;
@@ -127,6 +122,10 @@ final class DiscordIpcClient implements AutoCloseable {
 
     boolean isConnected() { return connected; }
 
+    static final class ActivityRejected extends IOException {
+        ActivityRejected(String message) { super(message); }
+    }
+
     void setActivity(DiscordRichPresence presence) throws IOException {
         synchronized (ioLock) {
             Transport current = pipe;
@@ -144,6 +143,9 @@ final class DiscordIpcClient implements AutoCloseable {
                 write(current, FRAME, command.toString().getBytes(StandardCharsets.UTF_8));
                 await(current, nonce);
                 if (pipe != current || !connected) throw new IOException("Discord IPC command timed out");
+            } catch (ActivityRejected rejected) {
+                if (presence == null) disconnect(current);
+                throw rejected;
             } catch (IOException | RuntimeException error) {
                 disconnect(current);
                 if (error instanceof IOException io) throw io;
@@ -171,7 +173,7 @@ final class DiscordIpcClient implements AutoCloseable {
                 if ("READY".equals(string(root, "evt"))) return root;
             } else if (nonce.equals(string(root, "nonce"))) {
                 if ("ERROR".equalsIgnoreCase(string(root, "evt"))) {
-                    throw new IOException("Discord rejected SET_ACTIVITY: " + root.get("data"));
+                    throw new ActivityRejected("Discord rejected SET_ACTIVITY: " + root.get("data"));
                 }
                 return root;
             }

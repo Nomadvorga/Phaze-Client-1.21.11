@@ -1,5 +1,6 @@
 package vorga.phazeclient.mixins;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.block.enums.CameraSubmersionType;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.Camera;
@@ -14,9 +15,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.implement.features.modules.other.CustomFog;
+import vorga.phazeclient.implement.features.modules.other.WeatherChanger;
 
 @Mixin(SkyRendering.class)
 public class SkyRenderingCustomFogMixin {
+
+    @ModifyExpressionValue(method = "updateRenderState", require = 1,
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/world/ClientWorld;getRainGradient(F)F"))
+    private float phaze$visualRain(float original) {
+        return WeatherChanger.visualRain(original);
+    }
 
     @Inject(method = "renderGlowingSky", at = @At("HEAD"), cancellable = true, require = 0)
     private void phaze$suppressSunriseGlow(MatrixStack matrices, float tickProgress, int color, CallbackInfo ci) {

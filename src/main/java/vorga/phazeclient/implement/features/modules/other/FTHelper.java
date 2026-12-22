@@ -98,37 +98,38 @@ public final class FTHelper extends Module {
     public final TextSetting trapkaName = new TextSetting(
             "Trapka Name",
             "Substring to match in the held item's display name to identify a трапка"
-    ).setText("трапка").setMax(48)
+    ).setText("Трапка").setMax(48)
             .visible(() -> trapkaEnabled.isValue());
     public final TextSetting drakonTrapkaName = new TextSetting(
             "Dragon Trap Name",
             "Substring to match for the драконья трапка variant"
-    ).setText("драконья трапка").setMax(48)
+    ).setText("Драконья трапка").setMax(48)
             .visible(() -> trapkaEnabled.isValue() && drakonTrapkaEnabled.isValue());
     public final TextSetting dezorientationName = new TextSetting(
             "Disorientation Name",
             "Substring to match for дезориентация"
-    ).setText("дезориентация").setMax(48);
+    ).setText("Дезориентация").setMax(48);
     public final TextSetting yavnayaPylName = new TextSetting(
             "Revealing Dust Name",
             "Substring to match for явная пыль"
-    ).setText("явная пыль").setMax(48);
+    ).setText("Явная пыль").setMax(48);
     public final TextSetting ognennyiSmerchName = new TextSetting(
             "Fire Vortex Name",
             "Substring to match for огненный смерч"
-    ).setText("огненный смерч").setMax(48);
+    ).setText("Огненный смерч").setMax(48);
     public final TextSetting plastName = new TextSetting(
             "Plate Name",
             "Substring to match for пласт"
-    ).setText("пласт").setMax(48);
+    ).setText("Пласт").setMax(48);
     public final TextSetting bozhestvennayaAuraName = new TextSetting(
             "Divine Aura Name",
             "Substring to match for божья аура"
-    ).setText("божья аура").setMax(48);
+    ).setText("Божья аура").setMax(48);
     public final TextSetting snezhokZamorozkaName = new TextSetting(
             "Freeze Snowball Name",
-            "Substring to match for снежок заморозки (used both for in-flight tracking and held-hand prediction)"
-    ).setText("снежок заморозки").setMax(48);
+            "Substring to match for снежок заморозка (used both for in-flight tracking and held-hand prediction)"
+    ).setText("Снежок заморозка").setLegacyDefault("снежок заморозки").setMax(48);
+
     @FunctionalInterface
     public interface BooleanLike {
         boolean isValue();
@@ -143,14 +144,14 @@ public final class FTHelper extends Module {
         circleColorPreset.setFullWidth(true);
         boxUseThemeColor.setFullWidth(true);
         boxColorPreset.setFullWidth(true);
-        trapkaName.setFullWidth(true);
-        drakonTrapkaName.setFullWidth(true);
-        dezorientationName.setFullWidth(true);
-        yavnayaPylName.setFullWidth(true);
-        ognennyiSmerchName.setFullWidth(true);
-        plastName.setFullWidth(true);
-        bozhestvennayaAuraName.setFullWidth(true);
-        snezhokZamorozkaName.setFullWidth(true);
+        trapkaName.setNameOverride(true).setFullWidth(true);
+        drakonTrapkaName.setNameOverride(true).setFullWidth(true);
+        dezorientationName.setNameOverride(true).setFullWidth(true);
+        yavnayaPylName.setNameOverride(true).setFullWidth(true);
+        ognennyiSmerchName.setNameOverride(true).setFullWidth(true);
+        plastName.setNameOverride(true).setFullWidth(true);
+        bozhestvennayaAuraName.setNameOverride(true).setFullWidth(true);
+        snezhokZamorozkaName.setNameOverride(true).setFullWidth(true);
         setup(
                 abilitiesSection,
                 enabledAbilities,
@@ -279,6 +280,14 @@ public final class FTHelper extends Module {
         MinecraftClient client = MinecraftClient.getInstance();
         return client != null && client.player != null ? client.player.getPitch() : 0.0F;
     }
+
+    // ---- Snowball tracking (formerly SnowballTracker module) -----------
+    // The snowball-tracker functionality used to live in a separate
+    // module; the user merged it into FT helper since this module
+    // already exposes the toggle for "снежок заморозка" and the two
+    // were always used together. The state and tick lifecycle are
+    // ported verbatim from SnowballTracker - render side reads
+    // {@link #getTrackedSnowballs()} once per frame.
     private final List<TrackedSnowball> tracked = new ArrayList<>();
     public void trackSnowball(SnowballEntity snowball) {
         if (!isEnabled() || !snezhokZamorozkaEnabled.isValue() || snowball == null) {

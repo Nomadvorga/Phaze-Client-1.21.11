@@ -18,6 +18,7 @@
       "vorga.phazeclient.api.system.logging.FullLoggingClientTest",
       "vorga.phazeclient.api.system.shape.NativeGuiStreamClientTest",
       "vorga.phazeclient.implement.menu.components.implement.other.MessengerViewportClientTest",
+      "vorga.phazeclient.implement.cosmetics.CosmeticsCrowdClientTest",
       "vorga.phazeclient.implement.cosmetics.CosmeticsPreviewCacheClientTest",
       "vorga.phazeclient.implement.features.modules.other.PackPreviewClientTest",
       "vorga.phazeclient.implement.features.modules.other.GlintClientTest",

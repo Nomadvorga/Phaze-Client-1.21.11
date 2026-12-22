@@ -131,6 +131,10 @@ public class CategoryComponent extends AbstractComponent {
         Matrix4f positionMatrix = GuiMatrix.mat4(context.getMatrices());
         ScissorManager scissorManager = Main.getInstance().getScissorManager();
         scissorManager.push(positionMatrix, gridX, gridY, gridWidth, gridHeight);
+        // Scissoring hides the part of a scrolled card behind the tabs, but doesn't clip input.
+        boolean overGrid = inViewport(mouseX, mouseY, gridX, gridY, gridWidth, gridHeight);
+        int cardMouseX = overGrid ? mouseX : INACTIVE_MOUSE;
+        int cardMouseY = overGrid ? mouseY : INACTIVE_MOUSE;
 
         int[] offsets = renderOffsets;
         System.arraycopy(cachedColumnHeights, 0, offsets, 0, COLUMN_COUNT);
@@ -151,7 +155,7 @@ public class CategoryComponent extends AbstractComponent {
             boolean offscreen = cardBottom < gridY || cardTop > gridBottom;
             if (!offscreen || menuScreen.isStartupWarmup()) {
                 component.globalAlpha = globalAlpha;
-                component.render(context, mouseX, mouseY, delta);
+                component.render(context, cardMouseX, cardMouseY, delta);
             }
             offsets[column] -= componentHeight;
         }
@@ -168,7 +172,7 @@ public class CategoryComponent extends AbstractComponent {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         MenuScreen menuScreen = MenuScreen.INSTANCE;
 
-        if (MathUtil.isHovered(mouseX, mouseY, x, y, width, height) && button == 0) {
+        if (button == 0 && isTabHover(mouseX, mouseY)) {
             playButtonClickSound();
             menuScreen.closeModuleDetail();
             MenuScreen.INSTANCE.setCategory(category);
@@ -208,7 +212,7 @@ public class CategoryComponent extends AbstractComponent {
                 return true;
             }
         }
-        return super.isHover(mouseX, mouseY);
+        return false;
     }
 
     @Override

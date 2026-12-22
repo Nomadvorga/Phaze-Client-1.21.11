@@ -10,7 +10,6 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
-/** CPU-only preparations transfer ownership once, to either the render thread or discard. */
 final class CosmeticPrewarmQueue<K, V extends AutoCloseable> {
     private final Executor executor;
     private final Map<K, CompletableFuture<V>> pending = new LinkedHashMap<>();
@@ -29,7 +28,6 @@ final class CosmeticPrewarmQueue<K, V extends AutoCloseable> {
         return pending.containsKey(key);
     }
 
-    /** Removes only completed values. The caller now owns every returned value. */
     synchronized List<V> takeReady(int budget) {
         List<V> ready = new ArrayList<>();
         Iterator<CompletableFuture<V>> iterator = pending.values().iterator();
@@ -41,7 +39,6 @@ final class CosmeticPrewarmQueue<K, V extends AutoCloseable> {
                 V value = future.getNow(null);
                 if (value != null) ready.add(value);
             } catch (CompletionException ignored) {
-                // The producer reports its own failure; no resource was handed over.
             }
         }
         return ready;
@@ -54,14 +51,11 @@ final class CosmeticPrewarmQueue<K, V extends AutoCloseable> {
             pending.clear();
         }
         for (CompletableFuture<V> future : discarded) {
-            // Do not cancel: cancellation can hide a decoded NativeImage from its owner.
-            // This also closes preparations that finish after the page has closed.
             future.thenAccept(value -> {
                 if (value == null) return;
                 try {
                     value.close();
                 } catch (Exception ignored) {
-                    // Cleanup of unpublished CPU assets must not interrupt the preloader.
                 }
             });
         }

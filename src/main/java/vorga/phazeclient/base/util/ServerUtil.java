@@ -23,15 +23,6 @@ public class ServerUtil {
             "funtrainer",
             "skytime"
     );
-    private static final Set<String> AUTO_POTION_SEGMENTS = Set.of(
-            "funtime",
-            "funsky",
-            "holytime",
-            "space-times",
-            "spookytime",
-            "fillcube",
-            "skytime"
-    );
     private static final Set<String> ELYTRA_UTILITY_SEGMENTS = Set.of(
             "funtime",
             "funsky",
@@ -63,21 +54,8 @@ public class ServerUtil {
             "skytime",
             "funtrainer"
     );
-    private static final Set<String> AUTO_REISSUE_SEGMENTS = Set.of(
-            "funtime",
-            "skytime"
-    );
     private static final Set<String> AUC_HELPER_SEGMENTS = Set.of(
             "funtime"
-    );
-    private static final Set<String> AUTO_EAT_SEGMENTS = Set.of(
-            "fillcube",
-            "funsky",
-            "funtime",
-            "holytime",
-            "skytime",
-            "space-times",
-            "spookytime"
     );
     private static final Set<String> AUTO_RESPAWN_SEGMENTS = Set.of(
             "funsky",
@@ -112,11 +90,7 @@ public class ServerUtil {
     );
     private static final Map<String, Set<String>> MIRRORED_MODULE_SEGMENTS = Map.ofEntries(
             Map.entry("auc_helper", AUC_HELPER_SEGMENTS),
-            Map.entry("auto_eat", AUTO_EAT_SEGMENTS),
             Map.entry("auto_respawn", AUTO_RESPAWN_SEGMENTS),
-            Map.entry("autonear", Set.of("funtime")),
-            Map.entry("autopotion", AUTO_POTION_SEGMENTS),
-            Map.entry("autoreissue", AUTO_REISSUE_SEGMENTS),
             Map.entry("autoswap", AUTO_SWAP_SEGMENTS),
             Map.entry("elytrautility", ELYTRA_UTILITY_SEGMENTS),
             Map.entry("fast_swap", FAST_SWAP_SEGMENTS),
@@ -223,9 +197,7 @@ public class ServerUtil {
     public static boolean isAutoSwapSupported() {
         return isSupported("autoswap", AUTO_SWAP_SEGMENTS);
     }
-    public static boolean isAutoPotionSupported() {
-        return isSupported("autopotion", AUTO_POTION_SEGMENTS);
-    }
+
     public static boolean isElytraUtilitySupported() {
         return isSupported("elytrautility", ELYTRA_UTILITY_SEGMENTS);
     }
@@ -235,9 +207,7 @@ public class ServerUtil {
     public static boolean isMouseClickerSupported() {
         return isSupported("mouseclicker", MOUSE_CLICKER_SEGMENTS);
     }
-    public static boolean isAutoReissueSupported() {
-        return isSupported("autoreissue", AUTO_REISSUE_SEGMENTS);
-    }
+
     public static boolean hasMirroredModuleRule(String moduleId) {
         if (moduleId == null || moduleId.isEmpty()) {
             return false;

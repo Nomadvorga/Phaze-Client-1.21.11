@@ -256,6 +256,9 @@ public class DiscordManager {
                                 }
                             }
                         }
+                    } catch (DiscordIpcClient.ActivityRejected rejected) {
+                        publishPolicy.reset();
+                        System.err.println("[Phaze] Discord IPC update failed: " + rejected);
                     } catch (InterruptedException interrupted) {
                         throw interrupted;
                     } catch (Exception exception) {

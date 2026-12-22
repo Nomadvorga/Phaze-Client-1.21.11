@@ -26,7 +26,9 @@ final class HudPaint {
     }
     static void drawOuterOutline(DrawContext context, float x, float y, float width, float height, int thickness, int color) {
         if (thickness <= 0) return;
-        int left = MathHelper.floor(x), top = MathHelper.floor(y), right = MathHelper.ceil(x + width), bottom = MathHelper.ceil(y + height);
+        // Snap each edge independently so fractional HUD bounds don't add a gap outside the background.
+        int left = Math.round(x), top = Math.round(y);
+        int right = Math.round(x + width), bottom = Math.round(y + height);
         context.fill(left - thickness, top - thickness, right + thickness, top, color);
         context.fill(left - thickness, bottom, right + thickness, bottom + thickness, color);
         context.fill(left - thickness, top, left, bottom, color);

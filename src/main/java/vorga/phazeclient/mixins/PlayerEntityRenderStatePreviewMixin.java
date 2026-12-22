@@ -10,6 +10,9 @@ import vorga.phazeclient.implement.cosmetics.CosmeticPreviewFrame;
 @Mixin(PlayerEntityRenderState.class)
 public abstract class PlayerEntityRenderStatePreviewMixin implements PreviewMarker {
     @Unique private @Nullable String phaze$previewSelection;
+    @Unique private boolean phaze$hideEquipped;
+    @Override public boolean phaze$hideEquipped() { return phaze$hideEquipped; }
+    @Override public void phaze$hideEquipped(boolean hide) { phaze$hideEquipped = hide; }
     @Unique private float phaze$previewYaw;
     @Unique private float phaze$previewAlpha = 1.0F;
     @Unique private CosmeticPreviewFrame phaze$previewFrame;

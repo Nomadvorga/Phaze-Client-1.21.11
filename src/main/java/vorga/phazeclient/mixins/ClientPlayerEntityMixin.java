@@ -13,14 +13,10 @@ import vorga.phazeclient.base.util.RemoteRulesService;
 import vorga.phazeclient.base.util.ServerUtil;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.features.modules.hud.ComboCounterHud;
-import vorga.phazeclient.implement.features.modules.other.AutoNear;
-import vorga.phazeclient.implement.features.modules.other.AutoReissue;
 import vorga.phazeclient.implement.features.modules.other.ColorCorrection;
 import vorga.phazeclient.implement.features.modules.other.FreeLook;
 import vorga.phazeclient.implement.features.modules.other.LockSlot;
 import vorga.phazeclient.implement.features.modules.other.MouseClicker;
-import vorga.phazeclient.implement.features.modules.other.PotionAuto;
-import vorga.phazeclient.implement.features.modules.other.ShiftTap;
 import vorga.phazeclient.implement.features.modules.other.TotemTracker;
 
 @Mixin(ClientPlayerEntity.class)
@@ -37,11 +33,7 @@ public class ClientPlayerEntityMixin {
     private void onTick(CallbackInfo ci) {
         phaze$detectHostChange();
         phaze$enforceServerLocks();
-        ShiftTap.getInstance().onTick();
-        AutoNear.getInstance().tick();
-        PotionAuto.getInstance().tick();
         FreeLook.getInstance().tick();
-        AutoReissue.getInstance().tick();
         MouseClicker.getInstance().onTick();
 
         TotemTracker.getInstance().pruneStaleEntries();

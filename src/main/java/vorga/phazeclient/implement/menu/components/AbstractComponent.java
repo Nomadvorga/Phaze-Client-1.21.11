@@ -12,6 +12,10 @@ public abstract class AbstractComponent implements Component, QuickImports, Resi
     /** Render lower layers without exposing the active overlay's pointer to them. */
     public static final int INACTIVE_MOUSE = Integer.MIN_VALUE / 4;
 
+    protected static boolean inViewport(double mouseX, double mouseY, float x, float y, float width, float height) {
+        return mouseX >= x && mouseY >= y && mouseX < x + width && mouseY < y + height;
+    }
+
     public float x, y, width, height;
     public float globalAlpha = 1.0F;
 

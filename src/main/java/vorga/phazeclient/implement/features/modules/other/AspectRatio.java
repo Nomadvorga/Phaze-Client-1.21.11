@@ -45,9 +45,16 @@ public final class AspectRatio extends Module {
     public static AspectRatio getInstance() {
         return INSTANCE;
     }
+    private String cachedPreset;
+    private float cachedRatio = FALLBACK_RATIO;
     public float getRatio() {
         if (usePreset.isValue()) {
-            return parsePresetRatio(preset.getSelected());
+            String selected = preset.getSelected();
+            if (!java.util.Objects.equals(selected, cachedPreset)) {
+                cachedRatio = parsePresetRatio(selected);
+                cachedPreset = selected;
+            }
+            return cachedRatio;
         }
         return factor.getValue();
     }
@@ -63,7 +70,8 @@ public final class AspectRatio extends Module {
             float width = Float.parseFloat(matcher.group(1));
             float height = Float.parseFloat(matcher.group(2));
             if (width > 0.0F && height > 0.0F) {
-                return width / height;
+                float ratio = width / height;
+                return Float.isFinite(ratio) && ratio > 0 ? ratio : FALLBACK_RATIO;
             }
         } catch (NumberFormatException ignored) {
         }

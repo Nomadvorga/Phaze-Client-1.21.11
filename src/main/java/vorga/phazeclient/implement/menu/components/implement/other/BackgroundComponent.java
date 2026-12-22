@@ -249,7 +249,7 @@ public class BackgroundComponent extends AbstractComponent {
                 continue;
             }
 
-            boolean inViewport = mouseY >= viewportY && mouseY < viewportY + viewportHeight;
+            boolean inViewport = inViewport(mouseX, mouseY, rowX, viewportY, rowWidth, viewportHeight);
             boolean rowHovered = inViewport && MathUtil.isHovered(mouseX, mouseY, rowX, rowY, rowWidth, CONFIG_ROW_HEIGHT);
             boolean deleteHovered = inViewport && isDeleteHovered(mouseX, mouseY, rowY);
             if (rowHovered) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();

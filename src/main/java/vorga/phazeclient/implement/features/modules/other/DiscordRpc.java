@@ -8,7 +8,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
 import vorga.phazeclient.core.Main;
-
+import vorga.phazeclient.api.system.discord.DiscordPresenceRenderer;
 /**
  * Per-context Discord presence templates and privacy controls. Connection,
  * snapshots and token expansion belong to DiscordManager. Ordinary text rows
@@ -66,14 +66,15 @@ public final class DiscordRpc extends Module {
         showWorldName.setFullWidth(true);
         showCoordinates.setFullWidth(true);
         elapsedMode.setFullWidth(true);
-        showServerName.onChange(DiscordRpc::refreshPrivacy);
-        showWorldName.onChange(DiscordRpc::refreshPrivacy);
-        showCoordinates.onChange(DiscordRpc::refreshPrivacy);
+        showServerName.onChange(this::refreshPrivacy);
+        showWorldName.onChange(this::refreshPrivacy);
+        showCoordinates.onChange(this::refreshPrivacy);
         elapsedMode.onChange(value -> refreshPresence());
         setup(generalSection, templateContext, detailsTemplate, stateTemplate,
                 menuDetails, menuState, singleplayerDetails, singleplayerState,
                 privacySection, showServerName, showWorldName, showCoordinates,
                 timestampSection, elapsedMode);
+        updateCompletions();
     }
 
     public static DiscordRpc getInstance() {
@@ -87,7 +88,16 @@ public final class DiscordRpc extends Module {
         }
     }
 
-    private static void refreshPrivacy(boolean enabled) {
+    private void updateCompletions() {
+        var tokens = new DiscordPresenceRenderer.Privacy(showServerName.isValue(), showWorldName.isValue(),
+                showCoordinates.isValue()).availableTokens();
+        for (var setting : settings()) {
+            if (setting instanceof DiscordTemplateSetting template) template.setAvailableTokens(tokens);
+        }
+    }
+
+    private void refreshPrivacy(boolean enabled) {
+        updateCompletions();
         Main main = Main.getExistingInstance();
         if (main == null || main.getDiscordManager() == null) return;
         if (enabled) main.getDiscordManager().requestPresenceRefresh();

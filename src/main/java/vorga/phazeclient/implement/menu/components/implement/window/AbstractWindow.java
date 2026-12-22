@@ -30,6 +30,10 @@ public abstract class AbstractWindow extends AbstractComponent {
         return this;
     }
 
+    public void fitToViewport() {
+        x = vorga.phazeclient.implement.menu.MenuScreen.INSTANCE.clampOverlayX(x, width);
+        y = vorga.phazeclient.implement.menu.MenuScreen.INSTANCE.clampOverlayY(y, height);
+    }
     @Override
     public AbstractWindow size(float width, float height) {
         this.width = width;
@@ -60,12 +64,8 @@ public abstract class AbstractWindow extends AbstractComponent {
         if (dragging && draggable && mouseX != INACTIVE_MOUSE && mouseY != INACTIVE_MOUSE) {
             x = mouseX + dragX;
             y = mouseY + dragY;
-
-            int screenWidth = MenuScreen.INSTANCE.getOverlayViewportWidth();
-            int screenHeight = MenuScreen.INSTANCE.getOverlayViewportHeight();
-            x = Math.max(0, Math.min(x, screenWidth - width));
-            y = Math.max(0, Math.min(y, screenHeight - height));
         }
+        fitToViewport();
 
         float scale = scaleAnimation.getOutputFloat();
         float alpha = alphaAnimation.getOutputFloat();

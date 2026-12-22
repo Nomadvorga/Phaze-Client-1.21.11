@@ -28,7 +28,7 @@ public class ClientPlayerInteractionManagerMixin {
             reachHud.recordHitDistance(player, target);
         }
 
-        ShiftTap.getInstance().triggerShiftTapIfPlayerTarget(target, player);
+        if (target != player) ShiftTap.getInstance().triggerShiftTap();
 
         if (target instanceof PlayerEntity victim && !victim.equals(player)) {
             AutoGG autoGG = AutoGG.getInstance();

@@ -60,6 +60,7 @@ public abstract class Animation implements AnimationCalculation {
     }
 
     public double getOutputDouble() {
+        if (!isDone()) FrameRepaint.now();
         double time = (1 - calculation(counter.getTime())) * value;
         boolean done = isDone();
         if (!done) FrameRepaint.now();

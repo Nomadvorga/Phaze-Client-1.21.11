@@ -7,6 +7,8 @@ public interface PreviewMarker {
 
     void phaze$previewSelection(@Nullable String selection);
 
+    boolean phaze$hideEquipped();
+    void phaze$hideEquipped(boolean hide);
     float phaze$previewYaw();
 
     void phaze$previewYaw(float yaw);

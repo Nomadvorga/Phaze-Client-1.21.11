@@ -13,7 +13,6 @@ import org.objectweb.asm.tree.MethodNode;
 import java.io.InputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -49,7 +48,7 @@ public final class CosmeticsLifecycleChecks {
                 .filter(candidate -> calls(candidate).contains("uploadPrewarmed")).toList();
         check(uploadSites.size() == 1
                         && calls(uploadSites.getFirst()).stream().filter("uploadPrewarmed"::equals).count() == 1
-                        && calls(method(view, "renderPlayerPreview")).contains("island")
+                        && calls(method(view, "renderPreview")).contains("island")
                         && !calls(method(view, "render")).contains("uploadPrewarmed"),
                 "only the live preview island advances the shared upload budget, including cached-menu frames");
         AbstractInsnNode budget = uploadSites.getFirst().instructions.getFirst();
@@ -70,32 +69,31 @@ public final class CosmeticsLifecycleChecks {
         check(constructor.instructions.iterator().hasNext() && writesString(constructor, "selectedHat", "None"),
                 "new installations start without an equipped crown");
         List<String> loadCalls = calls(method(state, "load"));
-        check(loadCalls.stream().filter("isAvailable"::equals).count() == 2,
-                "loading validates both saved hat and cape selections");
+        check(loadCalls.stream().filter("validSelection"::equals).count() >= 3,
+                "loading validates saved wing and hat selections");
         check(writesString(method(state, "load"), "selectedHat", "None")
                         && writesString(method(state, "load"), "selectedCape", "None"),
                 "unavailable legacy selections migrate to None");
-        check(calls(method(state, "resolveEntry")).contains("isRetiredCosmetic"),
-                "retired ids cannot resolve even when a read-only file survived cleanup");
+        check(calls(method(state, "resolveEntry")).contains("fileExists"),
+                "catalog entries require an existing file");
         ClassNode nativeGui = readClass(ROOT + "cosmetics/CosmeticGuiElementRenderer");
         check(nativeGui.superName.equals("net/minecraft/client/gui/render/SpecialGuiElementRenderer"),
                 "1.21.11 native special-GUI rendering remains in place");
     }
 
     private static void decodedOwnership() throws Exception {
-        Class<?> frameType = Class.forName("vorga.phazeclient.implement.cosmetics.CosmeticsRenderer$DecodedCapeFrame");
+        Class<?> frameType = Class.forName("vorga.phazeclient.implement.cosmetics.CosmeticCape$DecodedCapeFrame");
         Constructor<?> frame = frameType.getDeclaredConstructor(NativeImage.class, long.class);
         frame.setAccessible(true);
         Method takeImage = frameType.getDeclaredMethod("takeImage");
         takeImage.setAccessible(true);
-        Class<?> preparedType = Class.forName("vorga.phazeclient.implement.cosmetics.CosmeticsRenderer$PreparedCape");
-        Constructor<?> prepared = preparedType.getDeclaredConstructor(Path.class, List.class, long.class, String.class);
-        prepared.setAccessible(true);
+        Method discard = CosmeticCape.class.getDeclaredMethod("closeDecoded", List.class);
+        discard.setAccessible(true);
         NativeImage transferred = new NativeImage(1, 1, false);
         NativeImage unused = new NativeImage(1, 1, false);
         Object first = frame.newInstance(transferred, 0L);
         Object second = frame.newInstance(unused, 0L);
-        AutoCloseable cpuOwner = (AutoCloseable) prepared.newInstance(Path.of("fixture"), List.of(first, second), 1L, "fixture");
+        AutoCloseable cpuOwner = () -> discard.invoke(null, List.of(first, second));
         try {
             check(takeImage.invoke(first) == transferred && takeImage.invoke(first) == null,
                     "each decoded image transfers ownership only once");

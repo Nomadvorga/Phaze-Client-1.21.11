@@ -912,6 +912,11 @@ public class MainMenuScreen extends TitleScreen {
         }
     }
 
+    private boolean inThemeViewport(int mx, int my) {
+        return mx >= themeCardClipX && mx < themeCardClipX + themeCardClipW
+                && my >= themeCardClipY && my < themeCardClipY + themeCardClipH;
+    }
+
     private void renderThemePreviewCards(DrawContext context, ThemeSelectorLayout layout, List<MenuUiSettings.PanoramaDescriptor> presets, int mouseX, int mouseY, boolean interactive, float alpha) {
         if (presets.isEmpty()) {
             themeSelectorCardMaxScroll = 0.0F;
@@ -969,6 +974,7 @@ public class MainMenuScreen extends TitleScreen {
     }
 
     private void renderThemePreviewCard(DrawContext context, ThemeSelectorLayout layout, MenuUiSettings.PanoramaDescriptor preset, float cardX, float cardY, int mouseX, int mouseY, boolean interactive, float alpha) {
+        interactive &= inThemeViewport(mouseX, mouseY);
         float cardW = layout.cardPreviewW;
         float cardH = layout.cardTotalHeight;
         float previewX = cardX;
