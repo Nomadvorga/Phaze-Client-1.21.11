@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "manifestVersion": 20,
-  "clientVersion": "1.3",
+  "manifestVersion": 21,
+  "clientVersion": "1.31",
   "modules": [
     {
       "id": "animations",

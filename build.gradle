@@ -715,7 +715,7 @@ tasks.register('verifyReleaseArtifact') {
             def manifest = new groovy.json.JsonSlurper().parse(readEntry('phaze/module-manifest.json'))
             if (manifest.clientVersion != project.version.toString() || manifest.modules.size() != 97
                     || manifest.modules.any { it.id == 'shiny_pots' }) {
-                throw new GradleException('Release must contain the 97-module catalog for client 1.3 without Shiny Pots.')
+                throw new GradleException('Release must contain the 97-module catalog for client 1.31 without Shiny Pots.')
             }
             def mixins = new groovy.json.JsonSlurper().parse(readEntry('phaze.mixins.json'))
             if (((mixins.mixins ?: []) + (mixins.client ?: []) + (mixins.server ?: [])).any {
@@ -768,7 +768,7 @@ tasks.register('verifyReleaseArtifact') {
             if (checkedJnaNatives != 7) {
                 throw new GradleException("Expected 7 retained desktop JNA natives, got ${checkedJnaNatives}.")
             }
-            logger.lifecycle("Release artifact verified: client 1.3, 97 signed modules, 256x256 icon, licenses, clean contents, ${checkedJnaNatives} unchanged JNA natives.")
+            logger.lifecycle("Release artifact verified: client 1.31, 97 signed modules, 256x256 icon, licenses, clean contents, ${checkedJnaNatives} unchanged JNA natives.")
         }
     }
 }
