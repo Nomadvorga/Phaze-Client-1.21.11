@@ -126,7 +126,8 @@ public final class RemoteRulesService {
             if (client == null || client.getSession() == null) return null;
             String username = client.getSession().getUsername();
             return username == null || username.isBlank() ? null : username;
-        } catch (Throwable t) {
+        } catch (RuntimeException failure) {
+            LOG.debug("Session unavailable during rules refresh ({})", failure.getClass().getSimpleName());
             return null;
         }
     }
@@ -143,6 +144,7 @@ public final class RemoteRulesService {
                     UUID parsed = UUID.fromString(existing);
                     return parsed.toString();
                 } catch (IllegalArgumentException badShape) {
+                    LOG.debug("Stored client identifier is malformed, generating a replacement");
                 }
             }
             String fresh = UUID.randomUUID().toString();
@@ -150,19 +152,20 @@ public final class RemoteRulesService {
                 Files.createDirectories(file.getParent());
                 Files.writeString(file, fresh, StandardCharsets.UTF_8);
             } catch (IOException writeFailed) {
-                LOG.warn("could not persist client id: {}", writeFailed.toString());
+                LOG.warn("Could not persist client identifier ({})", writeFailed.getClass().getSimpleName());
             }
             return fresh;
-        } catch (Throwable t) {
-            LOG.warn("client id init failed, using ephemeral id: {}", t.toString());
+        } catch (IOException | RuntimeException failure) {
+            LOG.warn("Using temporary client identifier ({})", failure.getClass().getSimpleName());
             return UUID.randomUUID().toString();
         }
     }
-    public void stop() {
+    public synchronized void stop() {
+        if (started.getAndSet(false)) PhazeEventService.getInstance().stop();
         scheduler.shutdownNow();
     }
-    public void start() {
-        if (!enabled) {
+    public synchronized void start() {
+        if (!enabled || scheduler.isShutdown()) {
             return;
         }
         if (!started.compareAndSet(false, true)) {
@@ -236,7 +239,7 @@ public final class RemoteRulesService {
     public Set<String> getBlockedModuleIds() {
         return blocked;
     }
-    public void requestRefresh() {
+    public synchronized void requestRefresh() {
         if (!enabled || !started.get()) {
             return;
         }
@@ -274,19 +277,21 @@ public final class RemoteRulesService {
             } else if (stale) {
                 fetchAsync(host, false);
             }
-        } catch (Throwable t) {
-            LOG.warn("heartbeat failed", t);
+        } catch (RuntimeException failure) {
+            LOG.warn("Rules heartbeat failed ({})", failure.getClass().getSimpleName());
         }
     }
-    private void fetchAsync(String host, boolean bypassCache) {
-        if (!refreshInFlight.compareAndSet(false, true)) {
+    private synchronized void fetchAsync(String host, boolean bypassCache) {
+        if (!started.get() || !refreshInFlight.compareAndSet(false, true)) {
             return;
         }
         scheduler.execute(() -> {
             try {
                 fetch(host, bypassCache);
-            } catch (Throwable t) {
-                LOG.warn("rules fetch from {} failed (minecraft server='{}'): {}", apiBase, host, t.toString());
+            } catch (IOException | InterruptedException | RuntimeException failure) {
+                if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+                if (!started.get()) return;
+                LOG.warn("Rules refresh failed ({})", failure.getClass().getSimpleName());
                 lastRefreshMs = 0L;
                 scheduleRetry();
             } finally {
@@ -309,12 +314,11 @@ public final class RemoteRulesService {
             retryScheduled.set(false);
         }
     }
-    private void fetch(String host, boolean bypassCache) throws Exception {
+    private void fetch(String host, boolean bypassCache) throws IOException, InterruptedException {
         String encodedHost = URLEncoder.encode(host == null ? "" : host, StandardCharsets.UTF_8);
         String encodedClient = URLEncoder.encode(clientId, StandardCharsets.UTF_8);
-        String encodedUsername = URLEncoder.encode(
-                getCurrentUsername() == null ? "" : getCurrentUsername(),
-                StandardCharsets.UTF_8);
+        String username = getCurrentUsername();
+        String encodedUsername = URLEncoder.encode(username == null ? "" : username, StandardCharsets.UTF_8);
         String encodedFresh = bypassCache ? "&fresh=1" : "";
         URI uri = URI.create(
                 apiBase
@@ -346,7 +350,8 @@ public final class RemoteRulesService {
         if (obj.has("online") && obj.get("online").isJsonPrimitive()) {
             try {
                 onlineCount = obj.get("online").getAsInt();
-            } catch (Exception ignored) {
+            } catch (NumberFormatException malformed) {
+                LOG.debug("Invalid online count, keeping the previous value");
             }
         }
         PhazeAnnouncements.acceptAll(obj.get("announcements"));
@@ -363,7 +368,7 @@ public final class RemoteRulesService {
             lastRefreshMs = System.currentTimeMillis();
             lastSuccessfulFetchMs = lastRefreshMs;
         }
-        uploadManifestIfDue();
+        if (started.get()) uploadManifestIfDue();
     }
 
     private void uploadManifestIfDue() {
@@ -374,10 +379,11 @@ public final class RemoteRulesService {
             manifestRetryDelayMs = MANIFEST_RETRY_MIN_MS;
         } catch (ManifestRejectedException rejected) {
             LOG.warn("manifest upload rejected: {}", rejected.getMessage());
-        } catch (Throwable failure) {
+        } catch (IOException | InterruptedException | RuntimeException failure) {
             manifestUploaded.set(false);
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
-            LOG.warn("manifest upload failed: {}", failure.toString());
+            if (!started.get()) return;
+            LOG.warn("Manifest upload failed ({})", failure.getClass().getSimpleName());
             scheduleManifestRetry();
         }
     }

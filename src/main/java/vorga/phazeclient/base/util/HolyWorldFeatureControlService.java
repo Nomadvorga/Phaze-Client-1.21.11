@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -12,6 +13,8 @@ import net.minecraft.network.RegistryByteBuf;
 import net.minecraft.network.codec.PacketCodec;
 import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.util.Identifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.menu.MenuScreen;
@@ -35,6 +38,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class HolyWorldFeatureControlService {
+    private static final Logger LOG = LoggerFactory.getLogger(HolyWorldFeatureControlService.class);
+    private static final AtomicBoolean MENU_FAILURE_REPORTED = new AtomicBoolean();
+    private static final AtomicBoolean PAYLOAD_FAILURE_REPORTED = new AtomicBoolean();
     private static final String REQUEST_METHOD_NAME = "checkFeatures";
     private static final String HOLYWORLD_SEGMENT = "holyworld";
     private static final long REQUEST_COOLDOWN_MS = 10_000L;
@@ -93,9 +99,13 @@ public final class HolyWorldFeatureControlService {
             });
         });
 
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            resetCache();
-        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> resetCache());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> stop());
+    }
+
+    private synchronized void stop() {
+        stopRetryTask();
+        scheduler.shutdownNow();
     }
 
     public synchronized void resetCache() {
@@ -126,6 +136,7 @@ public final class HolyWorldFeatureControlService {
     }
 
     private synchronized void scheduleRetry(long delayMs, int generation) {
+        if (scheduler.isShutdown()) return;
         retryFuture = scheduler.schedule(() -> retry(generation), delayMs, TimeUnit.MILLISECONDS);
     }
 
@@ -154,7 +165,8 @@ public final class HolyWorldFeatureControlService {
                     }
                 });
             }
-        } catch (Throwable ignored) {
+        } catch (RuntimeException failure) {
+            LOG.debug("Feature check retry dispatch failed ({})", failure.getClass().getSimpleName());
         } finally {
             try {
                 synchronized (this) {
@@ -162,7 +174,8 @@ public final class HolyWorldFeatureControlService {
                         scheduleRetry(nextRetryDelayMs(retryCount.get()), generation);
                     }
                 }
-            } catch (Throwable ignored) {
+            } catch (RuntimeException failure) {
+                LOG.debug("Feature check retry scheduling failed ({})", failure.getClass().getSimpleName());
             }
         }
     }
@@ -238,7 +251,8 @@ public final class HolyWorldFeatureControlService {
         try {
             ClientPlayNetworking.send(new HolyWorldPayload(request.toString()));
             return true;
-        } catch (Throwable ignored) {
+        } catch (RuntimeException failure) {
+            LOG.debug("Feature check send failed ({})", failure.getClass().getSimpleName());
             return false;
         }
     }
@@ -288,7 +302,10 @@ public final class HolyWorldFeatureControlService {
                 stopRetryTask();
                 enforceServerLocks();
             }
-        } catch (Throwable ignored) {
+        } catch (RuntimeException failure) {
+            if (LOG.isDebugEnabled() && PAYLOAD_FAILURE_REPORTED.compareAndSet(false, true)) {
+                LOG.debug("Feature update handling failed ({})", failure.getClass().getSimpleName());
+            }
         }
     }
 
@@ -346,7 +363,11 @@ public final class HolyWorldFeatureControlService {
                     menuScreen.closeModuleDetail();
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (RuntimeException failure) {
+            // This method also runs every client tick. Report at most once.
+            if (LOG.isDebugEnabled() && MENU_FAILURE_REPORTED.compareAndSet(false, true)) {
+                LOG.debug("Could not update restricted module detail view ({})", failure.getClass().getSimpleName());
+            }
         }
     }
 

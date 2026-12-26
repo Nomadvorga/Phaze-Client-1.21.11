@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.client.MinecraftClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -11,7 +13,6 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,6 +22,7 @@ import java.util.Locale;
 import java.util.Set;
 
 public final class PhazePlayerPresence {
+    private static final Logger LOG = LoggerFactory.getLogger(PhazePlayerPresence.class);
     private static final String[] PUBLIC_PLAYER_ENDPOINTS = {
             "/api/online-players",
             "/api/players",
@@ -119,11 +121,12 @@ public final class PhazePlayerPresence {
         if (next.size() <= 1) {
             try {
                 fetchPublicPlayers(apiBase, connectTimeoutMs, readTimeoutMs, next);
-            } catch (Throwable ignored) {
-
+            } catch (IOException | RuntimeException failure) {
+                LOG.debug("Public presence refresh failed ({})", failure.getClass().getSimpleName());
             }
         }
 
+        if (Thread.currentThread().isInterrupted()) return;
         String token = adminToken;
         if (token == null || token.isBlank()) {
             token = loadAdminToken();
@@ -132,8 +135,8 @@ public final class PhazePlayerPresence {
         if (token != null && !token.isBlank()) {
             try {
                 fetchAdminPlayers(apiBase, token, connectTimeoutMs, readTimeoutMs, next);
-            } catch (Throwable ignored) {
-
+            } catch (IOException | RuntimeException failure) {
+                LOG.debug("Additional presence refresh failed ({})", failure.getClass().getSimpleName());
             }
         }
 
@@ -155,7 +158,7 @@ public final class PhazePlayerPresence {
         collectArray(payload.get("onlinePlayers"), sink);
     }
 
-    private void collectArray(JsonElement element, Set<String> sink) {
+    static void collectArray(JsonElement element, Set<String> sink) {
         if (element == null || !element.isJsonArray()) {
             return;
         }
@@ -170,11 +173,9 @@ public final class PhazePlayerPresence {
             }
             if (entry.isJsonObject()) {
                 JsonObject object = entry.getAsJsonObject();
-                if (object.has("username")) {
-                    addUsername(sink, object.get("username").getAsString());
-                } else if (object.has("name")) {
-                    addUsername(sink, object.get("name").getAsString());
-                }
+                JsonElement name = object.has("username") ? object.get("username") : object.get("name");
+                // An incomplete player entry must not interrupt the rest of a rules update.
+                if (name != null && name.isJsonPrimitive()) addUsername(sink, name.getAsString());
             }
         }
     }
@@ -199,6 +200,7 @@ public final class PhazePlayerPresence {
 
     private void fetchPublicPlayers(String apiBase, int connectTimeoutMs, int readTimeoutMs, Set<String> sink) throws IOException {
         for (String endpoint : PUBLIC_PLAYER_ENDPOINTS) {
+            if (Thread.currentThread().isInterrupted()) return;
             URI uri = URI.create(apiBase + endpoint);
             HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
             try {
@@ -273,7 +275,8 @@ public final class PhazePlayerPresence {
                     return token;
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (IOException | SecurityException failure) {
+            LOG.debug("Local presence configuration unavailable ({})", failure.getClass().getSimpleName());
         }
         return "";
     }
@@ -285,11 +288,12 @@ public final class PhazePlayerPresence {
                 return;
             }
             addUsername(sink, client.getSession().getUsername());
-        } catch (Throwable ignored) {
+        } catch (RuntimeException failure) {
+            LOG.debug("Current player unavailable for presence ({})", failure.getClass().getSimpleName());
         }
     }
 
-    private void addUsername(Set<String> sink, String username) {
+    private static void addUsername(Set<String> sink, String username) {
         if (username == null || username.isBlank()) {
             return;
         }

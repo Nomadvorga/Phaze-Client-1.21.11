@@ -1,5 +1,6 @@
 package vorga.phazeclient.base.util;
 
+import com.google.gson.JsonParser;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -9,7 +10,9 @@ import org.objectweb.asm.tree.MethodNode;
 
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class HolyWorldFeatureControlChecks {
     private static final String SERVICE = "vorga/phazeclient/base/util/HolyWorldFeatureControlService";
@@ -19,6 +22,8 @@ public final class HolyWorldFeatureControlChecks {
         retryTiming();
         requestAndResponseContracts();
         lockEnforcementContracts();
+        lifecycleContracts();
+        optionalPlayerEntries();
         System.out.println("HolyWorld feature-control checks passed: " + checks);
     }
 
@@ -89,6 +94,40 @@ public final class HolyWorldFeatureControlChecks {
         ClassNode playerMixin = readClass("vorga/phazeclient/mixins/ClientPlayerEntityMixin");
         check(callIndex(method(playerMixin, "onTick"), playerMixin.name, "phaze$enforceServerLocks") >= 0,
                 "server locks are centrally enforced each client tick");
+    }
+
+    private static void lifecycleContracts() throws Exception {
+        ClassNode features = readClass(SERVICE);
+        MethodNode close = method(features, "stop");
+        check(features.methods.stream().anyMatch(callback -> callback.name.startsWith("lambda$init$")
+                        && callIndex(callback, SERVICE, "stop") >= 0)
+                        && callIndex(close, SERVICE, "stopRetryTask") >= 0
+                        && callIndex(close, "java/util/concurrent/ScheduledExecutorService", "shutdownNow") >= 0,
+                "client shutdown cancels feature retries and closes the scheduler");
+
+        ClassNode rules = readClass("vorga/phazeclient/base/util/RemoteRulesService");
+        ClassNode events = readClass("vorga/phazeclient/base/util/PhazeEventService");
+        check(callIndex(method(rules, "stop"), events.name, "stop") >= 0
+                        && callIndex(method(rules, "stop"), "java/util/concurrent/ScheduledExecutorService", "shutdownNow") >= 0,
+                "stopping rules also stops the event stream and polling");
+        check(callIndex(method(events, "runForever"), "java/util/concurrent/ExecutorService", "isShutdown") >= 0
+                        && callIndex(method(events, "stop"), "java/util/concurrent/ExecutorService", "shutdownNow") >= 0,
+                "a stopped event worker does not keep reconnecting");
+        PhazeEventService service = PhazeEventService.getInstance();
+        service.stop();
+        service.stop();
+        service.start();
+        check(!service.isConnected(), "late starts and repeated stops are harmless after client shutdown");
+    }
+
+    private static void optionalPlayerEntries() {
+        Set<String> players = new HashSet<>();
+        PhazePlayerPresence.collectArray(JsonParser.parseString("""
+                ["First", {"username":null}, {"name":{}}, {"username":["Invalid"]}, null,
+                 {"username":"Second"}, {"name":"Third"}, "FIRST", "  "]
+                """), players);
+        check(players.equals(Set.of("first", "second", "third")),
+                "incomplete player entries do not prevent reading the rest of a rules update");
     }
 
     private static boolean hasStringConstant(MethodNode method, String expected) {
