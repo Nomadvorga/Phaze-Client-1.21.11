@@ -61,7 +61,7 @@ public abstract class PvpStatsHud extends RectHudModule implements HudContent {
         enabledRows = new BooleanSetting[labels.length];
         rows = new Text[labels.length + 1];
         widths = new int[rows.length];
-        settings().clear();
+        clearSettings();
         setup(mainSection, textShadow, background, border, borderThickness, borderColor,
                 new SectionSetting("History"), period, reset,
                 new SectionSetting("Layout"), minimize, displayIcon, autoAlign, alignment,

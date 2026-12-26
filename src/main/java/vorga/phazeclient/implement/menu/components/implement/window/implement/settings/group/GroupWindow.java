@@ -6,7 +6,7 @@ import org.joml.Matrix3x2fStack;
 
 import lombok.Getter;
 import vorga.phazeclient.api.feature.module.setting.Setting;
-import vorga.phazeclient.api.feature.module.setting.SettingComponentAdder;
+import vorga.phazeclient.implement.menu.components.implement.settings.SettingComponents;
 import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
 import vorga.phazeclient.implement.menu.font.GuiFonts;
 
@@ -34,7 +34,7 @@ public class GroupWindow extends AbstractWindow {
     public GroupWindow(GroupSetting setting) {
         this.setting = setting;
 
-        new SettingComponentAdder().addSettingComponent(
+        SettingComponents.addAll(
                 setting.getSubSettings(),
                 components
         );

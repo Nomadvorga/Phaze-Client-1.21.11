@@ -13,7 +13,7 @@ import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.implement.config.ConfigSharing;
 import vorga.phazeclient.implement.config.SettingSerializer;
-import vorga.phazeclient.api.feature.module.setting.SettingComponentAdder;
+import vorga.phazeclient.implement.menu.components.implement.settings.SettingComponents;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
 import vorga.phazeclient.api.system.animation.implement.DecelerateAnimation;
@@ -86,7 +86,7 @@ public class ModuleComponent extends AbstractComponent {
 
     public ModuleComponent(Module module) {
         this.module = module;
-        new SettingComponentAdder().addSettingComponent(module.settings(), components);
+        SettingComponents.addAll(module.settings(), components);
         this.visualX = this.prevX = 0;
         this.visualY = this.prevY = 0;
         this.lastModuleState = module.isState();

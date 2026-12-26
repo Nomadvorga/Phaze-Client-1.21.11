@@ -25,7 +25,7 @@ public final class TpsHud extends RectHudModule {
     private TpsHud() {
         super("tps_hud", "TPS", 22.0F, 22.0F, 1.0F);
         setupTextPanel();
-        settings().remove(textColor);
+        removeSetting(textColor);
         textColor.visible(() -> !colorByTps.isValue());
         setup(generalSection, colorByTps, textColor);
         pair(colorByTps, textColor);

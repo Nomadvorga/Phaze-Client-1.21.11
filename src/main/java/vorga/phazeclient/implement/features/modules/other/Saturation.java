@@ -38,8 +38,8 @@ public final class Saturation extends RectHudModule implements HudContent {
 
     private Saturation() {
         super("saturation", "Saturation", 0, 0, 1);
-        settings().remove(showBrackets);
-        settings().remove(bracketColor);
+        removeSetting(showBrackets);
+        removeSetting(bracketColor);
         setupTextPanel(40, 62);
         style.setFullWidth(true);
         setup(new SectionSetting("Food"), overlay, numberHud, style, foodTooltip,

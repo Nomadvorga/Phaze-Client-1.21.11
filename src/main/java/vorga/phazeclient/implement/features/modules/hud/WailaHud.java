@@ -83,8 +83,8 @@ public final class WailaHud extends RectHudModule {
 
     private WailaHud() {
         super("waila_hud", "Waila", 22.0f, 544.0f, 1.0f);
-        settings().remove(showBrackets);
-        settings().remove(bracketColor);
+        removeSetting(showBrackets);
+        removeSetting(bracketColor);
         setup(infoSection, infoItems, showLightLevel, lightColor,
                 new SectionSetting("Players"), showCosmetics, showCompanions,
                 new SectionSetting("Block Colors"), coordinatesColor, toolColor, breakTimeColor,

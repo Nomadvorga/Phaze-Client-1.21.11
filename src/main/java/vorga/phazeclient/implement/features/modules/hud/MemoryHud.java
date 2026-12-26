@@ -29,7 +29,7 @@ public final class MemoryHud extends RectHudModule {
     private MemoryHud() {
         super("memory_hud", "Memory HUD", 100.0f, 50.0f, 1.0f);
         setupTextPanel(0, 0);
-        settings().remove(textColor);
+        removeSetting(textColor);
         textColor.visible(() -> !colorBasedOnUsage.isValue());
         setup(new SectionSetting("Format"), displayMode, reverseOrder,
                 new SectionSetting("Usage Colors"), colorBasedOnUsage, textColor, lowUsageColor, mediumUsageColor, highUsageColor);

@@ -46,8 +46,8 @@ public final class TeamViewHud extends RectHudModule implements HudContent {
 
     private TeamViewHud() {
         super("team_view_hud", "Team View", 0, 0, 1);
-        settings().remove(showBrackets);
-        settings().remove(bracketColor);
+        removeSetting(showBrackets);
+        removeSetting(bracketColor);
         setup(new SectionSetting("Roster"), showSelf, spectators, limit,
                 new SectionSetting("Header"), showHeader, teamColor, headerColor,
                 new SectionSetting("Ping Options"), showPing, pingColor);

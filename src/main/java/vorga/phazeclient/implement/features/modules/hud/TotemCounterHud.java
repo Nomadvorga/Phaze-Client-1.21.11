@@ -60,7 +60,7 @@ public final class TotemCounterHud extends RectHudModule implements HudContent {
 
     private TotemCounterHud() {
         super("totem_counter_hud", "Totem Counter", 0, 0, 1);
-        settings().remove(textColor);
+        removeSetting(textColor);
         setup(new SectionSetting("Totems"), mode, iconMode, countColor, textColor,
                 new SectionSetting("Players"), showForSelf, showTabList, showNametag, separateNametag, renderFirst,
                 new SectionSetting("Formatting"), flip, showPrefix, prefixColor,

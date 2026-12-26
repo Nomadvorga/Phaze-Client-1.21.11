@@ -40,7 +40,7 @@ public final class InventoryHud extends RectHudModule {
         textShadow.setVisible(drawCounts::isValue);
         textColor.setVisible(drawCounts::isValue);
         showBrackets.setVisible(() -> false);
-        settings().remove(cornerRounding);
+        removeSetting(cornerRounding);
         setup(new SectionSetting("Inventory"), showEmpty, drawCounts,
                 new SectionSetting("Grid"), compact, tintPanel, showGrid, gridColor);
         pair(compact, tintPanel);

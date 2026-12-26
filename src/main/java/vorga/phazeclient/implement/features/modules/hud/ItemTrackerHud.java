@@ -38,8 +38,8 @@ public final class ItemTrackerHud extends RectHudModule implements HudContent {
         super("item_tracker_hud", "Item Tracker", 0, 0, 1);
         background.setDefaultValue(false);
         background.reset();
-        settings().remove(showBrackets);
-        settings().remove(bracketColor);
+        removeSetting(showBrackets);
+        removeSetting(bracketColor);
         setup(new SectionSetting("Inventory Changes"), duration, gain, loss,
                 new SectionSetting("Filters"), blacklist, ignored);
         pair(gain, loss);

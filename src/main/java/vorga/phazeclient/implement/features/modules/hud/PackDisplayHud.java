@@ -83,7 +83,7 @@ public class PackDisplayHud extends RectHudModule {
     private PackDisplayHud() {
         super("pack_display_hud", "Pack Display", 20, 140, 1);
         cornerRounding.setValue(4);
-        settings().remove(textColor);
+        removeSetting(textColor);
         setup(new SectionSetting("Resource Packs"), packOrder, ignoreServerPack, packExtension,
                 new SectionSetting("Display"), displayPackIcon, displayDescription, moveTitleDown, contentHeight,
                 new SectionSetting("Formatting"), titleReplacement, descriptionReplacement, textColor, descriptionColor, keepFormatting,

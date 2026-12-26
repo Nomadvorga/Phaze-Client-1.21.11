@@ -52,7 +52,7 @@ public final class DirectionHud extends RectHudModule implements HudContent {
 
     private DirectionHud() {
         super("direction_hud", "Direction", 0, 17, 1);
-        settings().clear();
+        clearSettings();
         background.setDefaultValue(false);
         background.reset();
         textShadow.setDefaultValue(false);

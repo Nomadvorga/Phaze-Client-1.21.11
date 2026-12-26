@@ -37,7 +37,7 @@ public final class TitlesHud extends RectHudModule implements HudContent {
 
     private TitlesHud() {
         super("titles_hud", "Titles", 0, 0, 1);
-        settings().clear();
+        clearSettings();
         background.setDefaultValue(false);
         background.reset();
         textColor.visible(title::isValue);

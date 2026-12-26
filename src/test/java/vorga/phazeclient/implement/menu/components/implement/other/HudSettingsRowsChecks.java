@@ -1,8 +1,11 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
 import vorga.phazeclient.api.feature.module.setting.Setting;
+import vorga.phazeclient.api.feature.module.setting.SettingRepository;
+import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.DiscordTemplateSetting;
 import vorga.phazeclient.api.feature.module.setting.SettingLayout;
-import vorga.phazeclient.api.feature.module.setting.SettingComponentAdder;
+import vorga.phazeclient.implement.menu.components.implement.settings.SettingComponents;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.implement.features.modules.hud.ComboCounterHud;
@@ -14,6 +17,7 @@ import java.util.List;
 
 public final class HudSettingsRowsChecks {
     public static void main(String[] args) {
+        checkRepository();
         KeystrokesHud keys = KeystrokesHud.getInstance();
         ComboCounterHud combo = ComboCounterHud.getInstance();
         List<AbstractSettingComponent> rows = controls(keys.settings());
@@ -58,9 +62,33 @@ public final class HudSettingsRowsChecks {
         pair(layout, sample, last, null);
     }
 
+    private static void checkRepository() {
+        var repository = new SettingRepository();
+        var rows = repository.settings();
+        var group = new GroupSetting("Group", "");
+        var children = group.getSubSettings();
+        var toggle = new BooleanSetting("Enabled", "");
+        var template = new DiscordTemplateSetting("Template", "Label", "");
+        group.settings(toggle, template);
+        repository.setup(group);
+        check(rows == repository.settings() && rows.equals(List.of(group)), "Live module view");
+        check(children == group.getSubSettings() && children.equals(List.of(toggle, template)), "Live group view");
+        for (List<Setting> view : List.of(rows, children)) {
+            try {
+                view.remove(0);
+                throw new AssertionError("Menu code modified the registration order");
+            } catch (UnsupportedOperationException expected) {
+                check(!view.isEmpty(), "Rejected edits preserve the list");
+            }
+        }
+        var controls = controls(children);
+        check(controls.get(0).getSetting() == toggle && controls.get(1).getSetting() == template,
+                "One control per setting in declaration order, including derived text settings");
+    }
+
     private static List<AbstractSettingComponent> controls(List<Setting> settings) {
         List<AbstractSettingComponent> rows = new ArrayList<>();
-        new SettingComponentAdder().addSettingComponent(settings, rows);
+        SettingComponents.addAll(settings, rows);
         check(rows.size() == settings.size(), "Missing setting component");
         return rows;
     }

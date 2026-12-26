@@ -81,7 +81,7 @@ public final class Cooldowns extends RectHudModule implements HudContent {
         super("cooldowns", "Cooldowns", 0, 0, 1);
         background.setValue(false);
         textColor.visible(() -> !colorByCooldown.isValue());
-        settings().clear();
+        clearSettings();
         setup(mainSection, hotbar, list,
                 new SectionSetting("Timer"), showDecimals, textShadow, colorByCooldown, textColor,
                 new SectionSetting("Layout"), mode, textPosition,

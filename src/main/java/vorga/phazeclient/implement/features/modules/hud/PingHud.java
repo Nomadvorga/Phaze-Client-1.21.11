@@ -75,7 +75,7 @@ public final class PingHud extends RectHudModule {
     private PingHud() {
         super("ping_hud", "Ping", 22.0f, 190.0f, 1.0f);
         setupTextPanel(0, 0);
-        settings().remove(textColor);
+        removeSetting(textColor);
         dynamicPingColor.visible(() -> !overridePingTextColor.isValue());
         textColor.visible(overridePingTextColor::isValue);
         setup(new SectionSetting("Latency"), pingMode, updateInterval, averageSamples,

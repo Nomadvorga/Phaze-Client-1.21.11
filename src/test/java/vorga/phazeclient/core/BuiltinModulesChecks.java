@@ -9,10 +9,14 @@ import vorga.phazeclient.api.feature.module.ModuleProvider;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.*;
 import vorga.phazeclient.implement.config.SettingSerializer;
+import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
+import vorga.phazeclient.implement.menu.components.implement.settings.SettingComponents;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 
 public final class BuiltinModulesChecks {
     public static void main(String[] args) throws Exception {
@@ -34,6 +38,7 @@ public final class BuiltinModulesChecks {
                         || !names.add(module.getName())) throw new AssertionError(module.getIdentifier());
                 var document = SettingSerializer.writeFlat(module);
                 SettingSerializer.CURRENT.prepareFlat(module, document);
+                verifyControls(module.settings());
                 for (var setting : module.settings()) verifyDefault(module, setting);
             }
             if (names.size() != 109) throw new AssertionError("Unexpected module count " + names.size());
@@ -41,6 +46,17 @@ public final class BuiltinModulesChecks {
             System.out.println("Builtin registry, setting defaults and serialization passed for " + names.size() + " modules");
         } finally {
             gameDir.set(loader, previous);
+        }
+    }
+
+    private static void verifyControls(List<Setting> settings) {
+        var controls = new ArrayList<AbstractSettingComponent>();
+        SettingComponents.addAll(settings, controls);
+        if (controls.size() != settings.size()) throw new AssertionError("Missing or duplicate controls");
+        for (int i = 0; i < controls.size(); i++) {
+            var setting = settings.get(i);
+            if (controls.get(i).getSetting() != setting) throw new AssertionError("Control order: " + setting.getConfigId());
+            if (setting instanceof GroupSetting group) verifyControls(group.getSubSettings());
         }
     }
 
@@ -70,6 +86,12 @@ public final class BuiltinModulesChecks {
         var border = new BooleanSetting("Border", "");
         var group = new GroupSetting("Group", "").settings(key, explicit, border);
         new Module("fixture", ModuleCategory.OTHER).setup(group);
+        try {
+            group.settings(new BooleanSetting("Too late", ""));
+            throw new AssertionError("Registered group accepted an unbound child");
+        } catch (IllegalStateException expected) {
+            if (group.getSubSettings().size() != 3) throw new AssertionError("Partial registration");
+        }
         key.setKey(65);
         explicit.setKey(66);
         group.setValue(true);

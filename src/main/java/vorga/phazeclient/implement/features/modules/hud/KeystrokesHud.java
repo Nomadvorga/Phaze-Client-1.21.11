@@ -48,7 +48,7 @@ public final class KeystrokesHud extends RectHudModule {
 
     private KeystrokesHud() {
         super("keystrokes_hud", "Keystrokes", 22, 218, 1);
-        settings().clear();
+        clearSettings();
         textShadow.setDefaultValue(false).setValue(false);
         borderColor.setDefaultColor(0xFFFFFFFF);
         borderColor.reset();

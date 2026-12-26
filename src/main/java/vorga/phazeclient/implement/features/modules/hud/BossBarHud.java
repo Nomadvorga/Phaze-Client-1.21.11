@@ -48,7 +48,7 @@ public final class BossBarHud extends RectHudModule {
     private long lastCacheNanos;
     private BossBarHud() {
         super("bossbar_tweaker", "Boss Bar", 0, 0, 1);
-        settings().clear();
+        clearSettings();
         background.setValue(false);
         textShadow.visible(renderText::isValue);
         textColor.visible(renderText::isValue);

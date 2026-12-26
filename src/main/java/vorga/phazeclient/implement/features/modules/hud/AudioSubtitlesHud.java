@@ -21,8 +21,8 @@ public final class AudioSubtitlesHud extends RectHudModule implements HudContent
 
     private AudioSubtitlesHud() {
         super("audio_subtitles_hud", "Audio Subtitles", 0, 0, 1);
-        settings().remove(showBrackets);
-        settings().remove(bracketColor);
+        removeSetting(showBrackets);
+        removeSetting(bracketColor);
         textShadow.setDefaultValue(false);
         textShadow.reset();
         backgroundPreset.setSelected("Custom Color");

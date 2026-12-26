@@ -73,14 +73,14 @@ public final class PotionHud extends RectHudModule {
 
     private PotionHud() {
         super("potion_hud", "Potions", ModuleCategory.HUD, 22.0f, 286.0f, 1.0f, PanelStyle.CHAT_AWARE);
-        settings().remove(showBrackets);
-        settings().remove(bracketColor);
+        removeSetting(showBrackets);
+        removeSetting(bracketColor);
         showNames.visible(() -> !minimal.isValue());
         uppercase.visible(() -> !minimal.isValue() && showNames.isValue());
         effectColors.visible(() -> !minimal.isValue() && showNames.isValue());
         colorByType.visible(() -> !minimal.isValue() && showNames.isValue() && !effectColors.isValue());
         textColor.visible(() -> colorByType.isVisible() && !colorByType.isValue());
-        settings().remove(textColor);
+        removeSetting(textColor);
         setup(new SectionSetting("Display"), showInInventory, hideModernIcons, minimal, horizontal, reversed,
                 colorsSection, showNames, uppercase, effectColors, colorByType, textColor,
                 new SectionSetting("Timer"), formatted, durationColor, flashOnExpiry, blinkDuration,

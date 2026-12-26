@@ -1,10 +1,11 @@
 package vorga.phazeclient.api.feature.module.setting.implement;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Supplier;
 @Getter
@@ -14,7 +15,9 @@ public class GroupSetting extends Setting {
     private boolean value;
     private Boolean defaultValue;
     private boolean checkbox = true;
-    private List<Setting> subSettings = new ArrayList<>();
+    @Getter(AccessLevel.NONE)
+    private final List<Setting> children = new ArrayList<>();
+    private final List<Setting> subSettings = Collections.unmodifiableList(children);
     private boolean colorPickerStyleWindow = false;
     private float popupWidth = 148.0F;
     private float popupMaxHeight = 190.0F;
@@ -26,7 +29,8 @@ public class GroupSetting extends Setting {
         this.checkbox = checkbox;
     }
     public GroupSetting settings(Setting... setting) {
-        subSettings.addAll(Arrays.asList(setting));
+        if (getModuleContext() != null) throw new IllegalStateException("Cannot add children after registration: " + getNameKey());
+        Collections.addAll(children, setting);
         return this;
     }
     public GroupSetting visible(Supplier<Boolean> visible) {

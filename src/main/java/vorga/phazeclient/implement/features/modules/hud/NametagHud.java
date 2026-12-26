@@ -35,7 +35,7 @@ public final class NametagHud extends RectHudModule {
 
         backgroundOpacity.setDefaultValue(100f);
         backgroundOpacity.setValue(100).visible(background::isValue);
-        settings().clear();
+        clearSettings();
         setup(mainSection, thirdPersonNametag, hideInF1,
                 new SectionSetting("Hotkeys"), toggleAll, togglePlayers, toggleMessage,
                 new SectionSetting("Name"), nametagTextShadow, textColor, replaceOwnNameColor, ownColor,

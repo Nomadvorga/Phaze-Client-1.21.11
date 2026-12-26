@@ -83,7 +83,7 @@ public final class MinimapHud extends RectHudModule implements HudContent {
 
     private MinimapHud() {
         super("minimap_hud", "Minimap", 0, 0, 1);
-        settings().clear();
+        clearSettings();
         // The map has a masked rim of its own. No rectangular background behind the circle or the footer.
         background.setDefaultValue(false);
         background.reset();

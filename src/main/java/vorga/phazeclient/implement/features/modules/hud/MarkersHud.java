@@ -68,7 +68,7 @@ public final class MarkersHud extends RectHudModule implements HudContent {
     }
     private MarkersHud() {
         super("markers_hud", "Markers", 0, 0, 1);
-        settings().clear();
+        clearSettings();
         background.setDefaultValue(false);
         background.reset();
         setup(mainSection, middleRemove, notifyChat, lifetime, volume,

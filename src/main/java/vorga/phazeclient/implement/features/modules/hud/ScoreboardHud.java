@@ -44,7 +44,7 @@ public final class ScoreboardHud extends RectHudModule {
 
         textShadow.setDefaultValue(false);
         textShadow.setValue(false);
-        settings().clear();
+        clearSettings();
         setup(mainSection, hideScoreboard, background, border, borderThickness, borderColor,
                 new SectionSetting("Display"), showTitle, headerColor, showNumbers, showZeros, textShadow, textColor,
                 new SectionSetting("Background Settings"), backgroundPreset, customBackgroundColor,
