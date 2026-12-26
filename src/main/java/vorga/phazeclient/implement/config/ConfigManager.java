@@ -256,7 +256,11 @@ public final class ConfigManager {
             List<Module> modules = moduleSupplier.get();
             ConfigSharing.prepareImport(parsed, modules);
             Runnable apply = ConfigSnapshot.prepare(parsed.deepCopy(), modules);
-            return activate(name, apply, parsed, false) ? name : null;
+            if (!activate(name, apply, parsed, false)) return null;
+            // Local account values live only in memory until the first normal save of the sanitized share.
+            // Protect them from an immediate click on the active card, including for legacy imports.
+            markDirty();
+            return name;
         } catch (IOException | RuntimeException ex) {
             LOG.warn("Could not import config", ex);
             return null;

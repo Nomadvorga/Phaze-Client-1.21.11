@@ -900,6 +900,7 @@ public final class ConfigPersistenceChecks {
                         && translator.apifyToken.getText().equals("local++%%value"), "legacy paste respects local settings");
             }
             rpc.detailsTemplate.setText("local");
+            manager.enableAutoSave();
             String imported = manager.importFromString(encode(legacy), "shared");
             check("shared".equals(imported) && !read(manager.getConfigFile(imported).toPath()).toString().contains("sender-test-value")
                             && !rpc.showCoordinates.isValue() && !rpc.showWorldName.isValue() && !rpc.showServerName.isValue()
@@ -908,6 +909,9 @@ public final class ConfigPersistenceChecks {
                             && rpc.detailsTemplate.getText().equals("on {world_name} at {x}") && translator.provider.isSelected("Google")
                             && translator.apifyToken.getText().equals("local++%%value") && translator.apifyActor.getText().equals("local-actor"),
                     "legacy share cannot change local consent, module state or account, even with legacy text escapes");
+            check(manager.loadConfig(imported) && translator.apifyToken.getText().equals("local++%%value")
+                    && translator.apifyActor.getText().equals("local-actor"),
+                    "reselecting a freshly imported card cannot clear local values before the first local save");
             manager.saveCurrentConfig();
             translator.apifyToken.setText("temporary");
             manager.loadCurrentConfig();
