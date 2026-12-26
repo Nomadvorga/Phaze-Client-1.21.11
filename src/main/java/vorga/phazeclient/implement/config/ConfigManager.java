@@ -79,7 +79,7 @@ public final class ConfigManager {
         if (name == null) name = readActiveName(backup(marker));
         select(name != null ? name : "default");
         // Never publish defaults over a profile that has not been loaded successfully yet.
-        activeLoaded = !currentConfig.exists() && Files.notExists(backup(currentConfig.toPath()));
+        activeLoaded = Files.notExists(currentConfig.toPath()) && Files.notExists(backup(currentConfig.toPath()));
     }
 
     private static boolean validName(String name) {
@@ -99,9 +99,11 @@ public final class ConfigManager {
 
     private boolean saveActiveName(String name) {
         Path marker = currentConfigFile.toPath();
+        String previous = readActiveName(marker);
+        if (name.equals(previous)) return true;
         JsonObject json = new JsonObject();
         json.addProperty("current_config", name);
-        return JsonFiles.write(marker, json, readActiveName(marker) != null);
+        return JsonFiles.write(marker, json, previous != null);
     }
 
     private void select(String name) {
@@ -114,7 +116,17 @@ public final class ConfigManager {
     }
 
     public synchronized void setCurrentConfigName(String name) {
-        if (!isLoadingConfig && !shutdownSaved && validName(name) && saveActiveName(name)) {
+        if (isLoadingConfig || shutdownSaved || !validName(name)) return;
+        File target = getConfigFile(name);
+        if (target.equals(currentConfig) && activeLoaded) {
+            if (saveActiveName(name)) select(name);
+            return;
+        }
+        if (!Files.notExists(target.toPath()) || !Files.notExists(backup(target.toPath()))) {
+            loadConfig(name);
+            return;
+        }
+        if (saveActiveName(name)) {
             select(name);
             activeLoaded = true;
             recoveredFromBackup = false;
@@ -218,7 +230,7 @@ public final class ConfigManager {
 
     private boolean nameAvailable(String name) {
         File file = getConfigFile(name);
-        return !file.equals(currentConfig) && !file.exists() && Files.notExists(backup(file.toPath()));
+        return !file.equals(currentConfig) && Files.notExists(file.toPath()) && Files.notExists(backup(file.toPath()));
     }
 
     private String pickImportName(String preferredName) {
@@ -593,6 +605,7 @@ public final class ConfigManager {
     public synchronized String createNewConfig() {
         if (isLoadingConfig || shutdownSaved) return null;
         String name = nextNewConfigName();
+        if (name == null) return null;
         try {
             JsonObject snapshot = buildCurrentConfigJson();
             Runnable apply = ConfigSnapshot.prepare(snapshot.deepCopy(), moduleSupplier.get());
@@ -604,8 +617,17 @@ public final class ConfigManager {
     }
 
     private String nextNewConfigName() {
-        int index = 1;
-        while (!nameAvailable("new-config" + index)) index++;
-        return "new-config" + index;
+        String[] entries = configsDir.list();
+        if (entries == null) {
+            LOG.warn("Cannot list config directory {}", configsDir);
+            return null;
+        }
+        // Each entry can reserve one name, plus the active profile before its first save.
+        for (int index = 1; index <= entries.length + 2; index++) {
+            String candidate = "new-config" + index;
+            if (nameAvailable(candidate)) return candidate;
+        }
+        LOG.warn("Could not reserve a new config name in {}", configsDir);
+        return null;
     }
 }

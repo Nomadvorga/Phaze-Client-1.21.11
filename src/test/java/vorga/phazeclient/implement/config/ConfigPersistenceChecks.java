@@ -66,6 +66,7 @@ public final class ConfigPersistenceChecks {
             shutdownBarrier(root.resolve("shutdown"));
             failureRetry(root.resolve("retry"));
             backupRecovery(root.resolve("backup"));
+            profileNames(root.resolve("names"));
             lifecycleWiring();
         } finally {
             Setting.setGlobalChangeListener(null);
@@ -592,9 +593,39 @@ public final class ConfigPersistenceChecks {
         check(manager.isImportedConfig("default"), "backup recovery preserves imported semantics");
         manager.setCurrentConfigName("first");
         manager.setCurrentConfigName("second");
+        manager.saveCurrentConfig();
+        manager.saveCurrentConfig();
         Files.writeString(root.resolve("Phaze/files/current_config.json"), "{broken");
         ConfigManager reopened = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
         check(reopened.getCurrentConfigName().equals("first"), "active-config metadata recovers from its atomic-write backup");
+    }
+
+    private static void profileNames(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        Path dir = manager.getConfigsDir().toPath();
+        Path backup = dir.resolve("new-config1.Phaze.bak");
+        Files.writeString(backup, "reserved");
+        manager.setCurrentConfigName("new-config2");
+        check("new-config3".equals(manager.createNewConfig()) && Files.readString(backup).equals("reserved"),
+                "new profiles skip backup-only names and the active name before the first save");
+        fixture.text.setText("archived");
+        manager.saveConfig("archived");
+        fixture.text.setText("current");
+        manager.setCurrentConfigName("archived");
+        manager.saveCurrentConfig();
+        check(fixture.text.getText().equals("archived") && textOf(read(dir.resolve("archived.Phaze"))).equals("archived")
+                        && textOf(read(dir.resolve("new-config3.Phaze"))).equals("current"),
+                "selecting an existing name saves outgoing changes and loads the target before autosaving");
+        Files.writeString(dir.resolve("broken.Phaze"), "{broken");
+        manager.setCurrentConfigName("broken");
+        manager.saveCurrentConfig();
+        check(manager.getCurrentConfigName().equals("archived") && Files.readString(dir.resolve("broken.Phaze")).equals("{broken"),
+                "an unreadable target cannot become writable by selecting its name");
+        Files.move(dir, dir.resolveSibling("saved-configs"));
+        Files.writeString(dir, "not a directory");
+        check(manager.createNewConfig() == null && manager.getCurrentConfigName().equals("archived"),
+                "a missing directory listing aborts name selection without an unbounded loop");
     }
 
     private static void discordTemplates(Path root) throws Exception {
