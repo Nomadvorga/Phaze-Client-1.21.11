@@ -20,6 +20,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
@@ -77,23 +79,32 @@ public class PlayerListHudMixin {
         return TabEditor.getInstance().pingSlotWidth(original, MinecraftClient.getInstance().textRenderer);
     }
 
-    @ModifyExpressionValue(method = "render", at = @At(value = "CONSTANT", args = "intValue=-2147483648", ordinal = 0))
+    @ModifyArg(method = "render", index = 4, require = 1, allow = 1,
+            slice = @Slice(to = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;drawTextWithShadow(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/text/OrderedText;III)V", ordinal = 0)),
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;fill(IIIII)V"))
     private int phaze$headerColor(int original) {
         return TabEditor.getInstance().headerColor(original);
     }
 
-    @ModifyExpressionValue(method = "render", at = @At(value = "CONSTANT", args = "intValue=-2147483648", ordinal = 1))
+    @ModifyArg(method = "render", index = 4, require = 1, allow = 1,
+            slice = @Slice(from = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;drawTextWithShadow(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/text/OrderedText;III)V", ordinal = 0),
+                    to = @At(value = "INVOKE", target = "Lnet/minecraft/client/option/GameOptions;getTextBackgroundColor(I)I")),
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;fill(IIIII)V"))
     private int phaze$backgroundColor(int original) {
         return TabEditor.getInstance().backgroundColor(original);
     }
 
-    @ModifyExpressionValue(method = "render", at = @At(value = "CONSTANT", args = "intValue=-2147483648", ordinal = 2))
+    @ModifyArg(method = "render", index = 4, require = 1, allow = 1,
+            slice = @Slice(from = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/hud/PlayerListHud;renderLatencyIcon(Lnet/minecraft/client/gui/DrawContext;IIILnet/minecraft/client/network/PlayerListEntry;)V")),
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;fill(IIIII)V"))
     private int phaze$footerColor(int original) {
         return TabEditor.getInstance().footerColor(original);
     }
 
-    @WrapOperation(method = "render", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/gui/DrawContext;fill(IIIII)V", ordinal = 2))
+    @WrapOperation(method = "render", require = 1, allow = 1,
+            slice = @Slice(from = @At(value = "INVOKE", target = "Lnet/minecraft/client/option/GameOptions;getTextBackgroundColor(I)I"),
+                    to = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/hud/PlayerListHud;renderLatencyIcon(Lnet/minecraft/client/gui/DrawContext;IIILnet/minecraft/client/network/PlayerListEntry;)V")),
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;fill(IIIII)V"))
     private void phaze$rowColor(DrawContext context, int x1, int y1, int x2, int y2, int color, Operation<Void> operation) {
         int row = phaze$rowIndex++;
         PlayerListEntry entry = phaze$rowEntries != null && row < phaze$rowEntries.size() ? phaze$rowEntries.get(row) : null;
