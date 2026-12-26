@@ -1,6 +1,7 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
 import vorga.phazeclient.base.util.MessengerService;
+import vorga.phazeclient.implement.messenger.ChatRoster;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -13,24 +14,31 @@ public final class MessengerLayoutChecks {
     public static void main(String[] args) throws Exception {
         MessengerViewComponent view = new MessengerViewComponent();
         MessengerService service = MessengerService.getInstance();
-        Field friends = field(MessengerService.class, "friends");
-        Object originalFriends = friends.get(service);
+        ChatRoster roster = (ChatRoster) field(MessengerService.class, "roster").get(service);
+        List<MessengerService.Friend> originalFriends = roster.friends();
         try {
             List<MessengerService.Friend> rows = new ArrayList<>();
             for (int index = 0; index < 8; index++) {
                 rows.add(new MessengerService.Friend("friend" + index, "Friend" + index, index));
             }
-            friends.set(service, List.copyOf(rows));
-            friendViewport(view, service, friends, rows);
+            publishFriends(roster, rows);
+            friendViewport(view, roster, rows);
             groupViewport();
         } finally {
-            friends.set(service, originalFriends);
+            publishFriends(roster, originalFriends);
             service.stop();
         }
         System.out.println("Messenger layout checks passed: " + checks);
     }
 
-    private static void friendViewport(MessengerViewComponent view, MessengerService service, Field friends,
+    private static void publishFriends(ChatRoster roster, List<MessengerService.Friend> rows) {
+        try (var snapshot = roster.beginRefresh(false)) {
+            snapshot.friends(rows);
+            snapshot.commit();
+        }
+    }
+
+    private static void friendViewport(MessengerViewComponent view, ChatRoster roster,
                                        List<MessengerService.Friend> rows) throws Exception {
         Field scroll = field(MessengerViewComponent.class, "friendsScroll");
         Method clamp = method("clampFriendsScroll", int.class, float.class);
@@ -52,10 +60,10 @@ public final class MessengerLayoutChecks {
         scroll.setDouble(view, -100.0D);
         check((float) clamp.invoke(view, rows.size(), 58.0F) == 0.0F, "scroll cannot move before the first row");
         scroll.setDouble(view, 100.0D);
-        friends.set(service, List.copyOf(rows.subList(0, 2)));
+        publishFriends(roster, rows.subList(0, 2));
         check(index(hit, view, 5.0D, 11.0D) == 0 && scroll.getDouble(view) == 0.0D,
                 "hit testing clamps stale scroll when the friend list shrinks");
-        friends.set(service, List.of());
+        publishFriends(roster, List.of());
         check(index(hit, view, 5.0D, 11.0D) == -1, "an empty list has no friend hitboxes");
     }
 
