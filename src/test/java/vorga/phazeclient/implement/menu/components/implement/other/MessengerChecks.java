@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.MessengerService;
+import vorga.phazeclient.implement.messenger.ChatWorld;
 import vorga.phazeclient.implement.messenger.MessageStore;
 
 import java.io.ByteArrayOutputStream;
@@ -289,7 +290,13 @@ public final class MessengerChecks {
         java.lang.reflect.Method parse = MessengerService.class.getDeclaredMethod("attachmentOf", com.google.gson.JsonElement.class);
         parse.setAccessible(true);
         String host = "mc.example.net";
-        String key = vorga.phazeclient.implement.messenger.ChatWorld.keyOf(host);
+        String key = ChatWorld.keyOf(host);
+        var death = new ChatWorld.Point(key, "A", "minecraft:the_nether", 1, 2, 3);
+        check(death.matchesWorld(key, "A") && !death.matchesWorld(key, "B") && !death.matchesWorld(key, null)
+                        && !death.matchesWorld("another", "A"),
+                "a death from a different realm or server must not be offered in this world");
+        var plain = new ChatWorld.Point(key, null, "minecraft:overworld", 1, 2, 3);
+        check(plain.matchesWorld(key, null) && !plain.matchesWorld(key, "A"), "servers without realms still match");
         String base = "{\"type\":\"waypoint\",\"dimension\":\"minecraft:overworld\",\"x\":1,\"y\":2,\"z\":3,";
         MessengerService.Attachment named = (MessengerService.Attachment) parse.invoke(null, com.google.gson.JsonParser.parseString(
                 base + "\"serverKey\":\"" + key + "\",\"server\":\"" + host + "\",\"color\":9366475,\"display\":5}"));

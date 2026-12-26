@@ -19,6 +19,7 @@ import vorga.phazeclient.base.util.ServerUtil;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Objects;
 
 public final class ChatWorld {
     private static final long TEAMMATE_REFRESH_TICKS = 30L * 20L;
@@ -26,7 +27,11 @@ public final class ChatWorld {
     public static final int PING_COLOR = 0xFFFFD166;
     public static final int ADMIN_PING_COLOR = 0xFFFF4F4F;
 
-    public record Point(String serverKey, String realm, String dimension, int x, int y, int z) {}
+    public record Point(String serverKey, String realm, String dimension, int x, int y, int z) {
+        public boolean matchesWorld(String key, String currentRealm) {
+            return serverKey != null && serverKey.equals(key) && Objects.equals(realm, currentRealm);
+        }
+    }
 
     private static volatile Point lastDeath;
     private static boolean wasDead;
@@ -116,7 +121,7 @@ public final class ChatWorld {
 
     public static Point lastDeath() {
         Point death = lastDeath;
-        return death != null && death.serverKey().equals(serverKey()) ? death : null;
+        return death != null && death.matchesWorld(serverKey(), realm()) ? death : null;
     }
 
     public static boolean isHere(String serverKey, String dimension) {
@@ -155,6 +160,8 @@ public final class ChatWorld {
             boolean dead = client.player.isDead() || client.player.getHealth() <= 0.0F;
             if (dead && !wasDead) lastDeath = here();
             wasDead = dead;
+        } else {
+            wasDead = false;
         }
 
         MessengerService service = MessengerService.getInstance();
