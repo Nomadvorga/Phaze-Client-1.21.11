@@ -1,19 +1,28 @@
 package vorga.phazeclient.implement.cosmetics;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.util.Util;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import vorga.phazeclient.base.util.Lang;
+import vorga.phazeclient.implement.config.JsonFiles;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 
@@ -27,11 +36,12 @@ public final class CosmeticsState {
     @Deprecated public static final String TURTLE_HAT = "turtle_hat";
 
     public static final String DEFAULT_WING = "amber_monarch_wings";
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Logger LOG = LoggerFactory.getLogger(CosmeticsState.class);
     private static final long FILE_EXISTS_RECHECK_MS = 1_000L;
 
     private static final CosmeticsState INSTANCE = new CosmeticsState();
 
+    private final SettingsFile settings = new SettingsFile();
     private String selectedWing = DEFAULT_WING;
     private String selectedCape = NONE;
     private String selectedHat = NONE;
@@ -74,7 +84,7 @@ public final class CosmeticsState {
         } else if (entry.type() == CosmeticType.HAT) {
             setSelectedHat(entry.name());
         } else {
-            limbSelections.put(entry.type(), entry.name());
+            if (entry.name().equals(limbSelections.put(entry.type(), entry.name()))) return;
             save();
             if (equippedLimbs.contains(entry.type())) CosmeticsSyncService.getInstance().publishLocalState();
         }
@@ -169,12 +179,10 @@ public final class CosmeticsState {
             if (hatEquipped == equipped) return;
             hatEquipped = equipped;
         } else {
+            if (entry.name().equals(limbSelections.get(entry.type())) && equippedLimbs.contains(entry.type()) == equipped) return;
             limbSelections.put(entry.type(), entry.name());
             if (equipped) equippedLimbs.add(entry.type());
             else equippedLimbs.remove(entry.type());
-            save();
-            CosmeticsSyncService.getInstance().publishLocalState();
-            return;
         }
         save();
         CosmeticsSyncService.getInstance().publishLocalState();
@@ -185,7 +193,10 @@ public final class CosmeticsState {
     }
 
     public synchronized void setPetFollowIntensity(float intensity) {
-        petFollowIntensity = Math.max(0.0F, Math.min(1.0F, intensity));
+        if (!Float.isFinite(intensity)) return;
+        float bounded = Math.max(0.0F, Math.min(1.0F, intensity));
+        if (bounded == petFollowIntensity) return;
+        petFollowIntensity = bounded;
         save();
     }
 
@@ -212,7 +223,9 @@ public final class CosmeticsState {
                     ));
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (IOException | SecurityException failure) {
+            LOG.warn("Could not refresh cosmetic models in {}. Keeping the previous catalog", directory, failure);
+            return;
         }
         entries.sort(Comparator.comparing(CosmeticEntry::category)
                 .thenComparing(CosmeticEntry::name, String.CASE_INSENSITIVE_ORDER)
@@ -232,7 +245,10 @@ public final class CosmeticsState {
                 capes.put(name, path);
                 capes.putIfAbsent(name.substring(0, name.length() - 4), path);
             });
-        } catch (java.io.IOException | java.io.UncheckedIOException ignored) {
+        } catch (IOException | UncheckedIOException | SecurityException failure) {
+            LOG.warn("Could not scan capes in {}. Keeping previously discovered capes", directory, failure);
+            capes.clear();
+            capes.putAll(capeFiles);
         }
         capes.keySet().removeAll(lookup.keySet());
         capes.remove(NONE.toLowerCase(Locale.ROOT));
@@ -247,13 +263,8 @@ public final class CosmeticsState {
     }
 
     public synchronized CosmeticEntry resolveEntry(String cosmetic) {
-        if (cosmetic == null) return null;
-        for (CosmeticEntry entry : catalog) {
-            if (entry.name().equalsIgnoreCase(cosmetic) && fileExists(entry.file())) {
-                return entry;
-            }
-        }
-        return null;
+        CosmeticEntry entry = catalogEntry(cosmetic);
+        return entry != null && fileExists(entry.file()) ? entry : null;
     }
 
     private boolean fileExists(Path file) {
@@ -275,89 +286,137 @@ public final class CosmeticsState {
 
     private void installBundledModels() {
         Path directory = cosmeticsDirectory();
-        JsonObject previousHashes = new JsonObject();
-        try (InputStream input = CosmeticsState.class.getResourceAsStream("/assets/phaze/cosmetics/models/previous-bundled-hashes.json")) {
-            if (input != null) previousHashes = JsonParser.parseString(new String(input.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
-        } catch (Exception ignored) { }
+        try {
+            Files.createDirectories(directory);
+        } catch (IOException | SecurityException failure) {
+            LOG.warn("Unable to prepare cosmetic models in {}", directory, failure);
+            return;
+        }
+        JsonObject previousHashes = previousBundleHashes();
         for (CosmeticsCatalog.Definition definition : CosmeticsCatalog.entries()) {
             Path target = directory.resolve(definition.fileName());
-            if (Files.isRegularFile(target)) {
-                if (!previousHashes.has(definition.fileName())) continue;
-                try {
-                    String hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(target)));
-                    boolean oldBundle = false;
-                    for (var oldHash : previousHashes.getAsJsonArray(definition.fileName())) if (hash.equals(oldHash.getAsString())) oldBundle = true;
-                    if (!oldBundle) continue;
-                } catch (Exception ignored) { continue; }
-            }
             String resource = "/assets/phaze/cosmetics/models/" + definition.fileName();
-            try (InputStream input = CosmeticsState.class.getResourceAsStream(resource)) {
-                if (input == null) continue;
-                Files.createDirectories(directory);
-                Files.copy(input, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } catch (Throwable ignored) {
+            try {
+                if (!Files.notExists(target) && !isPreviousBundle(target, previousHashes)) continue;
+                try (InputStream input = CosmeticsState.class.getResourceAsStream(resource)) {
+                    if (input == null) {
+                        LOG.warn("Missing bundled cosmetic model {}", resource);
+                        continue;
+                    }
+                    BundledModel.install(input, target);
+                }
+            } catch (IOException | SecurityException | NoSuchAlgorithmException failure) {
+                LOG.warn("Could not install bundled cosmetic model {}", target, failure);
             }
         }
     }
 
-    private Path settingsFile() {
-        return cosmeticsDirectory().resolve("settings.json");
+    private static JsonObject previousBundleHashes() {
+        try (InputStream input = CosmeticsState.class.getResourceAsStream("/assets/phaze/cosmetics/models/previous-bundled-hashes.json")) {
+            if (input != null) return JsonParser.parseString(new String(input.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+            LOG.debug("No migration list for bundled cosmetic models");
+        } catch (IOException | JsonParseException | IllegalStateException | SecurityException failure) {
+            LOG.warn("Could not read bundled cosmetic model hashes. Existing files will be preserved", failure);
+        }
+        return new JsonObject();
+    }
+
+    private static boolean isPreviousBundle(Path target, JsonObject previousHashes) throws IOException, NoSuchAlgorithmException {
+        var hashes = previousHashes.get(target.getFileName().toString());
+        if (hashes == null || !hashes.isJsonArray() || !Files.isRegularFile(target)) return false;
+        String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(target)));
+        for (var previous : hashes.getAsJsonArray()) {
+            if (previous.isJsonPrimitive() && hash.equals(previous.getAsString())) return true;
+        }
+        return false;
+    }
+
+    static final class BundledModel {
+        // A failed extraction must not leave a truncated file that looks like a custom model on restart.
+        static void install(InputStream input, Path target) throws IOException {
+            Path temporary = Files.createTempFile(target.getParent(), "model-", ".tmp");
+            try {
+                Files.copy(input, temporary, StandardCopyOption.REPLACE_EXISTING);
+                try {
+                    Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException unsupported) {
+                    Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
+        }
+    }
+
+    static final class SettingsFile {
+        private static final Logger LOGGER = LoggerFactory.getLogger(SettingsFile.class);
+        private boolean writable = true;
+
+        JsonObject read(Path file) {
+            JsonObject primary = JsonFiles.read(file);
+            if (primary != null) return primary;
+            JsonObject backup = JsonFiles.read(file.resolveSibling(file.getFileName() + ".bak"));
+            if (backup != null) LOGGER.warn("Restoring cosmetic settings from backup for {}", file);
+            else if (!Files.notExists(file)) {
+                writable = false;
+                LOGGER.warn("Keeping unreadable cosmetic settings intact at {}. Changes will only apply to this session", file);
+            }
+            return backup;
+        }
+
+        boolean write(Path file, JsonObject object) {
+            // Keep the known good backup after recovering a missing or malformed primary.
+            return writable && JsonFiles.write(file, object, JsonFiles.read(file) != null);
+        }
     }
 
     private synchronized void load() {
-        try {
-            Path file = settingsFile();
-            if (!Files.isRegularFile(file)) return;
-
-            JsonObject object = JsonParser.parseString(
-                    Files.readString(file, StandardCharsets.UTF_8)
-            ).getAsJsonObject();
-            if (object.has("selectedWing") || object.has("selectedCape")
-                    || object.has("selectedHat") || object.has("selectedPet")) {
-                String storedWing = stringValue(object, "selectedWing", DEFAULT_WING);
-                selectedWing = NONE.equalsIgnoreCase(storedWing) ? NONE
-                        : validSelection(storedWing, CosmeticType.WING) ? canonicalId(storedWing) : DEFAULT_WING;
-                selectedHat = validSelection(stringValue(object, "selectedHat", NONE), CosmeticType.HAT)
-                        ? canonicalId(stringValue(object, "selectedHat", NONE)) : NONE;
-                wingEquipped = booleanValue(object, "wingEquipped", true);
-                hatEquipped = validSelection(stringValue(object, "selectedHat", NONE), CosmeticType.HAT)
-                        && booleanValue(object, "hatEquipped", false);
+        JsonObject object = settings.read(cosmeticsDirectory().resolve("settings.json"));
+        if (object == null) return;
+        if (object.has("selectedWing") || object.has("selectedCape")
+                || object.has("selectedHat") || object.has("selectedPet")) {
+            String storedWing = stringValue(object, "selectedWing", DEFAULT_WING);
+            selectedWing = NONE.equalsIgnoreCase(storedWing) ? NONE
+                    : validSelection(storedWing, CosmeticType.WING) ? canonicalId(storedWing) : DEFAULT_WING;
+            selectedHat = validSelection(stringValue(object, "selectedHat", NONE), CosmeticType.HAT)
+                    ? canonicalId(stringValue(object, "selectedHat", NONE)) : NONE;
+            wingEquipped = booleanValue(object, "wingEquipped", true);
+            hatEquipped = validSelection(stringValue(object, "selectedHat", NONE), CosmeticType.HAT)
+                    && booleanValue(object, "hatEquipped", false);
+        } else {
+            String legacy = stringValue(object, "selected", DEFAULT_WING);
+            boolean equipped = booleanValue(object, "equipped", true);
+            CosmeticEntry legacyEntry = resolveEntry(legacy);
+            if (NONE.equalsIgnoreCase(legacy)) {
+                selectedWing = NONE;
+                wingEquipped = false;
+            } else if (legacyEntry != null && legacyEntry.type() == CosmeticType.HAT) {
+                selectedHat = legacyEntry.name();
+                hatEquipped = equipped;
+                wingEquipped = false;
+            } else if (legacyEntry != null && legacyEntry.type() == CosmeticType.WING) {
+                selectedWing = legacyEntry.name();
+                wingEquipped = equipped;
             } else {
-                String legacy = stringValue(object, "selected", DEFAULT_WING);
-                boolean equipped = booleanValue(object, "equipped", true);
-                CosmeticEntry legacyEntry = resolveEntry(legacy);
-                if (NONE.equalsIgnoreCase(legacy)) {
-                    selectedWing = NONE;
-                    wingEquipped = false;
-                } else if (legacyEntry != null && legacyEntry.type() == CosmeticType.HAT) {
-                    selectedHat = legacyEntry.name();
-                    hatEquipped = equipped;
-                    wingEquipped = false;
-                } else if (legacyEntry != null && legacyEntry.type() == CosmeticType.WING) {
-                    selectedWing = legacyEntry.name();
-                    wingEquipped = equipped;
-                } else {
-                    selectedWing = DEFAULT_WING;
-                    wingEquipped = equipped;
-                }
+                selectedWing = DEFAULT_WING;
+                wingEquipped = equipped;
             }
-
-            selectedCape = NONE;
-            PetProfile.migrate(object);
-            for (CosmeticType type : CosmeticType.values()) {
-                if (type == CosmeticType.WING || type == CosmeticType.HAT) continue;
-                String key = type.name().toLowerCase(Locale.ROOT);
-                String selection = stringValue(object, "selected_" + key, NONE);
-                if (validSelection(selection, type)) {
-                    limbSelections.put(type, canonicalId(selection));
-                    if (booleanValue(object, "equipped_" + key, false)) equippedLimbs.add(type);
-                }
-            }
-            capeEquipped = false;
-            petFollowIntensity = Math.max(0.0F, Math.min(1.0F,
-                    floatValue(object, "petFollowIntensity", 0.75F)));
-        } catch (Throwable ignored) {
         }
+
+        selectedCape = NONE;
+        PetProfile.migrate(object);
+        for (CosmeticType type : CosmeticType.values()) {
+            if (type == CosmeticType.WING || type == CosmeticType.HAT) continue;
+            String key = type.name().toLowerCase(Locale.ROOT);
+            String selection = stringValue(object, "selected_" + key, NONE);
+            if (validSelection(selection, type)) {
+                limbSelections.put(type, canonicalId(selection));
+                if (booleanValue(object, "equipped_" + key, false)) equippedLimbs.add(type);
+            }
+        }
+        capeEquipped = false;
+        petFollowIntensity = Math.max(0.0F, Math.min(1.0F,
+                floatValue(object, "petFollowIntensity", 0.75F)));
     }
 
     static final class PetProfile {
@@ -382,54 +441,46 @@ public final class CosmeticsState {
     }
 
     private static String stringValue(JsonObject object, String key, String fallback) {
-        try {
-            return object.has(key) && !object.get(key).isJsonNull()
-                    ? object.get(key).getAsString() : fallback;
-        } catch (Throwable ignored) {
-            return fallback;
-        }
+        var value = object.get(key);
+        return value != null && value.isJsonPrimitive() ? value.getAsString() : fallback;
     }
 
     private static boolean booleanValue(JsonObject object, String key, boolean fallback) {
-        try {
-            return object.has(key) && !object.get(key).isJsonNull()
-                    ? object.get(key).getAsBoolean() : fallback;
-        } catch (Throwable ignored) {
-            return fallback;
-        }
+        String value = stringValue(object, key, null);
+        if ("true".equalsIgnoreCase(value)) return true;
+        if ("false".equalsIgnoreCase(value)) return false;
+        return fallback;
     }
 
     private static float floatValue(JsonObject object, String key, float fallback) {
+        var value = object.get(key);
+        if (value == null || !value.isJsonPrimitive()) return fallback;
         try {
-            return object.has(key) && !object.get(key).isJsonNull()
-                    ? object.get(key).getAsFloat() : fallback;
-        } catch (Throwable ignored) {
-            return fallback;
+            float number = value.getAsFloat();
+            if (Float.isFinite(number)) return number;
+        } catch (NumberFormatException malformed) {
+            LOG.debug("Expected a number in cosmetic setting {}", key, malformed);
         }
+        return fallback;
     }
 
     private synchronized void save() {
-        try {
-            Path file = settingsFile();
-            Files.createDirectories(file.getParent());
-            JsonObject object = new JsonObject();
-            object.addProperty("selectedWing", selectedWing);
-            object.addProperty("selectedCape", NONE);
-            object.addProperty("selectedHat", selectedHat);
-            object.addProperty("selectedPet", getSelectedPet());
-            for (CosmeticType type : limbSelections.keySet()) {
-                String key = type.name().toLowerCase(Locale.ROOT);
-                object.addProperty("selected_" + key, limbSelections.get(type));
-                object.addProperty("equipped_" + key, equippedLimbs.contains(type));
-            }
-            object.addProperty("wingEquipped", wingEquipped);
-            object.addProperty("capeEquipped", false);
-            object.addProperty("hatEquipped", hatEquipped);
-            object.addProperty("petEquipped", isPetEquipped());
-            object.addProperty("petFollowIntensity", petFollowIntensity);
-            Files.writeString(file, GSON.toJson(object), StandardCharsets.UTF_8);
-        } catch (Throwable ignored) {
+        JsonObject object = new JsonObject();
+        object.addProperty("selectedWing", selectedWing);
+        object.addProperty("selectedCape", NONE);
+        object.addProperty("selectedHat", selectedHat);
+        object.addProperty("selectedPet", getSelectedPet());
+        for (CosmeticType type : limbSelections.keySet()) {
+            String key = type.name().toLowerCase(Locale.ROOT);
+            object.addProperty("selected_" + key, limbSelections.get(type));
+            object.addProperty("equipped_" + key, equippedLimbs.contains(type));
         }
+        object.addProperty("wingEquipped", wingEquipped);
+        object.addProperty("capeEquipped", false);
+        object.addProperty("hatEquipped", hatEquipped);
+        object.addProperty("petEquipped", isPetEquipped());
+        object.addProperty("petFollowIntensity", petFollowIntensity);
+        settings.write(cosmeticsDirectory().resolve("settings.json"), object);
     }
 
     CosmeticEntry catalogEntry(String selection) {
