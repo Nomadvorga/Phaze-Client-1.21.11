@@ -1,0 +1,2 @@
+# The module manifest is signed over the exact UTF-8 bytes emitted by scripts/module-manifest.mjs.
+/src/main/resources/phaze/module-manifest.json text eol=lf
