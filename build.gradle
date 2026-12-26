@@ -120,7 +120,7 @@ tasks.register('verifySignedModuleManifest', Exec) {
     inputs.file('src/main/resources/phaze/module-manifest.json')
     inputs.file('src/main/resources/phaze/module-manifest.sig')
     inputs.file('security/manifest-ed25519-public.pem')
-    inputs.file('src/main/java/vorga/phazeclient/core/Main.java')
+    inputs.file('src/main/java/vorga/phazeclient/core/BuiltinModules.java')
     inputs.dir('src/main/java/vorga/phazeclient/implement/features/modules')
     commandLine 'node', 'scripts/module-manifest.mjs', 'verify'
 }

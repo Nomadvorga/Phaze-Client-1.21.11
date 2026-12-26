@@ -339,7 +339,7 @@ public final class HudCompatibilityChecks {
 
     private static void hudScaleLimits() throws Exception {
         Set<String> classes = new LinkedHashSet<>();
-        for (MethodNode method : readClass("vorga/phazeclient/core/Main").methods) {
+        for (MethodNode method : readClass("vorga/phazeclient/core/BuiltinModules").methods) {
             for (MethodInsnNode call : calls(method)) {
                 if (call.name.equals("getInstance") && call.owner.startsWith("vorga/phazeclient/implement/features/modules/")) {
                     classes.add(call.owner.replace('/', '.'));

@@ -20,9 +20,9 @@ const sourceRoot = join(
     projectDir,
     "src/main/java/vorga/phazeclient/implement/features/modules"
 );
-const mainSource = join(
+const registrySource = join(
     projectDir,
-    "src/main/java/vorga/phazeclient/core/Main.java"
+    "src/main/java/vorga/phazeclient/core/BuiltinModules.java"
 );
 const manifestPath = join(
     projectDir,
@@ -46,13 +46,17 @@ function walk(directory) {
 }
 
 function extractRegisteredClassNames() {
-    const source = readFileSync(mainSource, "utf8");
+    const source = readFileSync(registrySource, "utf8");
     const names = [
         ...source.matchAll(
-            /moduleProvider\.getModules\(\)\.add\((?:[\w.]+\.)?([A-Za-z0-9_]+)\.getInstance\(\)\)/g
+            /registry\.register\((?:[\w.]+\.)?([A-Za-z0-9_]+)\.getInstance\(\)\)/g
         ),
     ].map((match) => match[1]);
-    return [...new Set(names)];
+    if (!names.length || names.length !== (source.match(/registry\.register\s*\(/g) ?? []).length) {
+        throw new Error("Unexpected registration syntax in BuiltinModules.java");
+    }
+    if (new Set(names).size !== names.length) throw new Error("Duplicate module registration");
+    return names;
 }
 
 function normalizeIdentifier(raw) {
