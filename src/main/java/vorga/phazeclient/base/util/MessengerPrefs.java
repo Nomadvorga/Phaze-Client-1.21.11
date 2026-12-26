@@ -1,40 +1,57 @@
 package vorga.phazeclient.base.util;
 
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import com.google.gson.JsonElement;
 import net.minecraft.client.MinecraftClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import vorga.phazeclient.implement.config.JsonFiles;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class MessengerPrefs {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
     public static final int NOTE_MAX = 64;
     private static final int MAX_NOTES = 500;
-    private static final MessengerPrefs INSTANCE = new MessengerPrefs();
+    private static final class Holder {
+        private static final MessengerPrefs INSTANCE = new MessengerPrefs(file());
+    }
+
+    private final Path path;
+    private boolean verifiedPrimary;
+    private boolean readOnly;
 
     private final Map<String, String> notes = new ConcurrentHashMap<>();
     private static final int MAX_HIDDEN_POINTS = 2_000;
-    private final java.util.Set<Long> hiddenPoints = ConcurrentHashMap.newKeySet();
+    private final Set<Long> hiddenPoints = ConcurrentHashMap.newKeySet();
     private volatile int hiddenVersion;
     private volatile boolean toasts = true;
     private volatile boolean friendOnlineToasts = true;
     private volatile boolean doNotDisturb;
     private volatile boolean highlightTeammates = true;
-    private volatile boolean loaded;
 
-    private MessengerPrefs() {
+    MessengerPrefs(Path path) {
+        this.path = path;
+        Path backup = JsonFiles.backup(path);
+        if (Files.notExists(path) && Files.notExists(backup)) return;
+        verifiedPrimary = load(path);
+        if (verifiedPrimary) return;
+        if (load(backup)) {
+            LOG.warn("Restored messenger preferences from {}", backup);
+        } else {
+            readOnly = true;
+            LOG.warn("Could not restore messenger preferences. Keeping {} and its backup intact, changes are temporary", path);
+        }
     }
 
     public static MessengerPrefs get() {
-        if (!INSTANCE.loaded) INSTANCE.ensureLoaded();
-        return INSTANCE;
+        return Holder.INSTANCE;
     }
 
     public boolean toasts() {
@@ -107,52 +124,60 @@ public final class MessengerPrefs {
         save();
     }
 
-    private synchronized void ensureLoaded() {
-        if (loaded) return;
+    private boolean load(Path source) {
         try {
-            load();
-        } finally {
-            loaded = true;
-        }
-    }
-
-    private void load() {
-        try {
-            Path file = file();
-            if (!Files.exists(file)) return;
-            JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
-            toasts = flag(root, "toasts", true);
-            friendOnlineToasts = flag(root, "friendOnlineToasts", true);
-            doNotDisturb = flag(root, "doNotDisturb", false);
-            highlightTeammates = flag(root, "highlightTeammates", true);
-            if (root.has("notes") && root.get("notes").isJsonObject()) {
-                for (Map.Entry<String, com.google.gson.JsonElement> entry : root.getAsJsonObject("notes").entrySet()) {
-                    if (entry.getKey().matches("[0-9a-f]{32}") && entry.getValue().isJsonPrimitive()
-                            && notes.size() < MAX_NOTES) {
-                        String value = entry.getValue().getAsString();
-                        if (!value.isBlank() && value.length() <= NOTE_MAX * 2) notes.put(entry.getKey(), value);
+            JsonObject root = JsonFiles.read(source);
+            if (root == null) return false;
+            boolean showToasts = flag(root, "toasts", true);
+            boolean online = flag(root, "friendOnlineToasts", true);
+            boolean quiet = flag(root, "doNotDisturb", false);
+            boolean highlight = flag(root, "highlightTeammates", true);
+            Map<String, String> savedNotes = new HashMap<>();
+            Set<Long> savedHidden = new HashSet<>();
+            if (root.has("notes")) {
+                for (var entry : root.getAsJsonObject("notes").entrySet()) {
+                    if (!entry.getKey().matches("[0-9a-f]{32}") || !entry.getValue().isJsonPrimitive()
+                            || !entry.getValue().getAsJsonPrimitive().isString() || savedNotes.size() >= MAX_NOTES) {
+                        throw new IllegalArgumentException("Invalid messenger note");
                     }
+                    String value = entry.getValue().getAsString();
+                    if (value.isBlank() || value.length() > NOTE_MAX * 2) throw new IllegalArgumentException("Invalid note length");
+                    savedNotes.put(entry.getKey(), value);
                 }
             }
-            if (root.has("hiddenPoints") && root.get("hiddenPoints").isJsonArray()) {
-                for (com.google.gson.JsonElement entry : root.getAsJsonArray("hiddenPoints")) {
-                    if (hiddenPoints.size() >= MAX_HIDDEN_POINTS) break;
-                    if (entry.isJsonPrimitive() && entry.getAsJsonPrimitive().isNumber()) {
-                        long id = entry.getAsLong();
-                        if (id > 0L) hiddenPoints.add(id);
-                    }
+            if (root.has("hiddenPoints")) {
+                for (JsonElement entry : root.getAsJsonArray("hiddenPoints")) {
+                    if (savedHidden.size() >= MAX_HIDDEN_POINTS || !entry.isJsonPrimitive()
+                            || !entry.getAsJsonPrimitive().isNumber()) throw new IllegalArgumentException("Invalid hidden point");
+                    long id = entry.getAsBigDecimal().longValueExact();
+                    if (id <= 0L) throw new IllegalArgumentException("Invalid hidden point ID");
+                    savedHidden.add(id);
                 }
             }
-        } catch (Exception corrupt) {
-            LOG.debug("Messenger preferences could not be read, using defaults", corrupt);
+            toasts = showToasts;
+            friendOnlineToasts = online;
+            doNotDisturb = quiet;
+            highlightTeammates = highlight;
+            notes.putAll(savedNotes);
+            hiddenPoints.addAll(savedHidden);
+            return true;
+        } catch (RuntimeException corrupt) {
+            LOG.warn("Invalid messenger preferences in {}", source, corrupt);
+            return false;
         }
     }
 
     private static boolean flag(JsonObject root, String key, boolean fallback) {
-        return root.has(key) && root.get(key).isJsonPrimitive() ? root.get(key).getAsBoolean() : fallback;
+        if (!root.has(key)) return fallback;
+        JsonElement setting = root.get(key);
+        if (!setting.isJsonPrimitive() || !setting.getAsJsonPrimitive().isBoolean()) {
+            throw new IllegalArgumentException("Invalid messenger preference " + key);
+        }
+        return setting.getAsBoolean();
     }
 
     private synchronized void save() {
+        if (readOnly) return;
         JsonObject root = new JsonObject();
         root.addProperty("toasts", toasts);
         root.addProperty("friendOnlineToasts", friendOnlineToasts);
@@ -164,7 +189,7 @@ public final class MessengerPrefs {
         com.google.gson.JsonArray hidden = new com.google.gson.JsonArray();
         hiddenPoints.forEach(hidden::add);
         root.add("hiddenPoints", hidden);
-        JsonFiles.write(file(), root, false);
+        if (JsonFiles.write(path, root, verifiedPrimary && Files.isRegularFile(path))) verifiedPrimary = true;
     }
 
     private static Path file() {

@@ -34,7 +34,7 @@ public final class JsonFiles {
         }
     }
 
-    static Path backup(Path target) {
+    public static Path backup(Path target) {
         return target.resolveSibling(target.getFileName() + ".bak");
     }
 

@@ -66,6 +66,7 @@ public final class ConfigPersistenceChecks {
             shutdownBarrier(root.resolve("shutdown"));
             failureRetry(root.resolve("retry"));
             backupRecovery(root.resolve("backup"));
+            vorga.phazeclient.base.util.MessengerPrefsChecks.verify(root.resolve("messenger/messenger.json"));
             profileNames(root.resolve("names"));
             lifecycleWiring();
         } finally {
