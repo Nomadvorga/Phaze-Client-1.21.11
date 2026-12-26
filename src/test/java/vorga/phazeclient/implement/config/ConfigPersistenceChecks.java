@@ -67,6 +67,7 @@ public final class ConfigPersistenceChecks {
             loadAndImportIsolation(root.resolve("load"));
             debounceAndImmediateSave(root.resolve("debounce"));
             queuedAutoSave(root.resolve("queued"));
+            metadataCache(root.resolve("metadata"));
             concurrentSaves(root.resolve("concurrent"));
             dirtyNotificationDuringSave(root.resolve("dirty"));
             shutdownBarrier(root.resolve("shutdown"));
@@ -614,6 +615,25 @@ public final class ConfigPersistenceChecks {
             check(textOf(read(moved)).equals("last") && textOf(read(JsonFiles.backup(moved))).equals("fourth")
                     && jobs.isEmpty() && dirtyAt(manager) == 0, "shutdown saves edits after the last queued snapshot");
         }
+    }
+
+    private static void metadataCache(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        check(!manager.metadata("default").exists(), "a not-yet-saved default has no file metadata");
+        manager.saveCurrentConfig();
+        Path path = manager.getConfigFile("default").toPath();
+        ConfigMetadata original = manager.metadata("default");
+        check(original.size() == Files.size(path) && !original.imported() && original == manager.metadata("default"),
+                "unchanged profiles reuse cached metadata");
+        JsonObject edited = read(path);
+        edited.addProperty("imported", true);
+        Files.writeString(path, edited.toString());
+        check(manager.isImportedConfig("default"), "external file changes refresh the source badge");
+        check(manager.renameConfig("default", "named") && !manager.metadata("default").exists()
+                && manager.isImportedConfig("named"), "rename updates both metadata entries");
+        manager.deleteConfig("named");
+        check(!manager.metadata("named").exists(), "delete invalidates metadata");
     }
 
     private static void concurrentSaves(Path root) throws Exception {

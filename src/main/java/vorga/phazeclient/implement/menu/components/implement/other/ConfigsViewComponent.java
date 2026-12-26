@@ -18,12 +18,12 @@ import vorga.phazeclient.api.system.shape.batched.BatchedRectangle;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.implement.config.ConfigManager;
+import vorga.phazeclient.implement.config.ConfigMetadata;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.implement.menu.components.AbstractComponent;
 
-import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
@@ -123,13 +123,11 @@ public class ConfigsViewComponent extends AbstractComponent {
         recoveryProfile = mgr.getRecoveryProfile();
         long now = System.currentTimeMillis();
         for (String name : mgr.getConfigList()) {
-            File file = mgr.getConfigFile(name);
-            boolean exists = file.exists();
-            long mtime = exists ? file.lastModified() : 0L;
-            sizeCache.put(name, exists ? humanReadableSize(file.length()) : "—");
-            modifiedTimeCache.put(name, mtime);
-            relativeModifiedCache.put(name, humanReadableModified(now, mtime));
-            importedCache.put(name, mgr.isImportedConfig(name));
+            ConfigMetadata info = mgr.metadata(name);
+            sizeCache.put(name, info.exists() ? humanReadableSize(info.size()) : "—");
+            modifiedTimeCache.put(name, info.modified());
+            relativeModifiedCache.put(name, humanReadableModified(now, info.modified()));
+            importedCache.put(name, info.imported());
         }
         nextRelativeRefreshMs = now + 1000L;
     }

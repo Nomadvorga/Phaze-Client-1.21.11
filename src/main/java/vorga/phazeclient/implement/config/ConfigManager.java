@@ -48,6 +48,7 @@ public final class ConfigManager {
     private final File currentConfigFile;
     private final Supplier<List<Module>> moduleSupplier;
     private final Executor writer;
+    private final ConfigMetadata.Cache metadata = new ConfigMetadata.Cache();
     private CompletableFuture<Boolean> pendingSave;
     private boolean saveNextTick;
     private File currentConfig;
@@ -186,6 +187,7 @@ public final class ConfigManager {
         boolean recovered = file.equals(currentConfig) && recoveredFromBackup;
         if (!publishSnapshot(file.toPath(), snapshot, recovered)) return false;
         if (file.equals(currentConfig)) recoveredFromBackup = false;
+        metadata.invalidate(file.toPath());
         invalidateConfigList();
         return true;
     }
@@ -399,6 +401,7 @@ public final class ConfigManager {
         try {
             if (pendingSave.join()) {
                 recoveredFromBackup = false;
+                metadata.invalidate(currentConfig.toPath());
                 invalidateConfigList();
                 return true;
             }
@@ -509,6 +512,7 @@ public final class ConfigManager {
             isLoadingConfig = false;
             if (created) {
                 if (!committed) deleteFiles(target.toPath());
+                metadata.invalidate(target.toPath());
                 invalidateConfigList();
             }
         }
@@ -639,8 +643,12 @@ public final class ConfigManager {
                 && config.get("imported").getAsBoolean();
     }
 
-    public synchronized boolean isImportedConfig(String configName) {
-        return isImported(JsonFiles.read(getConfigFile(configName).toPath()));
+    public synchronized ConfigMetadata metadata(String configName) {
+        return metadata.read(getConfigFile(configName).toPath());
+    }
+
+    public boolean isImportedConfig(String configName) {
+        return metadata(configName).imported();
     }
 
     public synchronized void deleteConfig(String configName) {
@@ -656,6 +664,7 @@ public final class ConfigManager {
             if (fallback != null && !loadConfig(fallback)) return;
         }
         if (deleteFiles(file.toPath())) {
+            metadata.invalidate(file.toPath());
             if (configName.equals(failedProfile)) failedProfile = null;
             if (configName.equals(recoveryProfile)) recoveryProfile = null;
             if (file.equals(currentConfig)) loadCurrentConfig();
@@ -700,6 +709,8 @@ public final class ConfigManager {
             }
             if (oldName.equals(failedProfile)) failedProfile = newName;
             if (oldName.equals(recoveryProfile)) recoveryProfile = newName;
+            metadata.invalidate(from);
+            metadata.invalidate(to);
             return true;
         } catch (IOException ex) {
             if (moved) undoMove(to, from, ex);
