@@ -46,7 +46,7 @@ public final class TabEditorChecks {
         paired(tab.hideNpcs, tab.moveSelfToTop);
         paired(tab.disableHeader, tab.headerColor);
         paired(tab.disableFooter, tab.footerColor);
-        expect(!tab.backgroundColor.sharesHudRowWith(tab.usePingColorForRow), "list background occupies its own row");
+        expect(!TabEditor.getInstance().settingLayout().shareRow(tab.backgroundColor, tab.usePingColorForRow), "list background occupies its own row");
         paired(tab.usePingColorForRow, tab.rowColor);
         paired(tab.nameShadow, tab.textColor);
         paired(tab.highlightOwnName, tab.tabNameColor);
@@ -55,7 +55,7 @@ public final class TabEditorChecks {
     }
 
     private static void paired(Setting left, Setting right) {
-        expect(left.isVisible() && right.isVisible() && left.sharesHudRowWith(right),
+        expect(left.isVisible() && right.isVisible() && TabEditor.getInstance().settingLayout().shareRow(left, right),
                 left.getRawName() + " shares its row with " + right.getRawName());
     }
 
@@ -71,7 +71,7 @@ public final class TabEditorChecks {
     private static void visibility(TabEditor tab) {
         tab.disableHeader.setValue(true);
         expect(!tab.headerColor.isVisible() && tab.footerColor.isVisible(), "disabled header hides its colour");
-        expect(!tab.disableHeader.sharesHudRowWith(tab.disableFooter), "single header toggle does not pair across controls");
+        expect(!TabEditor.getInstance().settingLayout().shareRow(tab.disableHeader, tab.disableFooter), "single header toggle does not pair across controls");
         paired(tab.disableFooter, tab.footerColor);
         tab.disableHeader.setValue(false);
         tab.disableFooter.setValue(true);

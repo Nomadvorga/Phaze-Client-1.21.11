@@ -9,8 +9,7 @@ import net.minecraft.client.gui.DrawContext;
 import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
-import vorga.phazeclient.api.feature.module.ModuleCategory;
-import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
+import vorga.phazeclient.api.feature.module.setting.SettingLayout;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.SettingComponentAdder;
@@ -245,10 +244,7 @@ public class ModuleDetailComponent extends AbstractComponent {
         float innerWidth = panelWidth - 4.0F;
         float innerHeight = panelHeight - 4.0F;
 
-        boolean pairedHud = module.getCategory() == ModuleCategory.HUD || module instanceof RectHudModule
-                    || module instanceof vorga.phazeclient.implement.features.modules.other.ChatHelper
-                    || module instanceof vorga.phazeclient.implement.features.modules.other.BetterF3
-                    || module instanceof vorga.phazeclient.implement.features.modules.other.ShulkerPreview;
+        boolean pairedHud = module.settingLayout().usesPairedRows();
         boolean singleColumnLayout = !pairedHud && settingComponents.size() <= 2;
         float columnWidth = singleColumnLayout ? innerWidth : (innerWidth - COLUMN_GAP) / 2.0F;
         float scissorTopLift = 6.0F;
@@ -280,7 +276,7 @@ public class ModuleDetailComponent extends AbstractComponent {
             }
 
             if (pairedHud) {
-                int partnerIndex = hudRowPartner(settingComponents, index);
+                int partnerIndex = hudRowPartner(module.settingLayout(), settingComponents, index);
                 float componentY = (float) (innerY + columnOffsets[0] - smoothedScroll);
                 component.setHudRowWidth(partnerIndex < 0 ? innerWidth : columnWidth, partnerIndex >= 0);
                 float rowHeight = renderHudControl(component, context, mouseX, mouseY, delta, panelAlpha,
@@ -341,13 +337,13 @@ public class ModuleDetailComponent extends AbstractComponent {
         smoothedScroll = MathUtil.interpolateSmooth(2, smoothedScroll, scroll);
     }
 
-    static int hudRowPartner(List<AbstractSettingComponent> settingComponents, int index) {
+    static int hudRowPartner(SettingLayout layout, List<AbstractSettingComponent> settingComponents, int index) {
         Setting left = settingComponents.get(index).getSetting();
         if (left instanceof SectionSetting) return -1;
         for (int i = index + 1; i < settingComponents.size(); i++) {
             Setting next = settingComponents.get(i).getSetting();
             if (next instanceof SectionSetting) break;
-            if (shouldRenderSetting(next)) return left.sharesHudRowWith(next) ? i : -1;
+            if (shouldRenderSetting(next)) return layout.shareRow(left, next) ? i : -1;
         }
         return -1;
     }

@@ -43,7 +43,7 @@ public final class BossBarChecks {
         check(module.settings().equals(order), "General, text and color controls are registered in the requested order");
         check(module.mainSection.isFullWidth() && textOptions.isFullWidth() && module.colorOptions.isFullWidth(),
                 "section dividers span both columns");
-        check(module.renderHealth.sharesHudRowWith(module.renderText), "health and text share one row");
+        check(module.settingLayout().shareRow(module.renderHealth, module.renderText), "health and text share one row");
         check(Boolean.TRUE.equals(module.renderHealth.getDefaultValue())
                 && Boolean.TRUE.equals(module.renderText.getDefaultValue()), "health and text on by default");
         module.renderText.setValue(false);
@@ -51,7 +51,7 @@ public final class BossBarChecks {
         check(!module.textShadow.isVisible() && !module.textColor.isVisible(), "hidden names hide text controls");
         module.renderText.reset();
         check(module.renderHealth.isValue() && module.renderText.isValue(), "reset restores visible health and names");
-        check(module.textShadow.isVisible() && module.textColor.isVisible() && module.textShadow.sharesHudRowWith(module.textColor),
+        check(module.textShadow.isVisible() && module.textColor.isVisible() && module.settingLayout().shareRow(module.textShadow, module.textColor),
                 "text shadow and color return as a pair");
         module.renderHealth.setValue(false);
         check(!module.colorMode.isVisible() && !module.fillColor.isVisible() && !module.rainbowSpeed.isVisible(),
@@ -90,8 +90,8 @@ public final class BossBarChecks {
                     boolean custom = mode.equals("Custom");
                     check(module.colorMode.isVisible() && module.fillColor.isVisible() == custom && module.rainbowSpeed.isVisible() == rainbow,
                             "only the applicable color control is visible");
-                    if (custom) check(module.colorMode.sharesHudRowWith(module.fillColor), "Custom pairs with the picker");
-                    if (rainbow) check(!module.colorMode.sharesHudRowWith(module.rainbowSpeed), "Rainbow speed occupies its own row");
+                    if (custom) check(module.settingLayout().shareRow(module.colorMode, module.fillColor), "Custom pairs with the picker");
+                    if (rainbow) check(!module.settingLayout().shareRow(module.colorMode, module.rainbowSpeed), "Rainbow speed occupies its own row");
                 }
             }
             for (float requested : new float[]{-100, 0, 0.5F, 1, 1.5F, 2, 2.5F, 3, 4, 100}) {

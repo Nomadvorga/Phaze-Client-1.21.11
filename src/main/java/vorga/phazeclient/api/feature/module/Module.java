@@ -216,6 +216,7 @@ public class Module extends SettingRepository implements QuickImports {
     }
 
     private void initializeModule() {
+        if (category == ModuleCategory.HUD) settingLayout().enablePairedRows();
         if (!showEnable) {
             toggleSilent(true);
         }

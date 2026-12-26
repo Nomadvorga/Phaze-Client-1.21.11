@@ -1,6 +1,7 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
 import vorga.phazeclient.api.feature.module.setting.Setting;
+import vorga.phazeclient.api.feature.module.setting.SettingLayout;
 import vorga.phazeclient.api.feature.module.setting.SettingComponentAdder;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
@@ -26,20 +27,20 @@ public final class HudSettingsRowsChecks {
             combo.background.setValue(true);
             for (boolean enabled : new boolean[]{false, true, false}) {
                 keys.border.setValue(enabled);
-                pair(rows, keys.border, enabled ? keys.innerBorder : null);
+                pair(keys.settingLayout(), rows, keys.border, enabled ? keys.innerBorder : null);
                 check(keys.innerBorder.isVisible() == enabled && keys.borderThickness.isVisible() == enabled
                         && keys.borderColor.isVisible() == enabled, "Border visibility");
-                if (enabled) pair(rows, keys.borderThickness, keys.borderColor);
+                if (enabled) pair(keys.settingLayout(), rows, keys.borderThickness, keys.borderColor);
 
                 keys.clicks.setValue(enabled);
                 check(ModuleDetailComponent.hasVisibleRows(rows, cps) == enabled, "Empty CPS section");
-                if (enabled) pair(rows, keys.leftCps, keys.rightCps);
+                if (enabled) pair(keys.settingLayout(), rows, keys.leftCps, keys.rightCps);
                 keys.jump.setValue(enabled);
-                pair(rows, keys.boxSize, enabled ? keys.spaceThickness : null);
+                pair(keys.settingLayout(), rows, keys.boxSize, enabled ? keys.spaceThickness : null);
                 keys.animation.animate.setValue(enabled);
-                pair(rows, keys.animation.animate, enabled ? keys.animation.type : null);
+                pair(keys.settingLayout(), rows, keys.animation.animate, enabled ? keys.animation.type : null);
                 combo.fixedWidth.setValue(enabled);
-                pair(panel, combo.fixedWidth, enabled ? combo.panelWidth : null);
+                pair(combo.settingLayout(), panel, combo.fixedWidth, enabled ? combo.panelWidth : null);
             }
         } finally {
             for (Setting setting : List.of(keys.background, keys.border, keys.clicks, keys.jump, keys.animation.animate,
@@ -50,8 +51,11 @@ public final class HudSettingsRowsChecks {
         BooleanSetting last = new BooleanSetting("Last", "");
         List<AbstractSettingComponent> sample = controls(List.of(first, new BooleanSetting("Hidden", "").visible(() -> false),
                 second, last, new SectionSetting("Next"), new BooleanSetting("Other", "")));
-        pair(sample, first, second);
-        pair(sample, last, null);
+        SettingLayout layout = new SettingLayout();
+        check(!layout.usesPairedRows() && !layout.shareRow(first, second), "Ordinary modules keep their original rows");
+        layout.enablePairedRows();
+        pair(layout, sample, first, second);
+        pair(layout, sample, last, null);
     }
 
     private static List<AbstractSettingComponent> controls(List<Setting> settings) {
@@ -66,9 +70,9 @@ public final class HudSettingsRowsChecks {
         throw new AssertionError(setting.getRawName());
     }
 
-    private static void pair(List<AbstractSettingComponent> rows, Setting left, Setting right) {
+    private static void pair(SettingLayout layout, List<AbstractSettingComponent> rows, Setting left, Setting right) {
         int expected = right == null ? -1 : index(rows, right);
-        check(left.isVisible() && ModuleDetailComponent.hudRowPartner(rows, index(rows, left)) == expected,
+        check(left.isVisible() && ModuleDetailComponent.hudRowPartner(layout, rows, index(rows, left)) == expected,
                 "Unexpected row partner for " + left.getRawName());
     }
 

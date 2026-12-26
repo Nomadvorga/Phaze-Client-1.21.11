@@ -12,6 +12,12 @@ import java.util.List;
 public class SettingRepository implements Setupable {
     List<Setting> settings = Lists.newArrayList();
 
+    SettingLayout layout = new SettingLayout();
+
+    public final SettingLayout settingLayout() {
+        return layout;
+    }
+
     @Override
     public void setup(Setting... setting) {
         settings.addAll(Arrays.asList(setting));
@@ -19,7 +25,7 @@ public class SettingRepository implements Setupable {
 
     /** Bind adjacent controls. When either disappears the other gets the complete row. */
     protected final void pair(Setting left, Setting right) {
-        left.pairWith(right);
+        layout.pair(left, right);
     }
 
     public Setting get(String name) {
