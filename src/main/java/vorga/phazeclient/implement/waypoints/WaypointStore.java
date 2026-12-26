@@ -65,6 +65,11 @@ public final class WaypointStore {
     private final Set<String> inheritedWorlds = new LinkedHashSet<>();
     private final Set<String> sharedReadOnly = new HashSet<>();
     private String cachedLevelKey;
+    // Populated once while loading. New points on the default port must never be inherited by other ports.
+    private final Map<String, Set<Long>> prePortIds = new LinkedHashMap<>();
+    private volatile String cachedServerWorld;
+    private String readOnlyPort;
+    private List<Waypoint> portPreview;
 
     private WaypointStore() {
     }
@@ -87,8 +92,41 @@ public final class WaypointStore {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.world == null) return null;
         String server = ChatWorld.worldKey();
-        if (server != null) return server;
+        if (server != null) {
+            WaypointStore store = get();
+            if (!server.equals(store.cachedServerWorld)) store.enterServer(server, ChatWorld.legacyWorldKey());
+            return server;
+        }
         return get().singleplayerKey(client);
+    }
+
+    synchronized void enterServer(String key, String legacyKey) {
+        readOnlyPort = null;
+        portPreview = null;
+        Set<Long> ids = prePortIds.get(legacyKey);
+        if (ids != null && !worlds.containsKey(key)) {
+            List<Waypoint> inherited = new ArrayList<>();
+            for (Waypoint point : worlds.getOrDefault(legacyKey, List.of())) {
+                if (ids.contains(point.id())) inherited.add(point);
+            }
+            if (!inherited.isEmpty()) {
+                if (worlds.size() >= MAX_WORLDS || readOnly) {
+                    // Do not lock the still-live default-port world or expose its new points.
+                    readOnlyPort = key;
+                    portPreview = inherited;
+                } else {
+                    worlds.put(key, inherited);
+                    inheritedWorlds.add(key);
+                    changed();
+                }
+            }
+        }
+        cachedServerWorld = key;
+    }
+
+    private List<Waypoint> points(String key) {
+        if (key == null) return null;
+        return key.equals(readOnlyPort) ? portPreview : worlds.get(key);
     }
 
     public static boolean isValidWorldKey(String key) {
@@ -100,19 +138,19 @@ public final class WaypointStore {
     }
 
     public synchronized List<Waypoint> list(String worldKey) {
-        List<Waypoint> list = worldKey == null ? null : worlds.get(worldKey);
+        List<Waypoint> list = points(worldKey);
         return list == null ? List.of() : List.copyOf(list);
     }
 
     public synchronized Waypoint find(String worldKey, long id) {
-        List<Waypoint> list = worldKey == null ? null : worlds.get(worldKey);
+        List<Waypoint> list = points(worldKey);
         if (list == null || id == 0L) return null;
         for (Waypoint waypoint : list) if (waypoint.id() == id) return waypoint;
         return null;
     }
 
     public synchronized Waypoint findByMessage(String worldKey, long messageId) {
-        List<Waypoint> list = worldKey == null ? null : worlds.get(worldKey);
+        List<Waypoint> list = points(worldKey);
         if (list == null || messageId == 0L) return null;
         for (Waypoint waypoint : list) if (waypoint.messageId() == messageId) return waypoint;
         return null;
@@ -124,7 +162,7 @@ public final class WaypointStore {
 
     private Result writable(String worldKey) {
         if (!isValidWorldKey(worldKey)) return Result.INVALID_WORLD;
-        if (readOnly || sharedReadOnly.contains(worldKey)) return Result.READ_ONLY;
+        if (readOnly || sharedReadOnly.contains(worldKey) || worldKey.equals(readOnlyPort)) return Result.READ_ONLY;
         return Result.OK;
     }
 
@@ -326,17 +364,11 @@ public final class WaypointStore {
                 if (document.has("format") && document.get("format").getAsInt() != 1) {
                     throw new IOException("Unknown waypoint format");
                 }
-                loadWorlds(document.getAsJsonObject("worlds"));
+                boolean prePortFile = !document.has("portAware");
+                loadWorlds(document.getAsJsonObject("worlds"), prePortFile);
                 // Remember migration even if the player later renames the world and deletes its last point.
-                if (document.has("migrated")) {
-                    for (JsonElement element : document.getAsJsonArray("migrated")) {
-                        String key = element.getAsString();
-                        if (!worlds.containsKey(key) || !key.startsWith("sp-")) {
-                            throw new IOException("Invalid migrated world reference");
-                        }
-                        inheritedWorlds.add(key);
-                    }
-                }
+                readMigrated(document, "migrated", true);
+                readMigrated(document, "migratedPorts", false);
             }
             version++;
         } catch (IOException | RuntimeException corrupt) {
@@ -347,7 +379,18 @@ public final class WaypointStore {
         }
     }
 
-    private void loadWorlds(JsonObject saved) throws IOException {
+    private void readMigrated(JsonObject document, String field, boolean singleplayer) throws IOException {
+        if (!document.has(field)) return;
+        for (JsonElement element : document.getAsJsonArray(field)) {
+            String key = element.getAsString();
+            if (!worlds.containsKey(key) || key.startsWith("sp-") != singleplayer) {
+                throw new IOException("Invalid migrated world reference");
+            }
+            inheritedWorlds.add(key);
+        }
+    }
+
+    private void loadWorlds(JsonObject saved, boolean prePortFile) throws IOException {
         if (saved == null || saved.size() > MAX_WORLDS) throw new IOException("Invalid number of worlds");
         for (Map.Entry<String, JsonElement> world : saved.entrySet()) {
             if (!isValidWorldKey(world.getKey()) || !world.getValue().isJsonArray()) {
@@ -372,9 +415,13 @@ public final class WaypointStore {
                     continue;
                 }
                 list.add(waypoint);
+                if (!world.getKey().startsWith("sp-") && (prePortFile || element.getAsJsonObject().has("prePort")
+                        && element.getAsJsonObject().get("prePort").getAsBoolean())) {
+                    prePortIds.computeIfAbsent(world.getKey(), ignored -> new HashSet<>()).add(waypoint.id());
+                }
                 lastId = Math.max(lastId, waypoint.id());
             }
-            if (!list.isEmpty() || world.getKey().startsWith("sp-")) worlds.put(world.getKey(), list);
+            if (!prePortFile || !list.isEmpty() || world.getKey().startsWith("sp-")) worlds.put(world.getKey(), list);
         }
         if (readOnly) LOG.warn("Skipped invalid waypoint entries. Keeping {} read-only", file);
     }
@@ -429,16 +476,20 @@ public final class WaypointStore {
             Files.createDirectories(file.getParent());
             Path temp = file.resolveSibling(file.getFileName() + ".tmp");
             try (JsonWriter writer = new JsonWriter(Files.newBufferedWriter(temp))) {
-                writer.beginObject().name("format").value(1).name("worlds").beginObject();
+                writer.beginObject().name("format").value(1).name("portAware").value(true).name("worlds").beginObject();
                 for (var world : snapshot.entrySet()) {
                     writer.name(world.getKey()).beginArray();
-                    for (Waypoint point : world.getValue()) write(writer, point);
+                    Set<Long> oldIds = prePortIds.get(world.getKey());
+                    for (Waypoint point : world.getValue()) write(writer, point, oldIds != null && oldIds.contains(point.id()));
                     writer.endArray();
                 }
                 writer.endObject();
                 if (!migrated.isEmpty()) {
                     writer.name("migrated").beginArray();
-                    for (String key : migrated) writer.value(key);
+                    for (String key : migrated) if (key.startsWith("sp-")) writer.value(key);
+                    writer.endArray();
+                    writer.name("migratedPorts").beginArray();
+                    for (String key : migrated) if (!key.startsWith("sp-")) writer.value(key);
                     writer.endArray();
                 }
                 writer.endObject();
@@ -457,8 +508,9 @@ public final class WaypointStore {
         }
     }
 
-    private static void write(JsonWriter writer, Waypoint point) throws IOException {
+    private static void write(JsonWriter writer, Waypoint point, boolean prePort) throws IOException {
         writer.beginObject();
+        if (prePort) writer.name("prePort").value(true);
         writer.name("id").value(point.id());
         writer.name("name").value(point.name());
         writer.name("dimension").value(point.dimension());
@@ -482,7 +534,7 @@ public final class WaypointStore {
     }
 
     public synchronized List<Waypoint> snapshot(String worldKey, String dimension) {
-        List<Waypoint> list = worldKey == null ? null : worlds.get(worldKey);
+        List<Waypoint> list = points(worldKey);
         if (list == null || dimension == null) return Collections.emptyList();
         List<Waypoint> matching = new ArrayList<>(list.size());
         for (Waypoint waypoint : list) if (dimension.equals(waypoint.dimension())) matching.add(waypoint);

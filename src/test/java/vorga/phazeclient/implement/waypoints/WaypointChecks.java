@@ -25,6 +25,7 @@ public final class WaypointChecks {
             tamperedFile(file);
             damagedFile(file);
             independentSaves(directory.resolve("local-worlds.json"));
+            independentPorts(directory.resolve("server-worlds.json"));
             fullStore(directory.resolve("full.json"));
             maximumId(directory.resolve("id.json"));
         } finally {
@@ -180,6 +181,30 @@ public final class WaypointChecks {
         expect(!Files.readString(file).contains(display), "no display name or save directory in the file");
     }
 
+    private static void independentPorts(Path file) throws Exception {
+        String first = "b".repeat(64);
+        String second = "c".repeat(64);
+        Files.writeString(file, "{\"format\":1,\"worlds\":{\"" + WORLD + "\":[{\"id\":5,\"name\":\"Home\","
+                + "\"dimension\":\"minecraft:overworld\",\"x\":0,\"y\":64,\"z\":0,\"color\":1}]}}");
+        WaypointStore old = new WaypointStore(file);
+        old.enterServer(WORLD, null);
+        old.put(WORLD, waypoint(0L, "Only 25565", "minecraft:overworld", 1, 2, 3, 4));
+        old.awaitPending();
+        WaypointStore store = new WaypointStore(file);
+        store.enterServer(first, WORLD);
+        expect(store.list(first).size() == 1 && store.find(first, 5L) != null,
+                "only pre-port points migrate after writing a new default-port point and restarting");
+        store.remove(first, 5L);
+        store.awaitPending();
+        WaypointStore restarted = new WaypointStore(file);
+        restarted.enterServer(first, WORLD);
+        expect(restarted.list(first).isEmpty(), "deleted migrated points stay deleted on restart");
+        restarted.enterServer(second, WORLD);
+        expect(restarted.list(second).size() == 1 && restarted.list(WORLD).size() == 2,
+                "a second port inherits old points without consuming or exposing new default-port data");
+        restarted.awaitPending();
+    }
+
     private static void maximumId(Path file) throws Exception {
         Files.writeString(file, "{\"worlds\":{\"" + WORLD + "\":[{\"id\":" + Long.MAX_VALUE
                 + ",\"name\":\"Home\",\"dimension\":\"minecraft:overworld\",\"x\":0,\"y\":64,\"z\":0,\"color\":1}]}}");
@@ -212,6 +237,10 @@ public final class WaypointChecks {
         WaypointStore store = new WaypointStore(file);
         String last = "%064x".formatted(255);
         expect(store.isFull(last) && store.isFull("0".repeat(64)), "read every world in the file");
+        store.enterServer("d".repeat(64), last);
+        expect(store.list("d".repeat(64)).size() == WaypointStore.MAX_PER_WORLD
+                        && store.delete("d".repeat(64), 1L) == WaypointStore.Result.READ_ONLY,
+                "a server migration over capacity previews old data without locking the source");
         expect(store.edit(null, "a".repeat(64), waypoint(0L, "new", dimension, 0, 0, 0, 1)) == WaypointStore.Result.WORLD_LIMIT,
                 "the world count cap has its own error distinct from the point limit");
         String current = store.singleplayerKey(Path.of("saves", "New World"), "Shared");
