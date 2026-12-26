@@ -423,34 +423,24 @@ public final class CustomHudRenderer {
         final String dayTextWrapped = wrapTextWithBrackets(dayText, DayCounterHud.getInstance());
         renderBufferedHud(context, DayCounterHud.getInstance(), () ->
                 renderRectHud(context, client, DayCounterHud.getInstance(), dayTextWrapped, frame));
-        String timeText = getTimeHudText(TimeHud.getInstance(), client);
-        final String timeTextWrapped = wrapTextWithBrackets(timeText, TimeHud.getInstance());
-        renderBufferedHud(context, TimeHud.getInstance(), () ->
-                renderRectHud(context, client, TimeHud.getInstance(), timeTextWrapped, frame));
-        String sessionText = getSessionText(SessionTimeHud.getInstance());
-        final String sessionTextWrapped = wrapTextWithBrackets(sessionText, SessionTimeHud.getInstance());
-        renderBufferedHud(context, SessionTimeHud.getInstance(), () ->
-                renderRectHud(context, client, SessionTimeHud.getInstance(), sessionTextWrapped, frame));
-
-        String memoryText = MemoryHud.getInstance().getMemoryText();
-        final String memoryTextWrapped = wrapTextWithBrackets(memoryText, MemoryHud.getInstance());
-        renderBufferedHud(context, MemoryHud.getInstance(), () ->
-                renderRectHud(context, client, MemoryHud.getInstance(), memoryTextWrapped, frame));
-
-        String tpsText = TpsHud.getInstance().getFormattedText();
-        final String tpsTextWrapped = wrapTextWithBrackets(tpsText, TpsHud.getInstance());
-        renderBufferedHud(context, TpsHud.getInstance(), () ->
-                renderRectHud(context, client, TpsHud.getInstance(), tpsTextWrapped, frame));
-
-        String comboText = ComboCounterHud.getInstance().getComboText();
-        final String comboTextWrapped = wrapTextWithBrackets(comboText, ComboCounterHud.getInstance());
-        renderBufferedHud(context, ComboCounterHud.getInstance(), () ->
-                renderRectHud(context, client, ComboCounterHud.getInstance(), comboTextWrapped, frame));
-
-        String serverAddressText = ServerAddressHud.getInstance().getServerAddress();
-        final String serverAddressTextWrapped = wrapTextWithBrackets(serverAddressText, ServerAddressHud.getInstance());
-        renderBufferedHud(context, ServerAddressHud.getInstance(), () ->
-                renderRectHud(context, client, ServerAddressHud.getInstance(), serverAddressTextWrapped, frame));
+        TimeHud time = TimeHud.getInstance();
+        renderBufferedHud(context, time, () ->
+                renderLabel(context, client, time, getTimeHudText(time, client), frame));
+        SessionTimeHud session = SessionTimeHud.getInstance();
+        renderBufferedHud(context, session, () ->
+                renderLabel(context, client, session, getSessionText(session), frame));
+        MemoryHud memory = MemoryHud.getInstance();
+        renderBufferedHud(context, memory, () ->
+                renderLabel(context, client, memory, memory.getMemoryText(), frame));
+        TpsHud tps = TpsHud.getInstance();
+        renderBufferedHud(context, tps, () ->
+                renderLabel(context, client, tps, tps.getFormattedText(), frame));
+        ComboCounterHud combo = ComboCounterHud.getInstance();
+        renderBufferedHud(context, combo, () ->
+                renderLabel(context, client, combo, combo.getComboText(), frame));
+        ServerAddressHud address = ServerAddressHud.getInstance();
+        renderBufferedHud(context, address, () ->
+                renderLabel(context, client, address, address.getServerAddress(), frame));
 
         final TrapTimer trapTimer = TrapTimer.getInstance();
         renderBufferedHud(context, trapTimer, () -> {
@@ -556,6 +546,11 @@ public final class CustomHudRenderer {
                 EDITOR.guides.draw(context, screenWidth, screenHeight, inverseGuiScale);
             }
         }
+    }
+
+    private static void renderLabel(DrawContext context, MinecraftClient client, RectHudModule module,
+                                    String text, HudFrame frame) {
+        renderRectHud(context, client, module, wrapTextWithBrackets(text, module), frame);
     }
 
     private static void renderBufferedHud(DrawContext context, RectHudModule module, Runnable renderLogic) {

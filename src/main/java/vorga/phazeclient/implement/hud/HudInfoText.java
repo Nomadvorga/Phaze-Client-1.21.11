@@ -31,6 +31,13 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 
 final class HudInfoText {
+    private static final DateTimeFormatter CLOCK_24 = DateTimeFormatter.ofPattern("H:mm", Locale.US);
+    private static final DateTimeFormatter CLOCK_24_SECONDS = DateTimeFormatter.ofPattern("H:mm:ss", Locale.US);
+    private static final DateTimeFormatter CLOCK_12 = DateTimeFormatter.ofPattern("h:mm", Locale.US);
+    private static final DateTimeFormatter CLOCK_12_SECONDS = DateTimeFormatter.ofPattern("h:mm:ss", Locale.US);
+    private static final DateTimeFormatter CLOCK_12_AM_PM = DateTimeFormatter.ofPattern("h:mm a", Locale.US);
+    private static final DateTimeFormatter CLOCK_12_SECONDS_AM_PM = DateTimeFormatter.ofPattern("h:mm:ss a", Locale.US);
+
     private HudInfoText() { }
     static String getSprintHudText(MinecraftClient client) {
         SprintHud hud = SprintHud.getInstance();
@@ -63,10 +70,11 @@ final class HudInfoText {
         return module.reverseOrder.isValue() ? "Day: " + days : days + (days == 1 ? " Day" : " Days");
     }
     static String getTimeHudText(TimeHud module, MinecraftClient client) {
-        String pattern = module.hour24.isValue() ? (module.showSeconds.isValue() ? "H:mm:ss" : "H:mm")
-                : module.showAmPm.isValue() ? (module.showSeconds.isValue() ? "h:mm:ss a" : "h:mm a")
-                : (module.showSeconds.isValue() ? "h:mm:ss" : "h:mm");
-        String time = LocalTime.now().format(DateTimeFormatter.ofPattern(pattern, Locale.US));
+        boolean seconds = module.showSeconds.isValue();
+        DateTimeFormatter formatter = module.hour24.isValue() ? (seconds ? CLOCK_24_SECONDS : CLOCK_24)
+                : module.showAmPm.isValue() ? (seconds ? CLOCK_12_SECONDS_AM_PM : CLOCK_12_AM_PM)
+                : (seconds ? CLOCK_12_SECONDS : CLOCK_12);
+        String time = LocalTime.now().format(formatter);
         if (module.showPhase.isValue() && client != null && client.world != null) {
             TimeHud.Phase phase = module.phaseForTime(client.world.getTimeOfDay());
             return time + " " + (module.colorPhase.isValue() ? phase.colorCode + phase.label + "§r" : phase.label);
