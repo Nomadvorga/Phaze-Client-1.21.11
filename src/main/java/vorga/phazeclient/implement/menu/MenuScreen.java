@@ -57,7 +57,6 @@ public class MenuScreen extends Screen implements QuickImports {
     private static final float CATEGORY_SEARCH_GAP = MenuLayout.PANEL_GAP + 4.0F;
     private static final float CATEGORY_ROW_Y = 35.0F + CONTENT_EDGE_GAP;
     private static final int HEADER_DRAG_HEIGHT = 34;
-    private static final int TOP_TAB_TRANSITION_MS = 145;
 
     public static MenuScreen INSTANCE = new MenuScreen();
     private final List<AbstractComponent> components = new ArrayList<>();
@@ -79,10 +78,6 @@ public class MenuScreen extends Screen implements QuickImports {
     @Getter(lombok.AccessLevel.NONE)
     private final MenuFrameCache frameCache = new MenuFrameCache();
     public final Animation animation = new LinearAnimation().setMs(200).setValue(1);
-    private final Animation topTabTransitionAnimation =
-            new DecelerateAnimation().setMs(TOP_TAB_TRANSITION_MS).setValue(1);
-    private TopTab activeTopTab = TopTab.MODS;
-    private TopTab pendingTopTab;
     public ModuleCategory category = ModuleCategory.ALL;
     public int x, y, width, height;
 
@@ -131,7 +126,6 @@ public class MenuScreen extends Screen implements QuickImports {
 
     public void initialize() {
         animation.setDirection(FORWARDS);
-        topTabTransitionAnimation.setDirectionAndFinish(FORWARDS);
         horizontalGuideAnimation.setDirectionAndFinish(BACKWARDS);
         verticalGuideAnimation.setDirectionAndFinish(BACKWARDS);
         categoryContainerComponent.ensureCategoryComponentsInitialized();
@@ -163,7 +157,6 @@ public class MenuScreen extends Screen implements QuickImports {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         updateOverlayMetrics();
         Theme.getInstance().applyMenuTheme();
-        updateTopTabTransition();
         super.render(context, mouseX, mouseY, delta);
         int overlayMouseX = (int) Math.round(toMenuCoordinateX(mouseX));
         int overlayMouseY = (int) Math.round(toMenuCoordinateY(mouseY));
@@ -259,7 +252,7 @@ public class MenuScreen extends Screen implements QuickImports {
         h = h * 31L + Float.floatToIntBits(alphaAnimation);
         h = h * 31L + (window != null ? window.getFramebufferWidth() : 0);
         h = h * 31L + (window != null ? window.getFramebufferHeight() : 0);
-        h = h * 31L + activeTopTab.ordinal();
+        h = h * 31L + activeTopTab().ordinal();
         h = h * 31L + category.ordinal();
         h = h * 31L + System.identityHashCode(moduleDetailComponent.isOpen() ? moduleDetailComponent.getModule() : null);
         h = h * 31L + (configsView.isActive() ? 1 : 0) + (cosmeticsView.isOpen() ? 2 : 0)
@@ -362,9 +355,6 @@ public class MenuScreen extends Screen implements QuickImports {
         closeCosmeticsView();
         closeMessengerView();
         waypointEditor.close();
-        activeTopTab = TopTab.MODS;
-        pendingTopTab = null;
-        topTabTransitionAnimation.setDirectionAndFinish(FORWARDS);
         category = ModuleCategory.ALL;
         Theme.getInstance().applyMenuTheme();
 
@@ -542,35 +532,15 @@ public class MenuScreen extends Screen implements QuickImports {
         return messengerView.isOpen();
     }
 
-    public void requestTopTab(String label) {
-        TopTab requested = TopTab.fromLabel(label);
-        if (requested == null || (requested == activeTopTab && pendingTopTab == null)) {
-            return;
-        }
-
-        pendingTopTab = null;
-        applyTopTab(requested);
-        activeTopTab = requested;
-        topTabTransitionAnimation.setDirectionAndFinish(FORWARDS);
+    public TopTab activeTopTab() {
+        if (configsView.isActive()) return TopTab.CONFIGS;
+        if (cosmeticsView.isOpen()) return TopTab.COSMETICS;
+        if (messengerView.isOpen()) return TopTab.CHAT;
+        return moduleDetailComponent.getModule() == Theme.getInstance() ? TopTab.SETTINGS : TopTab.MODS;
     }
 
-    public boolean isTopTabTransitioning() {
-        return false;
-    }
-
-    private void updateTopTabTransition() {
-        if (pendingTopTab == null || !topTabTransitionAnimation.isFinished(BACKWARDS)) {
-            return;
-        }
-
-        TopTab next = pendingTopTab;
-        pendingTopTab = null;
-        applyTopTab(next);
-        activeTopTab = next;
-        topTabTransitionAnimation.setDirection(FORWARDS);
-    }
-
-    private void applyTopTab(TopTab tab) {
+    public void requestTopTab(TopTab tab) {
+        if (tab == activeTopTab() && !(tab == TopTab.MODS && moduleDetailComponent.isOpen())) return;
         switch (tab) {
             case SETTINGS -> {
                 closeConfigsView();
@@ -591,24 +561,7 @@ public class MenuScreen extends Screen implements QuickImports {
         }
     }
 
-    private enum TopTab {
-        MODS,
-        SETTINGS,
-        COSMETICS,
-        CONFIGS,
-        CHAT;
-
-        private static TopTab fromLabel(String label) {
-            if (label == null) {
-                return null;
-            }
-            try {
-                return valueOf(label);
-            } catch (IllegalArgumentException ignored) {
-                return null;
-            }
-        }
-    }
+    public enum TopTab { MODS, SETTINGS, COSMETICS, CONFIGS, CHAT }
 
     public float getScaleAnimation() {
         return animation.getOutputFloat();

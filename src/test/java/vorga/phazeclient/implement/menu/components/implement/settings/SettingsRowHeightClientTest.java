@@ -34,8 +34,6 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
                 client.mouse.getX(), client.mouse.getY(),
                 (Integer) field(TextComponent.class, "ACTIVE_TEXT_COMPONENT_ID", null),
                 MenuScreen.INSTANCE.category,
-                field(MenuScreen.class, "activeTopTab", MenuScreen.INSTANCE),
-                field(MenuScreen.class, "pendingTopTab", MenuScreen.INSTANCE),
                 MenuScreen.INSTANCE.getModuleDetailComponent().scroll,
                 MenuScreen.INSTANCE.getModuleDetailComponent().smoothedScroll));
         Fixture fixture = context.computeOnClient(client -> new Fixture());
@@ -46,6 +44,13 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
                         "public standard row-height contract is exactly 23.5F, independently of rendered rows");
                 WindowManager.INSTANCE.clear();
                 MenuScreen.INSTANCE.openGui();
+                MenuScreen menu = MenuScreen.INSTANCE;
+                menu.requestTopTab(MenuScreen.TopTab.SETTINGS);
+                menu.closeModuleDetail();
+                check(menu.activeTopTab() == MenuScreen.TopTab.MODS, "closing detail restores the Mods tab");
+                menu.requestTopTab(MenuScreen.TopTab.SETTINGS);
+                check(menu.activeTopTab() == MenuScreen.TopTab.SETTINGS, "reopen after closing outside the header");
+                menu.closeModuleDetail();
             });
             open(context, fixture.controls);
             context.runOnClient(client -> {
@@ -93,8 +98,6 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
                 if (saved.module() != null) MenuScreen.INSTANCE.openModuleDetail(saved.module());
                 saved.windows().forEach(WindowManager.INSTANCE::add);
                 MenuScreen.INSTANCE.category = saved.category();
-                setField(MenuScreen.class, "activeTopTab", MenuScreen.INSTANCE, saved.topTab());
-                setField(MenuScreen.class, "pendingTopTab", MenuScreen.INSTANCE, saved.pendingTopTab());
                 MenuScreen.INSTANCE.getModuleDetailComponent().scroll = saved.scroll();
                 MenuScreen.INSTANCE.getModuleDetailComponent().smoothedScroll = saved.smoothedScroll();
                 setField(TextComponent.class, "ACTIVE_TEXT_COMPONENT_ID", null, saved.textActivation());
@@ -500,5 +503,5 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
 
     private record SavedState(Screen screen, Module module, List<AbstractWindow> windows,
                               double mouseX, double mouseY, int textActivation, ModuleCategory category,
-                              Object topTab, Object pendingTopTab, double scroll, double smoothedScroll) {}
+                              double scroll, double smoothedScroll) {}
 }

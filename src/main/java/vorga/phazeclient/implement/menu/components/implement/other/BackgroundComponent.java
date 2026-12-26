@@ -22,6 +22,7 @@ import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.MenuScreen;
+import vorga.phazeclient.implement.menu.MenuScreen.TopTab;
 import vorga.phazeclient.implement.menu.MenuLayout;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
@@ -41,6 +42,8 @@ public class BackgroundComponent extends AbstractComponent {
     private static final float FOOTER_TEXT_SIZE = 5.5F;
     private static final float CONFIG_TEXT_SIZE = 6.0F;
     private static final float HEADER_HEIGHT = 34f;
+    private static final TopTab[] TABS = TopTab.values();
+    private final float[] tabWidths = new float[TABS.length];
     private static final float TOP_TAB_HEIGHT = 17.0F;
     private static final float TOP_TAB_GAP = 8.0F;
     private static final float TOP_TAB_HORIZONTAL_PADDING = 19.0F;
@@ -117,43 +120,36 @@ public class BackgroundComponent extends AbstractComponent {
     }
 
     private void renderHeader(DrawContext context, int mouseX, int mouseY) {
-        String[] labels = {"MODS", "SETTINGS", "COSMETICS", "CONFIGS", "CHAT"};
-        boolean settingsActive = isSettingsTabActive();
-        boolean cosmeticsActive = isCosmeticsTabActive();
-        boolean configsActive = isConfigsTabActive();
-        boolean messengerActive = MenuScreen.INSTANCE.isMessengerViewOpen();
-        boolean modsActive = !settingsActive && !cosmeticsActive && !configsActive && !messengerActive;
-        boolean[] active = {modsActive, settingsActive, cosmeticsActive, configsActive, messengerActive};
-        float totalTabsWidth = 0.0F;
-        for (int i = 0; i < labels.length; i++) {
-            totalTabsWidth += getTopTabWidth(labels[i]);
-            if (i < labels.length - 1) {
-                totalTabsWidth += TOP_TAB_GAP;
-            }
+        TopTab active = MenuScreen.INSTANCE.activeTopTab();
+        float left = measureHeader(active);
+        for (TopTab tab : TABS) {
+            float tabWidth = tabWidths[tab.ordinal()];
+            drawTopTab(context, mouseX, mouseY, left, tabWidth, tab.name(), tab == active);
+            left += tabWidth + TOP_TAB_GAP;
         }
-
-        if (configsActive) {
-            totalTabsWidth += TOP_TAB_GAP + TOP_TAB_HEIGHT;
-        }
-
-        float tabsX = x + width / 2F - totalTabsWidth / 2.0F;
-        for (int i = 0; i < labels.length; i++) {
-            tabsX += drawTopTab(context, mouseX, mouseY, tabsX, labels[i], active[i]) + TOP_TAB_GAP;
-        }
-
-        if (configsActive) {
-            drawImportPlus(context, mouseX, mouseY, tabsX);
-        }
+        if (active == TopTab.CONFIGS) drawImportPlus(context, mouseX, mouseY, left);
     }
 
-    private float getTopTabWidth(String label) {
-        return MsdfFonts.bold().getWidth(topTabText(label), TAB_TEXT_SIZE) + TOP_TAB_HORIZONTAL_PADDING;
+    // Remeasure after resource reloads without keeping stale glyph metrics between frames.
+    private float measureHeader(TopTab active) {
+        float total = (TABS.length - 1) * TOP_TAB_GAP;
+        var font = MsdfFonts.bold();
+        for (TopTab tab : TABS) {
+            float tabWidth = font.getWidth(tab.name(), TAB_TEXT_SIZE) + TOP_TAB_HORIZONTAL_PADDING;
+            tabWidths[tab.ordinal()] = tabWidth;
+            total += tabWidth;
+        }
+        if (active == TopTab.CONFIGS) total += TOP_TAB_GAP + TOP_TAB_HEIGHT;
+        return x + (width - total) / 2.0F;
     }
 
-    private float drawTopTab(DrawContext context, int mouseX, int mouseY, float tabX, String label, boolean active) {
+    private float tabY() {
+        return y + (HEADER_HEIGHT - TOP_TAB_HEIGHT) / 2.0F;
+    }
+
+    private void drawTopTab(DrawContext context, int mouseX, int mouseY, float tabX, float tabWidth, String label, boolean active) {
         Matrix3x2fStack matrix = context.getMatrices();
-        float tabWidth = getTopTabWidth(label);
-        float tabY = y + (HEADER_HEIGHT - TOP_TAB_HEIGHT) / 2.0F;
+        float tabY = tabY();
         boolean hovered = MathUtil.isHovered(mouseX, mouseY, tabX, tabY, tabWidth, TOP_TAB_HEIGHT);
         if (hovered) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
         Animation hoverAnimation = topTabHoverAnimations.computeIfAbsent(label, ignored -> new DecelerateAnimation().setMs(180).setValue(1));
@@ -179,18 +175,16 @@ public class BackgroundComponent extends AbstractComponent {
 
         rectangle.render(ShapeProperties.create(matrix, tabX, tabY, tabWidth, TOP_TAB_HEIGHT)
                 .round(2).thickness(3.0F).outlineColor(applyGlobalAlpha(borderColor)).color(MenuStyle.withAlpha(tabColor, 0)).build());
-        String shownLabel = topTabText(label);
         MsdfRenderer.renderText(
                 MsdfFonts.bold(),
-                shownLabel,
+                label,
                 TAB_TEXT_SIZE,
                 applyGlobalAlpha(tabText),
                 GuiMatrix.mat4(matrix),
-                MenuStyle.centerMsdfTextX(MsdfFonts.bold(), shownLabel, TAB_TEXT_SIZE, tabX, tabWidth),
+                tabX + TOP_TAB_HORIZONTAL_PADDING / 2.0F,
                 MenuStyle.centerMsdfTextY(TAB_TEXT_SIZE, tabY, TOP_TAB_HEIGHT),
                 0.0F
         );
-        return tabWidth;
     }
 
     private void renderConfigs(DrawContext context, int mouseX, int mouseY) {
@@ -338,7 +332,7 @@ public class BackgroundComponent extends AbstractComponent {
             return super.mouseClicked(mouseX, mouseY, button);
         }
 
-        if (handleTopTabClick(mouseX, mouseY)) {
+        if (hitHeader(mouseX, mouseY, true)) {
             return true;
         }
 
@@ -467,7 +461,7 @@ public class BackgroundComponent extends AbstractComponent {
     }
 
     public boolean isInteractiveHover(double mouseX, double mouseY) {
-        if (isTopTabHovered(mouseX, mouseY)) {
+        if (hitHeader(mouseX, mouseY, false)) {
             return true;
         }
         if (MenuScreen.INSTANCE.isConfigsViewOpen() || MenuScreen.INSTANCE.isCosmeticsViewOpen()
@@ -565,75 +559,33 @@ public class BackgroundComponent extends AbstractComponent {
         return configDeleteHoverAnimations.computeIfAbsent(configName, ignored -> new DecelerateAnimation().setMs(160).setValue(1));
     }
 
-    private boolean handleTopTabClick(double mouseX, double mouseY) {
-        String[] labels = {"MODS", "SETTINGS", "COSMETICS", "CONFIGS", "CHAT"};
-        boolean configsActive = isConfigsTabActive();
-        float totalTabsWidth = 0.0F;
-        for (int i = 0; i < labels.length; i++) {
-            totalTabsWidth += getTopTabWidth(labels[i]);
-            if (i < labels.length - 1) {
-                totalTabsWidth += TOP_TAB_GAP;
-            }
-        }
-
-        if (configsActive) {
-            totalTabsWidth += TOP_TAB_GAP + TOP_TAB_HEIGHT;
-        }
-
-        float tabsX = x + width / 2F - totalTabsWidth / 2.0F;
-        float tabY = y + (HEADER_HEIGHT - TOP_TAB_HEIGHT) / 2.0F;
-        for (String label : labels) {
-            float tabWidth = getTopTabWidth(label);
-            if (MathUtil.isHovered(mouseX, mouseY, tabsX, tabY, tabWidth, TOP_TAB_HEIGHT)) {
-                playButtonClickSound();
-                MenuScreen.INSTANCE.requestTopTab(label);
+    private boolean hitHeader(double mouseX, double mouseY, boolean click) {
+        float top = tabY();
+        if (mouseY < top || mouseY > top + TOP_TAB_HEIGHT) return false;
+        TopTab active = MenuScreen.INSTANCE.activeTopTab();
+        float left = measureHeader(active);
+        for (TopTab tab : TABS) {
+            float tabWidth = tabWidths[tab.ordinal()];
+            if (MathUtil.isHovered(mouseX, mouseY, left, top, tabWidth, TOP_TAB_HEIGHT)) {
+                if (click) {
+                    playButtonClickSound();
+                    MenuScreen.INSTANCE.requestTopTab(tab);
+                }
                 return true;
             }
-            tabsX += tabWidth + TOP_TAB_GAP;
+            left += tabWidth + TOP_TAB_GAP;
         }
-
-        if (configsActive
-                && MathUtil.isHovered(mouseX, mouseY, tabsX, tabY, TOP_TAB_HEIGHT, TOP_TAB_HEIGHT)) {
+        if (active != TopTab.CONFIGS || !MathUtil.isHovered(mouseX, mouseY, left, top, TOP_TAB_HEIGHT, TOP_TAB_HEIGHT)) return false;
+        if (click) {
             playButtonClickSound();
             MenuScreen.INSTANCE.openConfigImportModal();
-            return true;
         }
-        return false;
-    }
-
-    private boolean isTopTabHovered(double mouseX, double mouseY) {
-        String[] labels = {"MODS", "SETTINGS", "COSMETICS", "CONFIGS", "CHAT"};
-        boolean configsActive = isConfigsTabActive();
-        float totalTabsWidth = 0.0F;
-        for (int i = 0; i < labels.length; i++) {
-            totalTabsWidth += getTopTabWidth(labels[i]);
-            if (i < labels.length - 1) {
-                totalTabsWidth += TOP_TAB_GAP;
-            }
-        }
-        if (configsActive) {
-            totalTabsWidth += TOP_TAB_GAP + TOP_TAB_HEIGHT;
-        }
-
-        float tabsX = x + width / 2F - totalTabsWidth / 2.0F;
-        float tabY = y + (HEADER_HEIGHT - TOP_TAB_HEIGHT) / 2.0F;
-        for (String label : labels) {
-            float tabWidth = getTopTabWidth(label);
-            if (MathUtil.isHovered(mouseX, mouseY, tabsX, tabY, tabWidth, TOP_TAB_HEIGHT)) {
-                return true;
-            }
-            tabsX += tabWidth + TOP_TAB_GAP;
-        }
-        if (configsActive
-                && MathUtil.isHovered(mouseX, mouseY, tabsX, tabY, TOP_TAB_HEIGHT, TOP_TAB_HEIGHT)) {
-            return true;
-        }
-        return false;
+        return true;
     }
 
     private void drawImportPlus(DrawContext context, int mouseX, int mouseY, float tabX) {
         Matrix3x2fStack matrix = context.getMatrices();
-        float tabY = y + (HEADER_HEIGHT - TOP_TAB_HEIGHT) / 2.0F;
+        float tabY = tabY();
         boolean hovered = MathUtil.isHovered(mouseX, mouseY, tabX, tabY, TOP_TAB_HEIGHT, TOP_TAB_HEIGHT);
         Animation hoverAnimation = topTabHoverAnimations.computeIfAbsent("__plus__",
                 ignored -> new DecelerateAnimation().setMs(180).setValue(1));
@@ -666,22 +618,5 @@ public class BackgroundComponent extends AbstractComponent {
 
     private void renderConfigCross(Matrix3x2fc matrix, float x, float y, float size, int color) {
         UiMsdfIconAtlas.renderIcon(GuiMatrix.mat4(matrix), CONFIG_CROSS_ICON, x, y, size, size, color, true);
-    }
-
-    private boolean isSettingsTabActive() {
-        return MenuScreen.INSTANCE.getModuleDetailComponent().isOpen()
-                && MenuScreen.INSTANCE.getModuleDetailComponent().getModule() == Theme.getInstance();
-    }
-
-    private boolean isConfigsTabActive() {
-        return MenuScreen.INSTANCE.isConfigsViewOpen();
-    }
-
-    private boolean isCosmeticsTabActive() {
-        return MenuScreen.INSTANCE.isCosmeticsViewOpen();
-    }
-
-    private static String topTabText(String id) {
-        return id;
     }
 }
