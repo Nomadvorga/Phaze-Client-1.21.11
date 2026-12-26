@@ -365,6 +365,18 @@ final class CosmeticsGpuRenderer {
         trailRunCount = 0;
     }
 
+    /** Model replacement runs between frames. Parts shared by static and animated poses are released once. */
+    static void release(List<GeometryBatch> parts) {
+        Mesh mesh = meshes.remove(parts);
+        if (mesh == null) return;
+        assert !active.contains(mesh) : "Cannot retire a mesh during a draw";
+        if (mesh.trail) {
+            for (TrailRun run : trailRuns) if (run.mesh == mesh) run.mesh = null;
+            for (TrailDraw draw : trailDraws) if (draw.mesh == mesh) draw.mesh = null;
+        }
+        mesh.close();
+    }
+
     static void clear() {
         resetFrame();
         meshes.values().forEach(Mesh::close);

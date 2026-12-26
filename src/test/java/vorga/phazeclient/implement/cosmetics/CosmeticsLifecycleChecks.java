@@ -36,6 +36,22 @@ public final class CosmeticsLifecycleChecks {
         }
         check(calls(method(renderer, "uploadPrewarmed")).contains("takeReady"), "one shared model/cape handoff");
         check(calls(method(renderer, "discardPrewarmed")).contains("discard"), "page cleanup owns late results");
+        List<String> worldModel = calls(method(renderer, "model"));
+        check(worldModel.contains("requestModel") && worldModel.stream().noneMatch(name ->
+                        name.equals("load") || name.equals("registerTextures") || name.equals("isRegularFile")
+                                || name.equals("readAttributes") || name.equals("getLastModifiedTime")),
+                "world render only requests missing models, without synchronous model IO or upload");
+        check(calls(method(renderer, "beginWorldFrame")).contains("uploadPrewarmed"),
+                "world can upload ready models without opening the catalog");
+        List<String> prepare = calls(method(renderer, "prepareModel"));
+        var callers = renderer.methods.stream().filter(candidate -> calls(candidate).contains("prepareModel")).toList();
+        check(prepare.contains("load") && !prepare.contains("registerTextures")
+                        && callers.size() == 1 && callers.getFirst().name.startsWith("lambda$requestModel$"),
+                "only the prewarm worker decodes world models");
+        ClassNode model = readClass(ROOT + "cosmetics/BlockbenchWingModel");
+        check(calls(method(model, "close")).contains("release")
+                        && !calls(method(model, "discardDecoded")).contains("release"),
+                "only render-side close can retire resident meshes");
         for (MethodNode method : renderer.methods) {
             if (!method.name.startsWith("lambda$request")) continue;
             check(calls(method).stream().noneMatch(name -> name.equals("registerTextures")

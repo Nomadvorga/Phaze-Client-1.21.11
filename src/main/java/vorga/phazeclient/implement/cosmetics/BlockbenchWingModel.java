@@ -1306,6 +1306,14 @@ final class BlockbenchWingModel {
         closeDecodedTextures(textures);
         MinecraftClient client = MinecraftClient.getInstance();
         if (client != null && RenderSystem.isOnRenderThread()) {
+            for (var parts : animatedBatchesByTexture) CosmeticsGpuRenderer.release(parts);
+            if (staticBatchesByTexture != animatedBatchesByTexture) {
+                for (var parts : staticBatchesByTexture) CosmeticsGpuRenderer.release(parts);
+            }
+            for (Attachment attachment : attachments.values()) {
+                for (var parts : attachment.layers) CosmeticsGpuRenderer.release(parts);
+            }
+            CosmeticsGpuRenderer.release(trailBatches);
             for (Texture texture : textures) if (texture.id != null) {
                 SharedTexture shared = SHARED_TEXTURES.get(texture.sharedKey);
                 if (shared != null && --shared.references == 0) {
