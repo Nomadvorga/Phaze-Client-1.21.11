@@ -1,5 +1,6 @@
 package vorga.phazeclient.base.util;
 
+import com.google.gson.JsonParser;
 import vorga.phazeclient.implement.messenger.ChatRoster;
 import vorga.phazeclient.implement.messenger.MessengerSession;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
@@ -119,6 +120,14 @@ public final class MessengerConsistencyChecks {
         MessengerService service = new MessengerService(api);
         AtomicInteger callbacks = new AtomicInteger();
         try {
+            rejectGroup(service, "{}", "group.id");
+            rejectGroup(service, "{\"id\":\"abc\",\"name\":null}", "group.name");
+            rejectGroup(service, "{\"id\":\"abc\",\"name\":\"Test\",\"ownerId\":\" \"}", "group.ownerId");
+            rejectGroup(service, GROUP.replace("[]", "[{}]"), "group.members[].id");
+            var row = JsonParser.parseString(GROUP).getAsJsonObject();
+            row.add("lastMessage", JsonParser.parseString("{\"text\":\"\",\"createdAt\":42}"));
+            MessengerService.Group parsed = service.groupOf(row, true, null);
+            require(parsed.lastSender() == null && parsed.lastCreatedAt() == 42, "sender name may be omitted");
             service.handleEvent("group_invite", "{\"invite\":" + INVITE + "}");
             CompletableFuture<String> accept = new CompletableFuture<>();
             service.acceptGroupInvite(4L, accept::complete);
@@ -140,6 +149,15 @@ public final class MessengerConsistencyChecks {
         }
         service.createGroup("Squad", List.of(), id -> callbacks.incrementAndGet());
         require(callbacks.get() == 2, "a rejected group operation completes synchronously");
+    }
+
+    private static void rejectGroup(MessengerService service, String json, String field) {
+        try {
+            service.groupOf(JsonParser.parseString(json), false, null);
+            throw new AssertionError("Invalid " + field + " accepted");
+        } catch (IllegalStateException malformed) {
+            require(malformed.getMessage().contains(field), "missing field name for " + field);
+        }
     }
 
     private static void delayedSnapshot(boolean alreadyCounted) throws Exception {

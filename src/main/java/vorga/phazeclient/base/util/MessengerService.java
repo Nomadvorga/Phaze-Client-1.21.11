@@ -760,10 +760,8 @@ public final class MessengerService {
             return null;
         }
         try {
-            JsonObject row = JsonParser.parseString(result.body()).getAsJsonObject().getAsJsonObject("group");
-            if (row == null) throw new IllegalStateException("Missing acknowledged group");
-            Group parsed = groupOf(row, 0, null);
-            if (parsed.id().isBlank()) throw new IllegalStateException("Empty acknowledged group ID");
+            JsonElement row = JsonParser.parseString(result.body()).getAsJsonObject().get("group");
+            Group parsed = groupOf(row, false, null);
             setStatus("Online");
             return parsed;
         } catch (RuntimeException malformed) {
@@ -1079,17 +1077,6 @@ public final class MessengerService {
         }
     }
 
-    private void collectMemberPresence(JsonObject group, Map<String, ChatRoster.MemberPresence> players) {
-        if (!group.has("members")) return;
-        for (JsonElement element : group.getAsJsonArray("members")) {
-            JsonObject member = element.getAsJsonObject();
-            String id = member.get("id").getAsString();
-            if (isSelf(id) || (!member.has("online") && !member.has("server"))) continue;
-            players.put(id, new ChatRoster.MemberPresence(member.has("online") ? onlineOf(member) : null,
-                    member.has("server"), serverOf(member)));
-        }
-    }
-
     private void preloadAvatars() {
         Set<String> usernames = new HashSet<>();
         if (currentUser != null) usernames.add(currentUser.username());
@@ -1161,10 +1148,9 @@ public final class MessengerService {
         if (rows != null) {
             for (JsonElement element : rows) {
                 JsonObject row = element.getAsJsonObject();
-                Group group = groupOf(row, intOf(row, "unreadCount"), row.get("lastMessage"));
+                Group group = groupOf(row, true, players);
                 next.add(group);
                 snapshot.lastMessageId(group.id(), lastMessageId(row));
-                collectMemberPresence(row, players);
             }
         }
         List<GroupInvite> nextInvites = new ArrayList<>();
@@ -1339,10 +1325,8 @@ public final class MessengerService {
                         removeGroupLocally(root.get("groupId").getAsString());
                         return;
                     }
-                    JsonObject group = root.getAsJsonObject("group");
-                    Group parsed = groupOf(group, 0, null);
                     Map<String, ChatRoster.MemberPresence> members = new HashMap<>();
-                    collectMemberPresence(group, members);
+                    Group parsed = groupOf(root.get("group"), false, members);
                     roster.upsertGroup(parsed, members);
                     List<String> names = new ArrayList<>();
                     parsed.members().forEach(member -> names.add(member.username()));
@@ -1552,26 +1536,49 @@ public final class MessengerService {
         );
     }
 
-    private static Group groupOf(JsonObject row, int unread, JsonElement lastMessage) {
+    private static String requiredGroupText(JsonObject row, String field, String path) {
+        JsonElement value = row.get(field);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()
+                || value.getAsString().isBlank()) {
+            throw new IllegalStateException("Missing or invalid " + path + "." + field);
+        }
+        return value.getAsString();
+    }
+
+    // Only the chat list owns previews and unread counts. Acknowledgements and live changes update membership.
+    Group groupOf(JsonElement source, boolean withPreview, Map<String, ChatRoster.MemberPresence> players) {
+        if (source == null || !source.isJsonObject()) throw new IllegalStateException("Missing or invalid group");
+        JsonObject row = source.getAsJsonObject();
+        String id = requiredGroupText(row, "id", "group");
+        String name = requiredGroupText(row, "name", "group");
+        String owner = requiredGroupText(row, "ownerId", "group");
         List<GroupMember> members = new ArrayList<>();
         if (row.has("members")) {
+            if (!row.get("members").isJsonArray()) throw new IllegalStateException("Invalid group.members");
             for (JsonElement element : row.getAsJsonArray("members")) {
+                if (!element.isJsonObject()) throw new IllegalStateException("Invalid group.members[]");
                 JsonObject member = element.getAsJsonObject();
-                members.add(new GroupMember(member.get("id").getAsString(), usernameOf(member),
-                        member.has("role") ? member.get("role").getAsString() : "member"));
+                String memberId = requiredGroupText(member, "id", "group.members[]");
+                JsonElement role = member.get("role");
+                members.add(new GroupMember(memberId, usernameOf(member),
+                        role == null || role.isJsonNull() ? "member" : role.getAsString()));
+                if (players != null && !isSelf(memberId) && (member.has("online") || member.has("server"))) {
+                    players.put(memberId, new ChatRoster.MemberPresence(member.has("online") ? onlineOf(member) : null,
+                            member.has("server"), serverOf(member)));
+                }
             }
         }
+        JsonElement lastMessage = withPreview ? row.get("lastMessage") : null;
         JsonObject last = lastMessage != null && lastMessage.isJsonObject() ? lastMessage.getAsJsonObject() : null;
-        return new Group(
-                row.get("id").getAsString(),
-                row.get("name").getAsString(),
-                row.get("ownerId").getAsString(),
-                List.copyOf(members),
-                last == null || last.get("senderUsername").isJsonNull() ? null : last.get("senderUsername").getAsString(),
+        if (last != null && (!last.has("text") || !last.get("text").isJsonPrimitive()
+                || !last.has("createdAt") || !last.get("createdAt").isJsonPrimitive())) {
+            throw new IllegalStateException("Missing or invalid group.lastMessage.text or group.lastMessage.createdAt");
+        }
+        JsonElement sender = last == null ? null : last.get("senderUsername");
+        return new Group(id, name, owner, List.copyOf(members),
+                sender == null || sender.isJsonNull() ? null : sender.getAsString(),
                 last == null ? "" : last.get("text").getAsString(),
-                last == null ? 0L : last.get("createdAt").getAsLong(),
-                unread
-        );
+                last == null ? 0L : last.get("createdAt").getAsLong(), withPreview ? intOf(row, "unreadCount") : 0);
     }
 
     private static GroupInvite inviteOf(JsonObject row) {
