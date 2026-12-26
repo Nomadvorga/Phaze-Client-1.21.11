@@ -2,6 +2,7 @@ package vorga.phazeclient.test;
 
 import com.google.gson.JsonParser;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.ClassRemapper;
 import org.objectweb.asm.commons.Remapper;
@@ -185,7 +186,7 @@ public final class MixinTargetChecks {
                                         method.name + " callback arguments for " + selector);
                             }
                             for (Object atValue : list(value(annotation, "at"))) {
-                                if (atValue instanceof AnnotationNode at) injectionPoint(name, method.name, selected, at);
+                                if (atValue instanceof AnnotationNode at) injectionPoint(name, method.name, selected, annotation, at);
                             }
                         }
                     }
@@ -256,34 +257,91 @@ public final class MixinTargetChecks {
         check(!methods(target, member + descriptor).isEmpty(), name, "@Invoker " + member + descriptor);
     }
 
-    private static void injectionPoint(String name, String hook, List<MethodNode> methods, AnnotationNode at) {
-        String selector = Objects.toString(value(at, "target"), "");
-        if (selector.isEmpty() || methods.isEmpty()) return;
+    private static void injectionPoint(String name, String hook, List<MethodNode> methods,
+                                       AnnotationNode injector, AnnotationNode at) {
+        if (methods.isEmpty()) return;
         String kind = Objects.toString(value(at, "value"), "");
-        if (!kind.startsWith("INVOKE") && !kind.equals("FIELD") && !kind.equals("NEW")) return;
-        int ordinal = value(at, "ordinal") instanceof Integer number ? number : -1;
-        int opcode = value(at, "opcode") instanceof Integer number ? number : -1;
-        boolean found = false;
-        for (MethodNode method : methods) {
-            int matches = 0;
-            for (AbstractInsnNode instruction : method.instructions) {
-                if (opcode >= 0 && instruction.getOpcode() != opcode) continue;
-                if (instruction instanceof MethodInsnNode call && kind.startsWith("INVOKE")) {
-                    if (selector.equals("L" + call.owner + ";" + call.name + call.desc)) matches++;
-                }
-                if (instruction instanceof FieldInsnNode field && kind.equals("FIELD")) {
-                    if (selector.equals("L" + field.owner + ";" + field.name + ":" + field.desc)) matches++;
-                }
-                if (kind.equals("NEW")) {
-                    if (instruction instanceof TypeInsnNode type && instruction.getOpcode() == org.objectweb.asm.Opcodes.NEW
-                            && (selector.equals(type.desc) || selector.equals("L" + type.desc + ";"))) matches++;
-                    if (instruction instanceof MethodInsnNode call && call.name.equals("<init>")
-                            && selector.equals("L" + call.owner + ";" + call.name + call.desc)) matches++;
-                }
+        if (!kind.startsWith("INVOKE") && !Set.of("FIELD", "NEW", "CONSTANT").contains(kind)) return;
+        String id = Objects.toString(value(at, "slice"), "");
+        AnnotationNode slice = null;
+        for (Object candidate : list(value(injector, "slice"))) {
+            if (candidate instanceof AnnotationNode annotation && id.equals(Objects.toString(value(annotation, "id"), ""))) {
+                slice = annotation;
+                break;
             }
-            found |= matches > 0 && (ordinal < 0 || ordinal < matches);
         }
-        check(found, name, hook + " @At(" + kind + ", ordinal=" + ordinal + ") " + selector);
+        if (!id.isEmpty() && slice == null) {
+            check(false, name, hook + " missing @Slice " + id);
+            return;
+        }
+        int matches = 0;
+        for (MethodNode method : methods) {
+            int start = 0, end = method.instructions.size() - 1;
+            if (slice != null) {
+                start = boundary(slice, "from", method, start);
+                end = boundary(slice, "to", method, end);
+                boolean valid = start >= 0 && end >= start;
+                check(valid, name, hook + " invalid @Slice in " + method.name + method.desc + " [" + start + ", " + end + "]");
+                if (!valid) continue;
+            }
+            matches += positions(method, at, start, end).size();
+        }
+        // require/allow constrain the whole injector, never a single alternative in a set.
+        boolean single = list(value(injector, "method")).size() == 1 && list(value(injector, "at")).size() == 1;
+        int min = single && value(injector, "require") instanceof Integer n ? Math.max(1, n) : 1;
+        int max = single && value(injector, "allow") instanceof Integer n && n >= min ? n : Integer.MAX_VALUE;
+        String selector = Objects.toString(value(at, "target"), Objects.toString(value(at, "args"), ""));
+        check(matches >= min && matches <= max, name, hook + " @At(" + kind + ", ordinal=" + ordinal(at) + ") "
+                + selector + " matched " + matches + ", expected " + min + ".." + (max == Integer.MAX_VALUE ? "*" : max));
+    }
+
+    private static int ordinal(AnnotationNode at) {
+        return value(at, "ordinal") instanceof Integer index ? index : -1;
+    }
+
+    private static int boundary(AnnotationNode slice, String key, MethodNode method, int fallback) {
+        if (!(value(slice, key) instanceof AnnotationNode at)) return fallback;
+        var matches = positions(method, at, 0, method.instructions.size() - 1);
+        // Current slices use unique anchors or an explicit ordinal. Flag ambiguous ports.
+        return matches.size() == 1 ? matches.getFirst() : -1;
+    }
+
+    private static List<Integer> positions(MethodNode method, AnnotationNode at, int first, int last) {
+        String selector = Objects.toString(value(at, "target"), "");
+        String kind = Objects.toString(value(at, "value"), "");
+        int ordinal = ordinal(at);
+        int opcode = value(at, "opcode") instanceof Integer number ? number : -1;
+        Integer constant = null;
+        if (kind.equals("CONSTANT")) {
+            for (Object arg : list(value(at, "args"))) {
+                if (arg instanceof String text && text.startsWith("intValue=")) constant = Integer.valueOf(text.substring(9));
+            }
+            if (constant == null) throw new IllegalArgumentException("Unsupported @At(CONSTANT) " + value(at, "args"));
+        }
+        List<Integer> found = new ArrayList<>();
+        for (int i = first; i <= last; i++) {
+            var instruction = method.instructions.get(i);
+            if (opcode >= 0 && instruction.getOpcode() != opcode) continue;
+            boolean match = switch (instruction) {
+                case MethodInsnNode call -> (kind.startsWith("INVOKE") || kind.equals("NEW") && call.name.equals("<init>"))
+                        && selector.equals("L" + call.owner + ";" + call.name + call.desc);
+                case FieldInsnNode field -> kind.equals("FIELD") && selector.equals("L" + field.owner + ";" + field.name + ":" + field.desc);
+                case TypeInsnNode type -> kind.equals("NEW") && type.getOpcode() == Opcodes.NEW
+                        && (selector.equals(type.desc) || selector.equals("L" + type.desc + ";"));
+                default -> constant != null && constant.equals(integerValue(instruction));
+            };
+            if (match) found.add(i);
+        }
+        if (ordinal < 0) return found;
+        return ordinal < found.size() ? List.of(found.get(ordinal)) : List.of();
+    }
+
+    private static Integer integerValue(AbstractInsnNode instruction) {
+        int opcode = instruction.getOpcode();
+        if (opcode >= Opcodes.ICONST_M1 && opcode <= Opcodes.ICONST_5) return opcode - Opcodes.ICONST_0;
+        if (opcode == Opcodes.BIPUSH || opcode == Opcodes.SIPUSH) return ((IntInsnNode) instruction).operand;
+        if (instruction instanceof LdcInsnNode ldc && ldc.cst instanceof Integer number) return number;
+        return null;
     }
 
     private static List<MethodNode> methods(ClassNode type, String selector) throws Exception {
