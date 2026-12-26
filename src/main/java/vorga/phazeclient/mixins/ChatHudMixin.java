@@ -80,6 +80,7 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess, ChatHelp
     @Inject(method = "clear", at = @At("HEAD"))
     private void phaze$clearStacks(boolean clearHistory, CallbackInfo ci) {
         ChatHelper.getInstance().clearStacks();
+        Translator.getInstance().deactivate();
     }
 
     @Unique private static final float UP_DISPLACEMENT_SCALE = 0.2F;
@@ -134,17 +135,12 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess, ChatHelp
 
     @Inject(
             method = "addMessage(Lnet/minecraft/text/Text;Lnet/minecraft/network/message/MessageSignatureData;Lnet/minecraft/client/gui/hud/MessageIndicator;)V",
-            at = @At("HEAD")
+            at = @At("TAIL")
     )
-    private void phaze$translateIncoming(Text message, MessageSignatureData signature, MessageIndicator indicator, CallbackInfo ci) {
-        Translator translator = Translator.getInstance();
-        if (translator == null || !translator.isEnabled() || translator.isBypassActive()) {
-            return;
-        }
-        translator.onIncomingChat(message, signature);
+    private void phaze$translateIncoming(Text message, MessageSignatureData signature, MessageIndicator indicator,
+                                         CallbackInfo ci, @Local ChatHudLine line) {
+        Translator.getInstance().onIncomingChat(message, line);
     }
-
-
 
     @ModifyExpressionValue(
             method = {
@@ -172,10 +168,6 @@ public abstract class ChatHudMixin implements ChatAnimationFrameAccess, ChatHelp
             phaze$latestAddedTick = visibleMessages.get(0).addedTime();
         }
 
-        Translator translatorForTick = Translator.getInstance();
-        if (translatorForTick != null && line != null) {
-            translatorForTick.captureStoredLine(line.creationTick());
-        }
         ExordiumAnimationBridge.requestImmediateCapture(ExordiumAnimationBridge.CHAT);
     }
 

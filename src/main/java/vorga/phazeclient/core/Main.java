@@ -14,6 +14,7 @@ import vorga.phazeclient.implement.features.modules.hud.TpsHud;
 import vorga.phazeclient.implement.features.modules.other.AutoGG;
 import vorga.phazeclient.implement.features.modules.other.AutoRespawn;
 import vorga.phazeclient.implement.features.modules.other.FreeLook;
+import vorga.phazeclient.implement.features.modules.other.Translator;
 import vorga.phazeclient.implement.features.modules.other.Zoom;
 
 @Getter
@@ -43,6 +44,7 @@ public class Main implements ModInitializer {
         TpsHud.getInstance().resetSamples();
         AutoRespawn.getInstance().deactivate();
         AutoGG.getInstance().deactivate();
+        Translator.getInstance().deactivate();
         Zoom.getInstance().deactivate();
         FreeLook.getInstance().deactivate();
     }
