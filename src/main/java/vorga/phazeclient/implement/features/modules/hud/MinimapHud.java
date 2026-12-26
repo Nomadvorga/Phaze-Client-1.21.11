@@ -180,8 +180,7 @@ public final class MinimapHud extends RectHudModule implements HudContent {
         visible.clear();
         if (!client.isInSingleplayer() || entityMarker.isSelected("None")
                 || (!entityMarker.isSelected("Head") && entityOpacity.getValue() <= 0)) return;
-        int range = Math.max(widthPixels(), heightPixels());
-        int rangeSquared = range * range;
+        double rangeSquared = view.markerRangeSquared();
         Entity camera = client.getCameraEntity();
         double level = client.player.getY();
         for (Entity entity : client.world.getEntities()) {

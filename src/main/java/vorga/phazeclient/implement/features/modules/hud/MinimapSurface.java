@@ -55,6 +55,11 @@ final class MinimapSurface {
                 boolean circle, int border, int color) {
         double projectX(double dx, double dz) { return (dx * cos - dz * sin) * zoom; }
         double projectY(double dx, double dz) { return (dx * sin + dz * cos) * zoom; }
+        // Coarse tick filter only. Leave a chunk for interpolation and panning before the next tick.
+        double markerRangeSquared() {
+            double radius = (circle ? width : Math.hypot(width, height)) / (2 * zoom) + 16;
+            return radius * radius;
+        }
         double extent(double dx, double dy, double inset) {
             double rx = Math.max(1, width * .5 - inset), ry = Math.max(1, height * .5 - inset);
             return circle ? Math.hypot(dx, dy) / rx : Math.max(Math.abs(dx) / rx, Math.abs(dy) / ry);
