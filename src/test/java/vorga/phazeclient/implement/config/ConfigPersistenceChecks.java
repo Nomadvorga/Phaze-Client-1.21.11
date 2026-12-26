@@ -56,6 +56,7 @@ public final class ConfigPersistenceChecks {
             legacyNameSettings(root.resolve("legacy-names"));
             distinctIdsAndLiteralText(root.resolve("distinct"));
             safeProfileOperations(root.resolve("operations"));
+            chatHistoryDuringSwitch(root.resolve("history"));
             discordTemplates(root.resolve("discord-templates"));
             colorCorrection(root.resolve("color-correction"));
             hudLayoutRestart(root.resolve("hud-layout"));
@@ -358,6 +359,63 @@ public final class ConfigPersistenceChecks {
         restarted.flushNow();
         restarted.saveOnShutdown();
         check(Files.readString(selected).equals("{bad"), "startup failure cannot overwrite an unreadable profile with defaults");
+    }
+
+    private static void chatHistoryDuringSwitch(Path root) throws Exception {
+        class History extends Module {
+            final BooleanSetting extended = new BooleanSetting("Longer Chat History", "").setValue(false);
+            final ValueSetting limit = new ValueSetting("History Limit", "").range(200, 32767).setValue(1000);
+            final BooleanSetting reject = new BooleanSetting("Reject", "").setValue(false);
+            int lines = 350;
+            int trims;
+            int transitions;
+            final Runnable trim = () -> {
+                trims++;
+                lines = Math.min(lines, state && extended.isValue() ? limit.getInt() : 100);
+            };
+
+            History() {
+                super("chat_helper", ModuleCategory.OTHER);
+                setup(extended, limit, reject);
+                state = true;
+                extended.setValue(true);
+                extended.onChange(value -> ConfigEffects.afterApply(trim));
+                limit.onChange(value -> ConfigEffects.afterApply(trim));
+                reject.onChange(value -> {
+                    if (value) throw new IllegalStateException("Simulated failure after setting chat limit");
+                });
+            }
+
+            @Override public void restoreState(boolean enabled) {
+                state = enabled;
+                transitions++;
+                ConfigEffects.afterApply(trim);
+            }
+        }
+        History history = new History();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(history));
+        manager.saveCurrentConfig();
+        check(manager.createNewConfig() != null && history.lines == 350 && history.trims == 0 && history.transitions == 0,
+                "copying the active profile does not even reapply its settings");
+        check(manager.loadConfig("default") && history.lines == 350 && history.trims == 1 && history.transitions == 0,
+                "identical profiles never expose the intermediate 100-line cap or toggle the module");
+        JsonObject config = read(manager.getConfigFile("default").toPath());
+        JsonObject settings = config.getAsJsonObject("modules").getAsJsonObject("chat_helper").getAsJsonObject("settings");
+        settings.addProperty("History Limit", 200);
+        settings.addProperty("Reject", true);
+        Files.writeString(manager.getConfigFile("reject").toPath(), config.toString());
+        check(!manager.loadConfig("reject") && history.lines == 350 && history.trims == 1 && history.limit.getInt() == 1000,
+                "a failed switch restores settings without any destructive history callback");
+        settings.addProperty("Reject", false);
+        Files.writeString(manager.getConfigFile("shorter").toPath(), config.toString());
+        check(manager.loadConfig("shorter") && history.lines == 200 && history.trims == 2,
+                "the committed shorter limit is applied once");
+        history.extended.setValue(false);
+        check(history.lines == 100 && history.trims == 3, "direct setting changes still take effect immediately");
+        var chat = bytecode("vorga/phazeclient/implement/features/modules/other/ChatHelper");
+        check(chat.methods.stream().flatMap(m -> calls(m.instructions.toArray()).stream()).anyMatch(call ->
+                        call.owner.equals("vorga/phazeclient/implement/config/ConfigEffects") && call.name.equals("afterApply")),
+                "ChatHelper routes history updates through the transaction used by the behavioral probe");
     }
 
     private static String textOf(JsonObject document) {

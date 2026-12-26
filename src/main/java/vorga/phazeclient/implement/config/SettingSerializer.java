@@ -57,11 +57,11 @@ public enum SettingSerializer {
         Runnable settings = prepare(module, data);
         Boolean enabled = data.has("enabled") ? bool(data.get("enabled")) : null;
         Integer bind = data.has("bind") ? data.get("bind").getAsInt() : null;
-        return () -> {
+        return () -> ConfigEffects.apply(() -> {
             settings.run();
             if (enabled != null && module.isShowEnable()) module.restoreStateSilent(enabled);
             if (bind != null) module.setKey(bind);
-        };
+        });
     }
 
     private static boolean persisted(Setting setting) {

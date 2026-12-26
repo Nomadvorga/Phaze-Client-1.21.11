@@ -363,7 +363,9 @@ public final class ConfigManager {
         if (isLoadingConfig || shutdownSaved || !validName(name)) return false;
         Path path = getConfigFile(name).toPath();
         if (name.equals("default") && Files.notExists(path) && Files.notExists(backup(path))) {
-            return activate(name, () -> {}, null, false);
+            JsonObject defaults = new JsonObject();
+            defaults.add("modules", new JsonObject());
+            return activate(name, ConfigSnapshot.prepare(defaults, moduleSupplier.get()), null, false);
         }
         Runnable prepared = readSnapshot(path);
         if (prepared != null) return activate(name, prepared, null, false);
@@ -395,7 +397,7 @@ public final class ConfigManager {
         boolean created = false;
         boolean committed = false;
         try {
-            JsonObject previous = buildCurrentConfigJson();
+            JsonObject previous = prepared == null ? newFile.deepCopy() : buildCurrentConfigJson();
             if (switching && activeLoaded && !writeSnapshot(currentConfig, previous)) {
                 dirtyAt = System.currentTimeMillis();
                 return false;
@@ -405,18 +407,21 @@ public final class ConfigManager {
                 created = true;
             }
             if (switching && !saveActiveName(name)) return false;
-            try {
-                applyInCodeDefaults();
-                prepared.run();
-            } catch (RuntimeException failure) {
-                if (switching && !saveActiveName(currentConfigName)) LOG.error("Could not restore active profile metadata");
+            // A copy is already live. Reapplying it would unnecessarily reset modules and their transient state.
+            if (prepared != null) ConfigEffects.apply(() -> {
                 try {
-                    applyConfigJson(previous);
-                } catch (RuntimeException rollback) {
-                    failure.addSuppressed(rollback);
+                    applyInCodeDefaults();
+                    prepared.run();
+                } catch (RuntimeException failure) {
+                    if (switching && !saveActiveName(currentConfigName)) LOG.error("Could not restore active profile metadata");
+                    try {
+                        applyConfigJson(previous);
+                    } catch (RuntimeException rollback) {
+                        failure.addSuppressed(rollback);
+                    }
+                    throw failure;
                 }
-                throw failure;
-            }
+            });
             select(name);
             activeLoaded = true;
             recoveredFromBackup = recovered;
@@ -441,7 +446,6 @@ public final class ConfigManager {
 
     private void applyInCodeDefaults() {
         for (Module module : moduleSupplier.get()) {
-            if (module.isState() != module.isEnabledByDefault()) module.restoreState(module.isEnabledByDefault());
             module.setKey(0);
             module.settings().forEach(Setting::reset);
             if (module instanceof RectHudModule hud) hud.resetHudTransform();
@@ -608,8 +612,7 @@ public final class ConfigManager {
         if (name == null) return null;
         try {
             JsonObject snapshot = buildCurrentConfigJson();
-            Runnable apply = ConfigSnapshot.prepare(snapshot.deepCopy(), moduleSupplier.get());
-            return activate(name, apply, snapshot, false) ? name : null;
+            return activate(name, null, snapshot, false) ? name : null;
         } catch (RuntimeException ex) {
             LOG.error("Could not create config {}", name, ex);
             return null;

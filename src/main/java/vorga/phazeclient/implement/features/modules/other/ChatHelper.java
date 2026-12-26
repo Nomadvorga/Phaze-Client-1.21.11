@@ -27,6 +27,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.base.util.Lang;
+import vorga.phazeclient.implement.config.ConfigEffects;
 import vorga.phazeclient.mixins.ChatHudAccessor;
 import vorga.phazeclient.mixins.NativeImageGetColorInvoker;
 
@@ -42,6 +43,7 @@ import java.util.regex.Pattern;
 
 public final class ChatHelper extends Module {
     private static final ChatHelper INSTANCE = new ChatHelper();
+    private final Runnable trimHistory = this::trimHistory;
 
     public final SectionSetting generalSection = new SectionSetting("General");
     public final BooleanSetting collapseRepeats = new BooleanSetting(
@@ -183,6 +185,10 @@ public final class ChatHelper extends Module {
     }
 
     private void phaze$applyHistoryLimit() {
+        ConfigEffects.afterApply(trimHistory);
+    }
+
+    private void trimHistory() {
         net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
         if (client == null || client.inGameHud == null) {
             return;

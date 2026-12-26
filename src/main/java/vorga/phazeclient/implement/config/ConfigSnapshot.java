@@ -23,14 +23,16 @@ final class ConfigSnapshot {
         int screenHeight = integer(document, "screen_h", -1);
         JsonObject values = document.getAsJsonObject("modules");
         List<Runnable> changes = new ArrayList<>();
+        List<Runnable> states = new ArrayList<>();
         for (Module module : modules) {
-            if (!values.has(module.getName())) continue;
             JsonObject data = values.getAsJsonObject(module.getName());
+            boolean enabled = data != null && module.isShowEnable()
+                    ? flag(data, "enabled", module.isEnabledByDefault()) : module.isEnabledByDefault();
+            states.add(() -> {
+                if (module.isState() != enabled) module.restoreState(enabled);
+            });
+            if (data == null) continue;
             if (module instanceof BossBarHud) data = BossBarHud.migrateLegacyData(data);
-            if (module.isShowEnable()) {
-                boolean enabled = flag(data, "enabled", module.isEnabledByDefault());
-                changes.add(() -> module.restoreState(enabled));
-            }
             if (data.has("key")) {
                 int key = data.get("key").getAsInt();
                 changes.add(() -> module.setKey(key));
@@ -47,6 +49,7 @@ final class ConfigSnapshot {
             changes.add(() -> Theme.getInstance().blurRadius.setValue(radius));
         }
         changes.add(prepareMenu(document));
+        changes.addAll(states);
         return () -> changes.forEach(Runnable::run);
     }
 
