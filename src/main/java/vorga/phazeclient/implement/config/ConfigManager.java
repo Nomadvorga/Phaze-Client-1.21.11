@@ -24,6 +24,10 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -34,6 +38,8 @@ import static vorga.phazeclient.implement.config.JsonFiles.backup;
 public final class ConfigManager {
     private static final Logger LOG = LoggerFactory.getLogger(ConfigManager.class);
     private static final String SHARE_PREFIX = "PHAZE1:";
+    private static final Executor AUTOSAVE_WRITER = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().name("phaze-config-save").daemon().factory());
     private static final class Holder {
         private static final ConfigManager INSTANCE = new ConfigManager();
     }
@@ -41,6 +47,9 @@ public final class ConfigManager {
     private final File configsDir;
     private final File currentConfigFile;
     private final Supplier<List<Module>> moduleSupplier;
+    private final Executor writer;
+    private CompletableFuture<Boolean> pendingSave;
+    private boolean saveNextTick;
     private File currentConfig;
     private String currentConfigName = "default";
     private boolean shutdownSaved;
@@ -64,6 +73,11 @@ public final class ConfigManager {
     }
 
     ConfigManager(File minecraftDir, Supplier<List<Module>> moduleSupplier) {
+        this(minecraftDir, moduleSupplier, AUTOSAVE_WRITER);
+    }
+
+    ConfigManager(File minecraftDir, Supplier<List<Module>> moduleSupplier, Executor writer) {
+        this.writer = writer;
         this.moduleSupplier = moduleSupplier;
         File configDir = new File(minecraftDir, "Phaze");
         configsDir = new File(configDir, "configs");
@@ -100,7 +114,10 @@ public final class ConfigManager {
     }
 
     private boolean saveActiveName(String name) {
-        Path marker = currentConfigFile.toPath();
+        return saveActiveName(currentConfigFile.toPath(), name);
+    }
+
+    private static boolean saveActiveName(Path marker, String name) {
         String previous = readActiveName(marker);
         if (name.equals(previous)) return true;
         return writeActiveName(marker, name, previous != null);
@@ -123,6 +140,7 @@ public final class ConfigManager {
 
     public synchronized void setCurrentConfigName(String name) {
         if (isLoadingConfig || shutdownSaved || !validName(name)) return;
+        finishAutoSave();
         File target = getConfigFile(name);
         if (target.equals(currentConfig) && activeLoaded) {
             if (saveActiveName(name)) select(name);
@@ -149,7 +167,9 @@ public final class ConfigManager {
     }
 
     public synchronized void save(File configFile) {
-        if (!isLoadingConfig && !shutdownSaved) saveSnapshot(configFile);
+        if (isLoadingConfig || shutdownSaved) return;
+        finishAutoSave();
+        saveSnapshot(configFile);
     }
 
     private boolean saveSnapshot(File file) {
@@ -163,15 +183,19 @@ public final class ConfigManager {
     }
 
     private boolean writeSnapshot(File file, JsonObject snapshot) {
-        Path path = file.toPath();
         boolean recovered = file.equals(currentConfig) && recoveredFromBackup;
-        JsonObject existing = recovered ? null : JsonFiles.read(path);
-        JsonObject markerSource = existing != null ? existing : JsonFiles.read(backup(path));
-        if (isImported(markerSource)) snapshot.addProperty("imported", true);
-        if (!JsonFiles.write(path, snapshot, existing != null)) return false;
+        if (!publishSnapshot(file.toPath(), snapshot, recovered)) return false;
         if (file.equals(currentConfig)) recoveredFromBackup = false;
         invalidateConfigList();
         return true;
+    }
+
+    // No manager lock or Minecraft state on the writer thread. Explicit profile actions can safely join it.
+    private static boolean publishSnapshot(Path path, JsonObject snapshot, boolean recovered) {
+        JsonObject existing = recovered ? null : JsonFiles.read(path);
+        JsonObject markerSource = existing != null ? existing : JsonFiles.read(backup(path));
+        if (isImported(markerSource)) snapshot.addProperty("imported", true);
+        return JsonFiles.write(path, snapshot, existing != null);
     }
 
     public void saveConfig(String configName) {
@@ -311,7 +335,9 @@ public final class ConfigManager {
     }
 
     private boolean saveCurrentConfigInternal() {
+        finishAutoSave();
         if (activeLoaded) {
+            saveNextTick = false;
             if (saveSnapshot(currentConfig) && saveActiveName(currentConfigName)) {
                 dirtyAt = 0L;
                 return true;
@@ -339,18 +365,50 @@ public final class ConfigManager {
         }
     }
 
+    /** Module toggles and key changes skip the slider debounce and share one end-of-tick snapshot. */
+    public synchronized void requestAutoSave() {
+        if (!autoSaveEnabled || isLoadingConfig || shutdownSaved) return;
+        saveNextTick = true;
+        dirtyAt = System.currentTimeMillis();
+    }
+
     public synchronized void flushIfDirty() {
-        if (!autoSaveEnabled || isLoadingConfig || shutdownSaved) {
-            return;
+        if (!autoSaveEnabled || isLoadingConfig || shutdownSaved || !activeLoaded) return;
+        if (pendingSave != null && !pendingSave.isDone()) return;
+        finishAutoSave();
+        if (dirtyAt == 0L || (!saveNextTick && System.currentTimeMillis() - dirtyAt < AUTOSAVE_DEBOUNCE_MS)) return;
+        saveNextTick = false;
+        dirtyAt = 0L;
+        try {
+            JsonObject snapshot = buildCurrentConfigJson();
+            Path path = currentConfig.toPath();
+            Path marker = currentConfigFile.toPath();
+            String name = currentConfigName;
+            boolean recovered = recoveredFromBackup;
+            pendingSave = CompletableFuture.supplyAsync(() -> publishSnapshot(path, snapshot, recovered)
+                    && saveActiveName(marker, name), writer);
+        } catch (RuntimeException ex) {
+            dirtyAt = System.currentTimeMillis();
+            LOG.error("Could not schedule save of {}", currentConfig, ex);
         }
-        long ts = dirtyAt;
-        if (ts == 0L) {
-            return;
+    }
+
+    /** At most one snapshot is in flight. Newer edits remain dirty until the next tick or explicit save. */
+    private boolean finishAutoSave() {
+        if (pendingSave == null) return true;
+        try {
+            if (pendingSave.join()) {
+                recoveredFromBackup = false;
+                invalidateConfigList();
+                return true;
+            }
+        } catch (CompletionException ex) {
+            LOG.error("Background save failed for {}", currentConfig, ex.getCause());
+        } finally {
+            pendingSave = null;
         }
-        if (System.currentTimeMillis() - ts < AUTOSAVE_DEBOUNCE_MS) {
-            return;
-        }
-        saveCurrentConfig();
+        if (dirtyAt == 0L) dirtyAt = System.currentTimeMillis();
+        return false;
     }
 
     public synchronized void flushNow() {
@@ -362,7 +420,7 @@ public final class ConfigManager {
 
     /** Re-selecting the active card during the autosave delay must not discard an edit. */
     public synchronized boolean loadConfig(String name) {
-        if (activeLoaded && dirtyAt != 0L && validName(name) && getConfigFile(name).equals(currentConfig)) {
+        if (activeLoaded && (dirtyAt != 0L || pendingSave != null) && validName(name) && getConfigFile(name).equals(currentConfig)) {
             return !isLoadingConfig && !shutdownSaved;
         }
         boolean loaded = reloadFromDisk(name);
@@ -372,6 +430,7 @@ public final class ConfigManager {
 
     private boolean reloadFromDisk(String name) {
         if (isLoadingConfig || shutdownSaved || !validName(name)) return false;
+        if (!finishAutoSave() && getConfigFile(name).equals(currentConfig)) return false;
         Path path = getConfigFile(name).toPath();
         if (name.equals("default") && Files.notExists(path) && Files.notExists(backup(path))) {
             JsonObject defaults = new JsonObject();
@@ -402,6 +461,7 @@ public final class ConfigManager {
 
     /** The caller holds the manager lock. Keep dirtyAt and the active file intact on any failure. */
     private boolean activate(String name, Runnable prepared, JsonObject newFile, boolean recovered) {
+        finishAutoSave();
         isLoadingConfig = true;
         File target = getConfigFile(name);
         boolean switching = !target.equals(currentConfig);
@@ -438,6 +498,7 @@ public final class ConfigManager {
             activeLoaded = true;
             recoveredFromBackup = recovered;
             if (name.equals(failedProfile)) failedProfile = null;
+            saveNextTick = false;
             dirtyAt = 0L;
             committed = true;
             return true;
@@ -584,6 +645,7 @@ public final class ConfigManager {
 
     public synchronized void deleteConfig(String configName) {
         if (isLoadingConfig || shutdownSaved || !validName(configName)) return;
+        finishAutoSave();
         File file = getConfigFile(configName);
         if (file.equals(currentConfig)) {
             String fallback = "default";
@@ -614,6 +676,7 @@ public final class ConfigManager {
 
     public synchronized boolean renameConfig(String oldName, String newName) {
         if (isLoadingConfig || shutdownSaved || !validName(oldName) || !validName(newName) || !nameAvailable(newName)) return false;
+        finishAutoSave();
         File file = getConfigFile(oldName);
         Path from = file.toPath();
         Path to = getConfigFile(newName).toPath();

@@ -66,6 +66,7 @@ public final class ConfigPersistenceChecks {
             hudLayoutRestart(root.resolve("hud-layout"));
             loadAndImportIsolation(root.resolve("load"));
             debounceAndImmediateSave(root.resolve("debounce"));
+            queuedAutoSave(root.resolve("queued"));
             concurrentSaves(root.resolve("concurrent"));
             dirtyNotificationDuringSave(root.resolve("dirty"));
             shutdownBarrier(root.resolve("shutdown"));
@@ -557,6 +558,64 @@ public final class ConfigPersistenceChecks {
         Module.setGlobalStateChangeListener(null);
     }
 
+    private static void queuedAutoSave(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        List<Runnable> jobs = new ArrayList<>();
+        AtomicInteger snapshots = new AtomicInteger();
+        Thread owner = Thread.currentThread();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> {
+            check(Thread.currentThread() == owner, "the writer never reads live modules");
+            snapshots.incrementAndGet();
+            return List.of(fixture.module);
+        }, jobs::add);
+        manager.enableAutoSave();
+        Path target = manager.getConfigFile("default").toPath();
+        fixture.text.setText("first");
+        manager.requestAutoSave();
+        manager.requestAutoSave();
+        manager.markDirty();
+        manager.flushIfDirty();
+        check(jobs.size() == 1 && snapshots.get() == 1 && Files.notExists(target),
+                "module change schedules one end-of-tick save with no disk work on that tick");
+        fixture.text.setText("second");
+        manager.requestAutoSave();
+        manager.flushIfDirty();
+        fixture.text.setText("third");
+        manager.requestAutoSave();
+        manager.flushIfDirty();
+        check(jobs.size() == 1 && snapshots.get() == 1 && dirtyAt(manager) != 0 && manager.loadConfig("default"),
+                "ticks and active-card clicks do not wait or build more snapshots while the writer is busy");
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+            worker.submit(jobs.removeFirst()).get(5, TimeUnit.SECONDS);
+            check(textOf(read(target)).equals("first"), "a queued snapshot is detached from later edits");
+            manager.flushIfDirty();
+            check(jobs.size() == 1 && snapshots.get() == 2, "intervening edits coalesce into one fresh snapshot");
+            worker.submit(jobs.removeFirst()).get(5, TimeUnit.SECONDS);
+            check(manager.renameConfig("default", "moved") && Files.notExists(target),
+                    "rename consumes pending publication before moving the active profile");
+            Path moved = manager.getConfigFile("moved").toPath();
+            check(textOf(read(moved)).equals("third") && textOf(read(JsonFiles.backup(moved))).equals("first"),
+                    "renamed primary and backup retain the queued versions in order");
+            Path blocker = Files.createDirectory(moved.resolveSibling("moved.Phaze.tmp"));
+            fixture.text.setText("fourth");
+            manager.requestAutoSave();
+            manager.flushIfDirty();
+            worker.submit(jobs.removeFirst()).get(5, TimeUnit.SECONDS);
+            manager.flushIfDirty();
+            check(dirtyAt(manager) != 0 && jobs.isEmpty() && textOf(read(moved)).equals("third"),
+                    "failed asynchronous publication leaves the file intact and waits before retrying");
+            Files.delete(blocker);
+            ageDirty(manager);
+            manager.flushIfDirty();
+            worker.submit(jobs.removeFirst()).get(5, TimeUnit.SECONDS);
+            fixture.text.setText("last");
+            manager.markDirty();
+            manager.saveOnShutdown();
+            check(textOf(read(moved)).equals("last") && textOf(read(JsonFiles.backup(moved))).equals("fourth")
+                    && jobs.isEmpty() && dirtyAt(manager) == 0, "shutdown saves edits after the last queued snapshot");
+        }
+    }
+
     private static void concurrentSaves(Path root) throws Exception {
         Fixture fixture = new Fixture();
         AtomicInteger active = new AtomicInteger();
@@ -897,6 +956,10 @@ public final class ConfigPersistenceChecks {
         long finalSaves = main.methods.stream().flatMap(method -> calls(method.instructions.toArray()).stream())
                 .filter(call -> call.owner.equals(CONFIG_MANAGER) && call.name.equals("saveOnShutdown")).count();
         check(finalSaves == 2, "CLIENT_STOPPING and the JVM hook use the shared final-save barrier");
+        List<String> saves = main.methods.stream().flatMap(method -> calls(method.instructions.toArray()).stream())
+                .filter(call -> call.owner.equals(CONFIG_MANAGER)).map(call -> call.name).toList();
+        check(saves.contains("requestAutoSave") && saves.contains("flushIfDirty") && !saves.contains("flushNow"),
+                "Main batches module notifications and submits detached snapshots on the client tick");
         ClassNode manager = bytecode(CONFIG_MANAGER);
         for (String methodName : List.of("saveSnapshot", "exportConfigToString")) {
             var method = manager.methods.stream().filter(m -> m.name.equals(methodName)).findFirst().orElseThrow();
