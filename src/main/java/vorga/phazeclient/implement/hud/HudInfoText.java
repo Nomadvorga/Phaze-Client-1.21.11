@@ -2,30 +2,15 @@ package vorga.phazeclient.implement.hud;
 
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityType;
 import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.block.BlockState;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.tag.BlockTags;
 import vorga.phazeclient.implement.features.modules.hud.DayCounterHud;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 import vorga.phazeclient.implement.features.modules.hud.SessionTimeHud;
 import vorga.phazeclient.implement.features.modules.hud.SprintHud;
-import vorga.phazeclient.implement.features.modules.hud.WailaHud;
 import vorga.phazeclient.implement.features.modules.hud.TimeHud;
 import vorga.phazeclient.implement.features.modules.other.AutoSprint;
-import vorga.phazeclient.implement.features.modules.other.StreamerMode;
 import java.util.Locale;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -177,68 +162,5 @@ final class HudInfoText {
         int seconds = Math.max(0, effect.getDuration() / 20);
         int minutes = seconds / 60, rest = seconds % 60;
         return (minutes < 10 ? "0" : "") + minutes + (rest < 10 ? ":0" : ":") + rest;
-    }
-    static String getWailaText(MinecraftClient client) {
-        WailaHud module = WailaHud.getInstance();
-        if (client.player == null || client.world == null) return module.alwaysShow.isValue() ? "No target" : "";
-        HitResult hit = client.crosshairTarget;
-        if (hit == null || hit.getType() == HitResult.Type.MISS) return module.alwaysShow.isValue() ? "No target" : "";
-        StringBuilder result = new StringBuilder();
-        if (hit instanceof BlockHitResult blockHit) {
-            BlockPos position = blockHit.getBlockPos();
-            BlockState state = client.world.getBlockState(position);
-            result.append(state.getBlock().getName().getString());
-            if (module.showCoordinates.isValue() && !StreamerMode.getInstance().isHideCoordinatesEnabled()) {
-                result.append("\n(").append(position.getX()).append(", ").append(position.getY()).append(", ").append(position.getZ()).append(')');
-            }
-            if (module.showCorrectTool.isValue()) result.append("\nCorrect Tool: ").append(resolveCorrectTool(state));
-            if (module.showBreakTime.isValue()) {
-                float hardness = state.getHardness(client.world, position), speed = client.player.getBlockBreakingSpeed(state);
-                if (hardness < 0) result.append("\nBreak Time: Never");
-                else if (client.player.isCreative() || hardness == 0) result.append("\nBreak Time: Instant");
-                else if (speed <= 0) result.append("\nBreak Time: Never");
-                else {
-                    float time = hardness / speed * (client.player.canHarvest(state) ? 30 : 100) / 20;
-                    result.append(time < 0.05F ? "\nBreak Time: Instant" : String.format(Locale.US, "\nBreak Time: %.2fs", time));
-                }
-            }
-            if (module.showLightLevel.isValue()) {
-                BlockPos above = position.up();
-                result.append("\nLight: ").append(Math.max(client.world.getLightLevel(net.minecraft.world.LightType.SKY, above),
-                        client.world.getLightLevel(net.minecraft.world.LightType.BLOCK, above)));
-            }
-        } else if (hit instanceof EntityHitResult entityHit && module.showEntities.isValue() && !entityHit.getEntity().isInvisibleTo(client.player)) {
-            Entity entity = entityHit.getEntity();
-            result.append(entity.getName().getString()).append("\nType: ").append(entity.getType().getName().getString());
-            if (entity instanceof net.minecraft.entity.player.PlayerEntity player) module.appendCosmetics(result, player);
-        }
-        return result.isEmpty() && module.alwaysShow.isValue() ? "No target" : result.toString();
-    }
-    static String resolveCorrectTool(BlockState state) {
-        String tier = state.isIn(BlockTags.NEEDS_DIAMOND_TOOL) ? "Diamond " : state.isIn(BlockTags.NEEDS_IRON_TOOL) ? "Iron "
-                : state.isIn(BlockTags.NEEDS_STONE_TOOL) ? "Stone " : "";
-        if (state.isIn(BlockTags.PICKAXE_MINEABLE)) return tier + "Pickaxe";
-        if (state.isIn(BlockTags.AXE_MINEABLE)) return tier + "Axe";
-        if (state.isIn(BlockTags.SHOVEL_MINEABLE)) return tier + "Shovel";
-        if (state.isIn(BlockTags.HOE_MINEABLE)) return tier + "Hoe";
-        if (state.isIn(BlockTags.SWORD_EFFICIENT)) return "Sword";
-        return "Hand";
-    }
-    static ItemStack getWailaIcon(MinecraftClient client) {
-        WailaHud module = WailaHud.getInstance();
-        if (!module.showIcon.isValue() || client.player == null || client.world == null) return null;
-        HitResult hit = client.crosshairTarget;
-        if (hit == null || hit.getType() == HitResult.Type.MISS) return new ItemStack(Items.BARRIER);
-        if (hit instanceof BlockHitResult blockHit) {
-            Item item = client.world.getBlockState(blockHit.getBlockPos()).getBlock().asItem();
-            if (item != Items.AIR) return new ItemStack(item);
-        } else if (hit instanceof EntityHitResult entityHit && module.showEntities.isValue() && !entityHit.getEntity().isInvisibleTo(client.player)) {
-            Entity entity = entityHit.getEntity();
-            if (entity instanceof net.minecraft.entity.decoration.ItemFrameEntity frame && !frame.getHeldItemStack().isEmpty()) return frame.getHeldItemStack();
-            Identifier typeId = Registries.ENTITY_TYPE.getId(entity.getType());
-            Item egg = Registries.ITEM.get(Identifier.of(typeId.getNamespace(), typeId.getPath() + "_spawn_egg"));
-            return new ItemStack(egg != null && egg != Items.AIR ? egg : Items.BARRIER);
-        }
-        return null;
     }
 }

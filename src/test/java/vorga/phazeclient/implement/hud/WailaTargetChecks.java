@@ -1,0 +1,46 @@
+package vorga.phazeclient.implement.hud;
+
+import net.minecraft.Bootstrap;
+import net.minecraft.SharedConstants;
+import net.minecraft.block.Blocks;
+import net.minecraft.item.Items;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
+import vorga.phazeclient.implement.features.modules.hud.WailaHud;
+
+public final class WailaTargetChecks {
+    public static void main(String[] args) {
+        SharedConstants.createGameVersion();
+        Bootstrap.initialize();
+        WailaHud module = WailaHud.getInstance();
+        module.infoItems.selected("Show Icon", "Show Coordinates", "Always Show");
+        var cache = new WailaTargetCache();
+        var hit = new BlockHitResult(Vec3d.ZERO, Direction.UP, new BlockPos(1, 2, 3), false);
+        var stone = Blocks.STONE.getDefaultState();
+        var wood = Blocks.OAK_LOG.getDefaultState();
+        var first = cache.sample(module, hit, stone, null, null, false, 0);
+        check(first.icon().isOf(Items.STONE) && first.text().endsWith("(1, 2, 3)"), "first block details");
+        check(first == cache.sample(module, hit, stone, null, null, false, 9_000_000), "stable hit reuses both values");
+        var changed = cache.sample(module, hit, wood, null, null, false, 10_000_000);
+        check(changed.icon().isOf(Items.OAK_LOG) && changed.text().startsWith(Blocks.OAK_LOG.getName().getString()),
+                "same coordinates but new block before 50 ms");
+        var other = new BlockHitResult(Vec3d.ZERO, Direction.UP, new BlockPos(4, 5, 6), false);
+        check(cache.sample(module, other, wood, null, null, false, 11_000_000).text().endsWith("(4, 5, 6)"),
+                "adjacent identical block changed coordinates");
+        var hidden = cache.sample(module, other, wood, null, null, true, 12_000_000);
+        check(!hidden.text().contains("(4, 5, 6)"), "streamer mode takes effect immediately");
+        check(hidden != cache.sample(module, other, wood, null, null, true, 62_000_000), "dynamic fields expire");
+        var miss = BlockHitResult.createMissed(Vec3d.ZERO, Direction.UP, BlockPos.ORIGIN);
+        var empty = cache.sample(module, miss, null, null, null, true, 63_000_000);
+        check(empty.text().equals("No target") && empty.icon().isOf(Items.BARRIER), "miss uses a matching text and icon");
+        module.infoItems.selected();
+        var disabled = cache.sample(module, miss, null, null, null, true, 64_000_000);
+        check(disabled.text().isEmpty() && disabled.icon() == null, "settings invalidate both values");
+    }
+
+    private static void check(boolean success, String message) {
+        if (!success) throw new AssertionError(message);
+    }
+}

@@ -66,8 +66,6 @@ import static vorga.phazeclient.implement.hud.HudInfoText.getDayCounterText;
 import static vorga.phazeclient.implement.hud.HudInfoText.getSessionText;
 import static vorga.phazeclient.implement.hud.HudInfoText.getSprintHudText;
 import static vorga.phazeclient.implement.hud.HudInfoText.getTimeHudText;
-import static vorga.phazeclient.implement.hud.HudInfoText.getWailaIcon;
-import static vorga.phazeclient.implement.hud.HudInfoText.getWailaText;
 import static vorga.phazeclient.implement.hud.HudInfoText.wrapTextWithBrackets;
 import static vorga.phazeclient.implement.hud.HudPaint.getClampedHudCornerRadius;
 import static vorga.phazeclient.implement.hud.HudPaint.renderSolidHudBackground;
@@ -78,6 +76,7 @@ import static vorga.phazeclient.implement.hud.HudStyle.HUD_TEXT_SIZE;
 import static vorga.phazeclient.implement.hud.HudStyle.textPanelY;
 
 public final class CustomHudRenderer {
+    private static final WailaTargetCache WAILA = new WailaTargetCache();
     private static final long HUD_TEXT_THROTTLE_MS = 50L;
     private static final HudRegistry HUD = new HudRegistry();
     private static final HudEditor EDITOR = new HudEditor(HUD);
@@ -468,14 +467,11 @@ public final class CustomHudRenderer {
         renderBufferedHud(context, MovementSpeedHud.getInstance(), () ->
                 renderRectHud(context, client, MovementSpeedHud.getInstance(), speedTextWrapped, frame));
 
-        ItemStack wailaIcon = WailaHud.getInstance().isEnabled() ? getWailaIcon(client) : null;
-        String wailaText = getCachedHudText(WailaHud.getInstance(), () -> {
-            if (client.player == null) return "";
-            return getWailaText(client);
+        WailaHud waila = WailaHud.getInstance();
+        renderBufferedHud(context, waila, () -> {
+            WailaTargetCache.Snapshot target = WAILA.read(client, waila);
+            renderWailaHud(context, client, waila, wrapTextWithBrackets(target.text(), waila), target.icon(), frame);
         });
-        final String wailaTextWrapped = wrapTextWithBrackets(wailaText, WailaHud.getInstance());
-        renderBufferedHud(context, WailaHud.getInstance(), () ->
-                renderWailaHud(context, client, WailaHud.getInstance(), wailaTextWrapped, wailaIcon, frame));
 
         final HealthIndicator healthIndicator = HealthIndicator.getInstance();
         renderBufferedHud(context, healthIndicator, () -> {
