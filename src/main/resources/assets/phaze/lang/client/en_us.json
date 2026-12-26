@@ -36,6 +36,8 @@
   "category.other": "OTHER",
   "category.search": "SEARCH",
   "category.utilities": "UTILITIES",
+  "config.load_failed": "Could not open profile",
+  "config.recovered": "Recovered after load failure",
   "cosmetics.category.accessories": "Accessories",
   "cosmetics.category.all": "All",
   "cosmetics.category.auras": "Auras",
@@ -1875,13 +1877,16 @@
   "waypoints.display": "Display Options",
   "waypoints.empty": "No waypoints in this world yet",
   "waypoints.highlight": "Highlight Block",
+  "waypoints.invalid": "Invalid waypoint",
   "waypoints.invalid_coords": "Enter valid coordinates",
   "waypoints.join_world": "Join a world to see its waypoints",
   "waypoints.limit": "This world already has 100 waypoints",
+  "waypoints.missing": "Waypoint no longer exists",
   "waypoints.name": "Name",
   "waypoints.name_placeholder": "Waypoint name",
   "waypoints.no_server": "Points can be shared only from a server",
   "waypoints.no_world": "Join a world first",
+  "waypoints.read_only": "File is read-only",
   "waypoints.save": "Save",
   "waypoints.send": "Send",
   "waypoints.server": "Server:",
@@ -1892,5 +1897,6 @@
   "waypoints.title_edit": "Edit Waypoint",
   "waypoints.title_new": "New Waypoint",
   "waypoints.title_send": "Share Waypoint",
-  "waypoints.unsaved": "Not saved yet"
+  "waypoints.unsaved": "Not saved yet",
+  "waypoints.world_limit": "Limit of 256 worlds"
 }

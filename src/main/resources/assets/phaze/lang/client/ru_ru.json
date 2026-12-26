@@ -36,6 +36,8 @@
   "category.other": "ПРОЧЕЕ",
   "category.search": "ПОИСК",
   "category.utilities": "УТИЛИТЫ",
+  "config.load_failed": "Ошибка загрузки",
+  "config.recovered": "После сбоя загрузки",
   "cosmetics.category.accessories": "Аксессуары",
   "cosmetics.category.all": "Всё",
   "cosmetics.category.auras": "Ауры",
@@ -1875,13 +1877,16 @@
   "waypoints.display": "Отображение",
   "waypoints.empty": "В этом мире пока нет точек",
   "waypoints.highlight": "Подсветка блока",
+  "waypoints.invalid": "Некорректная точка",
   "waypoints.invalid_coords": "Введи корректные координаты",
   "waypoints.join_world": "Зайди в мир, чтобы увидеть его точки",
   "waypoints.limit": "В этом мире уже 100 точек",
+  "waypoints.missing": "Точка уже удалена",
   "waypoints.name": "Название",
   "waypoints.name_placeholder": "Название точки",
   "waypoints.no_server": "Делиться точками можно только с сервера",
   "waypoints.no_world": "Сначала зайди в мир",
+  "waypoints.read_only": "Файл доступен только для чтения",
   "waypoints.save": "Сохранить",
   "waypoints.send": "Отправить",
   "waypoints.server": "Сервер:",
@@ -1892,5 +1897,6 @@
   "waypoints.title_edit": "Редактирование точки",
   "waypoints.title_new": "Новая точка",
   "waypoints.title_send": "Отправить точку",
-  "waypoints.unsaved": "Ещё не сохранена"
+  "waypoints.unsaved": "Ещё не сохранена",
+  "waypoints.world_limit": "Достигнут лимит в 256 миров"
 }
