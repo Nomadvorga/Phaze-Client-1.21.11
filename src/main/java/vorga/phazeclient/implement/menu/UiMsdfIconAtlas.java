@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import vorga.phazeclient.base.util.render.GuiMatrix;
 
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -17,6 +19,7 @@ import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.api.system.font.msdf.ResourceProvider;
 import java.io.InputStream;
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -25,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 
 public final class UiMsdfIconAtlas {
+    private static final Logger LOG = LoggerFactory.getLogger(UiMsdfIconAtlas.class);
     private static final MinecraftClient MC = MinecraftClient.getInstance();
     private static final Identifier ATLAS_TEXTURE_ID = Identifier.of("phaze", "msdf/ui_icons.png");
     private static final Identifier ATLAS_DATA_ID = Identifier.of("phaze", "msdf/ui_icons.json");
@@ -76,7 +80,8 @@ public final class UiMsdfIconAtlas {
     public static void registerTexture(String texture) {
         try {
             registerTexture(Identifier.of(texture));
-        } catch (Throwable ignored) {
+        } catch (RuntimeException error) {
+            LOG.debug("Cannot register UI texture {}", texture, error);
         }
     }
 
@@ -296,7 +301,8 @@ public final class UiMsdfIconAtlas {
                         ATLAS_ICONS.put(identifier, new AtlasIcon(minU, minV, maxU, maxV, aspectRatio,
                                 resolveInk(bounds, iconDefinition.inkBounds)));
                         ASPECT_RATIO_CACHE.put(identifier, aspectRatio);
-                    } catch (Throwable ignored) {
+                    } catch (RuntimeException error) {
+                        LOG.debug("Invalid UI atlas entry {}", iconDefinition.id, error);
                     }
                 }
             }
@@ -304,7 +310,8 @@ public final class UiMsdfIconAtlas {
             filterApplied = false;
             atlasLoaded = true;
             return true;
-        } catch (Throwable ignored) {
+        } catch (RuntimeException error) {
+            LOG.warn("Cannot load UI atlas {}", ATLAS_DATA_ID, error);
             globalFailed = true;
             ATLAS_ICONS.clear();
             MISSING_ICONS.clear();
@@ -359,22 +366,13 @@ public final class UiMsdfIconAtlas {
             return cached;
         }
 
-        try {
-            if (!atlasLoaded) {
-                ensureAtlasLoaded();
-            }
-
-            AtlasIcon atlasIcon = ATLAS_ICONS.get(icon);
-            if (atlasIcon != null && atlasIcon.aspectRatio > 0.0F) {
-                ASPECT_RATIO_CACHE.put(icon, atlasIcon.aspectRatio);
-                return atlasIcon.aspectRatio;
-            }
-
-            return resolveResourceAspectRatio(icon);
-        } catch (Throwable ignored) {
+        if (!atlasLoaded) ensureAtlasLoaded();
+        AtlasIcon atlasIcon = ATLAS_ICONS.get(icon);
+        if (atlasIcon != null && atlasIcon.aspectRatio > 0.0F) {
+            ASPECT_RATIO_CACHE.put(icon, atlasIcon.aspectRatio);
+            return atlasIcon.aspectRatio;
         }
-
-        return 1.0F;
+        return resolveResourceAspectRatio(icon);
     }
 
     private static float resolveResourceAspectRatio(Identifier icon) {
@@ -389,7 +387,8 @@ public final class UiMsdfIconAtlas {
                     return aspectRatio;
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (IOException | RuntimeException error) {
+            LOG.debug("Using square fallback for icon {}", icon, error);
         }
         ASPECT_RATIO_CACHE.put(icon, 1.0F);
         return 1.0F;

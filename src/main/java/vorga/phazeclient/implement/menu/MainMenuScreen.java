@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -51,6 +53,7 @@ import java.util.Locale;
 import java.util.Map;
 
 public class MainMenuScreen extends TitleScreen {
+    private static final Logger LOG = LoggerFactory.getLogger(MainMenuScreen.class);
     private static final double PREFERRED_OVERLAY_SCALE = 2.0D;
     private static final double MIN_OVERLAY_SCALE = 1.0D;
     private static final int DEFAULT_OVERLAY_WIDTH = 462;
@@ -598,15 +601,19 @@ public class MainMenuScreen extends TitleScreen {
         MenuUiSettings.getInstance().getSelectedPanoramaPreset().getRenderer().render(context, this.width, this.height, 1.0F);
     }
 
-    private void openModMenu() {
+    private void openOptionalScreen(String screenClass) {
         if (this.client == null) return;
         try {
-            Class<?> screenClass = Class.forName("com.terraformersmc.modmenu.gui.ModsScreen");
-            Constructor<?> ctor = screenClass.getConstructor(Screen.class);
-            Screen screen = (Screen) ctor.newInstance(this);
+            Screen screen = Class.forName(screenClass).asSubclass(Screen.class)
+                    .getConstructor(Screen.class).newInstance(this);
             this.client.setScreen(screen);
-        } catch (Throwable ignored) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            LOG.debug("Cannot open optional screen {}", screenClass, error);
         }
+    }
+
+    private void openModMenu() {
+        openOptionalScreen("com.terraformersmc.modmenu.gui.ModsScreen");
     }
 
     private void switchToVanillaMainMenu() {
@@ -624,14 +631,7 @@ public class MainMenuScreen extends TitleScreen {
     }
 
     private void openFlashbackReplays() {
-        if (this.client == null) return;
-        try {
-            Class<?> screenClass = Class.forName("com.moulberry.flashback.screen.select_replay.SelectReplayScreen");
-            Constructor<?> ctor = screenClass.getConstructor(Screen.class);
-            Screen screen = (Screen) ctor.newInstance(this);
-            this.client.setScreen(screen);
-        } catch (Throwable ignored) {
-        }
+        openOptionalScreen("com.moulberry.flashback.screen.select_replay.SelectReplayScreen");
     }
 
     private void openReplayModViewer() {
@@ -648,23 +648,18 @@ public class MainMenuScreen extends TitleScreen {
             Object viewer = ctor.newInstance(replayInstance);
             try {
                 viewerClass.getMethod("display").invoke(viewer);
-            } catch (Throwable displayFailed) {
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError displayFailed) {
+                LOG.debug("Trying the ReplayMod screen adapter", displayFailed);
                 Screen screen = (Screen) viewerClass.getMethod("toMinecraft").invoke(viewer);
                 this.client.setScreen(screen);
             }
-        } catch (Throwable ignored) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            LOG.debug("Cannot open ReplayMod viewer", error);
         }
     }
 
     private void openAccountSwitcher() {
-        if (this.client == null) return;
-        try {
-            Class<?> screenClass = Class.forName("ru.vidtu.ias.screen.AccountScreen");
-            Constructor<?> ctor = screenClass.getConstructor(Screen.class);
-            Screen screen = (Screen) ctor.newInstance(this);
-            this.client.setScreen(screen);
-        } catch (Throwable ignored) {
-        }
+        openOptionalScreen("ru.vidtu.ias.screen.AccountScreen");
     }
 
     private void renderModMenuTooltip(DrawContext context, int mouseX, int mouseY) {
@@ -750,10 +745,12 @@ public class MainMenuScreen extends TitleScreen {
             originalIasTitleTextEnabled = titleTextField.getBoolean(null);
             originalIasTitleButtonEnabled = titleButtonField.getBoolean(null);
 
+            iasMainMenuOverrideApplied = true;
             titleTextField.setBoolean(null, false);
             titleButtonField.setBoolean(null, false);
-            iasMainMenuOverrideApplied = true;
-        } catch (Throwable ignored) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            LOG.debug("Cannot apply IAS title options", error);
+            restoreIasMainMenuOverrides();
         }
     }
 
@@ -770,7 +767,8 @@ public class MainMenuScreen extends TitleScreen {
             if (originalIasTitleButtonEnabled != null) {
                 configClass.getField("titleButton").setBoolean(null, originalIasTitleButtonEnabled);
             }
-        } catch (Throwable ignored) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            LOG.debug("Cannot restore IAS title options", error);
         } finally {
             iasMainMenuOverrideApplied = false;
             originalIasTitleTextEnabled = null;

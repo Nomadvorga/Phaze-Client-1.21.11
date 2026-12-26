@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import net.minecraft.client.gl.RenderPipelines;
 
 import net.minecraft.client.MinecraftClient;
@@ -11,6 +13,7 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.ColorHelper;
 
 public final class MenuPanoramaRenderer {
+    private static final Logger LOG = LoggerFactory.getLogger(MenuPanoramaRenderer.class);
     private static final Identifier OVERLAY_TEXTURE = Identifier.ofVanilla("textures/gui/title/background/panorama_overlay.png");
     private static volatile int resourceGeneration = 0;
 
@@ -92,21 +95,15 @@ public final class MenuPanoramaRenderer {
         }
 
         boolean ready = false;
-        if (MenuPanoramaRegistry.isDynamicCubeMap(this.cubeMapBase)) {
-
-            try {
+        try {
+            if (MenuPanoramaRegistry.isDynamicCubeMap(this.cubeMapBase)) {
                 ready = MenuPanoramaRegistry.prepareDynamicCubeMap(client, this.cubeMapBase);
-            } catch (Throwable ignored) {
-
-            }
-        } else {
-
-            try {
+            } else {
                 textureManager.registerTexture(this.cubeMapBase, new CubemapTexture(this.cubeMapBase));
                 ready = textureManager.getTexture(this.cubeMapBase) != null;
-            } catch (Throwable ignored) {
-
             }
+        } catch (RuntimeException error) {
+            LOG.warn("Cannot prepare panorama {}", cubeMapBase, error);
         }
 
         this.cubeMapReady = ready;

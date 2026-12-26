@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.minecraft.client.MinecraftClient;
@@ -37,6 +39,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 public final class MenuPanoramaRegistry {
+    private static final Logger LOG = LoggerFactory.getLogger(MenuPanoramaRegistry.class);
     private static final String ROOT_DIR = "Phaze";
     private static final String PANORAMAS_DIR = "Panoramas";
     private static final long RESCAN_INTERVAL_MS = 1000L;
@@ -539,14 +542,23 @@ public final class MenuPanoramaRegistry {
                 + "_" + Long.toHexString(stamp) + ".png");
     }
 
+    private static void deleteCacheFile(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException | SecurityException error) {
+            LOG.debug("Cannot remove panorama cache file {}", path, error);
+        }
+    }
+
     private static NativeImage readCachedPreview(Path cacheFile) {
         if (!Files.isRegularFile(cacheFile)) {
             return null;
         }
         try (InputStream input = Files.newInputStream(cacheFile)) {
             return NativeImage.read(input);
-        } catch (Throwable t) {
-            try { Files.deleteIfExists(cacheFile); } catch (IOException ignored) { }
+        } catch (IOException | RuntimeException error) {
+            LOG.debug("Discarding unreadable panorama preview {}", cacheFile, error);
+            deleteCacheFile(cacheFile);
             return null;
         }
     }
@@ -566,15 +578,13 @@ public final class MenuPanoramaRegistry {
                 stream.filter(Files::isRegularFile)
                         .filter(path -> path.getFileName().toString().startsWith(token + "_"))
                         .filter(path -> !path.equals(cacheFile))
-                        .forEach(path -> {
-                            try { Files.deleteIfExists(path); } catch (IOException ignored) { }
-                        });
+                        .forEach(MenuPanoramaRegistry::deleteCacheFile);
             }
             ClientAssetCache.get().trim();
-        } catch (Throwable t) {
-            System.err.println("[Phaze] could not cache panorama preview " + cacheFile.getFileName() + ": " + t);
+        } catch (IOException | RuntimeException error) {
+            LOG.debug("Cannot cache panorama preview {}", cacheFile, error);
         } finally {
-            if (temporary != null) try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
+            if (temporary != null) deleteCacheFile(temporary);
         }
     }
 
@@ -1052,7 +1062,7 @@ public final class MenuPanoramaRegistry {
                     Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
                     selectDownloaded();
                 } catch (IOException | RuntimeException error) {
-                    try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
+                    deleteCacheFile(temporary);
                     if (!stopped) System.err.println("[Phaze] remote panorama download failed: " + error);
                 } finally {
                     if (connection != null) connection.disconnect();
