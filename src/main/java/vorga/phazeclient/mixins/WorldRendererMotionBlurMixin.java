@@ -6,9 +6,7 @@ import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.client.render.WorldRenderer;
 import net.minecraft.client.util.memory.ObjectAllocator;
-import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
-import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,13 +21,7 @@ import vorga.phazeclient.implement.features.modules.other.MotionBlur;
 public abstract class WorldRendererMotionBlurMixin {
     @Shadow @Final private MinecraftClient client;
 
-    @Unique private final Matrix4f phaze$previousModelView = new Matrix4f();
-    @Unique private final Matrix4f phaze$previousProjection = new Matrix4f();
     @Unique private final Matrix4f phaze$currentProjection = new Matrix4f();
-    @Unique private final Vector3f phaze$previousCameraPosition = new Vector3f();
-    @Unique private final Vector3f phaze$currentCameraPosition = new Vector3f();
-    @Unique private boolean phaze$motionHistoryValid;
-    @Unique private Object phaze$lastScreen;
 
     @Inject(method = "render", at = @At("HEAD"))
     private void phaze$captureMotionBlurFrame(
@@ -38,14 +30,10 @@ public abstract class WorldRendererMotionBlurMixin {
             Matrix4f projectionMatrix, Matrix4f frustumMatrix,
             GpuBufferSlice fogBuffer, Vector4f fogColor, boolean renderSky,
             CallbackInfo ci) {
-        Object currentScreen = client == null ? null : client.currentScreen;
-        if (currentScreen != phaze$lastScreen) {
-            phaze$lastScreen = currentScreen;
-            phaze$motionHistoryValid = false;
-        }
         MotionBlur module = MotionBlur.getInstance();
-        if (module == null || !module.isEnabled() || module.shader == null) {
-            phaze$motionHistoryValid = false;
+        if (module == null || module.shader == null) return;
+        if (!module.isEnabled() || module.getStrength() == 0) {
+            module.shader.resetHistory();
             return;
         }
 
@@ -54,41 +42,7 @@ public abstract class WorldRendererMotionBlurMixin {
                 .invokeGetFov(camera, tickDelta, true);
         phaze$currentProjection.set(client.gameRenderer.getBasicProjectionMatrix(fov));
 
-        Vec3d cameraPosition = camera.getCameraPos();
-
-        phaze$currentCameraPosition.set(
-                (float) (cameraPosition.x % 30000.0),
-                (float) (cameraPosition.y % 30000.0),
-                (float) (cameraPosition.z % 30000.0)
-        );
-
-        if (!phaze$motionHistoryValid) {
-            phaze$previousModelView.set(positionMatrix);
-            phaze$previousProjection.set(phaze$currentProjection);
-            phaze$previousCameraPosition.set(phaze$currentCameraPosition);
-            phaze$motionHistoryValid = true;
-        }
-
-        module.shader.setFrameMotionBlur(
-                positionMatrix, phaze$previousModelView,
-                phaze$currentProjection, phaze$previousProjection,
-                phaze$currentCameraPosition, phaze$previousCameraPosition
-        );
-    }
-
-    @Inject(method = "render", at = @At("RETURN"))
-    private void phaze$advanceMotionBlurFrame(
-            ObjectAllocator allocator, RenderTickCounter tickCounter,
-            boolean renderBlockOutline, Camera camera, Matrix4f positionMatrix,
-            Matrix4f projectionMatrix, Matrix4f frustumMatrix,
-            GpuBufferSlice fogBuffer, Vector4f fogColor, boolean renderSky,
-            CallbackInfo ci) {
-        MotionBlur module = MotionBlur.getInstance();
-        if (module == null || !module.isEnabled() || !phaze$motionHistoryValid) {
-            return;
-        }
-        phaze$previousModelView.set(positionMatrix);
-        phaze$previousProjection.set(phaze$currentProjection);
-        phaze$previousCameraPosition.set(phaze$currentCameraPosition);
+        module.shader.setFrameMotionBlur(client.world, client.currentScreen, camera.getCameraPos(),
+                positionMatrix, phaze$currentProjection);
     }
 }
