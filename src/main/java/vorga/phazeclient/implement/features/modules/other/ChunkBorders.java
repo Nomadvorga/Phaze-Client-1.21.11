@@ -61,7 +61,7 @@ public class ChunkBorders extends Module {
 
     @Override
     public String getDescription() {
-        return "Customizable Lunar-style chunk boundaries with grid, inner corners, and outer corners";
+        return "Customizable chunk boundaries with grid, inner corners, and outer corners";
     }
 
     @Override

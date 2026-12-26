@@ -1470,7 +1470,6 @@ public final class Lang {
         SETTING_TRANSLATIONS.put("Keybind", "Бинд");
         SETTING_TRANSLATIONS.put("Language", "Язык");
         SETTING_TRANSLATIONS.put("Last modified", "Изменён");
-        SETTING_TRANSLATIONS.put("Lunar Blue", "Синий Лунар");
         SETTING_TRANSLATIONS.put("Mocha Gold", "Мокка с золотом");
         SETTING_TRANSLATIONS.put("Custom Color", "Свой цвет");
         SETTING_TRANSLATIONS.put("Gradient", "Градиент");

@@ -25,14 +25,14 @@ public final class Theme extends Module {
         return INSTANCE;
     }
 
-    private ColorPalette currentPalette = new ThemeColorPalette(MenuPalettes.LUNAR_BLUE);
+    private ColorPalette currentPalette = new ThemeColorPalette(MenuPalettes.BLUE);
     private boolean guiScaleAdjustmentActive;
     private boolean syncingGuiScale;
     private float pendingGuiScale = MenuUiSettings.DEFAULT_GUI_SCALE;
 
     public final SelectSetting menuTheme = new SelectSetting("Theme", "Menu & HUD theme preset")
             .value(
-                    "Lunar Blue",
+                    "Blue",
                     "Mocha Gold",
                     "Rose Quartz",
                     "Emerald Frost",
@@ -55,7 +55,7 @@ public final class Theme extends Module {
                     "Violet",
                     "Ocean"
             )
-            .selected("Lunar Blue");
+            .selected("Blue");
 
     public final ValueSetting blurRadius = new ValueSetting("Blur Radius", "Adjust background blur strength")
             .range(0, 32)

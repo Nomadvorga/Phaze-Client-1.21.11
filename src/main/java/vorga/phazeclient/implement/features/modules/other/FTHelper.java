@@ -22,7 +22,7 @@ import java.util.List;
 public final class FTHelper extends Module {
     private static final String[] COLOR_PRESETS = {
             "Black",
-            "Lunar Blue", "Mocha Gold", "Rose Quartz", "Emerald Frost",
+            "Blue", "Mocha Gold", "Rose Quartz", "Emerald Frost",
             "Arctic Mint", "Crimson Silk", "Solar Ember", "Midnight Bloom",
             "Desert Mirage", "Sapphire Steel", "Velvet Plum", "Frosted Peach",
             "Moss Smoke", "Polar Night", "Snow", "Obsidian", "Nebula",
@@ -82,7 +82,7 @@ public final class FTHelper extends Module {
     public final SelectSetting circleColorPreset = new SelectSetting(
             "Color Preset",
             "Fixed color preset for circles (when Theme Color is off)"
-    ).value(COLOR_PRESETS).selected("Lunar Blue")
+    ).value(COLOR_PRESETS).selected("Blue")
             .visible(() -> !circleUseThemeColor.isValue());
     public final SectionSetting boxColorSection = new SectionSetting("Box Color");
     public final BooleanSetting boxUseThemeColor = new BooleanSetting(
@@ -92,7 +92,7 @@ public final class FTHelper extends Module {
     public final SelectSetting boxColorPreset = new SelectSetting(
             "Color Preset",
             "Fixed color preset for boxes (when Theme Color is off)"
-    ).value(COLOR_PRESETS).selected("Lunar Blue")
+    ).value(COLOR_PRESETS).selected("Blue")
             .visible(() -> !boxUseThemeColor.isValue());
     public final SectionSetting nameSection = new SectionSetting("Name Overrides");
     public final TextSetting trapkaName = new TextSetting(

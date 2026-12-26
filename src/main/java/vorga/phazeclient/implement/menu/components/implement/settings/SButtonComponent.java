@@ -41,17 +41,17 @@ public class SButtonComponent extends AbstractSettingComponent {
             buttonText = Lang.translate(buttonText);
         }
 
-        ButtonComponent lunarButton = (ButtonComponent) buttonComponent.setText(buttonText)
+        ButtonComponent actionButton = (ButtonComponent) buttonComponent.setText(buttonText)
                 .setRunnable(setting.getRunnable());
-        float buttonWidth = lunarButton.measureWidth();
+        float buttonWidth = actionButton.measureWidth();
 
         String text = label.singleLine(setting.getLocalizedName());
         label.render(context.getMatrices(), labelFont, text, x + 10 + textOffset, centeredTextY(labelFont, text),
                 x + width - 17 - buttonWidth, y, height, primaryText());
         updateLabelHover(mouseX, mouseY);
-        lunarButton.position(x + width - 9 - buttonWidth, y + height / 2.0F - 7.0F);
-        lunarButton.globalAlpha = currentAlpha;
-        lunarButton.render(context, mouseX, mouseY, delta);
+        actionButton.position(x + width - 9 - buttonWidth, y + height / 2.0F - 7.0F);
+        actionButton.globalAlpha = currentAlpha;
+        actionButton.render(context, mouseX, mouseY, delta);
     }
 
     @Override

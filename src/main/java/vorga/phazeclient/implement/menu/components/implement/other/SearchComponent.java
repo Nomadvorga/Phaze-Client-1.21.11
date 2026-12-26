@@ -53,7 +53,7 @@ public class SearchComponent extends AbstractComponent {
     private static final float SEARCH_HEIGHT = 14;
     private static final float SEARCH_TEXT_SIZE = 6.0F;
     private static final float MSDF_GLYPH_TRACKING = 0.05F * 0.5F * SEARCH_TEXT_SIZE;
-    private static final Identifier SEARCH_ICON = Identifier.ofVanilla("textures/search_lunar.png");
+    private static final Identifier SEARCH_ICON = Identifier.ofVanilla("textures/search.png");
     private static final float INPUT_SCISSOR_RIGHT_INSET = 2.0F;
     private final Animation hoverAnimation = new DecelerateAnimation().setMs(200).setValue(0.15f);
     private final Animation selectAnimation = new DecelerateAnimation().setMs(200).setValue(1);

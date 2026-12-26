@@ -384,7 +384,7 @@ public class MenuScreen extends Screen implements QuickImports {
         UiMsdfIconAtlas.registerTexture("textures/cross.png");
         UiMsdfIconAtlas.registerTexture("textures/trash.png");
         UiMsdfIconAtlas.registerTexture("textures/back_arrow.png");
-        UiMsdfIconAtlas.registerTexture("textures/search_lunar.png");
+        UiMsdfIconAtlas.registerTexture("textures/search.png");
         UiMsdfIconAtlas.registerTexture("textures/edit.png");
         UiMsdfIconAtlas.registerTexture("textures/share.png");
         UiMsdfIconAtlas.registerTexture("textures/file.png");

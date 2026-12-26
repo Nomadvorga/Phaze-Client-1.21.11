@@ -357,7 +357,7 @@ public final class HudCompatibilityChecks {
         try {
             check(!armor.backgroundPreset.getList().contains("Gradient"), "Armor has no gradient preset");
             check(!FpsHud.getInstance().backgroundPreset.getList().contains("Gradient"), "rectangular HUDs have no gradient preset");
-            for (String preset : List.of("Lunar Blue", "Custom Color")) {
+            for (String preset : List.of("Blue", "Custom Color")) {
                 armor.backgroundPreset.setSelected(preset);
                 int rgb = armor.getResolvedBackgroundColor(null) & 0x00FFFFFF;
                 for (int opacity : new int[]{0, 20, 50, 100}) {

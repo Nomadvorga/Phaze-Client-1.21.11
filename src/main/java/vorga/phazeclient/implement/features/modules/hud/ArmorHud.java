@@ -24,7 +24,7 @@ public final class ArmorHud extends Module {
     public final SelectSetting backgroundPreset = new SelectSetting("Background Preset", "Choose preset background style")
             .value(
                     "Vanilla",
-                    "Lunar Blue",
+                    "Blue",
                     "Mocha Gold",
                     "Rose Quartz",
                     "Emerald Frost",

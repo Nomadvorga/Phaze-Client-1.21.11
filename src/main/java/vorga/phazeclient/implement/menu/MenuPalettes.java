@@ -2,8 +2,8 @@ package vorga.phazeclient.implement.menu;
 
 public final class MenuPalettes {
 
-    public static final MenuPalette LUNAR_BLUE = preset(
-            "Lunar Blue",
+    public static final MenuPalette BLUE = preset(
+            "Blue",
             0xFF24211E,
             0xFF5B8CFF,
             0xFF4A8A23,
@@ -227,7 +227,7 @@ public final class MenuPalettes {
 
     public static MenuPalette byName(String name) {
         if (name == null) {
-            return LUNAR_BLUE;
+            return BLUE;
         }
 
         return switch (name) {
@@ -254,7 +254,7 @@ public final class MenuPalettes {
             case "Sunset" -> SUNSET;
             case "Violet" -> VIOLET;
             case "Ocean" -> OCEAN;
-            default -> LUNAR_BLUE;
+            default -> BLUE;
         };
     }
 

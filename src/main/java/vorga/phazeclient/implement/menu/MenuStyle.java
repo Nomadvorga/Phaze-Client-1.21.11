@@ -25,9 +25,9 @@ public final class MenuStyle {
 
     private static final float MSDF_CENTER_Y_OFFSET = 1.15F;
     private static final int TRANSITION_MS = 300;
-    private static MenuPalette currentPalette = MenuPalettes.LUNAR_BLUE;
-    private static MenuPalette previousPalette = MenuPalettes.LUNAR_BLUE;
-    private static MenuPalette targetPalette = MenuPalettes.LUNAR_BLUE;
+    private static MenuPalette currentPalette = MenuPalettes.BLUE;
+    private static MenuPalette previousPalette = MenuPalettes.BLUE;
+    private static MenuPalette targetPalette = MenuPalettes.BLUE;
     private static final Animation themeAnimation = new DecelerateAnimation().setMs(TRANSITION_MS).setValue(1);
     private static String appliedPaletteName = currentPalette.name();
 
@@ -61,7 +61,7 @@ public final class MenuStyle {
     public static int ACCENT_GREEN = currentPalette.accentGreen();
 
     public static void apply(MenuPalette palette) {
-        MenuPalette newPalette = palette == null ? MenuPalettes.LUNAR_BLUE : palette;
+        MenuPalette newPalette = palette == null ? MenuPalettes.BLUE : palette;
         String newName = newPalette.name();
 
         if (!newName.equals(appliedPaletteName)) {

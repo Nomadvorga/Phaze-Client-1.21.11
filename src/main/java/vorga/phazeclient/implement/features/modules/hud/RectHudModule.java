@@ -38,7 +38,7 @@ public abstract class RectHudModule extends Module {
         }
             .value(
                     "Vanilla",
-                    "Lunar Blue",
+                    "Blue",
                     "Mocha Gold",
                     "Rose Quartz",
                     "Emerald Frost",

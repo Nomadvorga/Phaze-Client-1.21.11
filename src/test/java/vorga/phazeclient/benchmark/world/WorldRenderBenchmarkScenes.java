@@ -162,7 +162,7 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
                 module.impactSphereRadius.setValue(.35F); module.sphereOpacity.setValue(100);
                 module.sphereYOffset.setValue(-.1F); module.glowStrength.setValue(1.5F);
                 module.useThemeColor.setValue(false);
-                module.colorPreset.setSelected("Lunar Blue");
+                module.colorPreset.setSelected("Blue");
                 spawnFixtures(scene.entities(), true);
             }
             case HIT_RANGE -> {

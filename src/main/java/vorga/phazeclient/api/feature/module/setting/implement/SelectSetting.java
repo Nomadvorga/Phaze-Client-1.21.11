@@ -52,6 +52,10 @@ public class SelectSetting extends Setting {
     }
 
     public void setSelected(String newSelected) {
+        if (newSelected != null && newSelected.endsWith(" Blue") && list != null
+                && list.contains("Blue") && !list.contains(newSelected)) {
+            newSelected = "Blue";
+        }
         boolean changed = selected == null || !selected.equals(newSelected);
 
         this.selected = newSelected;

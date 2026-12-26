@@ -584,7 +584,7 @@ public final class ConfigManager {
                 armorHud.resetHudTransform();
             }
         }
-        vorga.phazeclient.implement.features.modules.client.Theme.getInstance().menuTheme.setSelected("Lunar Blue");
+        vorga.phazeclient.implement.features.modules.client.Theme.getInstance().menuTheme.setSelected("Blue");
         vorga.phazeclient.implement.features.modules.client.Theme.getInstance().blurRadius.setValue(5.0F);
         MenuUiSettings.getInstance().resetToDefaults();
     }
