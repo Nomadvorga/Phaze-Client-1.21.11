@@ -115,16 +115,7 @@ public final class UpdateService {
         executor.execute(() -> {
             try {
                 String minecraftVersion = SharedConstants.getGameVersion().name();
-                String currentVersion = currentVersion();
-                UpdateCandidate candidate;
-                try {
-                    candidate = findModrinth(minecraftVersion, currentVersion);
-                } catch (Exception modrinthUnavailable) {
-                    LOG.debug("Modrinth update metadata unavailable; trying GitHub", modrinthUnavailable);
-                    candidate = null;
-                }
-                if (candidate == null) candidate = findGitHub(minecraftVersion, currentVersion);
-                if (candidate != null && compareVersions(candidate.version(), currentVersion) <= 0) candidate = null;
+                UpdateCandidate candidate = findPreferred(minecraftVersion, currentVersion());
                 available = candidate;
                 if (candidate != null) {
                     LOG.info("Phaze update available: {} for Minecraft {} via {}", candidate.version(),
@@ -134,6 +125,27 @@ public final class UpdateService {
                 LOG.debug("Phaze update check failed", error);
             }
         });
+    }
+
+    static UpdateCandidate findPreferred(String minecraftVersion, String currentVersion) throws IOException {
+        return choosePreferred(minecraftVersion, currentVersion, UpdateService::findModrinth, UpdateService::findGitHub);
+    }
+
+    @FunctionalInterface
+    interface ReleaseLookup {
+        UpdateCandidate find(String minecraftVersion, String currentVersion) throws IOException;
+    }
+
+    static UpdateCandidate choosePreferred(String minecraftVersion, String currentVersion,
+                                           ReleaseLookup modrinth, ReleaseLookup github) throws IOException {
+        try {
+            UpdateCandidate primary = modrinth.find(minecraftVersion, currentVersion);
+            if (primary != null && compareVersions(primary.version(), currentVersion) > 0) return primary;
+        } catch (IOException | RuntimeException unavailable) {
+            LOG.debug("Modrinth update metadata unavailable; trying GitHub", unavailable);
+        }
+        UpdateCandidate fallback = github.find(minecraftVersion, currentVersion);
+        return fallback != null && compareVersions(fallback.version(), currentVersion) > 0 ? fallback : null;
     }
 
     private void startInstall(UpdateCandidate candidate) {
@@ -198,6 +210,7 @@ public final class UpdateService {
         JsonArray releases = JsonParser.parseString(getText(
                 "https://api.github.com/repos/" + GITHUB_REPOSITORY + "/releases?per_page=100")).getAsJsonArray();
         List<UpdateCandidate> candidates = new ArrayList<>();
+        Pattern gameVersion = gitHubVersionPattern(minecraftVersion);
         for (JsonElement element : releases) {
             if (!element.isJsonObject()) continue;
             JsonObject release = element.getAsJsonObject();
@@ -213,7 +226,7 @@ public final class UpdateService {
                 JsonObject asset = assetElement.getAsJsonObject();
                 String name = string(asset, "name");
                 String url = string(asset, "browser_download_url");
-                if (!isGitHubAssetCandidate(name, url, minecraftVersion)) continue;
+                if (!isGitHubAssetCandidate(name, url, gameVersion)) continue;
                 candidates.add(new UpdateCandidate(version, minecraftVersion, safeFileName(name), url, null,
                         UpdateCandidate.Source.GITHUB));
             }
@@ -336,6 +349,12 @@ public final class UpdateService {
                 && !candidate.sha512().equalsIgnoreCase(digest(file, "SHA-512"))) {
             throw new IOException("Downloaded update checksum does not match the release metadata");
         }
+        if (!candidate.version().equals(readJarVersion(file, candidate.minecraftVersion()))) {
+            throw new IOException("Downloaded JAR is not the selected Phaze version");
+        }
+    }
+
+    static String readJarVersion(Path file, String minecraftVersion) throws IOException {
         try (JarFile jar = new JarFile(file.toFile())) {
             var entry = jar.getJarEntry("fabric.mod.json");
             if (entry == null) throw new IOException("Downloaded file is not a Fabric mod");
@@ -343,14 +362,16 @@ public final class UpdateService {
             try (InputStream input = jar.getInputStream(entry)) {
                 metadata = JsonParser.parseString(new String(input.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
             }
-            if (!"phaze".equals(string(metadata, "id"))
-                    || !candidate.version().equals(string(metadata, "version"))) {
-                throw new IOException("Downloaded JAR is not the selected Phaze version");
+            String version = string(metadata, "version");
+            if (!"phaze".equals(string(metadata, "id")) || version == null || version.isBlank()) {
+                throw new IOException("Missing Phaze ID or version in " + file);
             }
-            if (!metadata.has("depends") || !metadata.getAsJsonObject("depends").has("minecraft")
-                    || !matchesMinecraft(metadata.getAsJsonObject("depends").get("minecraft"), candidate.minecraftVersion())) {
-                throw new IOException("Downloaded JAR is not compatible with Minecraft " + candidate.minecraftVersion());
+            if (!metadata.has("depends") || !metadata.get("depends").isJsonObject()
+                    || !metadata.getAsJsonObject("depends").has("minecraft")
+                    || !matchesMinecraft(metadata.getAsJsonObject("depends").get("minecraft"), minecraftVersion)) {
+                throw new IOException(file + " is not compatible with Minecraft " + minecraftVersion);
             }
+            return version;
         }
     }
 
@@ -395,21 +416,23 @@ public final class UpdateService {
         }
     }
 
+    private static Pattern gitHubVersionPattern(String minecraftVersion) {
+        // Match the game, not a prefix of another patch or the client's -v<version> suffix.
+        return Pattern.compile("(?i)(?<![\\d.v])" + Pattern.quote(minecraftVersion) + "(?!\\d|\\.\\d)");
+    }
+
     static boolean isGitHubAssetCandidate(String name, String url, String minecraftVersion) {
+        return isGitHubAssetCandidate(name, url, gitHubVersionPattern(minecraftVersion));
+    }
+
+    private static boolean isGitHubAssetCandidate(String name, String url, Pattern gameVersion) {
         return name != null && url != null && name.toLowerCase(Locale.ROOT).endsWith(".jar")
-                && name.contains(minecraftVersion)
-                && isAllowedDownloadUrl(url, UpdateCandidate.Source.GITHUB);
+                && gameVersion.matcher(name).find() && isAllowedDownloadUrl(url, UpdateCandidate.Source.GITHUB);
     }
 
     static boolean isInstallableJar(Path path) {
         return path != null && Files.isRegularFile(path)
                 && path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar");
-    }
-
-    static UpdateCandidate choosePreferred(UpdateCandidate modrinth, UpdateCandidate github, String currentVersion) {
-        if (modrinth != null && compareVersions(modrinth.version(), currentVersion) > 0) return modrinth;
-        if (github != null && compareVersions(github.version(), currentVersion) > 0) return github;
-        return null;
     }
 
     static boolean isAllowedDownloadUrl(String url, UpdateCandidate.Source source) {

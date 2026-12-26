@@ -2,8 +2,12 @@ package vorga.phazeclient.implement.update;
 
 import com.google.gson.JsonObject;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 public final class UpdateServiceChecks {
     private UpdateServiceChecks() {
@@ -30,22 +34,41 @@ public final class UpdateServiceChecks {
         compatible.getAsJsonArray("game_versions").set(0, new com.google.gson.JsonPrimitive("1.21.4"));
         check(!UpdateService.isModrinthCompatible(compatible, "1.21.11"),
                 "Modrinth rejects a different Minecraft version");
-        check(!UpdateService.isGitHubAssetCandidate("PhazeClient.jar", "https://evil.example/update.jar", "1.21.11"),
+        String githubUrl = "https://github.com/Nomadvorga/Phaze-Client-1.21.11/releases/download/v1.12/PhazeClient-1.21.11-v1.12.jar";
+        String asset = "PhazeClient-1.21.11-v1.12.jar";
+        check(!UpdateService.isGitHubAssetCandidate(asset, "https://evil.example/update.jar", "1.21.11"),
                 "GitHub fallback rejects untrusted asset hosts");
-        check(UpdateService.isGitHubAssetCandidate("PhazeClient-1.21.11-v1.12.jar",
-                        "https://github.com/Nomadvorga/Phaze-Client-1.21.11/releases/download/v1.12/PhazeClient-1.21.11-v1.12.jar",
-                        "1.21.11"), "GitHub fallback accepts a compatible JAR asset");
+        check(UpdateService.isGitHubAssetCandidate(asset, githubUrl, "1.21.11"),
+                "GitHub fallback accepts a compatible JAR asset");
+        check(!UpdateService.isGitHubAssetCandidate(asset, githubUrl, "1.21.1")
+                        && !UpdateService.isGitHubAssetCandidate(asset, githubUrl, "1.21")
+                        && !UpdateService.isGitHubAssetCandidate(asset, githubUrl, "1.12"),
+                "a patch prefix or client version does not identify the running game");
+        check(UpdateService.isGitHubAssetCandidate("PhazeClient-v1.7-mc26.3.jar", githubUrl, "26.3"),
+                "the version can also precede the JAR extension");
 
         UpdateCandidate github = new UpdateCandidate("1.11", "1.21.11", "fallback.jar", "https://github.com/a/b.jar",
                 null, UpdateCandidate.Source.GITHUB);
         UpdateCandidate modrinth = new UpdateCandidate("1.12", "1.21.11", "preferred.jar", "https://cdn.modrinth.com/a.jar",
                 null, UpdateCandidate.Source.MODRINTH);
-        check(UpdateService.choosePreferred(modrinth, github, "1.2") == modrinth,
-                "Modrinth remains the preferred source when it has a newer build");
-        check(UpdateService.choosePreferred(null, github, "1.2") == github,
+        UpdateService.ReleaseLookup preferred = (game, installed) -> modrinth;
+        UpdateService.ReleaseLookup fallback = (game, installed) -> github;
+        UpdateService.ReleaseLookup empty = (game, installed) -> null;
+        check(UpdateService.choosePreferred("1.21.11", "1.2", preferred, (game, installed) -> {
+            throw new AssertionError("A newer Modrinth release must avoid a GitHub request");
+        }) == modrinth, "Modrinth has priority");
+        check(UpdateService.choosePreferred("1.21.11", "1.2", empty, fallback) == github,
                 "GitHub is selected when Modrinth has no candidate");
-        check(UpdateService.choosePreferred(null, github, "1.11") == null,
+        check(UpdateService.choosePreferred("1.21.11", "1.2", (game, installed) -> {
+            throw new IOException("Modrinth unavailable");
+        }, fallback) == github, "a failed request must fall back to GitHub");
+        check(UpdateService.choosePreferred("1.21.11", "1.2", (game, installed) -> {
+            throw new IllegalStateException("Invalid metadata");
+        }, fallback) == github, "invalid Modrinth metadata must fall back to GitHub");
+        check(UpdateService.choosePreferred("1.21.11", "1.11", empty, fallback) == null,
                 "fallback does not select an already installed version");
+        check(UpdateService.choosePreferred("1.21.11", "1.12", preferred, fallback) == null,
+                "neither current nor older versions are offered");
 
         Path temporaryJar = Files.createTempFile("phaze-update-check", ".jar");
         try {
@@ -62,7 +85,70 @@ public final class UpdateServiceChecks {
                 "candidate keeps release and Minecraft versions together");
         check(candidate.source() == UpdateCandidate.Source.MODRINTH,
                 "candidate records its preferred source");
-        System.out.println("Update service checks passed: numeric ordering and candidate metadata");
+        checkProbeInputs();
+        check(PublishedUpdateProbe.findPreferred(LegacyLookup.class, "26.3", "1.2").equals("Modrinth"),
+                "the legacy probe accepts a Modrinth release without querying GitHub");
+        check(PublishedUpdateProbe.findPreferred(LegacyLookup.class, "26.3", "1.3").equals("GitHub"),
+                "the legacy probe falls back to GitHub on empty results");
+        check(PublishedUpdateProbe.findPreferred(CurrentLookup.class, "26.3", "1.3").equals("26.3/1.3"),
+                "a packaged updater with findPreferred controls the selection itself");
+        System.out.println("Update service checks passed: ordering, source selection, game versions and probe metadata");
+    }
+
+    private static void checkProbeInputs() throws IOException {
+        Path directory = Files.createTempDirectory("phaze-update-probe");
+        Path old = directory.resolve("installed.jar");
+        Path release = directory.resolve("release.jar");
+        try {
+            writeJar(old, "phaze", "1.3");
+            writeJar(release, "phaze", "1.31");
+            check(PublishedUpdateProbe.validateJars(old, release, "26.3", "1.31").equals("1.3"),
+                    "the installed version comes from metadata, independent of the file name");
+            expectRejected(old, release, "26.2", "1.31", "not compatible");
+            expectRejected(old, release, "26.3", "1.21", "Expected version");
+            expectRejected(old, old, "26.3", "1.3", "must be older");
+            writeJar(old, "another-mod", "1.3");
+            expectRejected(old, release, "26.3", "1.31", "Phaze ID");
+        } finally {
+            Files.deleteIfExists(old);
+            Files.deleteIfExists(release);
+            Files.deleteIfExists(directory);
+        }
+    }
+
+    private static void expectRejected(Path installed, Path release, String game, String version, String reason) {
+        try {
+            PublishedUpdateProbe.validateJars(installed, release, game, version);
+            throw new AssertionError("Invalid probe inputs accepted: " + reason);
+        } catch (IOException expected) {
+            check(expected.getMessage().contains(reason), "unexpected failure: " + expected);
+        }
+    }
+
+    private static void writeJar(Path file, String id, String version) throws IOException {
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            jar.putNextEntry(new JarEntry("fabric.mod.json"));
+            jar.write("""
+                    {"id":"%s","version":"%s","depends":{"minecraft":"~26.3"}}
+                    """.formatted(id, version).getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static final class CurrentLookup {
+        private static String findPreferred(String game, String installed) {
+            return game + "/" + installed;
+        }
+    }
+
+    private static final class LegacyLookup {
+        private static String findModrinth(String game, String installed) {
+            return installed.equals("1.2") ? "Modrinth" : null;
+        }
+
+        private static String findGitHub(String game, String installed) {
+            check(installed.equals("1.3"), "unnecessary legacy GitHub request");
+            return "GitHub";
+        }
     }
 
     private static void check(boolean condition, String message) {

@@ -281,12 +281,21 @@ tasks.named('check') { dependsOn 'verifyPackPreviewAssetLogic' }
 
 tasks.register('probePublishedUpdate', JavaExec) {
     group = 'verification'
-    dependsOn 'testClasses', 'remapJar'
+    description = 'Online check using -PupdateProbeInstalledJar=<old JAR> against remapJar or -PupdateProbePublishedJar=<release JAR>. Override -PupdateProbeVersion and -PupdateProbeMinecraftVersion for another release.'
+    dependsOn 'testClasses'
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vorga.phazeclient.implement.update.PublishedUpdateProbe'
-    systemProperty 'phaze.updateProbe.installedJar', file('build/libs/PhazeClient-v1.2.jar').absolutePath
-    systemProperty 'phaze.updateProbe.publishedJar', file('build/releases/PhazeClient-1.21.11-v1.21.jar').absolutePath
-    systemProperty 'phaze.updateProbe.version', '1.21'
+    def installed = project.findProperty('updateProbeInstalledJar')
+    def published = project.findProperty('updateProbePublishedJar')
+    def remapped = tasks.named('remapJar').flatMap { it.archiveFile }
+    if (published == null) dependsOn 'remapJar'
+    systemProperty 'phaze.updateProbe.version', project.findProperty('updateProbeVersion') ?: project.version
+    systemProperty 'phaze.updateProbe.minecraftVersion', project.findProperty('updateProbeMinecraftVersion') ?: project.minecraft_version
+    doFirst {
+        if (!installed) throw new GradleException('Pass -PupdateProbeInstalledJar=<path to an older Phaze JAR>')
+        systemProperty 'phaze.updateProbe.installedJar', file(installed).absolutePath
+        systemProperty 'phaze.updateProbe.publishedJar', (published == null ? remapped.get().asFile : file(published)).absolutePath
+    }
 }
 
 sourceSets {
