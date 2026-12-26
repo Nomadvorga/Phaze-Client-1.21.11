@@ -44,7 +44,7 @@
     "PlayerListHudMixin",
     "ClientPlayerEntityMixin",
     "ClientPlayerInteractionManagerMixin",
-    "ClientWorldPropertiesMixin",
+    "ClientWorldTimeMixin",
     "WeatherVisualsMixin",
     "WeatherFogMixin",
     "KeyboardInputSprintMixin",
