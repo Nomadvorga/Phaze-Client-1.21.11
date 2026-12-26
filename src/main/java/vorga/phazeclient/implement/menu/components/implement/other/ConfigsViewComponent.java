@@ -82,6 +82,8 @@ public class ConfigsViewComponent extends AbstractComponent {
     private final Map<String, Boolean> importedCache = new LinkedHashMap<>();
     private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.ROOT);
     private long nextRelativeRefreshMs = 0L;
+    private String failedProfile;
+    private String recoveryProfile;
 
     private float scrollOffset = 0.0F;
     private float smoothScrollOffset = 0.0F;
@@ -117,6 +119,8 @@ public class ConfigsViewComponent extends AbstractComponent {
         relativeModifiedCache.clear();
         importedCache.clear();
         ConfigManager mgr = ConfigManager.getInstance();
+        failedProfile = mgr.getFailedProfile();
+        recoveryProfile = mgr.getRecoveryProfile();
         long now = System.currentTimeMillis();
         for (String name : mgr.getConfigList()) {
             File file = mgr.getConfigFile(name);
@@ -278,9 +282,11 @@ public class ConfigsViewComponent extends AbstractComponent {
                                float cardW, String configName, boolean imported, float fadeAlpha) {
         int metaColor = MenuStyle.withAlpha(MenuStyle.TEXT_MUTED, fadeAlpha * 0.95F);
         String sizeLabel = sizeCache.getOrDefault(configName, "—");
-        String modifiedLabel = imported
-                ? Lang.translate("Cloud")
-                : relativeModifiedCache.getOrDefault(configName, "—");
+        String modifiedLabel;
+        if (configName.equals(failedProfile)) modifiedLabel = Lang.t("config.load_failed");
+        else if (configName.equals(recoveryProfile)) modifiedLabel = Lang.t("config.recovered");
+        else if (imported) modifiedLabel = Lang.translate("Cloud");
+        else modifiedLabel = relativeModifiedCache.getOrDefault(configName, "—");
         Identifier modifiedIcon = imported ? ICON_CLOUD : ICON_TIME;
         float startX = textX;
         float available = cardX + cardW - CARD_PAD - startX;

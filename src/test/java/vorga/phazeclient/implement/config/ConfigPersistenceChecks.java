@@ -348,20 +348,37 @@ public final class ConfigPersistenceChecks {
         manager.flushNow();
         check(Files.notExists(primary) && textOf(read(manager.getConfigFile("renamed").toPath())).equals("after rename"),
                 "autosave never recreates an old profile name");
+        Files.writeString(marker, "{bad");
+        ConfigManager afterRename = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        check(afterRename.getCurrentConfigName().equals("renamed"), "marker backup follows the renamed profile");
         Files.writeString(JsonFiles.backup(selected), other.toString());
         Files.writeString(selected, malformed.toString());
         check(manager.loadConfig("pvp") && fixture.text.getText().equals("inactive"),
                 "a semantically invalid primary can recover its valid backup");
         manager.saveCurrentConfig();
         check(read(JsonFiles.backup(selected)).equals(other), "a failed validation cannot poison the backup on the next save");
-        Files.delete(JsonFiles.backup(selected));
+        Files.writeString(JsonFiles.backup(selected), "{damaged-backup");
         Files.writeString(selected, "{bad");
+        Path reserved = manager.getConfigFile("recovered-1").toPath();
+        Files.writeString(JsonFiles.backup(reserved), "{reserved");
         ConfigManager restarted = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
         restarted.loadCurrentConfig();
         restarted.enableAutoSave();
+        String recovery = restarted.getRecoveryProfile();
+        check("recovered-2".equals(recovery) && recovery.equals(restarted.getCurrentConfigName())
+                        && "pvp".equals(restarted.getFailedProfile()) && Files.notExists(reserved),
+                "startup creates a separate writable recovery profile without using a reserved name");
+        fixture.text.setText("after recovery");
         restarted.flushNow();
+        check(restarted.loadConfig("renamed") && restarted.loadConfig(recovery)
+                        && fixture.text.getText().equals("after recovery"), "recovered edits survive switching away and back");
         restarted.saveOnShutdown();
-        check(Files.readString(selected).equals("{bad"), "startup failure cannot overwrite an unreadable profile with defaults");
+        fixture.text.setText("temporary");
+        ConfigManager reopened = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        reopened.loadCurrentConfig();
+        check(reopened.getCurrentConfigName().equals(recovery) && fixture.text.getText().equals("after recovery")
+                        && Files.readString(selected).equals("{bad") && Files.readString(JsonFiles.backup(selected)).equals("{damaged-backup"),
+                "after restart, recovery edits persist and both failed files are left for manual repair");
     }
 
     private static void chatHistoryDuringSwitch(Path root) throws Exception {

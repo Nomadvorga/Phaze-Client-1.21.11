@@ -46,6 +46,8 @@ public final class ConfigManager {
     private boolean shutdownSaved;
     private boolean activeLoaded;
     private boolean recoveredFromBackup;
+    private String recoveryProfile;
+    private String failedProfile;
 
     private static final long AUTOSAVE_DEBOUNCE_MS = 250L;
     private volatile long dirtyAt = 0L;
@@ -101,9 +103,13 @@ public final class ConfigManager {
         Path marker = currentConfigFile.toPath();
         String previous = readActiveName(marker);
         if (name.equals(previous)) return true;
+        return writeActiveName(marker, name, previous != null);
+    }
+
+    private static boolean writeActiveName(Path marker, String name, boolean rotateBackup) {
         JsonObject json = new JsonObject();
         json.addProperty("current_config", name);
-        return JsonFiles.write(marker, json, previous != null);
+        return JsonFiles.write(marker, json, rotateBackup);
     }
 
     private void select(String name) {
@@ -359,7 +365,9 @@ public final class ConfigManager {
         if (activeLoaded && dirtyAt != 0L && validName(name) && getConfigFile(name).equals(currentConfig)) {
             return !isLoadingConfig && !shutdownSaved;
         }
-        return reloadFromDisk(name);
+        boolean loaded = reloadFromDisk(name);
+        if (!loaded) failedProfile = name;
+        return loaded;
     }
 
     private boolean reloadFromDisk(String name) {
@@ -429,6 +437,7 @@ public final class ConfigManager {
             select(name);
             activeLoaded = true;
             recoveredFromBackup = recovered;
+            if (name.equals(failedProfile)) failedProfile = null;
             dirtyAt = 0L;
             committed = true;
             return true;
@@ -479,7 +488,28 @@ public final class ConfigManager {
     }
 
     public synchronized void loadCurrentConfig() {
-        reloadFromDisk(currentConfigName);
+        if (isLoadingConfig || shutdownSaved || reloadFromDisk(currentConfigName) || activeLoaded) return;
+        // Initial load failed for both copies. Keep both untouched, including on the next shutdown.
+        failedProfile = currentConfigName;
+        String replacement = nextNewConfigName("recovered-");
+        if (replacement == null) return;
+        select(replacement);
+        recoveryProfile = replacement;
+        activeLoaded = true;
+        recoveredFromBackup = false;
+        if (saveCurrentConfigInternal()) {
+            LOG.warn("Could not open {} at startup. Further changes will be saved to {}", failedProfile, replacement);
+        } else {
+            LOG.error("Could not create recovery profile {}. Autosave will retry", replacement);
+        }
+    }
+
+    public synchronized String getFailedProfile() {
+        return failedProfile;
+    }
+
+    public synchronized String getRecoveryProfile() {
+        return recoveryProfile;
     }
 
     public String[] getConfigList() {
@@ -563,7 +593,11 @@ public final class ConfigManager {
             }
             if (fallback != null && !loadConfig(fallback)) return;
         }
-        if (deleteFiles(file.toPath()) && file.equals(currentConfig)) loadCurrentConfig();
+        if (deleteFiles(file.toPath())) {
+            if (configName.equals(failedProfile)) failedProfile = null;
+            if (configName.equals(recoveryProfile)) recoveryProfile = null;
+            if (file.equals(currentConfig)) loadCurrentConfig();
+        }
         invalidateConfigList();
     }
 
@@ -596,7 +630,13 @@ public final class ConfigManager {
             if (file.equals(currentConfig)) {
                 if (!saveActiveName(newName)) throw new IOException("Could not update active config metadata");
                 select(newName);
+                // Rotation copied the obsolete name. The safety copy must also resolve after renaming.
+                if (!writeActiveName(backup(currentConfigFile.toPath()), newName, false)) {
+                    LOG.warn("Could not refresh active config metadata backup after rename to {}", newName);
+                }
             }
+            if (oldName.equals(failedProfile)) failedProfile = newName;
+            if (oldName.equals(recoveryProfile)) recoveryProfile = newName;
             return true;
         } catch (IOException ex) {
             if (moved) undoMove(to, from, ex);
@@ -618,7 +658,7 @@ public final class ConfigManager {
 
     public synchronized String createNewConfig() {
         if (isLoadingConfig || shutdownSaved) return null;
-        String name = nextNewConfigName();
+        String name = nextNewConfigName("new-config");
         if (name == null) return null;
         try {
             JsonObject snapshot = buildCurrentConfigJson();
@@ -629,7 +669,7 @@ public final class ConfigManager {
         }
     }
 
-    private String nextNewConfigName() {
+    private String nextNewConfigName(String prefix) {
         String[] entries = configsDir.list();
         if (entries == null) {
             LOG.warn("Cannot list config directory {}", configsDir);
@@ -637,7 +677,7 @@ public final class ConfigManager {
         }
         // Each entry can reserve one name, plus the active profile before its first save.
         for (int index = 1; index <= entries.length + 2; index++) {
-            String candidate = "new-config" + index;
+            String candidate = prefix + index;
             if (nameAvailable(candidate)) return candidate;
         }
         LOG.warn("Could not reserve a new config name in {}", configsDir);
