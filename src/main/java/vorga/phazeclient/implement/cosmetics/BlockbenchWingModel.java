@@ -487,10 +487,6 @@ final class BlockbenchWingModel {
         return bounds.minY() > 8.0F * PIXEL || bounds.maxY() > 16.0F * PIXEL;
     }
 
-    private static Transform lastTransform(List<Transform> path) {
-        return path == null || path.isEmpty() ? null : path.getLast();
-    }
-
     private static Vector3f groupPivotInModelSpace(List<Transform> path) {
         Matrix4f parentTransform = new Matrix4f();
         for (int index = 0; index < path.size() - 1; index++) {

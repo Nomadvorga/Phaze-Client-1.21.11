@@ -412,18 +412,6 @@ public class CategoryComponent extends AbstractComponent {
         }
     }
 
-    private int countAllSettings(Module module) {
-        int count = 0;
-        for (Setting setting : module.settings()) {
-            count++;
-
-            if (setting instanceof GroupSetting groupSetting) {
-                count += countSettingsInGroup(groupSetting);
-            }
-        }
-        return count;
-    }
-
     private int countSettingsInGroup(GroupSetting group) {
         int count = 0;
         for (Setting setting : group.getSubSettings()) {

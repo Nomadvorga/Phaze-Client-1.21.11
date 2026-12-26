@@ -214,20 +214,6 @@ public final class MentionHighlight extends Module {
         runs.flush();
         return result;
     }
-    private Style mergeStyles(Style base, Style highlight) {
-        Style s = base;
-        TextColor color = highlight.getColor();
-        if (color != null) {
-            s = s.withColor(color);
-        }
-        if (highlight.isBold()) {
-            s = s.withBold(true);
-        }
-        if (highlight.isUnderlined()) {
-            s = s.withUnderline(true);
-        }
-        return s;
-    }
     private Style buildHighlightStyle() {
         Style s = Style.EMPTY;
         if (recolor.isValue()) {

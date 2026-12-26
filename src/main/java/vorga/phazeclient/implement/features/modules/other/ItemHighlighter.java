@@ -216,15 +216,6 @@ public final class ItemHighlighter extends Module {
         return setting;
     }
 
-    private boolean hasActiveCustomItem() {
-        for (ItemPickerSetting customItem : customItems) {
-            if (customItem.isActive()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private boolean hasInactiveCustomItem() {
         for (ItemPickerSetting customItem : customItems) {
             if (!customItem.isActive()) {

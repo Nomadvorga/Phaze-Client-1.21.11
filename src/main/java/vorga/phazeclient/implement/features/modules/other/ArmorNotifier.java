@@ -190,18 +190,6 @@ public final class ArmorNotifier extends Module {
         mc.inGameHud.getChatHud().addMessage(PhazeAnnouncements.systemMessage(
                 RuntimeMessages.armor(lastName.get(slot), slot, broken)));
     }
-    private boolean isBelowThreshold(ItemStack stack, float thresholdFraction) {
-        if (stack == null || stack.isEmpty()) {
-            return false;
-        }
-        int max = stack.getMaxDamage();
-        if (max <= 0) {
-            return false;
-        }
-        int remaining = max - stack.getDamage();
-        float fraction = (float) remaining / (float) max;
-        return fraction <= thresholdFraction;
-    }
     private void playPing(MinecraftClient mc) {
         SoundManager soundManager = mc.getSoundManager();
         if (soundManager == null) {

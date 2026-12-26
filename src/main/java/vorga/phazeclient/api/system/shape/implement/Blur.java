@@ -1,5 +1,6 @@
 package vorga.phazeclient.api.system.shape.implement;
 
+import vorga.phazeclient.implement.features.modules.other.HudOptimizer;
 import vorga.phazeclient.base.util.render.GuiMatrix;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -56,8 +57,7 @@ public class Blur implements Shape {
     private static final long NAMETAG_BLUR_REFRESH_INTERVAL_NS = 16_666_667L;
     private static final long NAMETAG_BLUR_MIN_CAPTURE_INTERVAL_NS = 16_666_667L;
     private static final int MENU_BLUR_CACHE_SLOTS = 4;
-    private static final int MAX_HUD_BLUR_STATES = 64;
-    private static final int MAX_PREPARED_HUD_GAUSSIAN_REGIONS = 32;
+    private static final int INITIAL_HUD_BLUR_STATES = 64;
 
     private static final RenderPipeline COPY_PIPELINE = RenderPipeline.builder()
             .withLocation(Identifier.of("phaze", "pipeline/blur_copy"))
@@ -179,8 +179,8 @@ public class Blur implements Shape {
     private long lastSpeedCheckTime = 0L;
     private float cachedPlayerSpeed = 0.0f;
     private boolean worldSpaceSpeedPrepared = false;
-    private final long[] hudStateKeys = new long[MAX_HUD_BLUR_STATES];
-    private final boolean[] hudStateInitialized = new boolean[MAX_HUD_BLUR_STATES];
+    private long[] hudStateKeys = new long[INITIAL_HUD_BLUR_STATES];
+    private boolean[] hudStateInitialized = new boolean[INITIAL_HUD_BLUR_STATES];
     private int lastWorldCaptureWidth = -1;
     private int lastWorldCaptureHeight = -1;
     private boolean worldSpaceFramePrepared = false;
@@ -218,8 +218,6 @@ public class Blur implements Shape {
     private long lastHudBackgroundStateKey = Long.MIN_VALUE;
     private boolean stableHudCapturePoint = false;
     private Object lastObservedScreen = null;
-    private final long[] preparedHudGaussianRegionKeys = new long[MAX_PREPARED_HUD_GAUSSIAN_REGIONS];
-    private int preparedHudGaussianRegionCount = 0;
     private final Vector3f scratchScale = new Vector3f();
     private final Vector3f scratchPosition = new Vector3f();
     private final Vector4f scratchRound = new Vector4f();
@@ -254,7 +252,6 @@ public class Blur implements Shape {
         hudBatchMode = true;
         hudBatchStateApplied = false;
         hudBatchMaskShader = null;
-        preparedHudGaussianRegionCount = 0;
         hudGroupsPrepared = false;
         hudBlurPlanner.beginFrame();
     }
@@ -332,10 +329,8 @@ public class Blur implements Shape {
         hudRefreshClock.reset();
         lastHudBackgroundStateKey = Long.MIN_VALUE;
         lastObservedScreen = null;
-        preparedHudGaussianRegionCount = 0;
         java.util.Arrays.fill(hudStateKeys, 0L);
         java.util.Arrays.fill(hudStateInitialized, false);
-        java.util.Arrays.fill(preparedHudGaussianRegionKeys, 0L);
 
         Throwable failure = null;
         for (Framebuffer target : targets) {
@@ -359,9 +354,14 @@ public class Blur implements Shape {
     }
 
     public void registerHudBlurState(int slot, long stateKey) {
-        if (slot < 0 || slot >= hudStateKeys.length) {
+        if (slot < 0) {
             forceHudRefresh = true;
             return;
+        }
+        if (slot >= hudStateKeys.length) {
+            int capacity = Math.max(slot + 1, hudStateKeys.length * 2);
+            hudStateKeys = java.util.Arrays.copyOf(hudStateKeys, capacity);
+            hudStateInitialized = java.util.Arrays.copyOf(hudStateInitialized, capacity);
         }
         if (!hudStateInitialized[slot] || hudStateKeys[slot] != stateKey) {
             hudStateInitialized[slot] = true;
@@ -1053,18 +1053,9 @@ public class Blur implements Shape {
             long now = System.nanoTime();
             long backgroundStateKey = computeHudBackgroundStateKey(client);
 
-            boolean optimizerEnabled = false;
-            try {
-                vorga.phazeclient.implement.features.modules.other.HudOptimizer optimizer =
-                        vorga.phazeclient.implement.features.modules.other.HudOptimizer.getInstance();
-                if (optimizer != null) {
-                    optimizerEnabled = optimizer.isEnabled();
-                    setHudBackgroundFps(optimizer.blurBackgroundFps.getInt());
-                }
-            } catch (Throwable ignored) {
-            }
-
-            boolean refreshDue = !optimizerEnabled || hudRefreshClock.due(now);
+            HudOptimizer optimizer = HudOptimizer.getInstance();
+            setHudBackgroundFps(optimizer.blurBackgroundFps.getInt());
+            boolean refreshDue = !optimizer.isEnabled() || hudRefreshClock.due(now);
 
             boolean guiOpen = client.currentScreen != null;
             boolean needsCapture = !hudInputValid
@@ -1092,7 +1083,6 @@ public class Blur implements Shape {
     private void captureWorldInput(MinecraftClient client, int framebufferWidth, int framebufferHeight) {
         captureFramebufferInput(client, immediateInput, framebufferWidth, framebufferHeight, FilterMode.NEAREST);
         dualKawasePrepared = false;
-        preparedHudGaussianRegionCount = 0;
     }
 
     private void captureMenuInput(MinecraftClient client, int framebufferWidth, int framebufferHeight) {
@@ -1135,7 +1125,6 @@ public class Blur implements Shape {
         hudInputValid = true;
         hudInputRevision++;
         dualKawasePrepared = false;
-        preparedHudGaussianRegionCount = 0;
     }
 
     private void captureNametagInput(MinecraftClient client, int framebufferWidth, int framebufferHeight) {
@@ -1716,21 +1705,6 @@ public class Blur implements Shape {
         return cachedPlayerSpeed;
     }
 
-    private boolean applyGaussianBlur(MinecraftClient client, float blurRadius) {
-        if (blurRadius <= 0.0F) {
-            blitFramebuffer(input, pong, FilterMode.LINEAR, null);
-            bindMainDrawTarget(client);
-            return true;
-        }
-
-        ShaderProgram shader = null;
-
-        runGaussianPass(shader, input, ping, 1.0F, 0.0F, blurRadius, null);
-        runGaussianPass(shader, ping, pong, 0.0F, 1.0F, blurRadius, null);
-        bindMainDrawTarget(client);
-        return true;
-    }
-
     private void runGaussianPass(ShaderProgram shader, Framebuffer source, Framebuffer target, float directionX, float directionY, float blurRadius, BlurRegion region) {
         if (source == null || target == null) {
             return;
@@ -1792,31 +1766,6 @@ public class Blur implements Shape {
         }
 
         return new BlurRegion(left, framebufferHeight - bottom, right - left, bottom - top);
-    }
-
-    private boolean hasPreparedHudGaussianRegion(long key) {
-        for (int i = 0; i < preparedHudGaussianRegionCount; i++) {
-            if (preparedHudGaussianRegionKeys[i] == key) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void rememberPreparedHudGaussianRegion(long key) {
-        if (preparedHudGaussianRegionCount >= preparedHudGaussianRegionKeys.length) {
-            return;
-        }
-        preparedHudGaussianRegionKeys[preparedHudGaussianRegionCount++] = key;
-    }
-
-    private long computeHudGaussianRegionKey(BlurRegion region, float blurRadius) {
-        long key = Float.floatToRawIntBits(blurRadius);
-        key = key * 31L + region.x;
-        key = key * 31L + region.y;
-        key = key * 31L + region.width;
-        key = key * 31L + region.height;
-        return key;
     }
 
     private long computeMenuBlurRegionKey(BlurRegion region) {
@@ -1995,10 +1944,6 @@ public class Blur implements Shape {
 
     private Vector4f noTint() {
         return scratchTint.set(0.0F, 0.0F, 0.0F, 0.0F);
-    }
-
-    private static float maxCornerRadius(Vector4f radius) {
-        return Math.max(Math.max(radius.x, radius.y), Math.max(radius.z, radius.w));
     }
 
     private static void restoreRenderState(boolean enableDepthTest) {

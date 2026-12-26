@@ -193,33 +193,6 @@ public class BackgroundComponent extends AbstractComponent {
         return tabWidth;
     }
 
-    private void renderNewConfigButton(DrawContext context, int mouseX, int mouseY) {
-        Matrix3x2fStack matrix = context.getMatrices();
-        float buttonX = x + 4.0F;
-        float buttonY = y + HEADER_HEIGHT + 7.0F;
-        float buttonWidth = SIDEBAR_WIDTH - 8.0F;
-        boolean hovered = MathUtil.isHovered(mouseX, mouseY, buttonX, buttonY, buttonWidth, FOOTER_BUTTON_HEIGHT);
-        saveConfigHoverAnimation.setDirection(hovered ? Direction.FORWARDS : Direction.BACKWARDS);
-
-        float hoverProgress = saveConfigHoverAnimation.getOutputFloat();
-
-        rectangle.render(ShapeProperties.create(matrix, buttonX, buttonY, buttonWidth, FOOTER_BUTTON_HEIGHT)
-                .round(2).thickness(2.0F)
-                .outlineColor(MenuStyle.BORDER)
-                .color(MenuStyle.mix(MenuStyle.PANEL_CHIP, MenuStyle.TEXT_PRIMARY, 0.06F * hoverProgress)).build());
-        String label = Lang.t("sidebar.new_config");
-        MsdfRenderer.renderText(
-                MsdfFonts.bold(),
-                label,
-                FOOTER_TEXT_SIZE,
-                MenuStyle.mix(MenuStyle.TEXT_MUTED, MenuStyle.TEXT_PRIMARY, 0.55F + hoverProgress * 0.45F),
-                GuiMatrix.mat4(matrix),
-                MenuStyle.centerMsdfTextX(MsdfFonts.bold(), label, FOOTER_TEXT_SIZE, buttonX, buttonWidth),
-                MenuStyle.centerMsdfTextY(FOOTER_TEXT_SIZE, buttonY, FOOTER_BUTTON_HEIGHT),
-                0.0F
-        );
-    }
-
     private void renderConfigs(DrawContext context, int mouseX, int mouseY) {
         Matrix3x2fStack matrix = context.getMatrices();
         String[] configs = configManager.getConfigList();
