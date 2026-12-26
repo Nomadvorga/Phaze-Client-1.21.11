@@ -118,16 +118,58 @@ public final class WaypointStore {
         return null;
     }
 
+    public enum Result {
+        OK, READ_ONLY, INVALID_WORLD, INVALID_POINT, MISSING, WORLD_LIMIT, POINT_LIMIT
+    }
+
+    private Result writable(String worldKey) {
+        if (!isValidWorldKey(worldKey)) return Result.INVALID_WORLD;
+        if (readOnly || sharedReadOnly.contains(worldKey)) return Result.READ_ONLY;
+        return Result.OK;
+    }
+
+    public synchronized Result canAdd(String worldKey) {
+        Result access = writable(worldKey);
+        if (access != Result.OK) return access;
+        List<Waypoint> list = worlds.get(worldKey);
+        if (list == null) return worlds.size() >= MAX_WORLDS ? Result.WORLD_LIMIT : Result.OK;
+        return list.size() >= MAX_PER_WORLD ? Result.POINT_LIMIT : Result.OK;
+    }
+
     public synchronized boolean isFull(String worldKey) {
-        List<Waypoint> list = worldKey == null ? null : worlds.get(worldKey);
-        return readOnly || sharedReadOnly.contains(worldKey)
-                || (list == null ? worlds.size() >= MAX_WORLDS : list.size() >= MAX_PER_WORLD);
+        return canAdd(worldKey) != Result.OK;
     }
 
     public synchronized Waypoint put(String worldKey, Waypoint candidate) {
-        if (readOnly || sharedReadOnly.contains(worldKey) || !isValidWorldKey(worldKey)) return null;
+        if (writable(worldKey) != Result.OK) return null;
         Waypoint clean = sanitize(candidate);
         if (clean == null) return null;
+        return putClean(worldKey, clean);
+    }
+
+    /** Commit an editor action under one lock, including a cross-world move. */
+    public synchronized Result edit(String originalWorld, String worldKey, Waypoint candidate) {
+        Result access = writable(worldKey);
+        if (access != Result.OK) return access;
+        Waypoint clean = sanitize(candidate);
+        if (clean == null) return Result.INVALID_POINT;
+        if (clean.id() != 0L) {
+            Result source = writable(originalWorld);
+            if (source != Result.OK) return source;
+            if (find(originalWorld, clean.id()) == null) return Result.MISSING;
+            if (worldKey.equals(originalWorld)) {
+                putClean(worldKey, clean);
+                return Result.OK;
+            }
+        }
+        Result capacity = canAdd(worldKey);
+        if (capacity != Result.OK) return capacity;
+        putClean(worldKey, clean.withId(0L));
+        if (clean.id() != 0L) remove(originalWorld, clean.id());
+        return Result.OK;
+    }
+
+    private Waypoint putClean(String worldKey, Waypoint clean) {
         List<Waypoint> list = worlds.get(worldKey);
         if (list == null) {
             if (worlds.size() >= MAX_WORLDS) return null;
@@ -158,12 +200,19 @@ public final class WaypointStore {
                 source.createdAt(), source.messageId())) != null;
     }
 
-    public synchronized void remove(String worldKey, long id) {
-        List<Waypoint> list = worldKey == null ? null : worlds.get(worldKey);
-        if (readOnly || sharedReadOnly.contains(worldKey) || list == null || !list.removeIf(waypoint -> waypoint.id() == id)) return;
+    public void remove(String worldKey, long id) {
+        delete(worldKey, id);
+    }
+
+    public synchronized Result delete(String worldKey, long id) {
+        Result access = writable(worldKey);
+        if (access != Result.OK) return access;
+        List<Waypoint> list = worlds.get(worldKey);
+        if (list == null || !list.removeIf(waypoint -> waypoint.id() == id)) return Result.MISSING;
         // A deliberately empty migrated world must not inherit the old points again on restart.
         if (list.isEmpty() && !inheritedWorlds.contains(worldKey)) worlds.remove(worldKey);
         changed();
+        return Result.OK;
     }
 
     public static Waypoint sanitize(Waypoint waypoint) {

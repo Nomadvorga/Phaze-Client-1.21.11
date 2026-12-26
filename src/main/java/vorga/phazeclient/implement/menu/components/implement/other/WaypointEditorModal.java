@@ -871,24 +871,22 @@ public class WaypointEditorModal extends AbstractComponent {
             }
             Waypoint shared = WaypointStore.sanitize(new Waypoint(0L, name, dimension, px, py, pz, color,
                     showText, highlight, showBeam, showDistance, 0L, messageId));
+            if (shared == null) {
+                error = Lang.t("waypoints.invalid");
+                return;
+            }
             CardSubmit submit = onSubmit;
             String key = worldKey;
             String cardRealm = realm;
             close();
-            if (shared != null) submit.accept(key, cardRealm, shared);
+            submit.accept(key, cardRealm, shared);
             return;
         }
         WaypointStore store = WaypointStore.get();
-        boolean moved = id != 0L && originalWorldKey != null && !originalWorldKey.equals(worldKey);
-        long targetId = moved ? 0L : id;
-        Waypoint saved = store.put(worldKey, new Waypoint(targetId, name, dimension, px, py, pz, color,
+        WaypointStore.Result result = store.edit(originalWorldKey, worldKey, new Waypoint(id, name, dimension, px, py, pz, color,
                 showText, highlight, showBeam, showDistance,
                 createdAt == 0L ? System.currentTimeMillis() : createdAt, messageId));
-        if (saved == null) {
-            error = Lang.t("waypoints.limit");
-            return;
-        }
-        if (moved) store.remove(originalWorldKey, id);
+        if (!accepted(result)) return;
         Waypoints module = Waypoints.getInstance();
         if (!module.isEnabled()) module.setState(true);
         close();
@@ -901,9 +899,24 @@ public class WaypointEditorModal extends AbstractComponent {
             return;
         }
         Runnable remove = onDelete;
-        if (remove == null) WaypointStore.get().remove(originalWorldKey != null ? originalWorldKey : worldKey, id);
+        if (remove == null && !accepted(WaypointStore.get().delete(originalWorldKey != null ? originalWorldKey : worldKey, id))) return;
         close();
         if (remove != null) remove.run();
+    }
+
+    private boolean accepted(WaypointStore.Result result) {
+        if (result == WaypointStore.Result.OK) return true;
+        deleteArmedUntil = 0L;
+        error = Lang.t(switch (result) {
+            case READ_ONLY -> "waypoints.read_only";
+            case INVALID_WORLD -> "waypoints.no_world";
+            case INVALID_POINT -> "waypoints.invalid";
+            case MISSING -> "waypoints.missing";
+            case WORLD_LIMIT -> "waypoints.world_limit";
+            case POINT_LIMIT -> "waypoints.limit";
+            case OK -> throw new IllegalStateException("Unexpected success");
+        });
+        return false;
     }
 
     private static Double parse(MessengerTextField field, double limit) {

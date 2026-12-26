@@ -91,7 +91,16 @@ public final class WaypointChecks {
                 "per-world limit holds");
         expect(store.snapshot(WORLD, "minecraft:overworld").size() == 1, "snapshot filters by dimension");
         Waypoint other = store.put(OTHER, waypoint(0L, "sp", "minecraft:overworld", 1, 2, 3, 0));
-        store.remove(OTHER, other.id());
+        expect(store.edit(WORLD, WORLD, renamed) == WaypointStore.Result.OK,
+                "editing an existing point remains possible at capacity");
+        expect(store.edit(OTHER, WORLD, other) == WaypointStore.Result.POINT_LIMIT
+                        && store.find(OTHER, other.id()).equals(other), "full destination preserves the source of a move");
+        expect(store.edit(null, OTHER, waypoint(0L, "invalid", "bad", 0, 0, 0, 1)) == WaypointStore.Result.INVALID_POINT,
+                "invalid data has a distinct editor result");
+        expect(store.delete(OTHER, other.id()) == WaypointStore.Result.OK
+                        && store.delete(OTHER, other.id()) == WaypointStore.Result.MISSING
+                        && store.edit(OTHER, OTHER, other) == WaypointStore.Result.MISSING,
+                "stale editors cannot report deleted points as saved or deleted twice");
         expect(store.list(OTHER).isEmpty(), "removed");
         store.awaitPending();
         expect(Files.exists(file), "shutdown waits for the store writer");
@@ -120,6 +129,11 @@ public final class WaypointChecks {
         expect(ok.name().equals("kOk") && ok.x() == WaypointStore.COORD_LIMIT && ok.y() == -WaypointStore.Y_LIMIT,
                 "loaded entries are sanitized");
         expect(fresh.list("../escape").isEmpty(), "bad world keys are ignored");
+        expect(fresh.edit(WORLD, WORLD, ok) == WaypointStore.Result.READ_ONLY
+                        && fresh.delete(WORLD, ok.id()) == WaypointStore.Result.READ_ONLY,
+                "a damaged file with one visible row is read-only, not full");
+        expect(fresh.find(WORLD, ok.id()) == ok && Files.readString(file).equals(hostile),
+                "failed edits leave the visible entry and original file untouched");
     }
 
     private static void damagedFile(Path file) throws Exception {
@@ -198,6 +212,8 @@ public final class WaypointChecks {
         WaypointStore store = new WaypointStore(file);
         String last = "%064x".formatted(255);
         expect(store.isFull(last) && store.isFull("0".repeat(64)), "read every world in the file");
+        expect(store.edit(null, "a".repeat(64), waypoint(0L, "new", dimension, 0, 0, 0, 1)) == WaypointStore.Result.WORLD_LIMIT,
+                "the world count cap has its own error distinct from the point limit");
         String current = store.singleplayerKey(Path.of("saves", "New World"), "Shared");
         Waypoint first = store.find(current, 1L);
         expect(first != null && !store.move(current, first, 3, 2, 1), "cannot edit a shared fallback at the world limit");
