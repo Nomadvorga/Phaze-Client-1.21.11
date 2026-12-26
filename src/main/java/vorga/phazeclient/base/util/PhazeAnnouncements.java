@@ -96,7 +96,7 @@ public final class PhazeAnnouncements {
             repeatCount = json.has("repeatCount") && !json.get("repeatCount").isJsonNull()
                     ? json.get("repeatCount").getAsInt()
                     : 0;
-        } catch (Throwable malformed) {
+        } catch (RuntimeException malformed) {
             return;
         }
 
@@ -114,7 +114,7 @@ public final class PhazeAnnouncements {
         String sound = optionalString(json, "sound");
         int color = resolveColor(optionalString(json, "color"));
         boolean chatEnabled = json.has("chatEnabled")
-                && !json.get("chatEnabled").isJsonNull()
+                && json.get("chatEnabled").isJsonPrimitive()
                 && json.get("chatEnabled").getAsBoolean();
         String chatText = chatEnabled ? optionalString(json, "chatText") : null;
 
@@ -219,7 +219,7 @@ public final class PhazeAnnouncements {
     }
 
     private static String optionalString(JsonObject json, String field) {
-        if (!json.has(field) || json.get(field).isJsonNull()) {
+        if (!json.has(field) || !json.get(field).isJsonPrimitive()) {
             return null;
         }
         String value = json.get(field).getAsString().trim();
