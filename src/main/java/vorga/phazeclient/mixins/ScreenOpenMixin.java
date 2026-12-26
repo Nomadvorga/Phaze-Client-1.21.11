@@ -86,8 +86,8 @@ public class ScreenOpenMixin {
     @Inject(method = "setScreen", at = @At("HEAD"))
     private void onScreenOpen(Screen screen, CallbackInfo ci) {
 
-        if (screen != null && Zoom.isZoomActive()) {
-            Zoom.setZoomActive(false);
+        if (screen != null) {
+            Zoom.getInstance().deactivate();
         }
     }
 }

@@ -34,7 +34,7 @@ public class MouseZoomMixin {
     @Shadow
     private double cursorDeltaY;
 
-    @Inject(method = "onMouseButton", at = @At("HEAD"))
+    @Inject(method = "onMouseButton", at = @At("HEAD"), cancellable = true)
     private void phaze$onMouseButton(long window, MouseInput input, int action, CallbackInfo ci) {
         if (window == client.getWindow().getHandle()) {
             MarkersHud.getInstance().onInput(input.button(), action);
@@ -43,6 +43,7 @@ public class MouseZoomMixin {
             if (freeLook != null && freeLook.isEnabled()) {
                 freeLook.onBindStateChanged(input.button(), action);
             }
+            if (Zoom.getInstance().onInput(client, window, input.button(), action)) ci.cancel();
         }
     }
 

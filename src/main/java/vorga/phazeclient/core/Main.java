@@ -2,13 +2,19 @@ package vorga.phazeclient.core;
 
 import lombok.Getter;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import vorga.phazeclient.api.feature.module.ModuleProvider;
 import vorga.phazeclient.api.system.discord.DiscordManager;
 import vorga.phazeclient.base.util.HolyWorldFeatureControlService;
+import vorga.phazeclient.base.util.RemoteRulesService;
 import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.implement.config.ConfigManager;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.hud.TpsHud;
+import vorga.phazeclient.implement.features.modules.other.AutoGG;
+import vorga.phazeclient.implement.features.modules.other.AutoRespawn;
+import vorga.phazeclient.implement.features.modules.other.FreeLook;
+import vorga.phazeclient.implement.features.modules.other.Zoom;
 
 @Getter
 public class Main implements ModInitializer {
@@ -31,6 +37,14 @@ public class Main implements ModInitializer {
 
     public static Main getExistingInstance() {
         return instance;
+    }
+
+    private static void resetConnectionState() {
+        TpsHud.getInstance().resetSamples();
+        AutoRespawn.getInstance().deactivate();
+        AutoGG.getInstance().deactivate();
+        Zoom.getInstance().deactivate();
+        FreeLook.getInstance().deactivate();
     }
 
     @Override
@@ -64,21 +78,23 @@ public class Main implements ModInitializer {
                 client -> vorga.phazeclient.api.system.logging.FullLog.stop()
         );
 
-        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register(
+        ClientPlayConnectionEvents.JOIN.register(
                 (handler, sender, client) -> {
-                    TpsHud.getInstance().resetSamples();
+                    resetConnectionState();
+                    RemoteRulesService.getInstance().onJoin();
                     discordManager.onWorldJoin();
                 }
         );
-        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
+        ClientPlayConnectionEvents.DISCONNECT.register(
                 (handler, client) -> {
-                    TpsHud.getInstance().resetSamples();
+                    resetConnectionState();
+                    RemoteRulesService.getInstance().onDisconnect();
                     discordManager.onWorldDisconnect();
                 }
         );
         discordManager.init();
 
-        vorga.phazeclient.base.util.RemoteRulesService.getInstance().start();
+        RemoteRulesService.getInstance().start();
 
         vorga.phazeclient.base.util.MessengerService.getInstance().start();
     }

@@ -17,6 +17,7 @@ public final class FreeLook extends Module {
             .setValue(false);
 
     private boolean active = false;
+    private net.minecraft.client.network.ClientPlayerEntity owner;
     private float anchorYaw;
     private float anchorPitch;
     private float lookYaw;
@@ -67,7 +68,7 @@ public final class FreeLook extends Module {
             return;
         }
 
-        if (!isEnabled() || mc.player == null) {
+        if (!isEnabled() || mc.player != owner || !mc.isWindowFocused()) {
             deactivate();
             return;
         }
@@ -100,6 +101,7 @@ public final class FreeLook extends Module {
             return;
         }
 
+        owner = mc.player;
         anchorYaw = mc.player.getYaw();
         anchorPitch = mc.player.getPitch();
         lookYaw = anchorYaw;
@@ -118,12 +120,13 @@ public final class FreeLook extends Module {
             return;
         }
 
-        if (mc.player != null) {
+        if (mc.player == owner && owner != null) {
             mc.player.setYaw(anchorYaw);
             mc.player.setPitch(anchorPitch);
         }
 
         mc.options.setPerspective(originalPerspective);
+        owner = null;
         active = false;
     }
 
@@ -136,7 +139,7 @@ public final class FreeLook extends Module {
     }
 
     public boolean isActive() {
-        return active;
+        return active && MinecraftClient.getInstance().player == owner;
     }
 
     public void onBindStateChanged(int code, int action) {
@@ -146,14 +149,14 @@ public final class FreeLook extends Module {
             return;
         }
 
-        if (code != keybind.getKey()) {
+        if (code < 0 || code != keybind.getKey()) {
             return;
         }
 
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc != null && mc.getWindow() != null) {
             long handle = mc.getWindow().getHandle();
-            if (GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_F3) == GLFW.GLFW_PRESS) {
+            if (action == GLFW.GLFW_PRESS && (!mc.isWindowFocused() || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_F3) == GLFW.GLFW_PRESS)) {
                 return;
             }
         }

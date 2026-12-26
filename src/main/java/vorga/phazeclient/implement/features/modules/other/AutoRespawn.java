@@ -3,7 +3,7 @@ package vorga.phazeclient.implement.features.modules.other;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.DeathScreen;
-import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
@@ -20,7 +20,7 @@ public final class AutoRespawn extends Module {
             .setText("home")
             .visible(commandToggle::isValue);
 
-    private boolean commandPending = false;
+    private ClientPlayNetworkHandler pendingConnection;
 
     private boolean respawnRequested = false;
 
@@ -57,15 +57,13 @@ public final class AutoRespawn extends Module {
     @Override
     public void deactivate() {
 
-        commandPending = false;
+        pendingConnection = null;
         respawnRequested = false;
     }
 
     private void tick(MinecraftClient mc) {
-        if (!isEnabled()) {
-            return;
-        }
-        if (mc == null || mc.player == null) {
+        if (mc == null || mc.player == null || mc.world == null || !isEnabled()) {
+            deactivate();
             return;
         }
 
@@ -77,16 +75,22 @@ public final class AutoRespawn extends Module {
 
                 mc.setScreen(null);
                 respawnRequested = true;
-                commandPending = commandToggle.isValue();
+                pendingConnection = commandToggle.isValue() ? mc.getNetworkHandler() : null;
             }
             return;
         }
 
         respawnRequested = false;
-        if (commandPending && mc.player.isAlive() && mc.getNetworkHandler() != null) {
+        if (pendingConnection == null) return;
+        if (!commandToggle.isValue() || mc.getNetworkHandler() != pendingConnection) {
+            pendingConnection = null;
+            return;
+        }
+        if (mc.player.isAlive()) {
+            ClientPlayNetworkHandler connection = pendingConnection;
+            pendingConnection = null;
             String raw = commandText.getText();
             if (raw == null) {
-                commandPending = false;
                 return;
             }
             String cleaned = raw.trim();
@@ -94,9 +98,8 @@ public final class AutoRespawn extends Module {
                 cleaned = cleaned.substring(1).trim();
             }
             if (!cleaned.isEmpty()) {
-                mc.getNetworkHandler().sendChatCommand(cleaned);
+                connection.sendChatCommand(cleaned);
             }
-            commandPending = false;
         }
     }
 }

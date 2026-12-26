@@ -62,6 +62,7 @@
     "EquipmentRendererMixin",
     "EquipmentRendererAccessor",
     "GameRendererMixin",
+    "GameRendererNametagMixin",
     "GameRendererZoomMixin",
     "MouseZoomMixin",
     "KeyboardMixin",

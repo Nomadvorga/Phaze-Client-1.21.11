@@ -1,6 +1,7 @@
 package vorga.phazeclient.implement.features.modules.other;
 
-import net.minecraft.util.Identifier;
+import net.minecraft.client.MinecraftClient;
+import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
@@ -181,6 +182,38 @@ public final class Zoom extends Module {
             return MIN_ZOOM_LEVEL;
         }
         return Math.min(level, SAFE_MAX_ZOOM_LEVEL);
+    }
+
+    private int captured = GLFW.GLFW_KEY_UNKNOWN;
+
+    public boolean onInput(MinecraftClient client, long window, int code, int action) {
+        if (client == null || client.getWindow() == null || client.getWindow().getHandle() != window) return false;
+        if (code < 0 || (code != captured && code != keybind.getKey())) return false;
+        boolean playable = client.player != null && client.world != null && client.currentScreen == null
+                && client.isWindowFocused();
+        return route(code, action, playable && isEnabled());
+    }
+
+    boolean route(int code, int action, boolean playable) {
+        if (code < 0) return false;
+        if (action == GLFW.GLFW_RELEASE) {
+            if (captured != code) return false;
+            captured = GLFW.GLFW_KEY_UNKNOWN;
+            if (isHold()) setZoomActive(false);
+            return playable;
+        }
+        if (!playable || code != keybind.getKey()) return false;
+        if (action == GLFW.GLFW_REPEAT) return captured == code;
+        if (action != GLFW.GLFW_PRESS) return false;
+        captured = code;
+        setZoomActive(isHold() || !isZoomActive());
+        return true;
+    }
+
+    @Override
+    public void deactivate() {
+        captured = GLFW.GLFW_KEY_UNKNOWN;
+        if (isZoomActive()) setZoomActive(false);
     }
 
     public static boolean isZoomActive() {

@@ -4,7 +4,7 @@ import vorga.phazeclient.implement.features.modules.hud.MarkersHud;
 import vorga.phazeclient.implement.features.modules.hud.TotemCounterHud;
 import net.minecraft.client.Keyboard;
 import net.minecraft.client.input.KeyInput;
-import net.minecraft.client.render.WorldRenderer;
+import net.minecraft.client.MinecraftClient;
 import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -85,27 +85,7 @@ public abstract class KeyboardMixin {
             changeHand.onBindStateChanged(key, action);
         }
 
-        int bindKey = Zoom.getInstance().keybind.getKey();
-        if (bindKey == key && bindKey != GLFW.GLFW_KEY_UNKNOWN) {
-
-            net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
-            boolean inGui = mc != null && mc.currentScreen != null;
-            if (action == GLFW.GLFW_PRESS) {
-                if (Zoom.getInstance().isEnabled() && !inGui) {
-                    if (Zoom.getInstance().isHold()) {
-                        Zoom.setZoomActive(true);
-                    } else {
-                        Zoom.setZoomActive(!Zoom.isZoomActive());
-                    }
-                }
-                ci.cancel();
-            } else if (action == GLFW.GLFW_RELEASE) {
-                if (Zoom.getInstance().isEnabled() && Zoom.getInstance().isHold() && !inGui) {
-                    Zoom.setZoomActive(false);
-                }
-                ci.cancel();
-            }
-        }
+        if (Zoom.getInstance().onInput(MinecraftClient.getInstance(), window, key, action)) ci.cancel();
     }
 
     @Inject(

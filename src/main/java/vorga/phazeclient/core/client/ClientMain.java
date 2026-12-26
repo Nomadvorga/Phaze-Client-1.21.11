@@ -85,6 +85,10 @@ public class ClientMain implements ClientModInitializer {
     }
 
     private void onClientTick(MinecraftClient client) {
+        if (!client.isWindowFocused()) {
+            vorga.phazeclient.implement.features.modules.other.Zoom.getInstance().deactivate();
+            vorga.phazeclient.implement.features.modules.other.FreeLook.getInstance().deactivate();
+        }
         vorga.phazeclient.implement.hud.CustomHudRenderer.tickPanels(client);
         vorga.phazeclient.implement.features.modules.hud.ComboCounterHud.getInstance().expireIfIdle();
         vorga.phazeclient.implement.cosmetics.CosmeticsSyncService.getInstance().tick(client);

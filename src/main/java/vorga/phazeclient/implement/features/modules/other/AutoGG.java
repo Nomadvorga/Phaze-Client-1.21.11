@@ -2,16 +2,18 @@ package vorga.phazeclient.implement.features.modules.other;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.world.World;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 public final class AutoGG extends Module {
     private static final AutoGG INSTANCE = new AutoGG();
@@ -30,12 +32,9 @@ public final class AutoGG extends Module {
             "Delay before the message is sent after a kill is detected"
     ).range(0, 3000).step(50).setValue(500);
 
-    private final Map<PlayerEntity, Long> recentlyAttacked = new ConcurrentHashMap<>();
-
-    private final Map<PlayerEntity, EntityHealthData> trackedEntities = new ConcurrentHashMap<>();
-
+    private final Map<PlayerEntity, Long> recentlyAttacked = new IdentityHashMap<>();
+    private World pendingWorld;
     private long pendingSendAt = 0L;
-    private boolean hasPending = false;
 
     private AutoGG() {
         super("auto_gg", "Auto GG", ModuleCategory.OTHER);
@@ -73,95 +72,50 @@ public final class AutoGG extends Module {
     @Override
     public void deactivate() {
         recentlyAttacked.clear();
-        trackedEntities.clear();
-        hasPending = false;
+        pendingWorld = null;
         pendingSendAt = 0L;
     }
 
     public void recordAttack(PlayerEntity target) {
-        if (!isEnabled() || target == null) {
+        if (!isEnabled() || target == null || !target.isAlive()) {
             return;
         }
         recentlyAttacked.put(target, System.currentTimeMillis());
     }
 
     private void tick(MinecraftClient mc) {
-        long now = System.currentTimeMillis();
-
-        if (hasPending) {
-            if (!isEnabled()) {
-                hasPending = false;
-                pendingSendAt = 0L;
-            } else if (mc != null && mc.player != null && mc.getNetworkHandler() != null
-                    && now >= pendingSendAt) {
-                String phrase = message.getSelected();
-                if (phrase == null || phrase.isEmpty()) {
-                    phrase = "GG";
-                }
-                mc.getNetworkHandler().sendChatMessage(phrase);
-                hasPending = false;
-                pendingSendAt = 0L;
-            }
-        }
-
-        if (!isEnabled() || mc == null || mc.player == null || mc.world == null) {
+        if (pendingWorld == null && recentlyAttacked.isEmpty()) return;
+        if (mc == null || mc.player == null || mc.world == null || mc.getNetworkHandler() == null || !isEnabled()) {
+            deactivate();
             return;
         }
-
-        recentlyAttacked.entrySet().removeIf(entry -> now - entry.getValue() > ATTACK_TIMEOUT_MS);
-
-        for (PlayerEntity player : mc.world.getPlayers()) {
-            if (player == null || mc.player.equals(player)) {
-                continue;
-            }
-
-            float currentHealth = player.getHealth();
-            EntityHealthData data = trackedEntities.computeIfAbsent(player,
-                    k -> new EntityHealthData(currentHealth));
-
-            boolean weAttacked = recentlyAttacked.containsKey(player);
-            boolean killTransition = (data.wasAlive && !player.isAlive())
-                    || (data.previousHealth > 0.0F && currentHealth <= 0.0F);
-
-            if (killTransition && weAttacked) {
-                onKillDetected(player);
-
-                continue;
-            }
-
-            data.previousHealth = currentHealth;
-            data.wasAlive = player.isAlive();
+        long now = System.currentTimeMillis();
+        if (pendingWorld != mc.world) pendingWorld = null;
+        if (pendingWorld != null && now >= pendingSendAt) {
+            pendingWorld = null;
+            String phrase = message.getSelected();
+            mc.getNetworkHandler().sendChatMessage(phrase == null || phrase.isEmpty() ? "GG" : phrase);
         }
 
-        Iterator<Map.Entry<PlayerEntity, EntityHealthData>> iter = trackedEntities.entrySet().iterator();
+        // Both attackEntity and END_CLIENT_TICK run on the game thread.
+        Iterator<Map.Entry<PlayerEntity, Long>> iter = recentlyAttacked.entrySet().iterator();
         while (iter.hasNext()) {
-            Map.Entry<PlayerEntity, EntityHealthData> entry = iter.next();
-            PlayerEntity ent = entry.getKey();
-            if (ent.isRemoved() || !ent.isAlive()) {
-                if (recentlyAttacked.containsKey(ent)) {
-                    onKillDetected(ent);
-                }
+            var entry = iter.next();
+            PlayerEntity player = entry.getKey();
+            if (now - entry.getValue() > ATTACK_TIMEOUT_MS || player.getEntityWorld() != mc.world) {
                 iter.remove();
+                continue;
             }
+            boolean killed = confirmedDeath(player.getHealth(), player.getRemovalReason());
+            if (killed && pendingWorld == null) {
+                pendingSendAt = now + Math.max(0L, (long) delayMs.getValue());
+                pendingWorld = mc.world;
+            }
+            if (killed || player.isRemoved()) iter.remove();
         }
     }
 
-    private void onKillDetected(PlayerEntity victim) {
-        recentlyAttacked.remove(victim);
-        trackedEntities.remove(victim);
-        if (!hasPending) {
-            pendingSendAt = System.currentTimeMillis() + Math.max(0L, (long) delayMs.getValue());
-            hasPending = true;
-        }
-    }
-
-    private static class EntityHealthData {
-        float previousHealth;
-        boolean wasAlive;
-
-        EntityHealthData(float currentHealth) {
-            this.previousHealth = currentHealth;
-            this.wasAlive = true;
-        }
+    static boolean confirmedDeath(float health, Entity.RemovalReason removal) {
+        return health <= 0 || removal == Entity.RemovalReason.KILLED;
     }
 }
