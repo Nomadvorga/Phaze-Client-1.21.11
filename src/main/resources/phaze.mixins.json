@@ -79,7 +79,6 @@
     "GameRendererAccessor",
     "PostEffectProcessorAccessor",
     "ShaderLoaderAccessor",
-    "OutlineVertexConsumerProviderAccessor",
     "ItemEntityPhysicsMixin",
     "ItemEntityRendererPhysicsMixin",
     "ItemEntityRenderStatePhysicsMixin",
