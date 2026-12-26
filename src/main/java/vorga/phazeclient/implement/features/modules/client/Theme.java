@@ -32,30 +32,7 @@ public final class Theme extends Module {
     private float pendingGuiScale = MenuUiSettings.DEFAULT_GUI_SCALE;
 
     public final SelectSetting menuTheme = new SelectSetting("Theme", "Menu & HUD theme preset")
-            .value(
-                    "Blue",
-                    "Mocha Gold",
-                    "Rose Quartz",
-                    "Emerald Frost",
-                    "Arctic Mint",
-                    "Crimson Silk",
-                    "Solar Ember",
-                    "Midnight Bloom",
-                    "Desert Mirage",
-                    "Sapphire Steel",
-                    "Velvet Plum",
-                    "Frosted Peach",
-                    "Moss Smoke",
-                    "Polar Night",
-                    "Snow",
-                    "Obsidian",
-                    "Nebula",
-                    "Coral",
-                    "Jade",
-                    "Sunset",
-                    "Violet",
-                    "Ocean"
-            )
+            .value(MenuPalettes.presetNames())
             .selected("Blue");
 
     public final ValueSetting blurRadius = new ValueSetting("Blur Radius", "Adjust background blur strength")

@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.features.modules.other;
 
+import vorga.phazeclient.implement.menu.MenuPalettes;
+
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.block.ShapeContext;
 import net.minecraft.entity.Entity;
@@ -132,31 +134,7 @@ public final class Predictions extends Module {
     public final SelectSetting colorPreset = new SelectSetting(
             "Color Preset",
             "Pick a fixed color preset (same names as the Theme list)"
-    ).value(
-            "Black",
-            "Blue",
-            "Mocha Gold",
-            "Rose Quartz",
-            "Emerald Frost",
-            "Arctic Mint",
-            "Crimson Silk",
-            "Solar Ember",
-            "Midnight Bloom",
-            "Desert Mirage",
-            "Sapphire Steel",
-            "Velvet Plum",
-            "Frosted Peach",
-            "Moss Smoke",
-            "Polar Night",
-            "Snow",
-            "Obsidian",
-            "Nebula",
-            "Coral",
-            "Jade",
-            "Sunset",
-            "Violet",
-            "Ocean"
-    ).selected("Blue")
+    ).value(MenuPalettes.presetNames("Black")).selected("Blue")
             .visible(() -> !useThemeColor.isValue());
 
     public final BooleanSetting entityColorEnabled = new BooleanSetting(
@@ -171,32 +149,7 @@ public final class Predictions extends Module {
     public final SelectSetting entityColorPreset = new SelectSetting(
             "Entity Color Preset",
             "Pick a fixed colour for entity hits. Default = #FE5053"
-    ).value(
-            "Default",
-            "Black",
-            "Blue",
-            "Mocha Gold",
-            "Rose Quartz",
-            "Emerald Frost",
-            "Arctic Mint",
-            "Crimson Silk",
-            "Solar Ember",
-            "Midnight Bloom",
-            "Desert Mirage",
-            "Sapphire Steel",
-            "Velvet Plum",
-            "Frosted Peach",
-            "Moss Smoke",
-            "Polar Night",
-            "Snow",
-            "Obsidian",
-            "Nebula",
-            "Coral",
-            "Jade",
-            "Sunset",
-            "Violet",
-            "Ocean"
-    ).selected("Default")
+    ).value(MenuPalettes.presetNames("Default", "Black")).selected("Default")
             .visible(() -> entityColorEnabled.isValue() && !entityUseThemeColor.isValue());
 
     private Predictions() {
@@ -264,7 +217,7 @@ public final class Predictions extends Module {
             palette = vorga.phazeclient.implement.features.modules.client.Theme
                     .getInstance().getCurrentMenuPalette();
         } else {
-            palette = vorga.phazeclient.implement.menu.MenuPalettes.byName(colorPreset.getSelected());
+            palette = MenuPalettes.byName(colorPreset.getSelected());
         }
         return 0xFF000000 | (palette.chipActive() & 0x00FFFFFF);
     }
@@ -287,7 +240,7 @@ public final class Predictions extends Module {
             return 0xFF000000;
         }
         vorga.phazeclient.implement.menu.MenuPalette palette =
-                vorga.phazeclient.implement.menu.MenuPalettes.byName(preset);
+                MenuPalettes.byName(preset);
         return 0xFF000000 | (palette.chipActive() & 0x00FFFFFF);
     }
 

@@ -1,5 +1,10 @@
 package vorga.phazeclient.implement.menu;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 public final class MenuPalettes {
 
     public static final MenuPalette BLUE = preset(
@@ -222,40 +227,38 @@ public final class MenuPalettes {
             0xFF829AA8
     );
 
-    private MenuPalettes() {
+    private static final Map<String, MenuPalette> PRESETS = new LinkedHashMap<>();
+
+    static {
+        for (MenuPalette palette : new MenuPalette[]{
+                BLUE, MOCHA_GOLD, ROSE_QUARTZ, EMERALD_FROST, ARCTIC_MINT, CRIMSON_SILK,
+                SOLAR_EMBER, MIDNIGHT_BLOOM, DESERT_MIRAGE, SAPPHIRE_STEEL, VELVET_PLUM,
+                FROSTED_PEACH, MOSS_SMOKE, POLAR_NIGHT, SNOW, OBSIDIAN, NEBULA, CORAL,
+                JADE, SUNSET, VIOLET, OCEAN
+        }) {
+            if (PRESETS.put(palette.name(), palette) != null) {
+                throw new IllegalStateException("Duplicate menu preset: " + palette.name());
+            }
+        }
     }
 
+    private MenuPalettes() {}
+
     public static MenuPalette byName(String name) {
-        if (name == null) {
-            return BLUE;
-        }
+        return PRESETS.getOrDefault(name, BLUE);
+    }
 
-        return switch (name) {
+    public static String[] presetNames(String... leadingOptions) {
+        var names = new ArrayList<>(List.of(leadingOptions));
+        names.addAll(PRESETS.keySet());
+        return names.toArray(String[]::new);
+    }
 
-            case "Mocha Gold" -> MOCHA_GOLD;
-            case "Rose Quartz" -> ROSE_QUARTZ;
-            case "Emerald Frost" -> EMERALD_FROST;
-            case "Arctic Mint" -> ARCTIC_MINT;
-            case "Crimson Silk" -> CRIMSON_SILK;
-            case "Solar Ember" -> SOLAR_EMBER;
-            case "Midnight Bloom" -> MIDNIGHT_BLOOM;
-            case "Desert Mirage" -> DESERT_MIRAGE;
-            case "Sapphire Steel" -> SAPPHIRE_STEEL;
-            case "Velvet Plum" -> VELVET_PLUM;
-            case "Frosted Peach" -> FROSTED_PEACH;
-            case "Moss Smoke" -> MOSS_SMOKE;
-            case "Polar Night" -> POLAR_NIGHT;
-
-            case "Snow" -> SNOW;
-            case "Obsidian" -> OBSIDIAN;
-            case "Nebula" -> NEBULA;
-            case "Coral" -> CORAL;
-            case "Jade" -> JADE;
-            case "Sunset" -> SUNSET;
-            case "Violet" -> VIOLET;
-            case "Ocean" -> OCEAN;
-            default -> BLUE;
-        };
+    public static String[] hudPresetNames() {
+        var names = new ArrayList<>(PRESETS.keySet());
+        names.addFirst("Vanilla");
+        names.add("Custom Color");
+        return names.toArray(String[]::new);
     }
 
     public static MenuPalette custom(int surface, int accent, int secondaryAccent, int successAccent, int textPrimary, int textMuted) {

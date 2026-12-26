@@ -1,4 +1,6 @@
 package vorga.phazeclient.implement.features.modules.other;
+
+import vorga.phazeclient.implement.menu.MenuPalettes;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.projectile.thrown.SnowballEntity;
 import net.minecraft.item.ItemStack;
@@ -20,14 +22,6 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 public final class FTHelper extends Module {
-    private static final String[] COLOR_PRESETS = {
-            "Black",
-            "Blue", "Mocha Gold", "Rose Quartz", "Emerald Frost",
-            "Arctic Mint", "Crimson Silk", "Solar Ember", "Midnight Bloom",
-            "Desert Mirage", "Sapphire Steel", "Velvet Plum", "Frosted Peach",
-            "Moss Smoke", "Polar Night", "Snow", "Obsidian", "Nebula",
-            "Coral", "Jade", "Sunset", "Violet", "Ocean"
-    };
     private static final FTHelper INSTANCE = new FTHelper();
     public final SectionSetting abilitiesSection = new SectionSetting("Abilities");
     public final MultiSelectSetting enabledAbilities = new MultiSelectSetting(
@@ -82,7 +76,7 @@ public final class FTHelper extends Module {
     public final SelectSetting circleColorPreset = new SelectSetting(
             "Color Preset",
             "Fixed color preset for circles (when Theme Color is off)"
-    ).value(COLOR_PRESETS).selected("Blue")
+    ).value(MenuPalettes.presetNames("Black")).selected("Blue")
             .visible(() -> !circleUseThemeColor.isValue());
     public final SectionSetting boxColorSection = new SectionSetting("Box Color");
     public final BooleanSetting boxUseThemeColor = new BooleanSetting(
@@ -92,7 +86,7 @@ public final class FTHelper extends Module {
     public final SelectSetting boxColorPreset = new SelectSetting(
             "Color Preset",
             "Fixed color preset for boxes (when Theme Color is off)"
-    ).value(COLOR_PRESETS).selected("Blue")
+    ).value(MenuPalettes.presetNames("Black")).selected("Blue")
             .visible(() -> !boxUseThemeColor.isValue());
     public final SectionSetting nameSection = new SectionSetting("Name Overrides");
     public final TextSetting trapkaName = new TextSetting(
@@ -369,7 +363,7 @@ public final class FTHelper extends Module {
         vorga.phazeclient.implement.menu.MenuPalette palette = useTheme
                 ? vorga.phazeclient.implement.features.modules.client.Theme
                         .getInstance().getCurrentMenuPalette()
-                : vorga.phazeclient.implement.menu.MenuPalettes.byName(presetName);
+                : MenuPalettes.byName(presetName);
         return 0xFF000000 | (palette.chipActive() & 0x00FFFFFF);
     }
 }

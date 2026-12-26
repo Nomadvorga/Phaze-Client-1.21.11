@@ -12,13 +12,6 @@ import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.MenuPalette;
 import vorga.phazeclient.implement.menu.MenuPalettes;
 public final class HolyWorldHelper extends Module {
-    private static final String[] COLOR_PRESETS = {
-            "Black", "Blue", "Mocha Gold", "Rose Quartz", "Emerald Frost",
-            "Arctic Mint", "Crimson Silk", "Solar Ember", "Midnight Bloom",
-            "Desert Mirage", "Sapphire Steel", "Velvet Plum", "Frosted Peach",
-            "Moss Smoke", "Polar Night", "Snow", "Obsidian", "Nebula",
-            "Coral", "Jade", "Sunset", "Violet", "Ocean"
-    };
     private static final HolyWorldHelper INSTANCE = new HolyWorldHelper();
     public final SectionSetting abilitiesSection = new SectionSetting("Abilities");
     public final MultiSelectSetting enabledAbilities = new MultiSelectSetting(
@@ -35,7 +28,7 @@ public final class HolyWorldHelper extends Module {
     ).setValue(true);
     public final SelectSetting boxColorPreset = new SelectSetting(
             "Color Preset", "Fixed Trap color when Theme Color is off"
-    ).value(COLOR_PRESETS).selected("Blue")
+    ).value(MenuPalettes.presetNames("Black")).selected("Blue")
             .visible(() -> !boxUseThemeColor.isValue());
     public final SectionSetting nameSection = new SectionSetting("Name Overrides");
     public final TextSetting trapName = new TextSetting("Trap Name", "Held item name for Trap")
