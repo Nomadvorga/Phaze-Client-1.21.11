@@ -36,7 +36,7 @@ public record ConfigMetadata(long size, long modified, boolean imported) {
                         && prior.created.equals(attrs.creationTime()) && prior.data.size == attrs.size()) return prior.data;
                 ConfigMetadata result = new ConfigMetadata(attrs.size(), attrs.lastModifiedTime().toMillis(), readImported(path));
                 entries.put(path, new Entry(attrs.lastModifiedTime(), attrs.creationTime(), result));
-                if (entries.size() > MAX_ENTRIES) entries.removeFirst();
+                if (entries.size() > MAX_ENTRIES) entries.pollFirstEntry();
                 return result;
             } catch (NoSuchFileException absent) {
                 entries.remove(path);
