@@ -1,11 +1,10 @@
 name: Build 1.21.11 port
 
-
 on:
   push:
-    branches: ['v1.2', 'v1.3']
+    branches: ['v[0-9]*', '1.21.11-v[0-9]*', 'latest-1.21.11']
   pull_request:
-    branches: ['1.21.11-v1.1', 'v1.2', 'v1.3']
+    branches: ['v[0-9]*', '1.21.11-v[0-9]*', 'latest-1.21.11']
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
@@ -30,86 +29,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore compile-only jars
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci-deps
-          key: phaze-ci-deps-sodium-0.8.14-mc1.21.11-arboard-1.1.2-jna-5.14.0-v1
-
-      - name: Prepare compile-only dependencies
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $deps = Join-Path $env:RUNNER_TEMP 'ci-deps'
-          New-Item -ItemType Directory -Force -Path $deps | Out-Null
-
-          function Get-Jar {
-            param([string]$Name, [string[]]$Urls)
-            $target = Join-Path $deps $Name
-            if (Test-Path $target) {
-              Write-Host "cached: $Name ($((Get-Item $target).Length) bytes)"
-              return $target
-            }
-            foreach ($url in $Urls) {
-              Write-Host "download: $Name <- $url"
-              $tmp = "$target.part"
-              try {
-                Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing -TimeoutSec 180
-              } catch {
-                Write-Host "  failed: $($_.Exception.Message)"
-                continue
-              }
-              $bytes = [System.IO.File]::ReadAllBytes($tmp)
-              if ($bytes.Length -lt 4 -or $bytes[0] -ne 0x50 -or $bytes[1] -ne 0x4B) {
-                Write-Host "  failed: response is not a jar archive"
-                Remove-Item $tmp -Force
-                continue
-              }
-              Move-Item $tmp $target -Force
-              Write-Host "  ok: $($bytes.Length) bytes"
-              return $target
-            }
-            throw "Could not download $Name. Tried: $($Urls -join ', ')"
-          }
-
-          $sodium = 'sodium-fabric-0.8.14+mc1.21.11.jar'
-          if (-not (Test-Path (Join-Path $deps $sodium))) {
-            $headers = @{ 'User-Agent' = 'phaze-client-ci (github actions)' }
-            $versions = Invoke-RestMethod `
-              -Uri 'https://api.modrinth.com/v2/project/sodium/version' `
-              -Headers $headers -TimeoutSec 180
-            $candidates = $versions |
-              Where-Object { $_.loaders -contains 'fabric' -and $_.game_versions -contains '1.21.11' }
-            $pick = $candidates |
-              Where-Object { $_.version_number -eq 'mc1.21.11-0.8.14-fabric' } |
-              Select-Object -First 1
-            if (-not $pick) { $pick = $candidates | Select-Object -First 1 }
-            if (-not $pick) { throw 'No Sodium fabric build for 1.21.11 found on Modrinth' }
-            Write-Host "Sodium version: $($pick.version_number)"
-            Get-Jar -Name $sodium -Urls @($pick.files[0].url) | Out-Null
-          }
-
-          Get-Jar -Name 'arboard-1.1.2.jar' -Urls @(
-            'https://repo1.maven.org/maven2/io/github/imurx/arboard/1.1.2/arboard-1.1.2.jar',
-            'https://jitpack.io/io/github/imurx/arboard/1.1.2/arboard-1.1.2.jar',
-            'https://jitpack.io/com/github/ImUrX/arboard/1.1.2/arboard-1.1.2.jar'
-          ) | Out-Null
-
-          Get-Jar -Name 'jna-5.14.0.jar' -Urls @(
-            'https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.14.0/jna-5.14.0.jar'
-          ) | Out-Null
-
-          $mods = Join-Path $env:APPDATA 'PrismLauncher\instances\1.21.11\minecraft\mods'
-          New-Item -ItemType Directory -Force -Path $mods | Out-Null
-          Copy-Item (Join-Path $deps $sodium) (Join-Path $mods $sodium) -Force
-
-          New-Item -ItemType Directory -Force -Path 'libs' | Out-Null
-          Copy-Item (Join-Path $deps 'arboard-1.1.2.jar') 'libs\arboard-1.1.2.jar' -Force
-          Copy-Item (Join-Path $deps 'jna-5.14.0.jar') 'libs\jna-5.14.0.jar' -Force
-
-          Write-Host '--- prepared ---'
-          Get-ChildItem $deps, $mods, 'libs' | Select-Object FullName, Length | Format-Table -AutoSize
-
+      # build.gradle resolves pinned compileOnly, libImpl and Minecraft runtime dependencies.
       - name: Build from clean source
         shell: pwsh
         run: .\gradlew.bat clean build --no-daemon --stacktrace "-Dorg.gradle.java.home=$env:JAVA_HOME"
@@ -120,6 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          LOCAL_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           $ErrorActionPreference = 'Stop'
           Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -138,18 +59,10 @@ jobs:
             $out.Add("| $($f.Name) | $([math]::Round($f.Length / 1MB, 2)) MB |")
           }
           $out.Add('')
-          $out.Add("Bundled `libs/*.jar` (unpacked straight into the mod jar):")
-          $out.Add('')
-          if (Test-Path libs) {
-            $libs = @(Get-ChildItem libs -Filter *.jar -ErrorAction SilentlyContinue)
-            if ($libs.Count -eq 0) { $out.Add('- none') }
-            else {
-              foreach ($l in $libs) { $out.Add("- ``$($l.Name)`` - $([math]::Round($l.Length / 1MB, 2)) MB") }
-            }
-          } else { $out.Add('- `libs/` missing') }
-          $out.Add('')
-
-          $main = $jars | Where-Object { $_.Name -notmatch 'sources' } | Select-Object -First 1
+          $properties = ConvertFrom-StringData (Get-Content -LiteralPath gradle.properties -Raw)
+          $release = "$($properties.archives_base_name)-v$($properties.mod_version).jar"
+          $main = $jars | Where-Object { $_.Name -eq $release } | Select-Object -First 1
+          if (-not $main) { Write-Host "no release jar to analyze ($release)"; exit 0 }
           $zip = [System.IO.Compression.ZipFile]::OpenRead($main.FullName)
           $groups = @{}
           $largest = New-Object System.Collections.Generic.List[object]
@@ -173,7 +86,7 @@ jobs:
 
           $totalSize = ($groups.Values | Measure-Object -Property size -Sum).Sum
           $totalCount = ($groups.Values | Measure-Object -Property count -Sum).Sum
-          $out.Add("`$($main.Name)` - $([math]::Round($main.Length / 1MB, 2)) MB packed, $totalCount entries, $([math]::Round($totalSize / 1MB, 2)) MB unpacked")
+          $out.Add("``$($main.Name)`` - $([math]::Round($main.Length / 1MB, 2)) MB packed, $totalCount entries, $([math]::Round($totalSize / 1MB, 2)) MB unpacked")
           $out.Add('')
           $out.Add('| group | entries | unpacked | in jar (packed) |')
           $out.Add('| --- | --- | --- | --- |')
@@ -185,7 +98,9 @@ jobs:
           $libPacked = 0
           foreach ($g in $groups.GetEnumerator()) {
             if ($g.Key -like 'assets/*') { $assetPacked += $g.Value.packed }
-            elseif ($g.Key -like 'com/sun/*' -or $g.Key -like 'natives/*') { $libPacked += $g.Value.packed }
+            elseif ($g.Key -like 'com/sun/*' -or $g.Key -like 'natives/*' -or $g.Key -eq 'com/nativeutils' -or $g.Key -eq 'io/github') {
+              $libPacked += $g.Value.packed
+            }
           }
           $out.Add("assets/* costs $([math]::Round($assetPacked / 1MB, 2)) MB packed; bundled native/library code costs $([math]::Round($libPacked / 1MB, 2)) MB packed")
           $out.Add('')
@@ -201,7 +116,7 @@ jobs:
           $out | Add-Content $env:GITHUB_STEP_SUMMARY
           Write-Host ($out -join "`n")
 
-          if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:PR_NUMBER) {
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:LOCAL_PR -eq 'true' -and $env:PR_NUMBER) {
             gh pr comment $env:PR_NUMBER --body-file jar-inventory.md
           }
 
