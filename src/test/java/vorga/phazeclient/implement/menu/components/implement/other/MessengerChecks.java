@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.MessengerService;
+import vorga.phazeclient.implement.messenger.MessageStore;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -49,6 +50,9 @@ public final class MessengerChecks {
         server.start();
         System.setProperty("phaze.rules.api", "http://127.0.0.1:" + server.getAddress().getPort());
         try {
+            composer();
+            historyMerge();
+            sendFailures();
             friendRequests();
             errorLines();
             serverModeration();
@@ -66,6 +70,107 @@ public final class MessengerChecks {
         System.exit(0);
     }
 
+    private static void composer() {
+        MessageComposer editor = new MessageComposer();
+        editor.replaceSelection(" \t\u2003");
+        check(!editor.canSend(1L) && editor.idle(1L), "whitespace cannot start a text send or lock attachments");
+        editor.selectAll();
+        editor.replaceSelection("a😀b");
+        editor.moveBy(-1, false);
+        editor.moveBy(-1, true);
+        check(editor.selectedText().equals("😀"), "selection keeps a supplementary character intact");
+        editor.delete(true);
+        check(editor.text().equals("ab") && editor.cursor() == 1, "backspace removes the selection");
+        editor.delete(false);
+        check(editor.text().equals("a"), "delete removes the following character");
+        editor.selectAll();
+        editor.replaceSelection("😀".repeat(255));
+        editor.replaceSelection("x");
+        check(editor.text().equals("😀".repeat(255)), "the 255 character limit counts code points");
+        editor.selectAll();
+        editor.replaceSelection("@te now");
+        editor.moveTo(3, false);
+        check(editor.applyMention(0, "Tester") && editor.text().equals("@Tester now") && editor.cursor() == 8,
+                "mention completion reuses an existing space");
+        var previous = editor.beginSend();
+        editor.reset();
+        editor.replaceSelection("other chat");
+        var current = editor.beginSend();
+        previous.accept(true);
+        editor.delete(true);
+        check(editor.applyResult(1L) == null && editor.pending() && editor.text().equals("other chat"),
+                "a late completion cannot affect another chat's pending draft");
+        current.accept(false);
+        check(editor.applyResult(2L) == MessageComposer.Result.FAILED && editor.canSend(2L),
+                "failed sends keep the draft editable without a cooldown");
+        editor.beginSend().uploadFailed();
+        check(editor.applyResult(3L) == MessageComposer.Result.UPLOAD_FAILED && editor.canSend(3L),
+                "failed uploads unlock the draft");
+        editor.beginSend().accept(true);
+        check(editor.applyResult(4L) == MessageComposer.Result.SENT && editor.text().isEmpty()
+                        && !editor.idle(5_003L) && editor.idle(5_004L), "success clears and starts the five-second cooldown");
+    }
+
+    private static MessengerService.Message row(long id, String text) {
+        return new MessengerService.Message(id, id, "bob", "Bob", text, null, id);
+    }
+
+    private static void historyMerge() {
+        MessageStore store = new MessageStore();
+        String global = MessengerService.GLOBAL_CONVERSATION_ID;
+        try (var refresh = store.beginRefresh()) {
+            store.append("chat", row(4, "live"));
+            store.append(global, row(8, "live"));
+            List<MessengerService.Message> before = store.get("chat");
+            check(!store.hasHistory("chat"), "a live event is not a complete history");
+            store.edit("chat", row(2, "newer"));
+            store.delete("chat", 3L);
+            store.edit("chat", row(4, "updated"));
+            store.removeConversation("gone");
+            refresh.install("gone", List.of(row(1, "stale")));
+            refresh.install("chat", List.of(row(3, "deleted"), row(2, "old"), row(1, "first"), row(1, "first")));
+            refresh.install(global, List.of(row(7, "history")));
+            check(before.equals(List.of(row(4, "live"))), "published snapshots never change under readers");
+            check(store.hasHistory("chat") && store.get("chat").equals(List.of(row(1, "first"), row(2, "newer"), row(4, "updated"))),
+                    "history merges concurrent adds, edits and deletes in ID order");
+            check(store.get(global).equals(List.of(row(7, "history"), row(8, "live"))), "global events survive a history request");
+            check(!store.hasHistory("gone") && store.get("gone").isEmpty(), "history cannot restore a removed group");
+            store.append("new", row(5, "live"));
+            refresh.retainConversations(java.util.Set.of("chat"));
+            check(!store.get("new").isEmpty(), "bootstrap preserves a chat discovered by the stream");
+        }
+        int version = store.version();
+        check(!store.append("chat", row(4, "echo")) && store.version() == version
+                        && store.get("chat").getLast().text().equals("updated"), "an HTTP/SSE echo cannot undo an edit");
+        for (int i = 5; i < 120; i++) store.append("chat", row(i, "live"));
+        check(store.get("chat").size() == 100 && store.get("chat").getFirst().id() == 20,
+                "only the most recent 100 messages are retained");
+    }
+
+    private static void sendFailures() throws Exception {
+        MessengerService service = isolatedService();
+        List<Boolean> results = new CopyOnWriteArrayList<>();
+        int before = calls.size();
+        try {
+            service.sendGlobal(" \t ", results::add);
+            service.send("chat", "\u2003", results::add);
+            service.send(null, "x", results::add);
+            service.sendWithAttachment("chat", null, new JsonObject(), results::add);
+            service.editPoint("chat", 1L, " ", new JsonObject(), results::add);
+            service.deletePoint("chat", 0L, results::add);
+            check(results.equals(java.util.Collections.nCopies(6, false)) && calls.size() == before,
+                    "every invalid send completes once without opening a session");
+            CompletableFuture<Boolean> result = new CompletableFuture<>();
+            service.sendGlobal("malformed acknowledgement", result::complete);
+            check(!result.get(10, TimeUnit.SECONDS) && service.getGlobalMessages().isEmpty(),
+                    "an incomplete HTTP success response fails the send and unlocks the input");
+        } finally {
+            service.stop();
+        }
+        service.sendGlobal("after shutdown", results::add);
+        check(results.equals(java.util.Collections.nCopies(7, false)), "a rejected task also completes once");
+    }
+
     private static void friendRequests() throws Exception {
         MessengerService service = MessengerService.getInstance();
 
@@ -73,7 +178,7 @@ public final class MessengerChecks {
         check(calls.contains("POST /api/chat/friends/requests bob"), "the request is sent by user id, without a nickname lookup");
         check(calls.stream().noneMatch(call -> call.contains("/users/lookup")), "no nickname lookup is needed");
         check("Friend request sent".equals(service.getStatus()), "status reports the sent request");
-        check(MessengerViewComponent.inputErrorFor(service.getStatus(), service.getStatusChangedAt(),
+        check(MessengerFeedback.inputErrorFor(service.getStatus(), service.getStatusChangedAt(),
                 System.currentTimeMillis()) == null, "a sent request is not shown as a send error");
 
         check(service.hasSentFriendRequest("bob"), "the sent request is remembered");
@@ -81,7 +186,7 @@ public final class MessengerChecks {
         check(send(service, "bob"), "a repeated request is not a failure");
         check(calls.size() == before, "a repeated request is answered locally, without traffic");
         check("Friend request pending".equals(service.getStatus()), "a repeated request reports the pending one");
-        check(MessengerViewComponent.friendRequestNotice(service.getStatus(), 0L).text()
+        check(MessengerFeedback.friendRequestNotice(service.getStatus(), 0L).text()
                 .equals(Lang.t("messenger.friend_request_already_sent")), "the player is told the request was already sent");
 
         check(send(service, "dave"), "a request the server already holds is not a failure");
@@ -89,14 +194,14 @@ public final class MessengerChecks {
         check(service.hasSentFriendRequest("dave"), "the server's pending answer is remembered too");
 
         check(!send(service, "spam"), "a rate-limited request fails");
-        check(MessengerViewComponent.actionErrorFor(service.getStatus())
+        check(MessengerFeedback.actionErrorFor(service.getStatus())
                 .equals(Lang.t("messenger.error_friend_slowdown")), "the rate limit has its own message");
 
         check(send(service, "friend"), "a request to an existing friend is not a failure");
         check("Friend added".equals(service.getStatus()), "an existing friendship is reported as added");
 
         check(!send(service, "ghost"), "a request to an unavailable player fails");
-        check(MessengerViewComponent.actionErrorFor(service.getStatus())
+        check(MessengerFeedback.actionErrorFor(service.getStatus())
                 .equals(Lang.t("messenger.error_friend_unavailable")), "an unavailable player gets a specific error");
 
         service.refreshRequestsAsync();
@@ -113,10 +218,10 @@ public final class MessengerChecks {
         check(service.isSelf("me"), "the local player is recognised");
         check(!send(service, "me"), "a request to yourself is refused");
         check(calls.isEmpty(), "a request to yourself never reaches the server");
-        MessengerViewComponent.ActionMessage self = MessengerViewComponent.friendRequestFailure(service.getStatus(), 0L);
+        MessengerFeedback.ActionMessage self = MessengerFeedback.friendRequestFailure(service.getStatus(), 0L);
         check(self.text().equals(Lang.t("messenger.friend_request_self")), "the player is told they can't add themselves");
         check(self.color() == 0xFFE8C468, "the self request notice is amber");
-        check(MessengerViewComponent.inputErrorFor(service.getStatus(), System.currentTimeMillis(),
+        check(MessengerFeedback.inputErrorFor(service.getStatus(), System.currentTimeMillis(),
                 System.currentTimeMillis()) == null, "a refused friend request is not a send error");
     }
 
@@ -128,14 +233,14 @@ public final class MessengerChecks {
         check(!result.get(10, TimeUnit.SECONDS), "the server's refusal fails the send");
         check(calls.contains("POST /api/chat/global/messages"), "the client no longer filters: the server decides");
         long now = System.currentTimeMillis();
-        check(Lang.t("messenger.mod_abuse").equals(MessengerViewComponent.inputErrorFor(service.getStatus(),
+        check(Lang.t("messenger.mod_abuse").equals(MessengerFeedback.inputErrorFor(service.getStatus(),
                 service.getStatusChangedAt(), now)), "the player is told why");
-        check(MessengerViewComponent.isModerationStatus(service.getStatus()), "a moderation refusal is shown in amber");
-        check(MessengerViewComponent.inputErrorFor(service.getStatus(), service.getStatusChangedAt(),
+        check(MessengerFeedback.isModerationStatus(service.getStatus()), "a moderation refusal is shown in amber");
+        check(MessengerFeedback.inputErrorFor(service.getStatus(), service.getStatusChangedAt(),
                 service.getStatusChangedAt() + 5_000L) == null, "the moderation notice disappears after 5 seconds");
         for (String[] reason : new String[][] {{"hate", "messenger.mod_hate"}, {"politics", "messenger.mod_politics"},
                 {"advertising", "messenger.mod_ads"}, {"spam", "messenger.mod_spam"}, {"repeated_flood", "messenger.mod_flood"}}) {
-            check(Lang.t(reason[1]).equals(MessengerViewComponent.moderationText(reason[0])), "server reason " + reason[0]);
+            check(Lang.t(reason[1]).equals(MessengerFeedback.moderationText(reason[0])), "server reason " + reason[0]);
         }
     }
 
@@ -257,13 +362,13 @@ public final class MessengerChecks {
         long now = 1_000_000L;
         for (String ok : List.of("Online", "Offline", "Messenger reconnecting", "Friend request sent",
                 "Friend request pending", "Friend added", "Friend removed", "Friend request declined", "User unblocked")) {
-            check(MessengerViewComponent.inputErrorFor(ok, now, now) == null, "not an error: " + ok);
+            check(MessengerFeedback.inputErrorFor(ok, now, now) == null, "not an error: " + ok);
         }
-        check(Lang.t("messenger.error_send").equals(MessengerViewComponent.inputErrorFor("Send failed", now, now)),
+        check(Lang.t("messenger.error_send").equals(MessengerFeedback.inputErrorFor("Send failed", now, now)),
                 "a failed send is shown");
-        check(MessengerViewComponent.inputErrorFor("Send failed", now, now + 4_999L) != null, "an error stays for 5 seconds");
-        check(MessengerViewComponent.inputErrorFor("Send failed", now, now + 5_000L) == null, "an error disappears after 5 seconds");
-        check(MessengerViewComponent.inputErrorFor("chat_slow_down", now, now + 1_000L)
+        check(MessengerFeedback.inputErrorFor("Send failed", now, now + 4_999L) != null, "an error stays for 5 seconds");
+        check(MessengerFeedback.inputErrorFor("Send failed", now, now + 5_000L) == null, "an error disappears after 5 seconds");
+        check(MessengerFeedback.inputErrorFor("chat_slow_down", now, now + 1_000L)
                 .equals(Lang.t("messenger.error_slowmode")), "slowmode keeps its own message");
     }
 
@@ -475,7 +580,9 @@ public final class MessengerChecks {
                 }
             }
             case "POST /api/chat/global/messages" -> {
-                if (json.has("text") && "network retry safety".equals(json.get("text").getAsString())
+                if (json.has("text") && "malformed acknowledgement".equals(json.get("text").getAsString())) {
+                    reply(exchange, 201, "{}");
+                } else if (json.has("text") && "network retry safety".equals(json.get("text").getAsString())
                         && transientMessageFailures.getAndUpdate(value -> Math.max(0, value - 1)) > 0) {
                     reply(exchange, 503, "{\"error\":\"temporarily_unavailable\"}");
                 } else {

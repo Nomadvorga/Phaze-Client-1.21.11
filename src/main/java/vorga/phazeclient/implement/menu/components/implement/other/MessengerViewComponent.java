@@ -48,6 +48,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
+import static vorga.phazeclient.implement.menu.components.implement.other.MessageComposer.isNameChar;
+import static vorga.phazeclient.implement.menu.components.implement.other.MessengerFeedback.*;
+
 public final class MessengerViewComponent extends AbstractComponent {
     private static final float SIDE = 8.0F;
     private static final float TOP = 42.0F;
@@ -139,7 +142,6 @@ public final class MessengerViewComponent extends AbstractComponent {
     private static final float LIST_SCROLL_STEP = 24.0F;
     private static final long CONFIRM_WINDOW_MS = 3_000L;
     private static final int HOVER_MS = 170;
-    private static final int MAX_INPUT_CODEPOINTS = 255;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm")
             .withZone(ZoneId.systemDefault());
 
@@ -150,12 +152,9 @@ public final class MessengerViewComponent extends AbstractComponent {
     private Section section = Section.GLOBAL;
     private Form form = Form.NONE;
     private RequestTab requestTab = RequestTab.INCOMING;
-    private String input = "";
-    private int cursor;
-    private int selectionAnchor;
+    private final MessageComposer composer = new MessageComposer();
     private boolean inputFocused;
     private boolean draggingSelection;
-    private long nextSendAt;
     private double scroll;
     private String scrollListKey;
     private float scrollListHeight;
@@ -183,11 +182,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     private volatile long conversationRequestGeneration;
     private volatile String pendingConversationId;
     private volatile String pendingGroupId;
-    private volatile boolean sendResultReady;
-    private volatile boolean sendResultSuccess;
     private volatile boolean formPending;
-    private boolean sendPending;
-    private String pendingText;
     private volatile ActionMessage actionMessage;
     private volatile ActionMessage inputNotice;
     private boolean attachOpen;
@@ -216,17 +211,10 @@ public final class MessengerViewComponent extends AbstractComponent {
     private final MessengerTextField nickField = new MessengerTextField(21,
             codePoint -> codePoint < 128 && (Character.isLetterOrDigit(codePoint) || codePoint == '_' || codePoint == '#'));
     private final MessengerTextField noteField = new MessengerTextField(MessengerPrefs.NOTE_MAX, codePoint -> true);
-    private static final long MESSAGE_VISIBLE_MS = 5_000L;
-    private static final Set<String> NON_ERROR_STATUSES = Set.of(
-            "Online", "Offline", "Messenger reconnecting", "Friend request sent", "Friend request pending",
-            "Friend added", "Friend removed", "Friend request declined", "User unblocked");
     private static final float ACTION_MESSAGE_SIZE = 5.2F;
-    private static final int ERROR_COLOR = 0xFFE76868;
-    private static final int NOTICE_COLOR = 0xFFE8C468;
     private static final int ADMIN_NAME_COLOR = 0xFFFF4F4F;
     private static final int DEATH_POINT_COLOR = 0xFFFF6B6B;
 
-    record ActionMessage(String text, int color, long shownAt) {}
     private record WrappedText(String text, float width, List<String> lines) {}
 
     private static final class MessageView {
@@ -284,13 +272,9 @@ public final class MessengerViewComponent extends AbstractComponent {
     public void close() {
         open = false;
         pageAnimation.setDirectionAndFinish(Direction.BACKWARDS);
-        input = "";
-        cursor = 0;
-        selectionAnchor = 0;
+        composer.reset();
         inputFocused = false;
-        sendPending = false;
-        pendingText = null;
-        sendResultReady = false;
+        draggingSelection = false;
         pendingConversationId = null;
         pendingGroupId = null;
         conversationRequestGeneration++;
@@ -466,17 +450,17 @@ public final class MessengerViewComponent extends AbstractComponent {
         return (float) friendsScroll;
     }
 
-    private int friendPreviewIndex(double mouseX, double mouseY, float listX, float listTop,
-                                   float listW, float listBottom) {
+    private MessengerService.Friend friendPreviewAt(double mouseX, double mouseY, float listX, float listTop,
+                                                      float listW, float listBottom) {
         float viewport = listBottom - listTop;
-        if (viewport <= 0.0F || !inside(mouseX, mouseY, listX, listTop, listW, viewport)) return -1;
+        if (viewport <= 0.0F || !inside(mouseX, mouseY, listX, listTop, listW, viewport)) return null;
         List<MessengerService.Friend> friends = service.getFriends();
         float offset = clampFriendsScroll(friends.size(), viewport);
         int index = (int) ((mouseY - listTop + offset) / COMPACT_FRIEND_STEP);
-        if (index < 0 || index >= friends.size()) return -1;
+        if (index < 0 || index >= friends.size()) return null;
         float rowY = listTop - offset + index * COMPACT_FRIEND_STEP;
-        if (rowY >= listBottom || rowY + COMPACT_FRIEND_ROW <= listTop) return -1;
-        return inside(mouseX, mouseY, listX, rowY, listW, COMPACT_FRIEND_ROW) ? index : -1;
+        if (rowY >= listBottom || rowY + COMPACT_FRIEND_ROW <= listTop) return null;
+        return inside(mouseX, mouseY, listX, rowY, listW, COMPACT_FRIEND_ROW) ? friends.get(index) : null;
     }
 
     private void renderCompactFriend(DrawContext context, MessengerService.Friend friend,
@@ -1275,6 +1259,8 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private void renderInput(DrawContext context, float contentX, float inputY, float contentW, int mouseX, int mouseY) {
+        String input = composer.text();
+        int cursor = composer.cursor();
         updateMentions();
         float inputX = inputBoxX(contentX);
         float boxW = inputBoxWidth(contentX, contentW);
@@ -1311,9 +1297,9 @@ public final class MessengerViewComponent extends AbstractComponent {
             int visibleEnd = range[1];
             String visible = input.substring(visibleStart, visibleEnd);
             float startX = textX;
-            if (hasSelection()) {
-                int start = Math.max(visibleStart, selectionStart());
-                int end = Math.min(visibleEnd, selectionEnd());
+            if (composer.hasSelection()) {
+                int start = Math.max(visibleStart, composer.selectionStart());
+                int end = Math.min(visibleEnd, composer.selectionEnd());
                 if (start < end) {
                     float sx = startX + renderedTextWidth(input.substring(visibleStart, start), INPUT_TEXT_SIZE);
                     float sw = renderedTextWidth(input.substring(start, end), INPUT_TEXT_SIZE);
@@ -1340,12 +1326,13 @@ public final class MessengerViewComponent extends AbstractComponent {
             drawText(context, line, contentX + (contentW - lineW) / 2.0F, inputY - 8.0F, 4.8F, color, false);
         }
         float sendX = contentX + contentW - SEND_WIDTH;
-        long remaining = Math.max(0L, nextSendAt - System.currentTimeMillis());
-        boolean enabled = !input.isEmpty() && !sendPending && remaining == 0L;
+        long now = System.currentTimeMillis();
+        long remaining = composer.remaining(now);
+        boolean enabled = composer.canSend(now);
         float hover = animatedHover("input:send", enabled && inside(mouseX, mouseY, sendX, inputY, SEND_WIDTH, INPUT_HEIGHT));
         drawButtonSurface(context, sendX, inputY, SEND_WIDTH, INPUT_HEIGHT,
                 enabled ? MenuStyle.CHIP_ACTIVE : MenuStyle.PANEL_ROW, MenuStyle.BORDER_LIGHT, hover);
-        drawCentered(context, remaining > 0L ? String.format("%.1f", remaining / 1000.0D) : (sendPending ? "..." : Lang.t("messenger.send")), sendX, inputY, SEND_WIDTH, INPUT_HEIGHT,
+        drawCentered(context, remaining > 0L ? String.format("%.1f", remaining / 1000.0D) : (composer.pending() ? "..." : Lang.t("messenger.send")), sendX, inputY, SEND_WIDTH, INPUT_HEIGHT,
                 5.8F, enabled ? MenuStyle.TEXT_PRIMARY : MenuStyle.TEXT_MUTED, true);
     }
 
@@ -1354,16 +1341,13 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private boolean[] attachEnabled() {
-        boolean idle = !sendPending && nextSendAt <= System.currentTimeMillis();
+        boolean idle = composer.idle(System.currentTimeMillis());
         return new boolean[]{idle && ChatWorld.here() != null, idle && ChatWorld.lastDeath() != null, idle};
     }
 
-
-    private static boolean isNameChar(char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-    }
-
     private void updateMentions() {
+        String input = composer.text();
+        int cursor = composer.cursor();
         String conversation = openConversationId();
         if (input == mentionInput && cursor == mentionCursor && section == mentionSection
                 && java.util.Objects.equals(conversation, mentionConversation)) return;
@@ -1375,7 +1359,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         int previousAt = mentionAt;
         mentionAt = -1;
         mentionList = List.of();
-        if (!inputFocused || !canEditInput() || hasSelection() || cursor > input.length()) return;
+        if (!inputFocused || !canEditInput() || composer.hasSelection() || cursor > input.length()) return;
         int start = cursor;
         while (start > 0 && cursor - start < MENTION_NAME_MAX && isNameChar(input.charAt(start - 1))) start--;
         if (start == 0 || input.charAt(start - 1) != '@') return;
@@ -1428,15 +1412,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private void applyMention(MentionCandidate candidate) {
-        if (mentionAt < 0 || mentionAt >= input.length() || sendPending) return;
-        int end = cursor;
-        while (end < input.length() && isNameChar(input.charAt(end))) end++;
-        boolean spaceFollows = end < input.length() && input.charAt(end) == ' ';
-        String tag = "@" + candidate.username() + (spaceFollows ? "" : " ");
-        String next = input.substring(0, mentionAt) + tag + input.substring(end);
-        if (next.codePointCount(0, next.length()) > MAX_INPUT_CODEPOINTS) return;
-        input = next;
-        cursor = selectionAnchor = mentionAt + tag.length() + (spaceFollows ? 1 : 0);
+        if (!composer.applyMention(mentionAt, candidate.username())) return;
         mentionAt = -1;
         mentionList = List.of();
         mentionInput = null;
@@ -1551,26 +1527,26 @@ public final class MessengerViewComponent extends AbstractComponent {
         attachOpen = false;
         String conversationId = openConversationId();
         if (conversationId == null) return true;
-        String caption = input.isBlank() ? attachLabels()[index] : input.trim();
+        String input = composer.text();
+        String caption = input.isBlank() ? attachLabels()[index] : input.strip();
         if (index == 0) {
             String serverKey = ChatWorld.serverKey();
             if (serverKey == null || ChatWorld.here() == null) return true;
             MenuScreen.INSTANCE.openWaypointSender(WaypointEditorModal.draftHere(input.isBlank() ? "" : caption), (key, realm, waypoint) -> {
-                if (sendPending || !serverKey.equals(key) || !serverKey.equals(ChatWorld.serverKey())) return;
+                if (!composer.idle(System.currentTimeMillis()) || !conversationId.equals(openConversationId())
+                        || !serverKey.equals(key) || !serverKey.equals(ChatWorld.serverKey())) return;
                 ChatWorld.Point point = new ChatWorld.Point(serverKey, realm, waypoint.dimension(),
                         waypoint.blockX(), waypoint.blockY(), waypoint.blockZ());
-                beginSend();
                 service.sendWithAttachment(conversationId, waypoint.name(),
                         ChatWorld.attachment("waypoint", point, waypoint.color() & 0xFFFFFF, waypoint.displayBits()),
-                        this::finishSend);
+                        composer.beginSend());
             });
             return true;
         }
         if (index == 1) {
             ChatWorld.Point point = ChatWorld.lastDeath();
             if (point == null) return true;
-            beginSend();
-            service.sendWithAttachment(conversationId, caption, ChatWorld.attachment("death", point), this::finishSend);
+            service.sendWithAttachment(conversationId, caption, ChatWorld.attachment("death", point), composer.beginSend());
             return true;
         }
         String payload;
@@ -1583,30 +1559,22 @@ public final class MessengerViewComponent extends AbstractComponent {
         String configName = ConfigManager.getInstance().getCurrentConfigName();
         String author = service.getCurrentUser() == null ? null : service.getCurrentUser().username();
         String label = input.isBlank() ? (configName == null || configName.isBlank() ? caption : configName) : caption;
-        beginSend();
+        MessageComposer.Pending attempt = composer.beginSend();
         CompletableFuture.supplyAsync(() -> ConfigShareApi.upload(payload, author, null, configName))
                 .thenAccept(id -> {
                     if (id == null || !id.matches("^[a-z0-9_]{1,5}-[a-z0-9]{4}-[a-z0-9]{4}$")) {
-                        showInputNotice(Lang.t("messenger.error_action"));
-                        finishSend(false);
+                        attempt.uploadFailed();
                         return;
                     }
                     JsonObject attachment = new JsonObject();
                     attachment.addProperty("type", "config");
                     attachment.addProperty("configId", id);
-                    service.sendWithAttachment(conversationId, label, attachment, this::finishSend);
+                    service.sendWithAttachment(conversationId, label, attachment, attempt);
+                }).exceptionally(failure -> {
+                    attempt.uploadFailed();
+                    return null;
                 });
         return true;
-    }
-
-    private void beginSend() {
-        pendingText = input;
-        sendPending = true;
-    }
-
-    private void finishSend(boolean success) {
-        sendResultSuccess = success;
-        sendResultReady = true;
     }
 
 
@@ -2281,8 +2249,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         clearProfile();
         selectedGroupId = groupId;
         inputFocused = false;
-        input = "";
-        cursor = selectionAnchor = 0;
+        composer.reset();
         scroll = 0.0D;
         membersScroll = 0.0D;
         attachOpen = false;
@@ -2297,8 +2264,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         selectedGroupId = null;
         clearProfile();
         pendingConversationId = null;
-        input = "";
-        cursor = selectionAnchor = 0;
+        composer.reset();
         scroll = 0.0D;
         attachOpen = false;
         actionMessage = null;
@@ -2385,8 +2351,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                 listScroll = 0.0D;
                 service.clearError();
                 inputFocused = false;
-                input = "";
-                cursor = selectionAnchor = 0;
+                composer.reset();
                 attachOpen = false;
                 if (!same || item == Section.DIRECT || item == Section.GROUPS) closeConversation();
                 if (item == Section.REQUESTS) service.refreshRequestsAsync();
@@ -2395,11 +2360,10 @@ public final class MessengerViewComponent extends AbstractComponent {
         }
 
         float previewTop = pageY + FRIEND_PREVIEW_TOP_OFFSET + COMPACT_FRIEND_HEADER;
-        int friendIndex = friendPreviewIndex(mouseX, mouseY, leftX, previewTop,
+        MessengerService.Friend preview = friendPreviewAt(mouseX, mouseY, leftX, previewTop,
                 LEFT_WIDTH - PANEL_PAD * 2.0F, pageY + pageH - PANEL_PAD);
-        if (friendIndex >= 0) {
-            MessengerService.Friend friend = service.getFriends().get(friendIndex);
-            selectProfile(friend.id(), friend.username());
+        if (preview != null) {
+            selectProfile(preview.id(), preview.username());
             return true;
         }
 
@@ -2448,13 +2412,10 @@ public final class MessengerViewComponent extends AbstractComponent {
         if (hasInput && inside(mouseX, mouseY, inputX, inputY, inputW, INPUT_HEIGHT)) {
             inputFocused = true;
             int clicked = cursorFromMouse(mouseX, inputX, inputW);
-            if ((GLFW.glfwGetKey(MinecraftClient.getInstance().getWindow().getHandle(), GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
-                    || GLFW.glfwGetKey(MinecraftClient.getInstance().getWindow().getHandle(), GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS)) {
-                cursor = clicked;
-            } else {
-                cursor = clicked;
-                selectionAnchor = clicked;
-            }
+            long handle = MinecraftClient.getInstance().getWindow().getHandle();
+            boolean extend = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
+                    || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
+            composer.moveTo(clicked, extend);
             draggingSelection = true;
             return true;
         }
@@ -2511,8 +2472,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                 selectedFriendId = conversation.participantId();
                 selectProfile(conversation.participantId(), conversation.username());
                 inputFocused = false;
-                input = "";
-                cursor = selectionAnchor = 0;
+                composer.reset();
                 scroll = 0.0D;
                 service.clearError();
                 service.selectConversation(selectedConversationId);
@@ -2748,7 +2708,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         float rightX = pageX + pageW - RIGHT_WIDTH;
         float contentX = centerX + PANEL_PAD;
         float contentW = rightX - GAP - centerX - PANEL_PAD * 2.0F;
-        cursor = cursorFromMouse(mouseX, inputBoxX(contentX), inputBoxWidth(contentX, contentW));
+        composer.moveTo(cursorFromMouse(mouseX, inputBoxX(contentX), inputBoxWidth(contentX, contentW)), true);
         return true;
     }
 
@@ -2817,19 +2777,17 @@ public final class MessengerViewComponent extends AbstractComponent {
         }
         boolean control = (modifiers & GLFW.GLFW_MOD_CONTROL) != 0;
         if (control && keyCode == GLFW.GLFW_KEY_A) {
-            selectionAnchor = 0;
-            cursor = input.length();
-            inputFocused = true;
+            composer.selectAll();
             return true;
         }
         if (control && keyCode == GLFW.GLFW_KEY_C) {
-            if (hasSelection()) MinecraftClient.getInstance().keyboard.setClipboard(selectedText());
+            if (composer.hasSelection()) MinecraftClient.getInstance().keyboard.setClipboard(composer.selectedText());
             return true;
         }
         if (control && keyCode == GLFW.GLFW_KEY_X) {
-            if (!sendPending && hasSelection()) {
-                MinecraftClient.getInstance().keyboard.setClipboard(selectedText());
-                deleteSelection();
+            if (!composer.pending() && composer.hasSelection()) {
+                MinecraftClient.getInstance().keyboard.setClipboard(composer.selectedText());
+                composer.delete(true);
             }
             return true;
         }
@@ -2837,45 +2795,21 @@ public final class MessengerViewComponent extends AbstractComponent {
             submit();
             return true;
         }
-        if (keyCode == GLFW.GLFW_KEY_BACKSPACE && !input.isEmpty()) {
-            if (sendPending) return true;
-            if (hasSelection()) deleteSelection();
-            else if (cursor > 0) {
-                int start = input.offsetByCodePoints(cursor, -1);
-                input = input.substring(0, start) + input.substring(cursor);
-                cursor = start;
-                selectionAnchor = cursor;
+        boolean extend = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+        switch (keyCode) {
+            case GLFW.GLFW_KEY_BACKSPACE -> composer.delete(true);
+            case GLFW.GLFW_KEY_DELETE -> composer.delete(false);
+            case GLFW.GLFW_KEY_LEFT -> composer.moveBy(-1, extend);
+            case GLFW.GLFW_KEY_RIGHT -> composer.moveBy(1, extend);
+            case GLFW.GLFW_KEY_HOME -> composer.moveTo(0, extend);
+            case GLFW.GLFW_KEY_END -> composer.moveTo(composer.text().length(), extend);
+            case GLFW.GLFW_KEY_V -> {
+                if (!control) return false;
+                composer.replaceSelection(MinecraftClient.getInstance().keyboard.getClipboard());
             }
-            return true;
+            default -> { return false; }
         }
-        if (keyCode == GLFW.GLFW_KEY_DELETE && !sendPending) {
-            if (hasSelection()) deleteSelection();
-            else if (cursor < input.length()) {
-                int end = input.offsetByCodePoints(cursor, 1);
-                input = input.substring(0, cursor) + input.substring(end);
-            }
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_LEFT) {
-            if (cursor > 0) cursor = input.offsetByCodePoints(cursor, -1);
-            if (!control) selectionAnchor = cursor;
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_RIGHT) {
-            if (cursor < input.length()) cursor = input.offsetByCodePoints(cursor, 1);
-            if (!control) selectionAnchor = cursor;
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_HOME) { cursor = 0; if (!control) selectionAnchor = cursor; return true; }
-        if (keyCode == GLFW.GLFW_KEY_END) { cursor = input.length(); if (!control) selectionAnchor = cursor; return true; }
-        if (keyCode == GLFW.GLFW_KEY_V && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
-            String clipboard = MinecraftClient.getInstance().keyboard.getClipboard();
-            if (clipboard != null && !clipboard.isEmpty() && !sendPending) {
-                replaceSelection(clipboard);
-            }
-            return true;
-        }
-        return false;
+        return true;
     }
 
     @Override
@@ -2887,13 +2821,13 @@ public final class MessengerViewComponent extends AbstractComponent {
             field.charTyped(chr);
             return true;
         }
-        if (!inputFocused || !canEditInput() || sendPending || Character.isISOControl(chr)) return false;
-        replaceSelection(String.valueOf(chr));
+        if (!inputFocused || !canEditInput() || composer.pending() || Character.isISOControl(chr)) return false;
+        composer.replaceSelection(String.valueOf(chr));
         return true;
     }
 
     private void submit() {
-        if (!canEditInput() || input.isEmpty() || sendPending || nextSendAt > System.currentTimeMillis()) return;
+        if (!canEditInput() || !composer.canSend(System.currentTimeMillis())) return;
         MessengerService.Conversation direct = section == Section.DIRECT ? selectedConversation() : null;
         if (direct != null && service.isBlockedBy(direct.participantId())) {
             service.reportBlocked(MessengerService.BLOCKED_BY_RECIPIENT);
@@ -2903,18 +2837,12 @@ public final class MessengerViewComponent extends AbstractComponent {
             service.reportBlocked(MessengerService.RECIPIENT_BLOCKED);
             return;
         }
-        beginSend();
         String conversationId = openConversationId();
         if (conversationOpen() && conversationId != null) {
-            service.send(conversationId, pendingText, this::finishSend);
-            return;
+            service.send(conversationId, composer.text(), composer.beginSend());
+        } else if (section == Section.GLOBAL) {
+            service.sendGlobal(composer.text(), composer.beginSend());
         }
-        if (section != Section.GLOBAL) {
-            sendPending = false;
-            pendingText = null;
-            return;
-        }
-        service.sendGlobal(pendingText, this::finishSend);
     }
 
     private boolean canEditInput() {
@@ -2923,6 +2851,7 @@ public final class MessengerViewComponent extends AbstractComponent {
 
     private void applyAsyncState() {
         if (pendingConversationId != null) {
+            composer.reset();
             selectedConversationId = pendingConversationId;
             pendingConversationId = null;
             section = Section.DIRECT;
@@ -2957,55 +2886,13 @@ public final class MessengerViewComponent extends AbstractComponent {
             closeConversation();
             if (form == Form.INVITE || form == Form.RENAME) closeForm();
         }
-        if (sendResultReady) {
-            sendResultReady = false;
-            sendPending = false;
-            if (sendResultSuccess && pendingText != null && input.equals(pendingText)) {
-                input = "";
-                cursor = selectionAnchor = 0;
-                nextSendAt = System.currentTimeMillis() + 5_000L;
-            }
-            pendingText = null;
+        if (composer.applyResult(System.currentTimeMillis()) == MessageComposer.Result.UPLOAD_FAILED) {
+            showInputNotice(Lang.t("messenger.error_action"));
         }
     }
 
-    private boolean hasSelection() {
-        return selectionStart() != selectionEnd();
-    }
-
-    private int selectionStart() {
-        return Math.min(cursor, selectionAnchor);
-    }
-
-    private int selectionEnd() {
-        return Math.max(cursor, selectionAnchor);
-    }
-
-    private String selectedText() {
-        return input.substring(selectionStart(), selectionEnd());
-    }
-
-    private void deleteSelection() {
-        int start = selectionStart();
-        int end = selectionEnd();
-        input = input.substring(0, start) + input.substring(end);
-        cursor = selectionAnchor = start;
-    }
-
-    private void replaceSelection(String value) {
-        if (sendPending || value == null || value.isEmpty()) return;
-        value = value.replace('\r', ' ').replace('\n', ' ');
-        int start = selectionStart();
-        int end = selectionEnd();
-        String candidate = input.substring(0, start) + value + input.substring(end);
-        if (candidate.codePointCount(0, candidate.length()) > MAX_INPUT_CODEPOINTS) return;
-        input = candidate;
-        cursor = start + value.length();
-        selectionAnchor = cursor;
-        inputFocused = true;
-    }
-
     private int cursorFromMouse(double mouseX, float inputX, float inputW) {
+        String input = composer.text();
         float available = inputW - 14.0F;
         int[] range = visibleInputRange(available);
         int start = range[0];
@@ -3027,6 +2914,8 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private int[] visibleInputRange(float available) {
+        String input = composer.text();
+        int cursor = composer.cursor();
         if (input.isEmpty() || renderedTextWidth(input, INPUT_TEXT_SIZE) <= available) {
             return new int[]{0, input.length()};
         }
@@ -3073,27 +2962,6 @@ public final class MessengerViewComponent extends AbstractComponent {
         return notice != null && System.currentTimeMillis() - notice.shownAt() < MESSAGE_VISIBLE_MS ? notice : null;
     }
 
-    static String pointErrorFor(String status) {
-        if (status != null && status.contains("slow_down")) return Lang.t("messenger.error_slowdown");
-        if ("Chat server is outdated".equals(status)) return Lang.t("messenger.error_point_server");
-        return Lang.t("messenger.error_point");
-    }
-
-    static ActionMessage friendRequestNotice(String status, long now) {
-        if ("Friend added".equals(status)) return new ActionMessage(Lang.t("messenger.friend_added"), MenuStyle.ACCENT_GREEN, now);
-        if ("Friend request pending".equals(status)) {
-            return new ActionMessage(Lang.t("messenger.friend_request_already_sent"), NOTICE_COLOR, now);
-        }
-        return new ActionMessage(Lang.t("messenger.friend_request_sent"), MenuStyle.ACCENT_GREEN, now);
-    }
-
-    static ActionMessage friendRequestFailure(String status, long now) {
-        if (MessengerService.FRIEND_REQUEST_SELF.equals(status)) {
-            return new ActionMessage(Lang.t("messenger.friend_request_self"), NOTICE_COLOR, now);
-        }
-        return new ActionMessage(actionErrorFor(status), ERROR_COLOR, now);
-    }
-
     private void showActionResult(boolean success) {
         if (success) actionMessage = null;
         else showActionError(actionErrorFor(service.getStatus()));
@@ -3101,66 +2969,6 @@ public final class MessengerViewComponent extends AbstractComponent {
 
     private String inputError() {
         return inputErrorFor(service.getStatus(), service.getStatusChangedAt(), System.currentTimeMillis());
-    }
-
-    static String inputErrorFor(String status, long changedAt, long now) {
-        if (status == null || NON_ERROR_STATUSES.contains(status) || isFriendActionStatus(status)) return null;
-        if (now - changedAt >= MESSAGE_VISIBLE_MS) return null;
-        if (status.equals(MessengerService.BLOCKED_BY_RECIPIENT)) return Lang.t("messenger.error_blocked_by");
-        if (status.equals(MessengerService.RECIPIENT_BLOCKED)) return Lang.t("messenger.error_recipient_blocked");
-        if (status.startsWith(MessengerService.MESSAGE_BLOCKED)) {
-            return moderationText(status.substring(MessengerService.MESSAGE_BLOCKED.length()));
-        }
-        if (status.equals("chat_slow_down")) return Lang.t("messenger.error_slowmode");
-        if (status.equals("Chat server is outdated")) return Lang.t("messenger.error_server");
-        if (status.equals("User blocked")) return Lang.t("messenger.error_blocked_user");
-        return Lang.t("messenger.error_send");
-    }
-
-    static String moderationText(String reason) {
-        return Lang.t(switch (reason) {
-            case "spam" -> "messenger.mod_spam";
-            case "repeated_flood" -> "messenger.mod_flood";
-            case "abusive_content" -> "messenger.mod_abuse";
-            case "politics" -> "messenger.mod_politics";
-            case "hate" -> "messenger.mod_hate";
-            case "advertising" -> "messenger.mod_ads";
-            default -> "messenger.error_blocked";
-        });
-    }
-
-    static boolean isModerationStatus(String status) {
-        return status != null && status.startsWith(MessengerService.MESSAGE_BLOCKED);
-    }
-
-    private static boolean isFriendActionStatus(String status) {
-        return status.startsWith("friend_") || status.startsWith("group_") || status.equals("too_many_pending_requests")
-                || status.equals("Friend request failed") || status.equals("Request failed")
-                || status.equals("Group failed") || status.equals("invalid_group_name")
-                || status.equals("lookup_slow_down") || status.equals("Player not found")
-                || status.equals("user_not_found") || status.equals("invalid_username");
-    }
-
-    static String actionErrorFor(String status) {
-        if (status == null || NON_ERROR_STATUSES.contains(status)) return Lang.t("messenger.error_action");
-        if (status.equals("group_too_many_groups")) return Lang.t("messenger.error_too_many_groups");
-        if (status.equals("group_group_full")) return Lang.t("messenger.error_group_full");
-        if (status.equals("group_not_friend")) return Lang.t("messenger.error_not_friend");
-        if (status.equals("invalid_group_name")) return Lang.t("messenger.error_group_name");
-        if (status.equals("group_slow_down") || status.equals("lookup_slow_down")) return Lang.t("messenger.error_slowdown");
-        if (status.equals("group_forbidden") || status.equals("group_already_member")) {
-            return Lang.t("messenger.error_group_forbidden");
-        }
-        if (status.contains("conversation_forbidden")) return Lang.t("messenger.error_friend_required");
-        if (status.contains("friend_target_unavailable")) return Lang.t("messenger.error_friend_unavailable");
-        if (status.contains("friend_request_slow_down")) return Lang.t("messenger.error_friend_slowdown");
-        if (status.contains("too_many_pending_requests")) return Lang.t("messenger.error_too_many_requests");
-        if (status.contains("blocked") || status.contains("forbidden")) return Lang.t("messenger.error_blocked_user");
-        if (status.contains("not_found") || status.contains("not found") || status.equals("invalid_username")) {
-            return Lang.t("messenger.error_user_not_found");
-        }
-        if (status.contains("already_friends") || status.contains("pending")) return Lang.t("messenger.error_already_friend");
-        return Lang.t("messenger.error_action");
     }
 
     private String fitSingleLine(String text, float width, float size) {

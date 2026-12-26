@@ -34,7 +34,7 @@ public final class MessengerLayoutChecks {
                                        List<MessengerService.Friend> rows) throws Exception {
         Field scroll = field(MessengerViewComponent.class, "friendsScroll");
         Method clamp = method("clampFriendsScroll", int.class, float.class);
-        Method hit = method("friendPreviewIndex", double.class, double.class,
+        Method hit = method("friendPreviewAt", double.class, double.class,
                 float.class, float.class, float.class, float.class);
 
         scroll.setDouble(view, 1_000.0D);
@@ -60,7 +60,8 @@ public final class MessengerLayoutChecks {
     }
 
     private static int index(Method hit, MessengerViewComponent view, double x, double y) throws Exception {
-        return (int) hit.invoke(view, x, y, 0.0F, 10.0F, 100.0F, 68.0F);
+        var friend = (MessengerService.Friend) hit.invoke(view, x, y, 0.0F, 10.0F, 100.0F, 68.0F);
+        return friend == null ? -1 : Integer.parseInt(friend.id().substring("friend".length()));
     }
 
     private static void groupViewport() throws Exception {
