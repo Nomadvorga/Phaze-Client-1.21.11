@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import vorga.phazeclient.implement.messenger.ChatRoster;
 import vorga.phazeclient.implement.messenger.MessageStore;
 import vorga.phazeclient.implement.messenger.MessengerSession;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +36,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 
 import static vorga.phazeclient.implement.messenger.MessageStore.HISTORY_LIMIT;
 import static vorga.phazeclient.implement.messenger.MessengerSession.parseError;
@@ -120,28 +121,18 @@ public final class MessengerService {
     private final AtomicBoolean started = new AtomicBoolean(false);
     private final AtomicBoolean requestsRefreshInFlight = new AtomicBoolean(false);
     private final AtomicBoolean teammatesInFlight = new AtomicBoolean(false);
-    private final Object listLock = new Object();
-    private volatile List<Conversation> conversations = List.of();
-    private volatile List<Friend> friends = List.of();
-    private volatile List<FriendRequest> requests = List.of();
-    private volatile List<FriendRequest> outgoing = List.of();
-    private volatile List<Friend> blocked = List.of();
-    private volatile Set<String> blockedBy = Set.of();
-    private volatile List<Group> groups = List.of();
-    private volatile List<GroupInvite> groupInvites = List.of();
+    private final ChatRoster roster = new ChatRoster();
     private volatile Set<String> teammates = Set.of();
     private final MessageStore messages = new MessageStore();
     private final MessengerSession session;
     private final MessengerStream stream;
-    private final Map<String, Boolean> presence = new ConcurrentHashMap<>();
-    private final Map<String, ServerInfo> servers = new ConcurrentHashMap<>();
     private final ReadReceipts receipts = new ReadReceipts(io, this::sendReadReceipt);
     private final Set<Runnable> queuedCompletions = ConcurrentHashMap.newKeySet();
     private final CopyOnWriteArrayList<Ping> pings = new CopyOnWriteArrayList<>();
     private final Set<String> sentFriendRequests = ConcurrentHashMap.newKeySet();
     private final Set<String> friendRequestsInFlight = ConcurrentHashMap.newKeySet();
 
-    private volatile boolean stateLoaded;
+    private volatile boolean firstRefreshComplete;
     private ScheduledFuture<?> stateRetry;
     private long stateRetryDelayMs = 5_000L;
     private final Object privacyLock = new Object();
@@ -166,13 +157,21 @@ public final class MessengerService {
         session = new MessengerSession(transport, this::setStatus, user -> currentUser = user);
         stream = new MessengerStream(session, this::setStatus, resync -> {
             receipts.retryPending();
-            if (resync || !stateLoaded) io.execute(this::refreshState);
+            if (!io.isShutdown()) io.execute(() -> {
+                boolean loaded = refreshState();
+                if (!loaded && !resync && !io.isShutdown()) refreshState();
+            });
         }, this::handleEvent);
     }
 
     public void start() {
         if (!started.compareAndSet(false, true)) return;
-        io.execute(this::ensureSessionAndRefresh);
+        // Subscribe first. A healthy launch needs one snapshot and has no gap before the event stream.
+        stream.start();
+        // A blocked or unsupported SSE endpoint must not prevent loading the HTTP state.
+        io.schedule(() -> {
+            if (!stream.isConnected() && !firstRefreshComplete) refreshState();
+        }, 2L, TimeUnit.SECONDS);
     }
 
     public void setNoticeListener(Consumer<Notice> listener) {
@@ -207,7 +206,7 @@ public final class MessengerService {
     }
 
     public boolean isConnected() {
-        return stream.isConnected();
+        return firstRefreshComplete && stream.isConnected();
     }
 
     public void clearError() {
@@ -219,46 +218,46 @@ public final class MessengerService {
     }
 
     public List<Conversation> getConversations() {
-        return conversations;
+        return roster.conversations();
     }
 
     public List<Friend> getFriends() {
-        List<Friend> sorted = new ArrayList<>(friends);
+        List<Friend> sorted = new ArrayList<>(roster.friends());
         sorted.sort(Comparator.comparing((Friend friend) -> !isUserOnline(friend.id())));
         return Collections.unmodifiableList(sorted);
     }
 
     public List<FriendRequest> getRequests() {
-        return requests;
+        return roster.incoming();
     }
 
     public List<FriendRequest> getOutgoingRequests() {
-        return outgoing;
+        return roster.outgoing();
     }
 
     public List<Group> getGroups() {
-        return groups;
+        return roster.groups();
     }
 
     public Group getGroup(String groupId) {
         if (groupId == null) return null;
-        for (Group group : groups) if (group.id().equals(groupId)) return group;
+        for (Group group : roster.groups()) if (group.id().equals(groupId)) return group;
         return null;
     }
 
     public List<GroupInvite> getGroupInvites() {
-        return groupInvites;
+        return roster.invites();
     }
 
     public int getDirectUnread() {
         int total = 0;
-        for (Conversation conversation : conversations) total += conversation.unreadCount();
+        for (Conversation conversation : roster.conversations()) total += conversation.unreadCount();
         return total;
     }
 
     public int getGroupUnread() {
         int total = 0;
-        for (Group group : groups) total += group.unreadCount();
+        for (Group group : roster.groups()) total += group.unreadCount();
         return total;
     }
 
@@ -274,22 +273,22 @@ public final class MessengerService {
     }
 
     public List<Friend> getBlocked() {
-        return blocked;
+        return roster.blocked();
     }
 
     public boolean isBlockedBy(String userId) {
-        return userId != null && blockedBy.contains(userId);
+        return userId != null && roster.blockedBy().contains(userId);
     }
 
     public boolean isBlocked(String userId) {
         if (userId == null) return false;
-        for (Friend user : blocked) if (user.id().equals(userId)) return true;
+        for (Friend user : roster.blocked()) if (user.id().equals(userId)) return true;
         return false;
     }
 
     public boolean isFriend(String userId) {
         if (userId == null) return false;
-        for (Friend friend : friends) if (friend.id().equals(userId)) return true;
+        for (Friend friend : roster.friends()) if (friend.id().equals(userId)) return true;
         return false;
     }
 
@@ -304,12 +303,14 @@ public final class MessengerService {
     public boolean isUserOnline(String userId) {
         if (userId == null || userId.isBlank()) return false;
         if (currentUser != null && userId.equals(currentUser.id())) return stream.isConnected();
-        return presence.getOrDefault(userId, false);
+        ChatRoster.Presence info = roster.presence(userId);
+        return info != null && info.online();
     }
 
     public ServerInfo getServer(String userId) {
-        if (userId == null || !isUserOnline(userId)) return null;
-        return servers.get(userId);
+        if (userId == null || userId.isBlank()) return null;
+        ChatRoster.Presence info = roster.presence(userId);
+        return info != null && (isSelf(userId) ? stream.isConnected() : info.online()) ? info.server() : null;
     }
 
     public boolean isSharingServer() {
@@ -363,7 +364,7 @@ public final class MessengerService {
         if (conversationId == null || GLOBAL_CONVERSATION_ID.equals(conversationId)) return;
         List<Message> list = getMessages(conversationId);
         long last = list.isEmpty() ? 0L : list.get(list.size() - 1).sequence();
-        clearUnreadLocally(conversationId);
+        roster.clearUnread(conversationId);
         receipts.mark(conversationId, last);
     }
 
@@ -373,16 +374,6 @@ public final class MessengerService {
         body.addProperty("sequence", sequence);
         HttpResult result = session.request("POST", "/api/chat/conversations/" + conversationId + "/read", body.toString());
         return result.status() == 200 || result.status() == 204;
-    }
-
-    private void clearUnreadLocally(String conversationId) {
-        synchronized (listLock) {
-            replaceConversation(conversationId, conversation -> conversation.unreadCount() == 0 ? conversation
-                    : new Conversation(conversation.id(), conversation.participantId(), conversation.username(),
-                    conversation.lastText(), conversation.lastCreatedAt(), 0));
-            replaceGroup(conversationId, group -> group.unreadCount() == 0 ? group
-                    : withUnread(group, 0));
-        }
     }
 
     public void send(String conversationId, String text) {
@@ -573,7 +564,7 @@ public final class MessengerService {
     public boolean hasSentFriendRequest(String userId) {
         if (userId == null) return false;
         if (sentFriendRequests.contains(userId)) return true;
-        for (FriendRequest request : outgoing) if (request.targetId().equals(userId)) return true;
+        for (FriendRequest request : roster.outgoing()) if (request.targetId().equals(userId)) return true;
         return false;
     }
 
@@ -587,7 +578,7 @@ public final class MessengerService {
             setStatus(FRIEND_REQUEST_SELF);
             return false;
         }
-        for (FriendRequest incoming : requests) {
+        for (FriendRequest incoming : roster.incoming()) {
             if (incoming.requesterId().equals(userId)) return acceptFriendRequestSync(incoming.id());
         }
         if (sentFriendRequests.contains(userId)) {
@@ -664,7 +655,7 @@ public final class MessengerService {
             HttpResult result = session.request("POST", "/api/chat/friends/block", body.toString());
             if (result.status() == 200) {
                 setStatus("User blocked");
-                removeFriendLocally(userId);
+                roster.removeFriend(userId);
                 refreshBlocked();
             } else {
                 setStatus(parseError(result.body(), "Block failed"));
@@ -685,9 +676,7 @@ public final class MessengerService {
             boolean success = result.status() == 200;
             setStatus(success ? "User unblocked" : parseError(result.body(), "Unblock failed"));
             if (success) {
-                synchronized (listLock) {
-                    blocked = without(blocked, friend -> friend.id().equals(userId));
-                }
+                roster.unblock(userId);
             }
             if (completion != null) completion.accept(success);
         });
@@ -743,7 +732,7 @@ public final class MessengerService {
             boolean success = result.status() == 200;
             setStatus(success ? "Friend removed" : parseError(result.body(), "Remove friend failed"));
             if (success) {
-                removeFriendLocally(userId);
+                roster.removeFriend(userId);
                 refreshConversations();
             }
             if (completion != null) completion.accept(success);
@@ -760,7 +749,7 @@ public final class MessengerService {
             body.add("inviteUserIds", invites);
             Group group = acknowledgedGroup(session.request("POST", "/api/chat/groups", body.toString()), 201);
             if (group == null) return null;
-            upsertGroup(group);
+            roster.upsertGroup(group, Map.of());
             return group.id();
         });
     }
@@ -852,8 +841,8 @@ public final class MessengerService {
             body.addProperty("inviteId", inviteId);
             Group group = acknowledgedGroup(session.request("POST", "/api/chat/groups/invites/accept", body.toString()), 200);
             if (group == null) return null;
-            upsertGroup(group);
-            removeInviteLocally(inviteId);
+            roster.upsertGroup(group, Map.of());
+            roster.removeInvite(inviteId);
             loadMessages(group.id());
             return group.id();
         });
@@ -868,7 +857,7 @@ public final class MessengerService {
                 groupFailure(result);
                 return false;
             }
-            removeInviteLocally(inviteId);
+            roster.removeInvite(inviteId);
             return true;
         });
     }
@@ -936,7 +925,7 @@ public final class MessengerService {
     }
 
     public void refreshTeammatesAsync() {
-        if (groups.isEmpty()) {
+        if (roster.groups().isEmpty()) {
             teammates = Set.of();
             return;
         }
@@ -964,7 +953,7 @@ public final class MessengerService {
     }
 
     public void sendPing(String serverKey, String dimension, int x, int y, int z) {
-        if (groups.isEmpty()) return;
+        if (roster.groups().isEmpty()) return;
         io.execute(() -> {
             if (!ensureSessionSync()) return;
             JsonObject body = new JsonObject();
@@ -986,15 +975,7 @@ public final class MessengerService {
         }
     }
 
-    private void ensureSessionAndRefresh() {
-        try {
-            refreshState();
-        } finally {
-            stream.start();
-        }
-    }
-
-    private void refreshState() {
+    private boolean refreshState() {
         if (stateRetry != null) {
             stateRetry.cancel(false);
             stateRetry = null;
@@ -1015,7 +996,7 @@ public final class MessengerService {
         } catch (RuntimeException failure) {
             LOG.warn("Messenger state could not be loaded", failure);
         }
-        stateLoaded = loaded;
+        firstRefreshComplete = true;
         if (loaded) {
             stateRetryDelayMs = 5_000L;
         } else if (!io.isShutdown()) {
@@ -1028,6 +1009,7 @@ public final class MessengerService {
         } catch (RuntimeException failure) {
             LOG.debug("Messenger avatars could not be preloaded", failure);
         }
+        return loaded;
     }
 
     private boolean refreshStatePart(String name, BooleanSupplier refresh) {
@@ -1045,55 +1027,20 @@ public final class MessengerService {
         return false;
     }
 
-    private boolean bootstrap() {
-        try (MessageStore.Refresh refresh = messages.beginRefresh()) {
+    boolean bootstrap() {
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(true);
+             MessageStore.Refresh refresh = messages.beginRefresh()) {
             HttpResult result = session.request("GET", "/api/chat/bootstrap?history=none", null);
             if (result.status() == 404 || !stateResponseOk(result, "bootstrap")) return false;
             JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
-            List<Friend> nextFriends = new ArrayList<>();
-            Map<String, Boolean> nextPresence = new java.util.HashMap<>();
-            Map<String, ServerInfo> nextServers = new java.util.HashMap<>();
-            for (JsonElement element : root.getAsJsonArray("friends")) {
-                JsonObject row = element.getAsJsonObject();
-                Friend friend = friendOf(row);
-                nextFriends.add(friend);
-                nextPresence.put(friend.id(), onlineOf(row));
-                ServerInfo server = serverOf(row);
-                if (server != null) nextServers.put(friend.id(), server);
-            }
-            List<FriendRequest> nextRequests = new ArrayList<>();
-            for (JsonElement element : root.getAsJsonArray("requests")) {
-                FriendRequest request = requestOf(element.getAsJsonObject());
-                if (request != null) nextRequests.add(request);
-            }
-            List<FriendRequest> nextOutgoing = new ArrayList<>();
-            if (root.has("outgoing")) {
-                for (JsonElement element : root.getAsJsonArray("outgoing")) {
-                    FriendRequest request = requestOf(element.getAsJsonObject());
-                    if (request != null) nextOutgoing.add(request);
-                }
-            }
-            List<Friend> nextBlocked = new ArrayList<>();
-            for (JsonElement element : root.getAsJsonArray("blocked")) nextBlocked.add(friendOf(element.getAsJsonObject()));
+            readFriends(root, snapshot);
+            readRequests(root, snapshot);
+            readBlocked(root, snapshot);
             Set<String> nextBlockedBy = new HashSet<>();
             for (JsonElement element : root.getAsJsonArray("blockedBy")) nextBlockedBy.add(element.getAsString());
-            List<Conversation> nextConversations = new ArrayList<>();
-            for (JsonElement element : root.getAsJsonArray("conversations")) {
-                nextConversations.add(conversationOf(element.getAsJsonObject()));
-            }
-            List<Group> nextGroups = new ArrayList<>();
-            if (root.has("groups")) {
-                for (JsonElement element : root.getAsJsonArray("groups")) {
-                    JsonObject row = element.getAsJsonObject();
-                    nextGroups.add(groupOf(row, intOf(row, "unreadCount"), row.get("lastMessage")));
-                    collectMemberPresence(row, nextPresence, nextServers);
-                }
-            }
-            List<GroupInvite> nextInvites = new ArrayList<>();
-            if (root.has("groupInvites")) {
-                for (JsonElement element : root.getAsJsonArray("groupInvites")) nextInvites.add(inviteOf(element.getAsJsonObject()));
-            }
-            acceptPrivacySnapshot(privacyValue(root));
+            snapshot.blockedBy(nextBlockedBy);
+            List<Conversation> nextConversations = readConversations(root, snapshot);
+            List<Group> nextGroups = readGroups(root.getAsJsonArray("groups"), root.getAsJsonArray("groupInvites"), snapshot);
             boolean pagedHistory = root.has("historyIds");
             Set<String> activeIds = new HashSet<>();
             for (Conversation conversation : nextConversations) activeIds.add(conversation.id());
@@ -1108,20 +1055,8 @@ public final class MessengerService {
                 refresh.install(GLOBAL_CONVERSATION_ID, messageList(global.getAsJsonArray("messages")));
             }
 
-            presence.keySet().retainAll(nextPresence.keySet());
-            presence.putAll(nextPresence);
-            servers.clear();
-            servers.putAll(nextServers);
-            synchronized (listLock) {
-                friends = List.copyOf(nextFriends);
-                requests = List.copyOf(nextRequests);
-                outgoing = List.copyOf(nextOutgoing);
-                blocked = List.copyOf(nextBlocked);
-                blockedBy = Set.copyOf(nextBlockedBy);
-                conversations = List.copyOf(nextConversations);
-                groups = List.copyOf(nextGroups);
-                groupInvites = List.copyOf(nextInvites);
-            }
+            acceptPrivacySnapshot(privacyValue(root));
+            snapshot.commit();
             if (pagedHistory) {
                 if (!loadMessages(GLOBAL_CONVERSATION_ID, refresh)) return false;
                 Set<String> historyIds = new java.util.LinkedHashSet<>();
@@ -1144,112 +1079,148 @@ public final class MessengerService {
         }
     }
 
-    private void collectMemberPresence(JsonObject group, Map<String, Boolean> nextPresence, Map<String, ServerInfo> nextServers) {
+    private void collectMemberPresence(JsonObject group, Map<String, ChatRoster.MemberPresence> players) {
         if (!group.has("members")) return;
         for (JsonElement element : group.getAsJsonArray("members")) {
             JsonObject member = element.getAsJsonObject();
             String id = member.get("id").getAsString();
-            if (isSelf(id)) continue;
-            if (member.has("online")) nextPresence.put(id, onlineOf(member));
-            ServerInfo server = serverOf(member);
-            if (server != null) nextServers.put(id, server);
+            if (isSelf(id) || (!member.has("online") && !member.has("server"))) continue;
+            players.put(id, new ChatRoster.MemberPresence(member.has("online") ? onlineOf(member) : null,
+                    member.has("server"), serverOf(member)));
         }
     }
 
     private void preloadAvatars() {
         Set<String> usernames = new HashSet<>();
         if (currentUser != null) usernames.add(currentUser.username());
-        friends.forEach(friend -> usernames.add(friend.username()));
-        blocked.forEach(friend -> usernames.add(friend.username()));
-        conversations.forEach(conversation -> usernames.add(conversation.username()));
-        groups.forEach(group -> group.members().forEach(member -> usernames.add(member.username())));
-        requests.forEach(request -> usernames.add(request.requesterUsername()));
-        outgoing.forEach(request -> usernames.add(request.targetUsername()));
+        roster.friends().forEach(friend -> usernames.add(friend.username()));
+        roster.blocked().forEach(friend -> usernames.add(friend.username()));
+        roster.conversations().forEach(conversation -> usernames.add(conversation.username()));
+        roster.groups().forEach(group -> group.members().forEach(member -> usernames.add(member.username())));
+        roster.incoming().forEach(request -> usernames.add(request.requesterUsername()));
+        roster.outgoing().forEach(request -> usernames.add(request.targetUsername()));
         getGlobalMessages().forEach(message -> usernames.add(message.senderUsername()));
         SkinAvatarService.getInstance().preload(usernames);
     }
 
-    private boolean refreshFriends() {
-        HttpResult result = session.request("GET", "/api/chat/friends", null);
-        if (!stateResponseOk(result, "friends")) return false;
-        JsonArray array = JsonParser.parseString(result.body()).getAsJsonObject().getAsJsonArray("friends");
+    private void readFriends(JsonObject root, ChatRoster.Refresh snapshot) {
         List<Friend> next = new ArrayList<>();
-        for (JsonElement element : array) {
+        Map<String, ChatRoster.Presence> players = new HashMap<>();
+        for (JsonElement element : root.getAsJsonArray("friends")) {
             JsonObject row = element.getAsJsonObject();
             Friend friend = friendOf(row);
             next.add(friend);
-            presence.put(friend.id(), onlineOf(row));
-            ServerInfo server = serverOf(row);
-            if (server != null) servers.put(friend.id(), server);
-            else servers.remove(friend.id());
+            players.put(friend.id(), new ChatRoster.Presence(onlineOf(row), serverOf(row)));
         }
-        synchronized (listLock) {
-            friends = List.copyOf(next);
-        }
-        return true;
+        snapshot.friends(next);
+        snapshot.presence(players);
     }
 
-    private boolean refreshRequests() {
-        HttpResult result = session.request("GET", "/api/chat/friends/requests", null);
-        if (!stateResponseOk(result, "requests")) return false;
-        JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
+    private static List<FriendRequest> pendingRequests(JsonArray rows) {
         List<FriendRequest> next = new ArrayList<>();
-        for (JsonElement element : root.getAsJsonArray("requests")) {
+        for (JsonElement element : rows) {
             FriendRequest request = requestOf(element.getAsJsonObject());
             if (request != null) next.add(request);
         }
-        List<FriendRequest> nextOutgoing = new ArrayList<>();
-        if (root.has("outgoing")) {
-            for (JsonElement element : root.getAsJsonArray("outgoing")) {
-                FriendRequest request = requestOf(element.getAsJsonObject());
-                if (request != null) nextOutgoing.add(request);
+        return next;
+    }
+
+    private void readRequests(JsonObject root, ChatRoster.Refresh snapshot) {
+        snapshot.requests(pendingRequests(root.getAsJsonArray("requests")),
+                root.has("outgoing") ? pendingRequests(root.getAsJsonArray("outgoing")) : null);
+    }
+
+    private void readBlocked(JsonObject root, ChatRoster.Refresh snapshot) {
+        List<Friend> next = new ArrayList<>();
+        for (JsonElement element : root.getAsJsonArray("blocked")) next.add(friendOf(element.getAsJsonObject()));
+        snapshot.blocked(next);
+    }
+
+    private static long lastMessageId(JsonObject row) {
+        JsonElement last = row.get("lastMessage");
+        if (last == null || !last.isJsonObject()) return 0L;
+        JsonElement id = last.getAsJsonObject().get("id");
+        return id == null || id.isJsonNull() ? 0L : id.getAsLong();
+    }
+
+    private List<Conversation> readConversations(JsonObject root, ChatRoster.Refresh snapshot) {
+        List<Conversation> next = new ArrayList<>();
+        for (JsonElement element : root.getAsJsonArray("conversations")) {
+            JsonObject row = element.getAsJsonObject();
+            Conversation chat = conversationOf(row);
+            next.add(chat);
+            snapshot.lastMessageId(chat.id(), lastMessageId(row));
+        }
+        snapshot.conversations(next);
+        return next;
+    }
+
+    private List<Group> readGroups(JsonArray rows, JsonArray invites, ChatRoster.Refresh snapshot) {
+        List<Group> next = new ArrayList<>();
+        Map<String, ChatRoster.MemberPresence> players = new HashMap<>();
+        if (rows != null) {
+            for (JsonElement element : rows) {
+                JsonObject row = element.getAsJsonObject();
+                Group group = groupOf(row, intOf(row, "unreadCount"), row.get("lastMessage"));
+                next.add(group);
+                snapshot.lastMessageId(group.id(), lastMessageId(row));
+                collectMemberPresence(row, players);
             }
         }
-        synchronized (listLock) {
-            requests = List.copyOf(next);
-            if (root.has("outgoing")) outgoing = List.copyOf(nextOutgoing);
+        List<GroupInvite> nextInvites = new ArrayList<>();
+        if (invites != null) {
+            for (JsonElement element : invites) nextInvites.add(inviteOf(element.getAsJsonObject()));
+        }
+        snapshot.members(players);
+        snapshot.groups(next, nextInvites);
+        return next;
+    }
+
+    private boolean refreshFriends() {
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
+            HttpResult result = session.request("GET", "/api/chat/friends", null);
+            if (!stateResponseOk(result, "friends")) return false;
+            readFriends(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
+            snapshot.commit();
+            return true;
+        }
+    }
+
+    private boolean refreshRequests() {
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
+            HttpResult result = session.request("GET", "/api/chat/friends/requests", null);
+            if (!stateResponseOk(result, "requests")) return false;
+            readRequests(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
+            snapshot.commit();
         }
         List<String> names = new ArrayList<>();
-        next.forEach(request -> names.add(request.requesterUsername()));
-        nextOutgoing.forEach(request -> names.add(request.targetUsername()));
+        roster.incoming().forEach(request -> names.add(request.requesterUsername()));
+        roster.outgoing().forEach(request -> names.add(request.targetUsername()));
         SkinAvatarService.getInstance().preload(names);
         return true;
     }
 
     private boolean refreshBlocked() {
-        HttpResult result = session.request("GET", "/api/chat/friends/blocked", null);
-        if (!stateResponseOk(result, "blocked users")) return false;
-        JsonArray array = JsonParser.parseString(result.body()).getAsJsonObject().getAsJsonArray("blocked");
-        List<Friend> next = new ArrayList<>();
-        for (JsonElement element : array) next.add(friendOf(element.getAsJsonObject()));
-        synchronized (listLock) {
-            blocked = List.copyOf(next);
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
+            HttpResult result = session.request("GET", "/api/chat/friends/blocked", null);
+            if (!stateResponseOk(result, "blocked users")) return false;
+            readBlocked(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
+            snapshot.commit();
+            return true;
         }
-        return true;
     }
 
     private boolean refreshGroups() {
-        HttpResult result = session.request("GET", "/api/chat/groups", null);
-        if (result.status() == 404) return true;
-        if (!stateResponseOk(result, "groups")) return false;
-        JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
-        List<Group> next = new ArrayList<>();
-        for (JsonElement element : root.getAsJsonArray("groups")) {
-            JsonObject row = element.getAsJsonObject();
-            next.add(groupOf(row, intOf(row, "unreadCount"), row.get("lastMessage")));
-            Map<String, Boolean> memberPresence = new java.util.HashMap<>();
-            Map<String, ServerInfo> memberServers = new java.util.HashMap<>();
-            collectMemberPresence(row, memberPresence, memberServers);
-            presence.putAll(memberPresence);
-            servers.putAll(memberServers);
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
+            HttpResult result = session.request("GET", "/api/chat/groups", null);
+            if (result.status() == 404) return true;
+            if (!stateResponseOk(result, "groups")) return false;
+            JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
+            if (!root.has("groups") || !root.has("invites")) return false;
+            readGroups(root.getAsJsonArray("groups"), root.getAsJsonArray("invites"), snapshot);
+            snapshot.commit();
+            return true;
         }
-        List<GroupInvite> nextInvites = new ArrayList<>();
-        for (JsonElement element : root.getAsJsonArray("invites")) nextInvites.add(inviteOf(element.getAsJsonObject()));
-        synchronized (listLock) {
-            groups = List.copyOf(next);
-            groupInvites = List.copyOf(nextInvites);
-        }
-        return true;
     }
 
     private boolean loadGlobalMessages() {
@@ -1261,18 +1232,16 @@ public final class MessengerService {
     }
 
     private boolean refreshConversations() {
-        HttpResult result = session.request("GET", "/api/chat/conversations", null);
-        if (!stateResponseOk(result, "conversations")) {
-            setStatus(parseError(result.body(), "Conversations unavailable"));
-            return false;
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
+            HttpResult result = session.request("GET", "/api/chat/conversations", null);
+            if (!stateResponseOk(result, "conversations")) {
+                setStatus(parseError(result.body(), "Conversations unavailable"));
+                return false;
+            }
+            readConversations(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
+            snapshot.commit();
+            return true;
         }
-        JsonArray array = JsonParser.parseString(result.body()).getAsJsonObject().getAsJsonArray("conversations");
-        List<Conversation> next = new ArrayList<>();
-        for (JsonElement element : array) next.add(conversationOf(element.getAsJsonObject()));
-        synchronized (listLock) {
-            conversations = List.copyOf(next);
-        }
-        return true;
     }
 
     private boolean loadMessages(String conversationId) {
@@ -1289,9 +1258,11 @@ public final class MessengerService {
         TreeMap<Long, Message> loaded = new TreeMap<>();
         long before = -1L;
         while (loaded.size() < HISTORY_LIMIT) {
+            if (refresh.isRemoved(conversationId)) return true;
             String path = endpoint + "?limit=" + HISTORY_PAGE_SIZE;
             if (before > 0L) path += "&before=" + before;
             HttpResult result = session.request("GET", path, null);
+            if (refresh.isRemoved(conversationId)) return true;
             if (!stateResponseOk(result, "history")) return false;
             JsonArray page = JsonParser.parseString(result.body()).getAsJsonObject().getAsJsonArray("messages");
             List<Message> parsed = messageList(page);
@@ -1324,11 +1295,8 @@ public final class MessengerService {
                 case "presence" -> {
                     String userId = root.get("userId").getAsString();
                     boolean online = root.get("online").getAsBoolean();
-                    boolean wasOnline = presence.getOrDefault(userId, false);
-                    presence.put(userId, online);
-                    ServerInfo server = serverOf(root);
-                    if (server != null) servers.put(userId, server);
-                    else servers.remove(userId);
+                    boolean wasOnline = isUserOnline(userId);
+                    roster.setPresence(userId, online, serverOf(root));
                     if (online && !wasOnline && isFriend(userId)) {
                         notice(NoticeKind.FRIEND_ONLINE, usernameFor(userId), null, null);
                     }
@@ -1341,7 +1309,7 @@ public final class MessengerService {
                                 root.has("online") && root.get("online").getAsBoolean());
                         SkinAvatarService.getInstance().preload(List.of(usernameOf(user)));
                     } else {
-                        removeFriendLocally(userId);
+                        roster.removeFriend(userId);
                     }
                 }
                 case "friend_request" -> {
@@ -1354,11 +1322,7 @@ public final class MessengerService {
                     if (pushed == null) {
                         io.execute(this::refreshRequests);
                     } else {
-                        synchronized (listLock) {
-                            List<FriendRequest> next = new ArrayList<>(without(requests, request -> request.id() == pushed.id()));
-                            next.add(0, pushed);
-                            requests = List.copyOf(next);
-                        }
+                        roster.addRequest(pushed);
                         SkinAvatarService.getInstance().preload(List.of(pushed.requesterUsername()));
                         notice(NoticeKind.FRIEND_REQUEST, pushed.requesterUsername(), null, null);
                     }
@@ -1366,47 +1330,30 @@ public final class MessengerService {
                 case "block" -> {
                     String userId = root.get("userId").getAsString();
                     boolean nowBlocked = root.get("blocked").getAsBoolean();
-                    synchronized (listLock) {
-                        Set<String> next = new HashSet<>(blockedBy);
-                        if (nowBlocked) next.add(userId);
-                        else next.remove(userId);
-                        blockedBy = Set.copyOf(next);
-                    }
-                    if (nowBlocked) removeFriendLocally(userId);
+                    roster.setBlockedBy(userId, nowBlocked);
+                    if (nowBlocked) roster.removeFriend(userId);
                 }
-                case "read" -> clearUnreadLocally(root.get("conversationId").getAsString());
+                case "read" -> roster.clearUnread(root.get("conversationId").getAsString());
                 case "group" -> {
                     if ("removed".equals(root.get("action").getAsString())) {
                         removeGroupLocally(root.get("groupId").getAsString());
                         return;
                     }
                     JsonObject group = root.getAsJsonObject("group");
-                    Group existing = getGroup(group.get("id").getAsString());
-                    Group parsed = groupOf(group, existing == null ? 0 : existing.unreadCount(), null);
-                    if (existing != null) {
-                        parsed = new Group(parsed.id(), parsed.name(), parsed.ownerId(), parsed.members(),
-                                existing.lastSender(), existing.lastText(), existing.lastCreatedAt(), existing.unreadCount());
-                    }
-                    Map<String, Boolean> memberPresence = new java.util.HashMap<>();
-                    Map<String, ServerInfo> memberServers = new java.util.HashMap<>();
-                    collectMemberPresence(group, memberPresence, memberServers);
-                    presence.putAll(memberPresence);
-                    servers.putAll(memberServers);
-                    upsertGroup(parsed);
+                    Group parsed = groupOf(group, 0, null);
+                    Map<String, ChatRoster.MemberPresence> members = new HashMap<>();
+                    collectMemberPresence(group, members);
+                    roster.upsertGroup(parsed, members);
                     List<String> names = new ArrayList<>();
                     parsed.members().forEach(member -> names.add(member.username()));
                     SkinAvatarService.getInstance().preload(names);
                 }
                 case "group_invite" -> {
                     if (root.has("removedId")) {
-                        removeInviteLocally(root.get("removedId").getAsLong());
+                        roster.removeInvite(root.get("removedId").getAsLong());
                     } else if (root.has("invite") && root.get("invite").isJsonObject()) {
                         GroupInvite invite = inviteOf(root.getAsJsonObject("invite"));
-                        synchronized (listLock) {
-                            List<GroupInvite> next = new ArrayList<>(without(groupInvites, existing -> existing.id() == invite.id()));
-                            next.add(0, invite);
-                            groupInvites = List.copyOf(next);
-                        }
+                        roster.addInvite(invite);
                         notice(NoticeKind.GROUP_INVITE, invite.inviterUsername(), invite.groupName(), invite.groupId());
                     } else {
                         io.execute(this::refreshGroups);
@@ -1440,8 +1387,8 @@ public final class MessengerService {
     }
 
     private String usernameFor(String userId) {
-        for (Friend friend : friends) if (friend.id().equals(userId)) return friend.username();
-        for (Group group : groups) {
+        for (Friend friend : roster.friends()) if (friend.id().equals(userId)) return friend.username();
+        for (Group group : roster.groups()) {
             GroupMember member = group.member(userId);
             if (member != null) return member.username();
         }
@@ -1450,64 +1397,20 @@ public final class MessengerService {
 
     private void addFriendLocally(Friend friend, boolean online) {
         sentFriendRequests.remove(friend.id());
-        presence.put(friend.id(), online);
-        synchronized (listLock) {
-            List<Friend> next = new ArrayList<>(without(friends, existing -> existing.id().equals(friend.id())));
-            next.add(friend);
-            next.sort(Comparator.comparing((Friend item) -> item.username().toLowerCase()));
-            friends = List.copyOf(next);
-            outgoing = without(outgoing, request -> request.targetId().equals(friend.id()));
-            requests = without(requests, request -> request.requesterId().equals(friend.id()));
-        }
-    }
-
-    private void removeFriendLocally(String userId) {
-        if (!isInAnyGroup(userId)) {
-            presence.remove(userId);
-            servers.remove(userId);
-        }
-        synchronized (listLock) {
-            friends = without(friends, friend -> friend.id().equals(userId));
-        }
-    }
-
-    private boolean isInAnyGroup(String userId) {
-        for (Group group : groups) if (group.member(userId) != null) return true;
-        return false;
+        roster.addFriend(friend, online);
     }
 
     private void removeRequestLocally(long requestId) {
-        synchronized (listLock) {
-            for (FriendRequest request : outgoing) {
-                if (request.id() == requestId) sentFriendRequests.remove(request.targetId());
-            }
-            requests = without(requests, request -> request.id() == requestId);
-            outgoing = without(outgoing, request -> request.id() == requestId);
+        for (FriendRequest request : roster.outgoing()) {
+            if (request.id() == requestId) sentFriendRequests.remove(request.targetId());
         }
-    }
-
-    private void removeInviteLocally(long inviteId) {
-        synchronized (listLock) {
-            groupInvites = without(groupInvites, invite -> invite.id() == inviteId);
-        }
-    }
-
-    private void upsertGroup(Group group) {
-        synchronized (listLock) {
-            if (!replaceGroup(group.id(), ignored -> group)) {
-                List<Group> next = new ArrayList<>(groups);
-                next.add(0, group);
-                groups = List.copyOf(next);
-            }
-        }
+        roster.removeRequest(requestId);
     }
 
     private void removeGroupLocally(String groupId) {
         messages.removeConversation(groupId);
         receipts.forget(groupId);
-        synchronized (listLock) {
-            groups = without(groups, group -> group.id().equals(groupId));
-        }
+        roster.removeGroup(groupId);
     }
 
     private void acceptMessage(String conversationId, JsonObject message) {
@@ -1518,19 +1421,10 @@ public final class MessengerService {
         boolean own = isSelf(parsed.senderId());
         boolean onScreen = conversationId.equals(selectedConversation);
         int bump = !own && !onScreen ? 1 : 0;
-        boolean known;
-        synchronized (listLock) {
-            known = updateConversation(conversationId, conversation -> new Conversation(
-                    conversation.id(), conversation.participantId(), conversation.username(),
-                    parsed.text(), parsed.createdAt(), conversation.unreadCount() + bump));
-            if (!known) {
-                known = updateGroup(conversationId, group -> new Group(group.id(), group.name(), group.ownerId(),
-                        group.members(), parsed.senderUsername(), parsed.text(), parsed.createdAt(),
-                        group.unreadCount() + bump));
-            }
-        }
-        if (!known) {
+        if (!roster.message(conversationId, parsed, bump)) {
             io.execute(() -> {
+                // A concurrent bootstrap may already have supplied the previously unknown chat.
+                if (findConversation(conversationId) != null || getGroup(conversationId) != null) return;
                 refreshConversations();
                 refreshGroups();
             });
@@ -1545,69 +1439,8 @@ public final class MessengerService {
         }
     }
 
-    private boolean updateConversation(String conversationId, UnaryOperator<Conversation> update) {
-        List<Conversation> next = new ArrayList<>(conversations.size());
-        Conversation updated = null;
-        for (Conversation conversation : conversations) {
-            if (conversation.id().equals(conversationId)) updated = update.apply(conversation);
-            else next.add(conversation);
-        }
-        if (updated == null) return false;
-        next.add(0, updated);
-        conversations = List.copyOf(next);
-        return true;
-    }
-
-    private boolean replaceConversation(String conversationId, UnaryOperator<Conversation> update) {
-        List<Conversation> next = new ArrayList<>(conversations.size());
-        boolean found = false;
-        for (Conversation conversation : conversations) {
-            if (conversation.id().equals(conversationId)) {
-                next.add(update.apply(conversation));
-                found = true;
-            } else {
-                next.add(conversation);
-            }
-        }
-        if (found) conversations = List.copyOf(next);
-        return found;
-    }
-
-    private boolean updateGroup(String groupId, UnaryOperator<Group> update) {
-        List<Group> next = new ArrayList<>(groups.size());
-        Group updated = null;
-        for (Group group : groups) {
-            if (group.id().equals(groupId)) updated = update.apply(group);
-            else next.add(group);
-        }
-        if (updated == null) return false;
-        next.add(0, updated);
-        groups = List.copyOf(next);
-        return true;
-    }
-
-    private boolean replaceGroup(String groupId, UnaryOperator<Group> update) {
-        List<Group> next = new ArrayList<>(groups.size());
-        boolean found = false;
-        for (Group group : groups) {
-            if (group.id().equals(groupId)) {
-                next.add(update.apply(group));
-                found = true;
-            } else {
-                next.add(group);
-            }
-        }
-        if (found) groups = List.copyOf(next);
-        return found;
-    }
-
-    private static Group withUnread(Group group, int unread) {
-        return new Group(group.id(), group.name(), group.ownerId(), group.members(),
-                group.lastSender(), group.lastText(), group.lastCreatedAt(), unread);
-    }
-
     private Conversation findConversation(String conversationId) {
-        for (Conversation conversation : conversations) {
+        for (Conversation conversation : roster.conversations()) {
             if (conversation.id().equals(conversationId)) return conversation;
         }
         return null;
@@ -1619,12 +1452,6 @@ public final class MessengerService {
         if (messages.append(GLOBAL_CONVERSATION_ID, parsed) && !isSelf(parsed.senderId()) && mentionsMe(parsed.text())) {
             notice(NoticeKind.MENTION, parsed.senderUsername(), parsed.text(), GLOBAL_CONVERSATION_ID);
         }
-    }
-
-    private static <T> List<T> without(List<T> source, java.util.function.Predicate<T> remove) {
-        List<T> next = new ArrayList<>(source.size());
-        for (T item : source) if (!remove.test(item)) next.add(item);
-        return List.copyOf(next);
     }
 
     private static List<Message> messageList(JsonArray array) {

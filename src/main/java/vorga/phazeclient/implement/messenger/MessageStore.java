@@ -128,6 +128,12 @@ public final class MessageStore {
             pending.put(id, new Change(value, inserted || (previous != null && previous.inserted())));
         }
 
+        public boolean isRemoved(String conversationId) {
+            synchronized (MessageStore.this) {
+                return removed.contains(conversationId);
+            }
+        }
+
         public void install(String conversationId, List<Message> history) {
             synchronized (MessageStore.this) {
                 if (active != this || removed.contains(conversationId)) return;

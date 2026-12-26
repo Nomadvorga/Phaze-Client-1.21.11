@@ -402,6 +402,9 @@ public final class MessengerChecks {
             check(healthy.getMessages(SAVED_GROUP_ID).size() == 1, "bootstrap restores group history");
             check(calls.stream().filter(call -> call.equals("GET /api/chat/bootstrap")).count() == 1,
                     "a healthy launch needs only one snapshot");
+            check(calls.contains("GET /api/chat/events")
+                            && calls.indexOf("GET /api/chat/events") < calls.indexOf("GET /api/chat/bootstrap"),
+                    "subscribe before bootstrap to receive updates during the first history load");
         } finally {
             healthy.stop();
         }

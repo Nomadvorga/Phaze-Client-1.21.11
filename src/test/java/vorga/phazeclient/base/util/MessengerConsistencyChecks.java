@@ -1,5 +1,6 @@
 package vorga.phazeclient.base.util;
 
+import vorga.phazeclient.implement.messenger.ChatRoster;
 import vorga.phazeclient.implement.messenger.MessengerSession;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
 import vorga.phazeclient.implement.messenger.ReadReceipts;
@@ -36,6 +37,9 @@ public final class MessengerConsistencyChecks {
         readRecovery();
         privacyWrites();
         groupFailures();
+        delayedSnapshot(false);
+        delayedSnapshot(true);
+        partialSnapshots();
         System.out.println("Messenger consistency checks passed");
     }
 
@@ -138,6 +142,81 @@ public final class MessengerConsistencyChecks {
         require(callbacks.get() == 2, "a rejected group operation completes synchronously");
     }
 
+    private static void delayedSnapshot(boolean alreadyCounted) throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        String pushed = """
+                {"id":9,"sequence":9,"senderId":"bob","senderUsername":"Bob","text":"fresh","createdAt":9}
+                """;
+        String older = """
+                {"id":8,"sequence":8,"senderId":"bob","senderUsername":"Bob","text":"old","createdAt":8}
+                """;
+        String snapshot = """
+                {"friends":[{"id":"bob","username":"Bob","online":false}],"blocked":[],"blockedBy":[],"requests":[],
+                 "groups":[%s],"groupInvites":[%s],"conversations":[{"id":"direct","participant":{"id":"bob","username":"Bob"},
+                 "lastMessage":%s,"unreadCount":%d}],"global":{"messages":[]},"messages":{"direct":[%s],"%s":[%s]}}
+                """;
+        try {
+            drain(service);
+            api.snapshot = () -> new HttpResult(200, snapshot.formatted(GROUP, INVITE, older, 2, older, CHAT, older));
+            require(service.bootstrap() && service.getGroup(CHAT) != null && service.getMessages(CHAT).size() == 1,
+                    "initial snapshot includes group and history");
+            AtomicInteger notices = new AtomicInteger();
+            service.setNoticeListener(ignored -> notices.incrementAndGet());
+            api.snapshot = () -> {
+                entered.countDown();
+                await(release);
+                return new HttpResult(200, snapshot.formatted(GROUP, INVITE, alreadyCounted ? pushed : older,
+                        alreadyCounted ? 3 : 2, alreadyCounted ? older + "," + pushed : older, CHAT, older));
+            };
+            CompletableFuture<Boolean> pending = CompletableFuture.supplyAsync(service::bootstrap);
+            await(entered);
+            service.handleEvent("group", "{\"action\":\"removed\",\"groupId\":\"" + CHAT + "\"}");
+            service.handleEvent("group_invite", "{\"removedId\":4}");
+            service.handleEvent("presence", """
+                    {"userId":"bob","online":true,"server":{"name":"Hub","address":"example.net"}}
+                    """);
+            String event = "{\"conversationId\":\"direct\",\"message\":" + pushed + "}";
+            service.handleEvent("message", event);
+            service.handleEvent("message", event);
+            require(service.getDirectUnread() == 3 && service.getGroup(CHAT) == null,
+                    "stream changes are visible while HTTP is still pending");
+            release.countDown();
+            require(get(pending), "delayed snapshot succeeds");
+            require(service.getGroup(CHAT) == null && service.getMessages(CHAT).isEmpty() && service.getGroupInvites().isEmpty(),
+                    "an old response cannot resurrect a removed group, its history or a removed invitation");
+            require(service.getDirectUnread() == 3 && service.getMessages("direct").size() == 2
+                            && service.getConversations().getFirst().lastText().equals("fresh"),
+                    "the preview, history and unread count agree whether the HTTP snapshot contains the SSE event or not");
+            require(service.isUserOnline("bob") && service.getServer("bob").address().equals("example.net")
+                            && notices.get() == 2, "presence and server survive, replay does not duplicate notifications");
+        } finally {
+            release.countDown();
+            service.stop();
+        }
+    }
+
+    private static void partialSnapshots() {
+        ChatRoster roster = new ChatRoster();
+        var friend = new MessengerService.Friend("bob", "Bob", 1);
+        roster.addFriend(friend, false);
+        try (var snapshot = roster.beginRefresh(false)) {
+            roster.removeFriend("bob");
+            roster.setBlockedBy("alice", true);
+            snapshot.friends(List.of(friend));
+            snapshot.commit();
+        }
+        require(roster.friends().isEmpty() && roster.blockedBy().contains("alice"),
+                "a partial refresh preserves events for both requested and unrelated fields");
+        try (var snapshot = roster.beginRefresh(true)) {
+            snapshot.friends(List.of(friend));
+            roster.setBlockedBy("bob", true);
+        }
+        require(roster.friends().isEmpty() && roster.blockedBy().size() == 2,
+                "a failed full refresh discards its response while keeping live events");
+    }
+
     // Two barriers also drain a receipt queued by the initial asynchronous history load.
     private static void drain(MessengerService service) throws Exception {
         for (int i = 0; i < 2; i++) {
@@ -148,6 +227,7 @@ public final class MessengerConsistencyChecks {
     }
 
     private static final class Api implements MessengerSession.Transport {
+        Supplier<HttpResult> snapshot = () -> SHARING;
         final Queue<Supplier<HttpResult>> privacy = new ConcurrentLinkedQueue<>();
         final List<String> reads = new ArrayList<>();
         final AtomicInteger creates = new AtomicInteger(), groupReads = new AtomicInteger(), snapshotReads = new AtomicInteger();
@@ -169,7 +249,7 @@ public final class MessengerConsistencyChecks {
                 case "POST /api/chat/me/privacy" -> privacy.remove().get();
                 case "GET /api/chat/bootstrap?history=none" -> {
                     snapshotReads.incrementAndGet();
-                    yield SHARING;
+                    yield snapshot.get();
                 }
                 case "GET /api/chat/groups" -> {
                     groupReads.incrementAndGet();
