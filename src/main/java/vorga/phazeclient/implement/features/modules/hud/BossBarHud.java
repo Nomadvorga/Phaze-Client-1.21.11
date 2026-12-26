@@ -77,6 +77,7 @@ public final class BossBarHud extends RectHudModule {
     public void updateLayout(MinecraftClient client, Collection<ClientBossBar> bars) {
         int width = client.getWindow().getScaledWidth(), height = client.getWindow().getScaledHeight();
         int rows = Math.min(Math.max(1, bars.size()), Math.max(1, (height / 3 - 12 + 18) / 19));
+        boolean wasLive = liveBars;
         liveBars = !bars.isEmpty();
         boolean health = renderHealth.isValue(), text = renderText.isValue();
         boolean namesChanged = false;
@@ -88,7 +89,7 @@ public final class BossBarHud extends RectHudModule {
                 i++;
             }
         }
-        if (!layoutDirty && !namesChanged && width == layoutScreenWidth && height == layoutScreenHeight
+        if (!layoutDirty && wasLive == liveBars && !namesChanged && width == layoutScreenWidth && height == layoutScreenHeight
                 && rows == layoutRows && health == layoutHealth && text == layoutText) {
             updateDefaultPosition(width); return;
         }
@@ -110,7 +111,7 @@ public final class BossBarHud extends RectHudModule {
     private void updateDefaultPosition(int width) {
         if (!positionInitialized) {
             super.setHudX(Math.max(0, width / 2 * guiScale() - baseWidth * getRenderHudScale() / 2));
-            super.setHudY(getRenderHudScale());
+            super.setHudY(nativeY * getRenderHudScale());
         }
     }
     private void measureName(MinecraftClient client, int index, Text name) {
