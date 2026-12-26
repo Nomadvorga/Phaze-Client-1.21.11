@@ -136,6 +136,10 @@ public final class FTHelper extends Module {
     }
     private FTHelper() {
         super("ft_helper", "FT Helper", ModuleCategory.UTILITIES);
+        circleUseThemeColor.configId("circle_theme_color");
+        circleColorPreset.configId("circle_color_preset");
+        boxUseThemeColor.configId("box_theme_color");
+        boxColorPreset.configId("box_color_preset");
         enabledAbilities.setFullWidth(true);
         circleThickness.setFullWidth(true);
         circleGlow.setFullWidth(true);

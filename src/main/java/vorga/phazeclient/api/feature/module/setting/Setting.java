@@ -12,6 +12,19 @@ public class Setting {
 
     private final String nameKey;
     private final String descriptionKey;
+    private String configId;
+
+    /** Existing unambiguous protocol keys remain stable. Override once before registration, e.g. to rename a UI label. */
+    public final void configId(String id) {
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("Empty setting ID");
+        if (configId != null || moduleContext != null) throw new IllegalStateException("Setting ID already bound: " + nameKey);
+        configId = id;
+    }
+
+    public final String getConfigId() {
+        return configId == null ? nameKey : configId;
+    }
+
     @Setter
     private String moduleContext;
     @Setter
