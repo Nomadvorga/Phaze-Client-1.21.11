@@ -16,6 +16,7 @@ import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.cosmetics.CosmeticsState.CosmeticType;
 import vorga.phazeclient.implement.features.modules.other.DiscordRpc;
+import vorga.phazeclient.implement.features.modules.other.Translator;
 import vorga.phazeclient.implement.features.modules.other.ColorCorrection;
 import vorga.phazeclient.implement.features.modules.other.FTHelper;
 import vorga.phazeclient.implement.features.modules.other.HolyWorldHelper;
@@ -23,6 +24,7 @@ import vorga.phazeclient.implement.features.modules.other.AutoRespawn;
 import vorga.phazeclient.implement.features.modules.other.ChunkBorders;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
@@ -39,6 +41,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 public final class ConfigPersistenceChecks {
     private static int checks;
@@ -58,6 +61,7 @@ public final class ConfigPersistenceChecks {
             safeProfileOperations(root.resolve("operations"));
             chatHistoryDuringSwitch(root.resolve("history"));
             discordTemplates(root.resolve("discord-templates"));
+            portableSettings(root.resolve("portable"));
             colorCorrection(root.resolve("color-correction"));
             hudLayoutRestart(root.resolve("hud-layout"));
             loadAndImportIsolation(root.resolve("load"));
@@ -747,6 +751,84 @@ public final class ConfigPersistenceChecks {
             rpc.showWorldName.setValue(previousWorld);
             rpc.showCoordinates.setValue(previousCoordinates);
         }
+    }
+
+    private static void portableSettings(Path root) throws Exception {
+        DiscordRpc rpc = DiscordRpc.getInstance();
+        Translator translator = Translator.getInstance();
+        List<Module> modules = List.of(rpc, translator);
+        JsonObject previousRpc = SettingSerializer.writeFlat(rpc);
+        JsonObject previousTranslator = SettingSerializer.writeFlat(translator);
+        try {
+            ConfigManager manager = new ConfigManager(root.toFile(), () -> modules);
+            rpc.showCoordinates.setValue(true);
+            rpc.showWorldName.setValue(true);
+            rpc.detailsTemplate.setText("on {world_name} at {x}");
+            translator.apifyToken.setText("sender-test-value");
+            translator.apifyActor.setText("sender-actor");
+            translator.provider.setSelected("Apify");
+            manager.saveCurrentConfig();
+            manager.saveConfig("second");
+            JsonObject legacy = read(manager.getConfigFile("second").toPath());
+            check(legacy.toString().contains("sender-test-value"), "the local file retains its own token");
+            for (String name : List.of("default", "second")) {
+                JsonObject exported = decode(manager.exportConfigToString(name)).getAsJsonObject("modules");
+                check(!exported.has("imported") && !exported.toString().contains("sender-test-value")
+                        && !exported.toString().contains("sender-actor") && !exported.toString().contains("Provider")
+                        && !exported.toString().contains("Show Coordinates") && !exported.toString().contains("Show World Name")
+                        && !exported.toString().contains("Show Server Name") && exported.toString().contains("{world_name}")
+                        && !exported.getAsJsonObject("discord_rpc").has("enabled") && !exported.getAsJsonObject("translator").has("key"),
+                        "active and inactive shares retain templates and omit local consent and account settings");
+            }
+            JsonObject clipboard = ConfigSharing.filterClipboard(translator, SettingSerializer.writeFlat(translator));
+            check(!clipboard.has("Apify Token") && !clipboard.has("Provider") && !clipboard.has("Apify Actor")
+                    && !clipboard.has("enabled") && !clipboard.has("bind") && clipboard.has("Min Length"),
+                    "copying a module omits account data and keeps portable options");
+            rpc.showCoordinates.setValue(false);
+            rpc.showWorldName.setValue(false);
+            rpc.showServerName.setValue(false);
+            rpc.detailsTemplate.setText("private");
+            translator.apifyToken.setText("local++%%value");
+            translator.apifyActor.setText("local-actor");
+            translator.provider.setSelected("Google");
+            legacy.remove("settingsVersion");
+            for (Module module : modules) {
+                JsonObject data = legacy.getAsJsonObject("modules").getAsJsonObject(module.getName());
+                data.addProperty("enabled", !module.isState());
+                data.addProperty("key", 111);
+                JsonObject oldClipboard = data.getAsJsonObject("settings").deepCopy();
+                oldClipboard.addProperty("enabled", !module.isState());
+                oldClipboard.addProperty("bind", 111);
+                SettingSerializer.LEGACY.prepareFlat(module, ConfigSharing.filterClipboard(module, oldClipboard)).run();
+                check(module.getKey() != 111 && !rpc.showCoordinates.isValue() && !rpc.showServerName.isValue()
+                        && translator.apifyToken.getText().equals("local++%%value"), "legacy paste respects local settings");
+            }
+            rpc.detailsTemplate.setText("local");
+            String imported = manager.importFromString(encode(legacy), "shared");
+            check("shared".equals(imported) && !read(manager.getConfigFile(imported).toPath()).toString().contains("sender-test-value")
+                            && !rpc.showCoordinates.isValue() && !rpc.showWorldName.isValue() && !rpc.showServerName.isValue()
+                            && rpc.isState() == previousRpc.get("enabled").getAsBoolean() && rpc.getKey() != 111
+                            && translator.isState() == previousTranslator.get("enabled").getAsBoolean() && translator.getKey() != 111
+                            && rpc.detailsTemplate.getText().equals("on {world_name} at {x}") && translator.provider.isSelected("Google")
+                            && translator.apifyToken.getText().equals("local++%%value") && translator.apifyActor.getText().equals("local-actor"),
+                    "legacy share cannot change local consent, module state or account, even with legacy text escapes");
+            manager.saveCurrentConfig();
+            translator.apifyToken.setText("temporary");
+            manager.loadCurrentConfig();
+            check(translator.apifyToken.getText().equals("local++%%value") && !rpc.showServerName.isValue(),
+                    "local save of an imported profile retains the recipient's settings");
+        } finally {
+            SettingSerializer.CURRENT.prepareFlat(rpc, previousRpc).run();
+            SettingSerializer.CURRENT.prepareFlat(translator, previousTranslator).run();
+        }
+    }
+
+    private static String encode(JsonObject document) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(out)) {
+            gzip.write(document.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        return "PHAZE1:" + Base64.getEncoder().encodeToString(out.toByteArray());
     }
 
     private static void colorCorrection(Path root) throws Exception {

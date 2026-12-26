@@ -189,6 +189,7 @@ public final class ConfigManager {
                 ConfigSnapshot.prepare(config.deepCopy(), moduleSupplier.get());
                 config.remove("imported");
             }
+            ConfigSharing.filterDocument(config);
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             try (GZIPOutputStream gz = new GZIPOutputStream(out)) {
                 gz.write(GSON.toJson(config).getBytes(StandardCharsets.UTF_8));
@@ -220,7 +221,9 @@ public final class ConfigManager {
             if (parsed == null) return null;
             parsed.addProperty("imported", true);
             String name = pickImportName(preferredName);
-            Runnable apply = ConfigSnapshot.prepare(parsed.deepCopy(), moduleSupplier.get());
+            List<Module> modules = moduleSupplier.get();
+            ConfigSharing.prepareImport(parsed, modules);
+            Runnable apply = ConfigSnapshot.prepare(parsed.deepCopy(), modules);
             return activate(name, apply, parsed, false) ? name : null;
         } catch (IOException | RuntimeException ex) {
             LOG.warn("Could not import config", ex);
@@ -410,7 +413,8 @@ public final class ConfigManager {
             // A copy is already live. Reapplying it would unnecessarily reset modules and their transient state.
             if (prepared != null) ConfigEffects.apply(() -> {
                 try {
-                    applyInCodeDefaults();
+                    if (newFile == null) applyInCodeDefaults();
+                    else resetDefaults(true);
                     prepared.run();
                 } catch (RuntimeException failure) {
                     if (switching && !saveActiveName(currentConfigName)) LOG.error("Could not restore active profile metadata");
@@ -445,9 +449,15 @@ public final class ConfigManager {
     }
 
     private void applyInCodeDefaults() {
+        resetDefaults(false);
+    }
+
+    private void resetDefaults(boolean importing) {
         for (Module module : moduleSupplier.get()) {
             module.setKey(0);
-            module.settings().forEach(Setting::reset);
+            for (Setting setting : module.settings()) {
+                if (!importing || !ConfigSharing.keepOnImport(module, setting.getConfigId())) setting.reset();
+            }
             if (module instanceof RectHudModule hud) hud.resetHudTransform();
         }
         Theme.getInstance().menuTheme.setSelected("Blue");

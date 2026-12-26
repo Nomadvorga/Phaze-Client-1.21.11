@@ -11,6 +11,7 @@ import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
+import vorga.phazeclient.implement.config.ConfigSharing;
 import vorga.phazeclient.implement.config.SettingSerializer;
 import vorga.phazeclient.api.feature.module.setting.SettingComponentAdder;
 import vorga.phazeclient.api.system.animation.Animation;
@@ -587,7 +588,7 @@ public class ModuleComponent extends AbstractComponent {
             SettingSerializer.markCurrent(rootObject);
             rootObject.addProperty("moduleId", module.getIdentifier());
             rootObject.addProperty("moduleName", module.getName());
-            rootObject.add("config", SettingSerializer.writeFlat(module));
+            rootObject.add("config", ConfigSharing.filterClipboard(module, SettingSerializer.writeFlat(module)));
 
             String jsonString = GSON_COMPACT.toJson(rootObject);
 
@@ -632,7 +633,7 @@ public class ModuleComponent extends AbstractComponent {
                 return;
             }
 
-            JsonObject moduleData = rootObject.getAsJsonObject("config");
+            JsonObject moduleData = ConfigSharing.filterClipboard(module, rootObject.getAsJsonObject("config"));
             SettingSerializer.forDocument(rootObject).prepareFlat(module, moduleData).run();
         } catch (RuntimeException ex) {
             LOG.debug("Could not paste settings for {}", module.getIdentifier(), ex);
