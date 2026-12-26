@@ -2026,11 +2026,8 @@ public final class MessengerViewComponent extends AbstractComponent {
     private volatile boolean pendingProfileReset;
 
     private static boolean isCurrentServer(String address) {
-        String host = ServerUtil.getCurrentServerHost();
-        if (host == null || host.isBlank() || address == null) return false;
-        String target = address.toLowerCase(Locale.ROOT);
-        int colon = target.indexOf(':');
-        return host.equals(colon >= 0 ? target.substring(0, colon) : target);
+        String current = ServerUtil.currentEndpoint().worldAddress();
+        return !current.isEmpty() && current.equals(vorga.phazeclient.base.util.ServerEndpoint.parse(address).worldAddress());
     }
 
     private void openDirect(String userId) {

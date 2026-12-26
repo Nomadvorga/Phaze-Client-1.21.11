@@ -46,7 +46,7 @@ public final class ChatWorld {
     }
 
     public static String serverKey() {
-        String host = ServerUtil.getCurrentServerHost();
+        String host = ServerUtil.currentEndpoint().worldAddress();
         if (host == null || host.isBlank()) return null;
         if (host.equals(cachedHost)) return cachedKey;
         String key = keyOf(host);
@@ -83,6 +83,14 @@ public final class ChatWorld {
         return key;
     }
 
+    /** Pre-port split keys are meaningful only for unambiguous DNS names and IPv4. */
+    public static String legacyWorldKey() {
+        var endpoint = ServerUtil.currentEndpoint();
+        if (endpoint.host().equals(endpoint.worldAddress()) || endpoint.host().contains(":")) return null;
+        String realm = realm();
+        return keyOf(realm == null ? endpoint.host() : endpoint.host() + "#" + realm);
+    }
+
     public static String serverLabel() {
         return label(nameableHost(), realm());
     }
@@ -93,7 +101,7 @@ public final class ChatWorld {
     }
 
     public static String nameableHost() {
-        String host = ServerUtil.getCurrentServerHost();
+        String host = ServerUtil.currentEndpoint().worldAddress();
         return host != null && host.length() <= 253 && MessengerService.HOST.matcher(host).matches() ? host : null;
     }
 

@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.Set;
 public class ServerUtil {
     private static final Set<String> FUN_TIME_SEGMENTS = Set.of("funtime", "funsky");
-    private static volatile String cachedAddressInput;
-    private static volatile String cachedNormalizedHost = "";
+    private record AddressCache(String input, int port, ServerEndpoint endpoint) {}
+    private static volatile AddressCache cachedAddress = new AddressCache(null, -1, ServerEndpoint.NONE);
     private static final Set<String> SHIFT_TAP_SEGMENTS = Set.of(
             "funtime",
             "funmoon",
@@ -101,35 +101,29 @@ public class ServerUtil {
             Map.entry("trap_timer", TRAP_TIMER_SEGMENTS)
     );
     public static String getCurrentServerHost() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null) return "";
-        if (mc.isInSingleplayer()) return "";
-        ServerInfo entry = mc.getCurrentServerEntry();
-        if (entry != null && entry.address != null) {
-            return stripPort(entry.address);
-        }
-        var handler = mc.getNetworkHandler();
-        if (handler == null) return "";
-        ServerInfo handlerInfo = handler.getServerInfo();
-        if (handlerInfo != null && handlerInfo.address != null) {
-            return stripPort(handlerInfo.address);
-        }
-        SocketAddress peer = handler.getConnection().getAddress();
-        if (peer instanceof InetSocketAddress isa && isa.getHostString() != null) {
-            return stripPort(isa.getHostString());
-        }
-        return "";
+        return currentEndpoint().host();
     }
-    private static String stripPort(String addr) {
-        if (addr.equals(cachedAddressInput)) {
-            return cachedNormalizedHost;
-        }
-        String s = addr.toLowerCase(Locale.ROOT).trim();
-        int sep = s.indexOf(':');
-        String normalized = sep >= 0 ? s.substring(0, sep) : s;
-        cachedNormalizedHost = normalized;
-        cachedAddressInput = addr;
-        return normalized;
+
+    public static ServerEndpoint currentEndpoint() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || mc.isInSingleplayer()) return ServerEndpoint.NONE;
+        ServerInfo entry = mc.getCurrentServerEntry();
+        if (entry != null && entry.address != null) return cached(entry.address, -1);
+        var handler = mc.getNetworkHandler();
+        if (handler == null) return ServerEndpoint.NONE;
+        ServerInfo info = handler.getServerInfo();
+        if (info != null && info.address != null) return cached(info.address, -1);
+        SocketAddress peer = handler.getConnection().getAddress();
+        return peer instanceof InetSocketAddress isa ? cached(isa.getHostString(), isa.getPort()) : ServerEndpoint.NONE;
+    }
+
+    private static ServerEndpoint cached(String input, int port) {
+        AddressCache last = cachedAddress;
+        if (port == last.port() && input.equals(last.input())) return last.endpoint();
+        ServerEndpoint endpoint = port < 0 ? ServerEndpoint.parse(input)
+                : ServerEndpoint.of(input.toLowerCase(Locale.ROOT), port);
+        cachedAddress = new AddressCache(input, port, endpoint);
+        return endpoint;
     }
     private static boolean hasServerSegment(String expectedSegment) {
         String host = getCurrentServerHost();
@@ -212,13 +206,13 @@ public class ServerUtil {
         if (moduleId == null || moduleId.isEmpty()) {
             return false;
         }
-        return MIRRORED_MODULE_SEGMENTS.containsKey(moduleId.toLowerCase());
+        return MIRRORED_MODULE_SEGMENTS.containsKey(moduleId.toLowerCase(Locale.ROOT));
     }
     public static boolean isModuleAllowedByMirroredRules(String moduleId) {
         if (moduleId == null || moduleId.isEmpty()) {
             return true;
         }
-        Set<String> allowedSegments = MIRRORED_MODULE_SEGMENTS.get(moduleId.toLowerCase());
+        Set<String> allowedSegments = MIRRORED_MODULE_SEGMENTS.get(moduleId.toLowerCase(Locale.ROOT));
         if (allowedSegments == null) {
             return true;
         }
