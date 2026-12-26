@@ -32,6 +32,13 @@ public final class ConfigsViewChecks {
         List<String> actions = calls(method(view, "handleActionClick"));
         check(actions.containsAll(List.of("openConfigRenameModal", "openConfigShareModal", "deleteConfig")),
                 "rename, share and delete still use the existing flows");
+        ClassNode modal = readClass(ConfigShareModalComponent.class);
+        List<String> share = calls(method(modal, "triggerShare"));
+        check(share.contains("exportConfigToString") && !share.contains("exportCurrentToString"),
+                "share exports the selected card");
+        List<String> rename = calls(method(modal, "triggerRename"));
+        check(rename.contains("renameConfig") && !rename.contains("getMethod") && !rename.contains("renameTo"),
+                "rename uses the manager's checked operation directly");
         List<String> clipped = calls(method(view, "renderRows"));
         check(clipped.indexOf("flushIfBatching") < clipped.indexOf("enableScissor")
                         && clipped.get(clipped.indexOf("disableScissor") - 1).equals("flushIfBatching")

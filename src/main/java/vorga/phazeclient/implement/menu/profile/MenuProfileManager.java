@@ -1,49 +1,41 @@
 package vorga.phazeclient.implement.menu.profile;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import lombok.Getter;
+import net.minecraft.client.MinecraftClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import vorga.phazeclient.api.feature.module.Module;
-import vorga.phazeclient.api.feature.module.setting.Setting;
-import vorga.phazeclient.api.feature.module.setting.implement.*;
 import vorga.phazeclient.core.Main;
-import vorga.phazeclient.base.QuickImports;
-import vorga.phazeclient.implement.features.modules.hud.ArmorHud;
+import vorga.phazeclient.implement.config.HudConfig;
+import vorga.phazeclient.implement.config.JsonFiles;
+import vorga.phazeclient.implement.config.SettingSerializer;
 import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
-import vorga.phazeclient.implement.features.modules.hud.ScoreboardHud;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
-public final class MenuProfileManager implements QuickImports {
+/** Legacy flat .profile files. Their active marker is independent of ConfigManager's .Phaze selection. */
+public final class MenuProfileManager {
+    private static final Logger LOG = LoggerFactory.getLogger(MenuProfileManager.class);
     private static final String DEFAULT_PROFILE_NAME = "DEFAULT";
     private static final MenuProfileManager INSTANCE = new MenuProfileManager();
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-
     private final List<String> profiles = new ArrayList<>();
+    private final Path activeProfileFile;
+    private boolean initialized;
 
     @Getter
     private String activeProfile = DEFAULT_PROFILE_NAME;
 
-    private boolean initialized = false;
-    private java.nio.file.Path activeProfileFile;
-
     private MenuProfileManager() {
-        net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
-        Path root = client != null ? client.runDirectory.toPath() : Path.of(".");
-        activeProfileFile = root.resolve("Phaze").resolve("files").resolve("current_config");
+        activeProfileFile = profilesDirectory().getParent().resolve("files").resolve("current_config");
     }
 
     public static MenuProfileManager getInstance() {
@@ -51,67 +43,31 @@ public final class MenuProfileManager implements QuickImports {
     }
 
     public synchronized void ensureInitialized() {
-        if (initialized) {
-            return;
-        }
-
-        loadProfilesFromDisk();
-        loadActiveProfile();
-
-        System.out.println("[MenuProfileManager] Loaded profiles: " + profiles);
-        System.out.println("[MenuProfileManager] Active profile before check: " + activeProfile);
-
-        if (profiles.isEmpty()) {
-            profiles.add(DEFAULT_PROFILE_NAME);
-            activeProfile = DEFAULT_PROFILE_NAME;
-            saveProfile(DEFAULT_PROFILE_NAME);
-            System.out.println("[MenuProfileManager] No profiles found, created DEFAULT");
-        } else {
-            sortProfiles();
-            activeProfile = findExistingProfile(activeProfile);
-            System.out.println("[MenuProfileManager] Active profile after findExisting: " + activeProfile);
-            if (activeProfile == null) {
-                activeProfile = profiles.getFirst();
-                System.out.println("[MenuProfileManager] Active profile not found, using first: " + activeProfile);
+        if (initialized || !loadProfilesFromDisk()) return;
+        if (Files.exists(activeProfileFile)) {
+            try {
+                activeProfile = sanitizeProfileName(Files.readString(activeProfileFile));
+            } catch (IOException ex) {
+                LOG.warn("Could not load {}", activeProfileFile, ex);
             }
         }
-
-        System.out.println("[MenuProfileManager] Loading profile settings: " + activeProfile);
-        loadProfile(activeProfile);
-        Main.getInstance().getConfigManager().setCurrentConfigName(activeProfile);
-
-        initialized = true;
+        if (profiles.isEmpty() && !saveProfile(DEFAULT_PROFILE_NAME)) return;
+        String selected = findExistingProfile(activeProfile);
+        activeProfile = selected != null ? selected : profiles.getFirst();
+        initialized = loadProfile(activeProfile);
     }
 
-    private void loadActiveProfile() {
-        try {
-            if (Files.exists(activeProfileFile)) {
-                String content = Files.readString(activeProfileFile, StandardCharsets.UTF_8);
-                System.out.println("[MenuProfileManager] Loaded active profile from file: " + content);
-                if (content != null && !content.trim().isEmpty()) {
-                    activeProfile = sanitizeProfileName(content.trim());
-                    System.out.println("[MenuProfileManager] Sanitized active profile: " + activeProfile);
-                }
-            } else {
-                System.out.println("[MenuProfileManager] Active profile file does not exist: " + activeProfileFile);
-            }
-        } catch (IOException e) {
-            System.out.println("[MenuProfileManager] Error loading active profile: " + e.getMessage());
-        }
-    }
-
-    private void saveActiveProfile() {
+    private boolean saveActiveProfile(String name) {
+        Path tmp = activeProfileFile.resolveSibling("current_config.tmp");
         try {
             Files.createDirectories(activeProfileFile.getParent());
-            Files.writeString(
-                    activeProfileFile,
-                    activeProfile,
-                    StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING,
-                    StandardOpenOption.WRITE
-            );
-        } catch (IOException ignored) {
+            Files.writeString(tmp, name);
+            Files.move(tmp, activeProfileFile, StandardCopyOption.REPLACE_EXISTING);
+            activeProfile = name;
+            return true;
+        } catch (IOException ex) {
+            LOG.error("Could not save {}", activeProfileFile, ex);
+            return false;
         }
     }
 
@@ -122,470 +78,161 @@ public final class MenuProfileManager implements QuickImports {
 
     public synchronized String createNewProfile() {
         ensureInitialized();
+        if (!initialized) return null;
         String name = nextNewProfileName();
-        saveProfile(name);
-        activeProfile = name;
-        saveActiveProfile();
-        return name;
+        return saveProfile(name) && saveActiveProfile(name) ? name : null;
     }
 
     public synchronized boolean selectProfile(String profileName) {
         ensureInitialized();
         String existing = findExistingProfile(profileName);
-        if (existing == null) {
-            return false;
-        }
-
-        saveCurrentProfile();
-        if (loadProfile(existing)) {
-            activeProfile = existing;
-            saveActiveProfile();
-            Main.getInstance().getConfigManager().setCurrentConfigName(activeProfile);
-            return true;
-        }
-        return false;
+        if (existing == null || !initialized) return false;
+        if (existing.equals(activeProfile)) return true;
+        Runnable apply = prepareProfile(existing);
+        if (apply == null || !saveProfile(activeProfile) || !saveActiveProfile(existing)) return false;
+        apply.run();
+        return true;
     }
 
     public synchronized boolean renameProfile(String oldName, String newName) {
         ensureInitialized();
-
-        String existingOld = findExistingProfile(oldName);
-        if (existingOld == null) {
+        String existing = findExistingProfile(oldName);
+        String renamed = sanitizeProfileName(newName);
+        if (!initialized || existing == null || renamed.isBlank() || findExistingProfile(renamed) != null) return false;
+        Path from = profilePath(existing);
+        Path to = profilePath(renamed);
+        if (Files.exists(to)) return false;
+        JsonObject root = JsonFiles.read(from);
+        if (root == null) return false;
+        root.addProperty("profileName", renamed);
+        if (!JsonFiles.write(to, root, false)) return false;
+        boolean active = existing.equals(activeProfile);
+        if (active && !saveActiveProfile(renamed)) {
+            deleteFile(to);
             return false;
         }
-
-        String sanitizedNew = sanitizeProfileName(newName);
-        if (sanitizedNew.isBlank()) {
+        if (!deleteFile(from)) {
+            if (!active || saveActiveProfile(existing)) deleteFile(to);
             return false;
         }
-
-        String existingTarget = findExistingProfile(sanitizedNew);
-        if (existingTarget != null && !existingTarget.equalsIgnoreCase(existingOld)) {
-            return false;
-        }
-
-        Path oldPath = profilePath(existingOld);
-        Path newPath = profilePath(sanitizedNew);
-        JsonObject root = readProfile(oldPath);
-        if (root == null) {
-            root = serializeCurrentState(existingOld);
-        }
-
-        root.addProperty("profileName", sanitizedNew);
-        writeProfile(newPath, root);
-
-        if (!oldPath.equals(newPath)) {
-            try {
-                Files.deleteIfExists(oldPath);
-            } catch (IOException ignored) {
-            }
-        }
-
-        profiles.removeIf(profile -> profile.equalsIgnoreCase(existingOld));
-        profiles.add(sanitizedNew);
+        profiles.remove(existing);
+        profiles.add(renamed);
         sortProfiles();
-
-        if (activeProfile != null && activeProfile.equalsIgnoreCase(existingOld)) {
-            activeProfile = sanitizedNew;
-            saveActiveProfile();
-        }
         return true;
     }
 
     public synchronized boolean deleteProfile(String profileName) {
         ensureInitialized();
-
         String existing = findExistingProfile(profileName);
-        if (existing == null) {
-            return false;
-        }
-
-        if (existing.equalsIgnoreCase(DEFAULT_PROFILE_NAME)) {
-            return false;
-        }
-
-        if (activeProfile != null && activeProfile.equalsIgnoreCase(existing)) {
-            return false;
-        }
-
-        Path path = profilePath(existing);
-        try {
-            Files.deleteIfExists(path);
-        } catch (IOException ignored) {
-        }
-
-        profiles.removeIf(profile -> profile.equalsIgnoreCase(existing));
-        sortProfiles();
-
+        if (existing == null || existing.equalsIgnoreCase(DEFAULT_PROFILE_NAME) || existing.equals(activeProfile)) return false;
+        if (!deleteFile(profilePath(existing))) return false;
+        profiles.remove(existing);
         return true;
+    }
+
+    private static boolean deleteFile(Path file) {
+        try {
+            Files.deleteIfExists(file);
+            return true;
+        } catch (IOException ex) {
+            LOG.error("Could not delete {}", file, ex);
+            return false;
+        }
     }
 
     public synchronized void saveCurrentProfile() {
         ensureInitialized();
-        String target = activeProfile == null ? DEFAULT_PROFILE_NAME : activeProfile;
-        saveProfile(target);
+        if (initialized) saveProfile(activeProfile);
     }
 
     public synchronized String getDefaultProfileName() {
         return DEFAULT_PROFILE_NAME;
     }
 
-    private void loadProfilesFromDisk() {
+    private boolean loadProfilesFromDisk() {
         profiles.clear();
         try {
             Files.createDirectories(profilesDirectory());
             try (var stream = Files.list(profilesDirectory())) {
-                stream.filter(path -> path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".profile"))
-                        .sorted(Comparator.comparing(path -> path.getFileName().toString().toLowerCase(Locale.ROOT)))
-                        .forEach(path -> {
-                            JsonObject root = readProfile(path);
-                            String profileName = root != null && root.has("profileName")
-                                    ? sanitizeProfileName(root.get("profileName").getAsString())
-                                    : stripExtension(path.getFileName().toString());
-
-                            if (!profileName.isBlank() && findExistingProfile(profileName) == null) {
-                                profiles.add(profileName);
-                            }
-                        });
+                for (Path path : stream.filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".profile")).toList()) {
+                    JsonObject root = JsonFiles.read(path);
+                    String name = stripExtension(path.getFileName().toString());
+                    if (root != null && root.has("profileName") && root.get("profileName").isJsonPrimitive()) {
+                        String label = sanitizeProfileName(root.get("profileName").getAsString());
+                        if (!label.isBlank() && profilePath(label).equals(path)) name = label;
+                    }
+                    if (!name.isBlank() && findExistingProfile(name) == null) profiles.add(name);
+                }
             }
-        } catch (IOException ignored) {
+            sortProfiles();
+            return true;
+        } catch (IOException ex) {
+            LOG.error("Could not list profiles in {}", profilesDirectory(), ex);
+            return false;
         }
     }
 
-    private void saveProfile(String profileName) {
-        String normalizedName = sanitizeProfileName(profileName);
-        JsonObject root = serializeCurrentState(normalizedName);
-        writeProfile(profilePath(normalizedName), root);
-
-        if (findExistingProfile(normalizedName) == null) {
-            profiles.add(normalizedName);
-            sortProfiles();
+    private boolean saveProfile(String profileName) {
+        String name = sanitizeProfileName(profileName);
+        try {
+            if (!JsonFiles.write(profilePath(name), serializeCurrentState(name), false)) return false;
+            if (findExistingProfile(name) == null) {
+                profiles.add(name);
+                sortProfiles();
+            }
+            return true;
+        } catch (RuntimeException ex) {
+            LOG.error("Could not serialize profile {}", name, ex);
+            return false;
         }
     }
 
     private boolean loadProfile(String profileName) {
-        JsonObject root = readProfile(profilePath(profileName));
-        if (root == null) {
-            return false;
-        }
-
-        JsonObject modulesObject = root.has("modules") && root.get("modules").isJsonObject()
-                ? root.getAsJsonObject("modules")
-                : root;
-
-        for (Module module : Main.getInstance().getModuleProvider().getModules()) {
-            boolean hasModuleData = modulesObject.has(module.getIdentifier()) && modulesObject.get(module.getIdentifier()).isJsonObject();
-            JsonObject moduleData = hasModuleData ? modulesObject.getAsJsonObject(module.getIdentifier()) : null;
-            if (hasModuleData && module instanceof BossBarHud) {
-                moduleData = BossBarHud.migrateLegacyData(moduleData);
-            }
-            if (hasModuleData && (module instanceof RectHudModule || module instanceof ArmorHud)) {
-                moduleData = vorga.phazeclient.api.system.hud.HudBackgroundSettings.migrate(moduleData);
-            }
-
-            if (module.isShowEnable()) {
-                boolean enabled = hasModuleData && moduleData.has("enabled") && moduleData.get("enabled").getAsBoolean();
-                module.restoreStateSilent(enabled);
-            }
-
-            if (!hasModuleData) {
-                if (module instanceof RectHudModule rectHudModule) {
-                    rectHudModule.resetHudTransform();
-                } else if (module instanceof ArmorHud armorHud) {
-                    armorHud.resetHudTransform();
-                }
-                continue;
-            }
-
-            if (module instanceof vorga.phazeclient.implement.features.modules.client.Theme settings) {
-                settings.migrateCosmeticVisibility(moduleData);
-            }
-            if (moduleData.has("bind")) {
-                module.setKey(moduleData.get("bind").getAsInt());
-            }
-
-            for (Setting setting : module.settings()) {
-                try {
-                    loadSetting(setting, moduleData);
-                } catch (Exception ignored) {
-                }
-            }
-
-            if (module instanceof RectHudModule rectHudModule) {
-                if (moduleData.has("hud_x_ratio") && moduleData.has("hud_y_ratio")) {
-                    rectHudModule.setHudPositionRatio(moduleData.get("hud_x_ratio").getAsFloat(), moduleData.get("hud_y_ratio").getAsFloat());
-                } else if (moduleData.has("hud_x") && moduleData.has("hud_y")) {
-                    rectHudModule.setHudPosition(
-                            moduleData.get("hud_x").getAsFloat(),
-                            moduleData.get("hud_y").getAsFloat(),
-                            moduleData.has("hud_ref_w") ? moduleData.get("hud_ref_w").getAsInt() : -1,
-                            moduleData.has("hud_ref_h") ? moduleData.get("hud_ref_h").getAsInt() : -1);
-                } else {
-                    rectHudModule.resetHudTransform();
-                }
-                if (moduleData.has("hud_scale")) {
-                    float savedScale = moduleData.get("hud_scale").getAsFloat();
-                    rectHudModule.setHudScale(savedScale);
-                }
-                if (moduleData.has("hud_auto_position") && moduleData.get("hud_auto_position").getAsBoolean()) {
-                    rectHudModule.restoreHudAnchor();
-                }
-                if (rectHudModule instanceof ScoreboardHud sidebar) {
-                    sidebar.restorePositionMode(moduleData.has("hud_auto_position")
-                            ? moduleData.get("hud_auto_position").getAsBoolean() : null);
-                }
-                if (rectHudModule instanceof BossBarHud bossBar && moduleData.has("hud_auto_position")
-                        && moduleData.get("hud_auto_position").getAsBoolean()) {
-                    bossBar.resetAutomaticPosition();
-                }
-            } else if (module instanceof ArmorHud armorHud) {
-                if (moduleData.has("hud_x_ratio") && moduleData.has("hud_y_ratio")) {
-                    armorHud.setHudPositionRatio(moduleData.get("hud_x_ratio").getAsFloat(), moduleData.get("hud_y_ratio").getAsFloat());
-                } else if (moduleData.has("hud_x") && moduleData.has("hud_y")) {
-                    armorHud.setHudPosition(
-                            moduleData.get("hud_x").getAsFloat(),
-                            moduleData.get("hud_y").getAsFloat(),
-                            moduleData.has("hud_ref_w") ? moduleData.get("hud_ref_w").getAsInt() : -1,
-                            moduleData.has("hud_ref_h") ? moduleData.get("hud_ref_h").getAsInt() : -1);
-                } else {
-                    armorHud.resetHudTransform();
-                }
-                if (moduleData.has("hud_scale")) {
-                    float savedScale = moduleData.get("hud_scale").getAsFloat();
-                    armorHud.setHudScale(savedScale);
-                }
-                if (moduleData.has("hud_auto_position") && moduleData.get("hud_auto_position").getAsBoolean()) {
-                    armorHud.restoreHudAnchor();
-                }
-            }
-        }
-
+        Runnable apply = prepareProfile(profileName);
+        if (apply == null) return false;
+        apply.run();
         return true;
     }
 
-    private JsonObject serializeCurrentState(String profileName) {
-        JsonObject root = new JsonObject();
-        root.addProperty("profileName", profileName);
-        root.addProperty("savedAt", Instant.now().toString());
-
-        JsonObject modulesObject = new JsonObject();
-        for (Module module : Main.getInstance().getModuleProvider().getModules()) {
-            JsonObject moduleData = new JsonObject();
-            moduleData.addProperty("enabled", module.isState());
-            moduleData.addProperty("bind", module.getKey());
-
-            for (Setting setting : module.settings()) {
-                saveSetting(setting, moduleData);
-            }
-
-            if (module instanceof RectHudModule rectHudModule) {
-                moduleData.addProperty("hud_x_ratio", rectHudModule.getHudXRatio());
-                moduleData.addProperty("hud_y_ratio", rectHudModule.getHudYRatio());
-                moduleData.addProperty("hud_x", rectHudModule.getHudX());
-                moduleData.addProperty("hud_y", rectHudModule.getHudY());
-                moduleData.addProperty("hud_ref_w", rectHudModule.getHudRefWidth());
-                moduleData.addProperty("hud_ref_h", rectHudModule.getHudRefHeight());
-                moduleData.addProperty("hud_scale", rectHudModule.getHudScale());
-                if (rectHudModule.followsHudAnchor()) moduleData.addProperty("hud_auto_position", true);
-                if (rectHudModule instanceof ScoreboardHud sidebar) {
-                    moduleData.addProperty("hud_auto_position", !sidebar.isPositionInitialized());
-                }
-                if (rectHudModule instanceof BossBarHud bossBar) {
-                    moduleData.addProperty("hud_auto_position", bossBar.isHudPositionAutomatic());
-                }
-            } else if (module instanceof ArmorHud armorHud) {
-                moduleData.addProperty("hud_x_ratio", armorHud.getHudXRatio());
-                moduleData.addProperty("hud_y_ratio", armorHud.getHudYRatio());
-                moduleData.addProperty("hud_x", armorHud.getHudX());
-                moduleData.addProperty("hud_y", armorHud.getHudY());
-                moduleData.addProperty("hud_ref_w", armorHud.getHudRefWidth());
-                moduleData.addProperty("hud_ref_h", armorHud.getHudRefHeight());
-                moduleData.addProperty("hud_scale", armorHud.getHudScale());
-                if (armorHud.followsHudAnchor()) moduleData.addProperty("hud_auto_position", true);
-            }
-
-            modulesObject.add(module.getIdentifier(), moduleData);
-        }
-
-        root.add("modules", modulesObject);
-        return root;
-    }
-
-    private void saveSetting(Setting setting, JsonObject moduleData) {
-        if (!setting.isSaveToConfig()) {
-            return;
-        }
-
-        String key = setting.getNameKey();
-        switch (setting) {
-            case BooleanSetting booleanSetting -> moduleData.addProperty(key, booleanSetting.isValue());
-            case ValueSetting valueSetting -> moduleData.addProperty(key, valueSetting.getValue());
-            case TextSetting textSetting -> {
-                String value = textSetting.getText();
-                value = value.replace(" ", "%%").replace("/", "++");
-                moduleData.addProperty(key, value);
-            }
-            case BindSetting bindSetting -> moduleData.addProperty(key, bindSetting.getKey());
-            case ColorSetting colorSetting -> moduleData.addProperty(key, colorSetting.getColor());
-            case SelectSetting selectSetting -> moduleData.addProperty(key, selectSetting.getSelected());
-            case MultiSelectSetting multiSelectSetting -> moduleData.addProperty(key, String.join(",", multiSelectSetting.getSelected()));
-            case ItemPickerSetting itemPickerSetting -> {
-                if (itemPickerSetting.isCustomPicker() && !itemPickerSetting.isActive()) {
-                    moduleData.addProperty(key, false);
-                    return;
-                }
-                JsonObject itemObject = new JsonObject();
-                itemObject.addProperty("active", itemPickerSetting.isActive());
-                itemObject.addProperty("enabled", itemPickerSetting.isEnabled());
-                itemObject.addProperty("highlightColor", itemPickerSetting.getHighlightColor());
-                itemObject.addProperty("itemId", itemPickerSetting.getItemId());
-                itemObject.addProperty("displayName", itemPickerSetting.getDisplayName());
-                itemObject.addProperty("matchName", itemPickerSetting.getMatchName());
-                moduleData.add(key, itemObject);
-            }
-            case MultiColorSetting multiColor -> {
-                JsonObject colorObject = new JsonObject();
-                colorObject.addProperty("selectedColorIndex", multiColor.getSelectedColorIndex());
-
-                JsonArray colorsArray = new JsonArray();
-                for (ColorSetting color : multiColor.getAllColors()) {
-                    colorsArray.add(color.getColor());
-                }
-                colorObject.add("colors", colorsArray);
-                moduleData.add(key, colorObject);
-            }
-            case GroupSetting group -> {
-                JsonObject groupObject = new JsonObject();
-                groupObject.addProperty("state", group.isValue());
-
-                for (Setting subSetting : group.getSubSettings()) {
-                    saveSetting(subSetting, groupObject);
-                }
-
-                moduleData.add(key, groupObject);
-            }
-            default -> {
-            }
-        }
-    }
-
-    private void loadSetting(Setting setting, JsonObject moduleData) {
-        if (!setting.isSaveToConfig()) {
-            return;
-        }
-
-        String key = setting.getNameKey();
-        if (!moduleData.has(key)) {
-            return;
-        }
-
-        JsonElement element = moduleData.get(key);
-        switch (setting) {
-            case BooleanSetting booleanSetting -> booleanSetting.setValue(element.getAsBoolean());
-            case ValueSetting valueSetting -> valueSetting.setValue(element.getAsFloat());
-            case TextSetting textSetting -> {
-                String value = element.getAsString();
-                value = value.replace("%%", " ").replace("++", "/");
-                textSetting.setSerializedText(value);
-            }
-            case BindSetting bindSetting -> bindSetting.setKey(element.getAsInt());
-            case ColorSetting colorSetting -> colorSetting.setColor(element.getAsInt());
-            case SelectSetting selectSetting -> selectSetting.setSelected(element.getAsString());
-            case MultiSelectSetting multiSelectSetting -> {
-                String value = element.getAsString();
-                List<String> selected = new ArrayList<>(List.of(value.split(",")));
-                selected.removeIf(s -> !multiSelectSetting.getList().contains(s));
-                multiSelectSetting.setSelected(selected);
-            }
-            case ItemPickerSetting itemPickerSetting -> {
-                if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isBoolean()) {
-                    itemPickerSetting.setEnabled(element.getAsBoolean());
-                    return;
-                }
-                if (!element.isJsonObject()) {
-                    return;
-                }
-                JsonObject itemObject = element.getAsJsonObject();
-                String itemId = itemObject.has("itemId") ? itemObject.get("itemId").getAsString() : "";
-                String displayName = itemObject.has("displayName") ? itemObject.get("displayName").getAsString() : "";
-                String matchName = itemObject.has("matchName") ? itemObject.get("matchName").getAsString() : "";
-                boolean enabled = itemObject.has("enabled")
-                        ? itemObject.get("enabled").getAsBoolean()
-                        : itemPickerSetting.isEnabled();
-                int highlightColor = itemObject.has("highlightColor")
-                        ? itemObject.get("highlightColor").getAsInt()
-                        : itemPickerSetting.getHighlightColor();
-                boolean active = itemObject.has("active")
-                        ? itemObject.get("active").getAsBoolean()
-                        : !itemId.isBlank();
-                itemPickerSetting.setSerializedState(active, itemId, displayName, matchName, enabled, highlightColor);
-            }
-            case MultiColorSetting multiColor -> {
-                if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isNumber()) {
-                    int oldColor = element.getAsInt();
-                    if (multiColor.getColor1() != null) {
-                        multiColor.getColor1().setColor(oldColor);
-                    }
-                    return;
-                }
-
-                JsonObject colorObject = element.getAsJsonObject();
-                if (colorObject.has("selectedColorIndex")) {
-                    multiColor.setSelectedColorIndex(colorObject.get("selectedColorIndex").getAsInt());
-                }
-
-                if (colorObject.has("colors")) {
-                    JsonArray colorsArray = colorObject.getAsJsonArray("colors");
-                    List<ColorSetting> colorSettings = multiColor.getAllColors();
-                    for (int i = 0; i < Math.min(colorsArray.size(), colorSettings.size()); i++) {
-                        colorSettings.get(i).setColor(colorsArray.get(i).getAsInt());
-                    }
-                }
-            }
-            case GroupSetting group -> {
-                JsonObject groupObject = element.getAsJsonObject();
-                if (groupObject.has("state")) {
-                    group.setValue(groupObject.get("state").getAsBoolean());
-                }
-
-                for (Setting subSetting : group.getSubSettings()) {
-                    loadSetting(subSetting, groupObject);
-                }
-            }
-            default -> {
-            }
-        }
-    }
-
-    private JsonObject readProfile(Path path) {
+    private Runnable prepareProfile(String name) {
+        JsonObject root = JsonFiles.read(profilePath(name));
+        if (root == null) return null;
         try {
-            if (!Files.exists(path)) {
-                return null;
+            SettingSerializer serializer = SettingSerializer.forDocument(root);
+            JsonObject modules = root.has("modules") ? root.getAsJsonObject("modules") : root;
+            List<Runnable> changes = new ArrayList<>();
+            for (Module module : Main.getInstance().getModuleProvider().getModules()) {
+                String id = module.getIdentifier();
+                JsonObject data = modules.has(id) ? modules.getAsJsonObject(id) : new JsonObject();
+                if (module instanceof BossBarHud) data = BossBarHud.migrateLegacyData(data);
+                if (!data.has("enabled")) data.addProperty("enabled", false);
+                changes.add(serializer.prepareFlat(module, data));
+                if (module instanceof RectHudModule hud) changes.add(HudConfig.prepare(hud, data, -1, -1));
             }
-            String content = Files.readString(path, StandardCharsets.UTF_8);
-            return GSON.fromJson(content, JsonObject.class);
-        } catch (Exception ignored) {
+            return () -> changes.forEach(Runnable::run);
+        } catch (RuntimeException ex) {
+            LOG.warn("Invalid profile {}", name, ex);
             return null;
         }
     }
 
-    private void writeProfile(Path path, JsonObject root) {
-        try {
-            Files.createDirectories(path.getParent());
-            Files.writeString(
-                    path,
-                    GSON.toJson(root),
-                    StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING,
-                    StandardOpenOption.WRITE
-            );
-        } catch (IOException ignored) {
+    private JsonObject serializeCurrentState(String profileName) {
+        JsonObject root = new JsonObject();
+        SettingSerializer.markCurrent(root);
+        root.addProperty("profileName", profileName);
+        root.addProperty("savedAt", Instant.now().toString());
+        JsonObject modules = new JsonObject();
+        for (Module module : Main.getInstance().getModuleProvider().getModules()) {
+            JsonObject data = SettingSerializer.writeFlat(module);
+            if (module instanceof RectHudModule hud) HudConfig.write(hud, data);
+            modules.add(module.getIdentifier(), data);
         }
+        root.add("modules", modules);
+        return root;
     }
 
     private Path profilesDirectory() {
-        net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+        MinecraftClient client = MinecraftClient.getInstance();
         Path root = client != null ? client.runDirectory.toPath() : Path.of(".");
         return root.resolve("Phaze").resolve("configs");
     }

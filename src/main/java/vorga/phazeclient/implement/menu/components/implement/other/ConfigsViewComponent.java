@@ -528,36 +528,6 @@ public class ConfigsViewComponent extends AbstractComponent {
         return true;
     }
 
-    private static String nextRename(String base) {
-        for (int i = 2; i < 100; i++) {
-            String candidate = base + "_" + i;
-            if (!ConfigManager.getInstance().getConfigFile(candidate).exists()) {
-                return candidate;
-            }
-        }
-        return base + "_" + System.currentTimeMillis();
-    }
-
-    private static void renameConfig(String oldName, String newName) {
-        ConfigManager mgr = ConfigManager.getInstance();
-        try {
-            java.lang.reflect.Method renameMethod =
-                    mgr.getClass().getMethod("renameConfig", String.class, String.class);
-            renameMethod.invoke(mgr, oldName, newName);
-            return;
-        } catch (Throwable ignored) {}
-        try {
-            File from = mgr.getConfigFile(oldName);
-            File to = mgr.getConfigFile(newName);
-            if (from.exists() && !to.exists()) {
-                from.renameTo(to);
-                if (oldName.equalsIgnoreCase(mgr.getCurrentConfigName())) {
-                    mgr.loadConfig(newName);
-                }
-            }
-        } catch (Throwable ignored) {}
-    }
-
     private static final class KebabPopup {
         private static final float ITEM_H = 16.0F;
         private static final float WIDTH = 100.0F;

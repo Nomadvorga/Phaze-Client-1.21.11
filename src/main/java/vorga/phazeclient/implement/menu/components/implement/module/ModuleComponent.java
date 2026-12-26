@@ -11,9 +11,8 @@ import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
-import vorga.phazeclient.api.feature.module.setting.Setting;
+import vorga.phazeclient.implement.config.SettingSerializer;
 import vorga.phazeclient.api.feature.module.setting.SettingComponentAdder;
-import vorga.phazeclient.api.feature.module.setting.implement.*;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
 import vorga.phazeclient.api.system.animation.implement.DecelerateAnimation;
@@ -31,13 +30,13 @@ import vorga.phazeclient.implement.menu.components.AbstractComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
 
 @Getter
 public class ModuleComponent extends AbstractComponent {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ModuleComponent.class);
     private static final Gson GSON_COMPACT = new Gson();
     private static final long COPY_PASTE_COOLDOWN_MS = 150;
     private static final float TITLE_TEXT_SIZE = 8.4F;
@@ -585,30 +584,22 @@ public class ModuleComponent extends AbstractComponent {
 
         try {
             JsonObject rootObject = new JsonObject();
-            JsonObject moduleData = new JsonObject();
-
+            SettingSerializer.markCurrent(rootObject);
             rootObject.addProperty("moduleId", module.getIdentifier());
             rootObject.addProperty("moduleName", module.getName());
-
-            moduleData.addProperty("enabled", module.isState());
-            moduleData.addProperty("bind", module.getKey());
-
-            for (Setting setting : module.settings()) {
-                saveSetting(setting, moduleData);
-            }
-
-            rootObject.add("config", moduleData);
+            rootObject.add("config", SettingSerializer.writeFlat(module));
 
             String jsonString = GSON_COMPACT.toJson(rootObject);
 
-            net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+            MinecraftClient client = MinecraftClient.getInstance();
             if (client == null || client.getWindow() == null) {
                 return;
             }
 
             long windowHandle = client.getWindow().getHandle();
             GLFW.glfwSetClipboardString(windowHandle, jsonString);
-        } catch (Exception ignored) {
+        } catch (RuntimeException ex) {
+            LOG.warn("Could not copy settings for {}", module.getIdentifier(), ex);
         }
     }
 
@@ -620,7 +611,7 @@ public class ModuleComponent extends AbstractComponent {
         lastPasteTime = currentTime;
 
         try {
-            net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+            MinecraftClient client = MinecraftClient.getInstance();
             if (client == null || client.getWindow() == null) {
                 return;
             }
@@ -632,7 +623,7 @@ public class ModuleComponent extends AbstractComponent {
             }
 
             JsonObject rootObject = GSON_COMPACT.fromJson(jsonString.trim(), JsonObject.class);
-            if (!rootObject.has("moduleId") || !rootObject.has("config")) {
+            if (rootObject == null || !rootObject.has("moduleId") || !rootObject.has("config")) {
                 return;
             }
 
@@ -642,179 +633,9 @@ public class ModuleComponent extends AbstractComponent {
             }
 
             JsonObject moduleData = rootObject.getAsJsonObject("config");
-            if (module instanceof vorga.phazeclient.implement.features.modules.hud.RectHudModule
-                    || module instanceof vorga.phazeclient.implement.features.modules.hud.ArmorHud) {
-                moduleData = vorga.phazeclient.api.system.hud.HudBackgroundSettings.migrate(moduleData);
-            }
-
-            if (moduleData.has("enabled")) {
-                module.setStateSilent(moduleData.get("enabled").getAsBoolean());
-            }
-
-            if (moduleData.has("bind")) {
-                module.setKey(moduleData.get("bind").getAsInt());
-            }
-
-            for (Setting setting : module.settings()) {
-                try {
-                    loadSetting(setting, moduleData);
-                } catch (Exception ignored) {
-                }
-            }
-
-            if (module.isEnabled()) {
-                module.setStateSilent(true);
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void saveSetting(Setting setting, JsonObject moduleData) {
-        if (!setting.isSaveToConfig()) {
-            return;
-        }
-
-        String key = setting.getNameKey();
-
-        switch (setting) {
-            case BooleanSetting booleanSetting -> moduleData.addProperty(key, booleanSetting.isValue());
-            case ValueSetting valueSetting -> moduleData.addProperty(key, valueSetting.getValue());
-            case TextSetting textSetting -> {
-                String value = textSetting.getText();
-                value = value.replace(" ", "%%").replace("/", "++");
-                moduleData.addProperty(key, value);
-            }
-            case BindSetting bindSetting -> moduleData.addProperty(key, bindSetting.getKey());
-            case ColorSetting colorSetting -> moduleData.addProperty(key, colorSetting.getColor());
-            case SelectSetting selectSetting -> moduleData.addProperty(key, selectSetting.getSelected());
-            case MultiSelectSetting multiSelectSetting -> moduleData.addProperty(key, String.join(",", multiSelectSetting.getSelected()));
-            case ItemPickerSetting itemPickerSetting -> {
-                if (itemPickerSetting.isCustomPicker() && !itemPickerSetting.isActive()) {
-                    moduleData.addProperty(key, false);
-                    return;
-                }
-                JsonObject itemObject = new JsonObject();
-                itemObject.addProperty("active", itemPickerSetting.isActive());
-                itemObject.addProperty("enabled", itemPickerSetting.isEnabled());
-                itemObject.addProperty("highlightColor", itemPickerSetting.getHighlightColor());
-                itemObject.addProperty("itemId", itemPickerSetting.getItemId());
-                itemObject.addProperty("displayName", itemPickerSetting.getDisplayName());
-                itemObject.addProperty("matchName", itemPickerSetting.getMatchName());
-                moduleData.add(key, itemObject);
-            }
-            case MultiColorSetting multiColor -> {
-                JsonObject colorObject = new JsonObject();
-                colorObject.addProperty("selectedColorIndex", multiColor.getSelectedColorIndex());
-
-                com.google.gson.JsonArray colorsArray = new com.google.gson.JsonArray();
-                for (ColorSetting color : multiColor.getAllColors()) {
-                    colorsArray.add(color.getColor());
-                }
-                colorObject.add("colors", colorsArray);
-                moduleData.add(key, colorObject);
-            }
-            case GroupSetting group -> {
-                JsonObject groupObject = new JsonObject();
-                groupObject.addProperty("state", group.isValue());
-
-                for (Setting subSetting : group.getSubSettings()) {
-                    saveSetting(subSetting, groupObject);
-                }
-
-                moduleData.add(key, groupObject);
-            }
-            default -> {
-            }
-        }
-    }
-
-    private void loadSetting(Setting setting, JsonObject moduleData) {
-        if (!setting.isSaveToConfig()) {
-            return;
-        }
-
-        String key = setting.getNameKey();
-        if (!moduleData.has(key)) {
-            return;
-        }
-
-        com.google.gson.JsonElement element = moduleData.get(key);
-
-        switch (setting) {
-            case BooleanSetting booleanSetting -> booleanSetting.setValue(element.getAsBoolean());
-            case ValueSetting valueSetting -> valueSetting.setValue(element.getAsFloat());
-            case TextSetting textSetting -> {
-                String value = element.getAsString();
-                value = value.replace("%%", " ").replace("++", "/");
-                textSetting.setSerializedText(value);
-            }
-            case BindSetting bindSetting -> bindSetting.setKey(element.getAsInt());
-            case ColorSetting colorSetting -> colorSetting.setColor(element.getAsInt());
-            case SelectSetting selectSetting -> selectSetting.setSelected(element.getAsString());
-            case MultiSelectSetting multiSelectSetting -> {
-                String value = element.getAsString();
-                List<String> selected = new ArrayList<>(Arrays.asList(value.split(",")));
-                selected.removeIf(s -> !multiSelectSetting.getList().contains(s));
-                multiSelectSetting.setSelected(selected);
-            }
-            case ItemPickerSetting itemPickerSetting -> {
-                if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isBoolean()) {
-                    itemPickerSetting.setEnabled(element.getAsBoolean());
-                    return;
-                }
-                if (!element.isJsonObject()) {
-                    return;
-                }
-                JsonObject itemObject = element.getAsJsonObject();
-                String itemId = itemObject.has("itemId") ? itemObject.get("itemId").getAsString() : "";
-                String displayName = itemObject.has("displayName") ? itemObject.get("displayName").getAsString() : "";
-                String matchName = itemObject.has("matchName") ? itemObject.get("matchName").getAsString() : "";
-                boolean enabled = itemObject.has("enabled")
-                        ? itemObject.get("enabled").getAsBoolean()
-                        : itemPickerSetting.isEnabled();
-                int highlightColor = itemObject.has("highlightColor")
-                        ? itemObject.get("highlightColor").getAsInt()
-                        : itemPickerSetting.getHighlightColor();
-                boolean active = itemObject.has("active")
-                        ? itemObject.get("active").getAsBoolean()
-                        : !itemId.isBlank();
-                itemPickerSetting.setSerializedState(active, itemId, displayName, matchName, enabled, highlightColor);
-            }
-            case MultiColorSetting multiColor -> {
-                if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isNumber()) {
-                    int oldColor = element.getAsInt();
-                    if (multiColor.getColor1() != null) {
-                        multiColor.getColor1().setColor(oldColor);
-                    }
-                    return;
-                }
-
-                JsonObject colorObject = element.getAsJsonObject();
-                if (colorObject.has("selectedColorIndex")) {
-                    multiColor.setSelectedColorIndex(colorObject.get("selectedColorIndex").getAsInt());
-                }
-
-                if (colorObject.has("colors")) {
-                    com.google.gson.JsonArray colorsArray = colorObject.getAsJsonArray("colors");
-                    List<ColorSetting> colorSettings = multiColor.getAllColors();
-
-                    for (int i = 0; i < Math.min(colorsArray.size(), colorSettings.size()); i++) {
-                        colorSettings.get(i).setColor(colorsArray.get(i).getAsInt());
-                    }
-                }
-            }
-            case GroupSetting group -> {
-                JsonObject groupObject = element.getAsJsonObject();
-                if (groupObject.has("state")) {
-                    group.setValue(groupObject.get("state").getAsBoolean());
-                }
-
-                for (Setting subSetting : group.getSubSettings()) {
-                    loadSetting(subSetting, groupObject);
-                }
-            }
-            default -> {
-            }
+            SettingSerializer.forDocument(rootObject).prepareFlat(module, moduleData).run();
+        } catch (RuntimeException ex) {
+            LOG.debug("Could not paste settings for {}", module.getIdentifier(), ex);
         }
     }
 

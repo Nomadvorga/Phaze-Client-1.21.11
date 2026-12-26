@@ -19,7 +19,8 @@ import vorga.phazeclient.implement.features.modules.other.DiscordRpc;
 import vorga.phazeclient.implement.features.modules.other.ColorCorrection;
 import vorga.phazeclient.implement.features.modules.other.FTHelper;
 import vorga.phazeclient.implement.features.modules.other.HolyWorldHelper;
-import vorga.phazeclient.implement.menu.profile.MenuProfileManager;
+import vorga.phazeclient.implement.features.modules.other.AutoRespawn;
+import vorga.phazeclient.implement.features.modules.other.ChunkBorders;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -53,6 +54,8 @@ public final class ConfigPersistenceChecks {
         try {
             shapeAndImportedMarker(root.resolve("shape"));
             legacyNameSettings(root.resolve("legacy-names"));
+            distinctIdsAndLiteralText(root.resolve("distinct"));
+            safeProfileOperations(root.resolve("operations"));
             discordTemplates(root.resolve("discord-templates"));
             colorCorrection(root.resolve("color-correction"));
             hudLayoutRestart(root.resolve("hud-layout"));
@@ -89,7 +92,7 @@ public final class ConfigPersistenceChecks {
         manager.saveCurrentConfig();
         JsonObject saved = read(target);
         check(saved.equals(decode(manager.exportCurrentToString())), "save and export share the exact JSON tree");
-        check(saved.keySet().equals(Set.of("modules", "theme", "blurRadius", "menuPanoramaSpeed",
+        check(saved.keySet().equals(Set.of("settingsVersion", "modules", "theme", "blurRadius", "menuPanoramaSpeed",
                 "menuGuiFpsLimit", "menuGuiScale", "menuPanoramaPreset", "customMainMenuEnabled",
                 "menuPanoramaSpeedScaleVersion")), "headless top-level shape retains every menu/theme field");
         JsonObject module = saved.getAsJsonObject("modules").getAsJsonObject("config_test");
@@ -97,7 +100,7 @@ public final class ConfigPersistenceChecks {
         JsonObject settings = module.getAsJsonObject("settings");
         check(settings.keySet().equals(Set.of("Boolean", "Value", "Text", "Bind", "Color", "Select",
                 "MultiSelect", "MultiColor", "Group", "Item", "EmptyItem")), "every persisted setting type is retained; sections are omitted");
-        check(settings.get("Text").getAsString().equals("hello%%++world"), "text transport encoding retained");
+        check(saved.get("settingsVersion").getAsInt() == 2 && settings.get("Text").getAsString().equals("hello /world"), "text is stored literally in version 2");
         check(settings.get("MultiSelect").getAsString().equals("A,C"), "multi-select encoding retained");
         check(settings.getAsJsonObject("MultiColor").getAsJsonArray("colors").size() == 2
                 && settings.getAsJsonObject("MultiColor").get("selectedColorIndex").getAsInt() == 1,
@@ -173,6 +176,7 @@ public final class ConfigPersistenceChecks {
 
         Path config = manager.getConfigFile("default").toPath();
         JsonObject saved = read(config);
+        saved.remove("settingsVersion");
         JsonObject values = saved.getAsJsonObject("modules").getAsJsonObject(module.getName()).getAsJsonObject("settings");
         values.addProperty(text.getRawName(), "снежок%%заморозки");
         JsonObject item = values.getAsJsonObject(picker.getRawName());
@@ -188,22 +192,169 @@ public final class ConfigPersistenceChecks {
                 "legacy FT item-picker match migrates when loading a config");
         text.setText("temporary");
         picker.setSerializedState(true, "minecraft:stone", "", "temporary");
-        var loadProfileSetting = MenuProfileManager.class.getDeclaredMethod("loadSetting", Setting.class, JsonObject.class);
-        loadProfileSetting.setAccessible(true);
-        loadProfileSetting.invoke(MenuProfileManager.getInstance(), text, values);
-        loadProfileSetting.invoke(MenuProfileManager.getInstance(), picker, values);
+        SettingSerializer.forDocument(new JsonObject()).prepareFlat(module, values).run();
         check(text.getText().equals("Снежок заморозка"), "legacy FT text default migrates when loading a menu profile");
         check(picker.getMatchName().equals("снежок заморозка"), "legacy FT item-picker match migrates when loading a menu profile");
         values.addProperty(text.getRawName(), "Любое%%имя");
         item.addProperty("matchName", "Любое имя");
-        loadProfileSetting.invoke(MenuProfileManager.getInstance(), text, values);
-        loadProfileSetting.invoke(MenuProfileManager.getInstance(), picker, values);
+        SettingSerializer.forDocument(new JsonObject()).prepareFlat(module, values).run();
         check(text.getText().equals("Любое имя") && picker.getMatchName().equals("Любое имя"),
                 "migration preserves user-customized FT names");
         picker.setSerializedState(true, "minecraft:stone", "", "снежок заморозки", true, 0);
         check(picker.getMatchName().equals("снежок заморозки"), "legacy name on another item is preserved");
         text.reset();
         picker.reset();
+    }
+
+    private static void distinctIdsAndLiteralText(Path root) throws Exception {
+        AutoRespawn respawn = AutoRespawn.getInstance();
+        ChunkBorders borders = ChunkBorders.getInstance();
+        FTHelper helper = FTHelper.getInstance();
+        String raw = "C++ / 100%% Hello++World";
+        respawn.commandToggle.setValue(true);
+        respawn.commandText.setText(raw);
+        borders.gridThickness.setValue(2);
+        borders.innerThickness.setValue(3);
+        borders.outerThickness.setValue(4);
+        helper.circleUseThemeColor.setValue(false);
+        helper.boxUseThemeColor.setValue(true);
+        List<Module> modules = List.of(respawn, borders, helper);
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> modules);
+        manager.saveCurrentConfig();
+        JsonObject saved = read(manager.getConfigFile("default").toPath());
+        JsonObject all = saved.getAsJsonObject("modules");
+        JsonObject command = all.getAsJsonObject(respawn.getName()).getAsJsonObject("settings");
+        check(command.get("command_enabled").getAsBoolean() && raw.equals(command.get("command_text").getAsString()),
+                "Command flag and text have distinct IDs and literal plus signs, percent signs and slashes");
+        JsonObject ft = all.getAsJsonObject(helper.getName()).getAsJsonObject("settings");
+        check(!ft.get("circle_theme_color").getAsBoolean() && ft.get("box_theme_color").getAsBoolean()
+                        && ft.has("circle_color_preset") && ft.has("box_color_preset"),
+                "FT circle and box theme settings use four independent IDs");
+        for (Module module : modules) module.settings().forEach(Setting::reset);
+        for (Module module : modules) {
+            SettingSerializer.forDocument(saved).prepare(module,
+                    all.getAsJsonObject(module.getName()).getAsJsonObject("settings")).run();
+        }
+        check(respawn.commandToggle.isValue() && respawn.commandText.getText().equals(raw), "literal command round trip");
+        check(borders.gridThickness.getValue() == 2 && borders.innerThickness.getValue() == 3
+                && borders.outerThickness.getValue() == 4, "all three line widths survive independently");
+        JsonObject legacy = new JsonObject();
+        legacy.addProperty("Command", "++home%%base");
+        legacy.addProperty("Line Thickness", 3);
+        respawn.commandToggle.reset();
+        SettingSerializer.LEGACY.prepare(respawn, legacy).run();
+        SettingSerializer.LEGACY.prepare(borders, legacy).run();
+        check(!respawn.commandToggle.isValue() && respawn.commandText.getText().equals("/home base"),
+                "a surviving legacy command string cannot accidentally enable command execution");
+        check(borders.gridThickness.getValue() == 3 && borders.innerThickness.getValue() == 3
+                        && borders.outerThickness.getValue() == 3, "legacy line width applies to all previously linked fields");
+        legacy.addProperty("Command", true);
+        SettingSerializer.LEGACY.prepare(respawn, legacy).run();
+        check(respawn.commandToggle.isValue() && respawn.commandText.getText().equals("/home base"),
+                "legacy boolean affects only the toggle");
+        for (Module module : modules) module.settings().forEach(Setting::reset);
+
+        OfflineModule source = new OfflineModule();
+        TextSetting before = new TextSetting("Original label", "").setText(raw);
+        before.configId("same_id");
+        source.setup(new GroupSetting("Group", "").settings(before));
+        OfflineModule destination = new OfflineModule();
+        TextSetting after = new TextSetting("Different label", "");
+        after.configId("same_id");
+        destination.setup(new GroupSetting("Group", "").settings(after));
+        JsonObject clipboard = SettingSerializer.writeFlat(source);
+        SettingSerializer.CURRENT.prepareFlat(destination, clipboard).run();
+        check(raw.equals(after.getText()), "a nested flat setting survives label changes and a clipboard round trip");
+        OfflineModule duplicate = new OfflineModule();
+        duplicate.setup(new BooleanSetting("Collision", ""), new TextSetting("Collision", ""));
+        try {
+            SettingSerializer.writeFlat(duplicate);
+            throw new AssertionError("duplicate IDs must fail serialization");
+        } catch (IllegalStateException expected) {
+            check(expected.getMessage().contains("Collision"), "a conflicting key is reported instead of overwriting data");
+        }
+    }
+
+    private static void safeProfileOperations(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        manager.enableAutoSave();
+        manager.saveCurrentConfig();
+        Path primary = manager.getConfigFile("default").toPath();
+        Path selected = manager.getConfigFile("pvp").toPath();
+        fixture.text.setText("inactive");
+        manager.saveConfig("pvp");
+        JsonObject other = read(selected);
+        other.addProperty("imported", true);
+        Files.writeString(selected, other.toString());
+        fixture.text.setText("unsaved");
+        manager.markDirty();
+        check(manager.loadConfig("default") && fixture.text.getText().equals("unsaved") && dirtyAt(manager) != 0,
+                "re-selecting the active card while autosave is pending keeps the user's edits");
+        check(!manager.renameConfig("default", "invalid?name") && !manager.loadConfig("invalid*name"),
+                "invalid profile names are rejected before filesystem access");
+        JsonObject exported = decode(manager.exportConfigToString("pvp"));
+        check(!exported.has("imported") && read(selected).get("imported").getAsBoolean(),
+                "sharing an inactive profile strips only the portable marker");
+        check(textOf(exported).equals("inactive") && textOf(decode(manager.exportConfigToString("default"))).equals("unsaved"),
+                "each card exports its own contents, including unsaved active edits");
+        check(manager.exportConfigToString("missing") == null && !manager.loadConfig("missing"),
+                "a missing profile neither exports the current config nor changes the selection");
+        JsonObject malformed = other.deepCopy();
+        malformed.getAsJsonObject("modules").getAsJsonObject("config_test").getAsJsonObject("settings")
+                .addProperty("Value", "bad slider");
+        Files.writeString(selected, malformed.toString());
+        check(!manager.loadConfig("pvp") && manager.exportConfigToString("pvp") == null
+                        && fixture.text.getText().equals("unsaved") && dirtyAt(manager) != 0
+                        && manager.getCurrentConfigName().equals("default") && textOf(read(primary)).equals("hello /world"),
+                "invalid incoming settings abort before flushing defaults or resetting live data");
+        Files.writeString(selected, other.toString());
+        Path blocked = Files.createDirectory(primary.resolveSibling("default.Phaze.tmp"));
+        String portable = manager.exportConfigToString("pvp");
+        check(!manager.loadConfig("pvp") && manager.importFromString(portable, "failed") == null
+                        && !manager.configExists("failed") && manager.createNewConfig() == null
+                        && !manager.configExists("new-config1") && fixture.text.getText().equals("unsaved")
+                        && manager.getCurrentConfigName().equals("default") && dirtyAt(manager) != 0,
+                "failed outgoing write blocks switching, creating and importing without losing pending edits");
+        Files.delete(blocked);
+        manager.flushNow();
+        Path marker = root.resolve("Phaze/files/current_config.json");
+        Path markerBlock = Files.createDirectory(marker.resolveSibling("current_config.json.tmp"));
+        check(!manager.renameConfig("default", "newname") && !manager.configExists("newname")
+                        && Files.isRegularFile(primary) && Files.isRegularFile(JsonFiles.backup(primary)),
+                "failed metadata publication rolls back both files of an active rename");
+        check(!manager.loadConfig("pvp") && manager.importFromString(portable, "cancelled") == null
+                        && !manager.configExists("cancelled") && fixture.text.getText().equals("unsaved")
+                        && manager.getCurrentConfigName().equals("default"), "failed metadata cannot leave a half-imported profile");
+        Files.delete(markerBlock);
+        check(!manager.renameConfig("default", "pvp") && !manager.renameConfig("missing", "other"),
+                "rename cannot overwrite another file or report success for a missing source");
+        check(manager.renameConfig("default", "renamed") && manager.getCurrentConfigName().equals("renamed")
+                && read(marker).get("current_config").getAsString().equals("renamed")
+                && Files.isRegularFile(JsonFiles.backup(manager.getConfigFile("renamed").toPath()))
+                && Files.notExists(JsonFiles.backup(primary)), "active rename moves backup and persists new selection");
+        fixture.text.setText("after rename");
+        manager.flushNow();
+        check(Files.notExists(primary) && textOf(read(manager.getConfigFile("renamed").toPath())).equals("after rename"),
+                "autosave never recreates an old profile name");
+        Files.writeString(JsonFiles.backup(selected), other.toString());
+        Files.writeString(selected, malformed.toString());
+        check(manager.loadConfig("pvp") && fixture.text.getText().equals("inactive"),
+                "a semantically invalid primary can recover its valid backup");
+        manager.saveCurrentConfig();
+        check(read(JsonFiles.backup(selected)).equals(other), "a failed validation cannot poison the backup on the next save");
+        Files.delete(JsonFiles.backup(selected));
+        Files.writeString(selected, "{bad");
+        ConfigManager restarted = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        restarted.loadCurrentConfig();
+        restarted.enableAutoSave();
+        restarted.flushNow();
+        restarted.saveOnShutdown();
+        check(Files.readString(selected).equals("{bad"), "startup failure cannot overwrite an unreadable profile with defaults");
+    }
+
+    private static String textOf(JsonObject document) {
+        return document.getAsJsonObject("modules").getAsJsonObject("config_test").getAsJsonObject("settings").get("Text").getAsString();
     }
 
     private static void hudLayoutRestart(Path root) throws Exception {
@@ -241,6 +392,7 @@ public final class ConfigPersistenceChecks {
         check(vorga.phazeclient.api.system.hud.HudPositionMath.rescale(300, 400, 640, 100) == 540,
                 "player-model GUI coordinate space remains independent of pixel-space HUDs");
         for (Class<?> type : List.of(vorga.phazeclient.implement.features.modules.hud.RectHudModule.class, ArmorHud.class)) {
+            type = type.getMethod("setHudScale", float.class).getDeclaringClass();
             ClassNode node = new ClassNode();
             try (InputStream stream = type.getResourceAsStream("/" + type.getName().replace('.', '/') + ".class")) {
                 new ClassReader(stream).accept(node, 0);
@@ -288,7 +440,7 @@ public final class ConfigPersistenceChecks {
         fixture.text.setText("edited import");
         manager.flushNow();
         check(manager.isImportedConfig(imported) && read(second).getAsJsonObject("modules")
-                .getAsJsonObject("config_test").getAsJsonObject("settings").get("Text").getAsString().equals("incoming%%text"),
+                .getAsJsonObject("config_test").getAsJsonObject("settings").get("Text").getAsString().equals("incoming text"),
                 "editing an import cannot overwrite the previous config");
         manager.deleteConfig(imported);
         check(!manager.configExists(imported) && manager.getCurrentConfigName().equals("default"),
@@ -553,9 +705,19 @@ public final class ConfigPersistenceChecks {
                 .filter(call -> call.owner.equals(CONFIG_MANAGER) && call.name.equals("saveOnShutdown")).count();
         check(finalSaves == 2, "CLIENT_STOPPING and the JVM hook use the shared final-save barrier");
         ClassNode manager = bytecode(CONFIG_MANAGER);
-        long builders = manager.methods.stream().flatMap(method -> calls(method.instructions.toArray()).stream())
-                .filter(call -> call.owner.equals(CONFIG_MANAGER) && call.name.equals("buildCurrentConfigJson")).count();
-        check(builders == 2, "saveSnapshot and portable export reuse the sole config serializer");
+        for (String methodName : List.of("saveSnapshot", "exportConfigToString")) {
+            var method = manager.methods.stream().filter(m -> m.name.equals(methodName)).findFirst().orElseThrow();
+            check(calls(method.instructions.toArray()).stream().anyMatch(call -> call.owner.equals(CONFIG_MANAGER)
+                            && call.name.equals("buildCurrentConfigJson")), methodName + " reuses the shared snapshot builder");
+        }
+        String serializer = "vorga/phazeclient/implement/config/SettingSerializer";
+        for (String type : List.of("profile/MenuProfileManager", "components/implement/module/ModuleComponent")) {
+            ClassNode client = bytecode("vorga/phazeclient/implement/menu/" + type);
+            List<String> methods = client.methods.stream().flatMap(m -> calls(m.instructions.toArray()).stream())
+                    .filter(call -> call.owner.equals(serializer)).map(call -> call.name).toList();
+            check(methods.containsAll(List.of("markCurrent", "forDocument", "writeFlat", "prepareFlat")),
+                    type + " delegates both old and current formats to the shared serializer");
+        }
     }
 
     private static List<MethodInsnNode> calls(AbstractInsnNode[] instructions) {

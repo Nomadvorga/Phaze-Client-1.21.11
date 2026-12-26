@@ -21,10 +21,10 @@ import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.components.AbstractComponent;
 
-import java.io.File;
 import java.util.concurrent.CompletableFuture;
 
 public class ConfigShareModalComponent extends AbstractComponent {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ConfigShareModalComponent.class);
 
     public enum Mode { SHARE, RENAME, IMPORT }
 
@@ -480,19 +480,15 @@ public class ConfigShareModalComponent extends AbstractComponent {
         statusMessage = Lang.t("status.loading");
         statusError = false;
         long token = ++actionToken;
-        String share;
-        try {
-            share = ConfigManager.getInstance().exportCurrentToString();
-        } catch (Throwable t) {
-            share = null;
-        }
+        ConfigManager manager = ConfigManager.getInstance();
+        String nameToShare = configName == null || configName.isEmpty() ? manager.getCurrentConfigName() : configName;
+        String share = manager.exportConfigToString(nameToShare);
         if (share == null) {
             statusMessage = Lang.t("status.copy_failed");
             statusError = true;
             return;
         }
 
-        final String captured = share;
         final String authorCaptured = authorLabel == null || authorLabel.isEmpty() ? null : authorLabel;
 
         Integer maxUsesParsed;
@@ -503,12 +499,9 @@ public class ConfigShareModalComponent extends AbstractComponent {
         }
         final Integer maxUsesCaptured = maxUsesParsed;
 
-        final String nameToShare = configName != null && !configName.isEmpty()
-                ? configName
-                : ConfigManager.getInstance().getCurrentConfigName();
         CompletableFuture
-                .supplyAsync(() -> ConfigShareApi.upload(captured, authorCaptured, maxUsesCaptured, nameToShare))
-                .thenAccept(id -> {
+                .supplyAsync(() -> ConfigShareApi.upload(share, authorCaptured, maxUsesCaptured, nameToShare))
+                .thenAcceptAsync(id -> {
                     if (token != actionToken) return;
                     if (id == null) {
                         String detail = ConfigShareApi.getLastError();
@@ -524,10 +517,14 @@ public class ConfigShareModalComponent extends AbstractComponent {
                         statusError = true;
                         return;
                     }
-                    writeClipboard(id);
+                    if (!writeClipboard(id)) {
+                        statusMessage = Lang.t("status.copy_failed");
+                        statusError = true;
+                        return;
+                    }
                     statusMessage = Lang.t("status.copied_prefix") + " " + id + " " + Lang.t("status.copied_suffix");
                     statusError = false;
-                });
+                }, MinecraftClient.getInstance()::execute);
     }
 
     private void triggerImport() {
@@ -548,7 +545,7 @@ public class ConfigShareModalComponent extends AbstractComponent {
         long token = ++actionToken;
         CompletableFuture
                 .supplyAsync(() -> ConfigShareApi.downloadFull(code))
-                .thenAccept(result -> {
+                .thenAcceptAsync(result -> {
                     if (token != actionToken) return;
                     if (result == null) {
                         String detail = ConfigShareApi.getLastError();
@@ -564,24 +561,16 @@ public class ConfigShareModalComponent extends AbstractComponent {
                         return;
                     }
 
-                    MinecraftClient mc = MinecraftClient.getInstance();
-                    Runnable importTask = () -> {
-                        String name = ConfigManager.getInstance().importFromString(result.payload, result.name);
-                        if (name == null) {
-                            statusMessage = Lang.t("status.import_failed");
-                            statusError = true;
-                            return;
-                        }
-                        statusMessage = Lang.t("status.imported_prefix") + " " + name;
-                        statusError = false;
-                        if (onRenamed != null) onRenamed.run();
-                    };
-                    if (mc != null) {
-                        mc.execute(importTask);
-                    } else {
-                        importTask.run();
+                    String name = ConfigManager.getInstance().importFromString(result.payload, result.name);
+                    if (name == null) {
+                        statusMessage = Lang.t("status.import_failed");
+                        statusError = true;
+                        return;
                     }
-                });
+                    statusMessage = Lang.t("status.imported_prefix") + " " + name;
+                    statusError = false;
+                    if (onRenamed != null) onRenamed.run();
+                }, MinecraftClient.getInstance()::execute);
     }
 
     private void triggerRename() {
@@ -606,27 +595,8 @@ public class ConfigShareModalComponent extends AbstractComponent {
             statusError = true;
             return;
         }
-        try {
-            try {
-                java.lang.reflect.Method renameMethod =
-                        mgr.getClass().getMethod("renameConfig", String.class, String.class);
-                renameMethod.invoke(mgr, configName, newName);
-            } catch (NoSuchMethodException ignored) {
-                File from = mgr.getConfigFile(configName);
-                File to = mgr.getConfigFile(newName);
-                if (from.exists() && !to.exists()) {
-                    if (!from.renameTo(to)) {
-                        statusMessage = Lang.t("status.rename_failed");
-                        statusError = true;
-                        return;
-                    }
-                    if (configName.equalsIgnoreCase(mgr.getCurrentConfigName())) {
-                        mgr.loadConfig(newName);
-                    }
-                }
-            }
-        } catch (Throwable t) {
-            statusMessage = Lang.t("status.rename_error");
+        if (!mgr.renameConfig(configName, newName)) {
+            statusMessage = Lang.t("status.rename_failed");
             statusError = true;
             return;
         }
@@ -645,7 +615,9 @@ public class ConfigShareModalComponent extends AbstractComponent {
                 String s = mc.keyboard.getClipboard();
                 return s == null ? "" : s;
             }
-        } catch (Throwable ignored) {}
+        } catch (RuntimeException ex) {
+            LOG.debug("Could not read clipboard", ex);
+        }
         return "";
     }
 
@@ -655,14 +627,21 @@ public class ConfigShareModalComponent extends AbstractComponent {
             if (mc != null && mc.getSession() != null && mc.getSession().getUsername() != null) {
                 return mc.getSession().getUsername();
             }
-        } catch (Throwable ignored) {}
+        } catch (RuntimeException ex) {
+            LOG.debug("Could not resolve config author", ex);
+        }
         return "PHAZE";
     }
 
-    private static void writeClipboard(String value) {
+    private static boolean writeClipboard(String value) {
         try {
             MinecraftClient mc = MinecraftClient.getInstance();
-            if (mc != null && mc.keyboard != null) mc.keyboard.setClipboard(value);
-        } catch (Throwable ignored) {}
+            if (mc == null || mc.keyboard == null) return false;
+            mc.keyboard.setClipboard(value);
+            return true;
+        } catch (RuntimeException ex) {
+            LOG.warn("Could not copy config code", ex);
+            return false;
+        }
     }
 }
