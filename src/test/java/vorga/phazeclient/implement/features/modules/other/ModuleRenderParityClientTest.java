@@ -128,7 +128,7 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
                                                            ItemStack hovered) {
         GuiRenderState gui = new GuiRenderState();
         ShulkerPreview.getInstance().renderPreview(new DrawContext(client, gui, 20, 40), 20, 40, container, hovered);
-        List<ItemGuiElementRenderState> items = itemsInSlotOrder(gui);
+        List<ItemGuiElementRenderState> items = itemsInSlotOrder(gui, container);
         List<ItemStack> expected = container.streamNonEmpty().limit(27).toList();
         check(items.size() == expected.size(), "Every non-empty preview slot is submitted exactly once");
         List<String> countTexts = new ArrayList<>();
@@ -154,19 +154,26 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
         return items;
     }
 
-    private static List<ItemGuiElementRenderState> itemsInSlotOrder(GuiRenderState gui) {
+    private static List<ItemGuiElementRenderState> itemsInSlotOrder(GuiRenderState gui, ContainerComponent container) {
         List<ItemGuiElementRenderState> items = new ArrayList<>();
         gui.forEachItemElement(items::add);
         items.sort(Comparator.comparingInt(ItemGuiElementRenderState::y)
                 .thenComparingInt(ItemGuiElementRenderState::x));
-        if (!items.isEmpty()) {
-            int originX = items.getFirst().x(), originY = items.getFirst().y();
-            for (int slot = 0; slot < items.size(); slot++) {
-                check(items.get(slot).x() == originX + slot % 9 * 18
-                                && items.get(slot).y() == originY + slot / 9 * 18,
-                        "Preview slot " + slot + " has a unique grid position");
+        List<ItemStack> slots = container.stream().limit(27).toList();
+        int originX = 0, originY = 0, drawn = 0;
+        for (int slot = 0; slot < slots.size(); slot++) {
+            if (slots.get(slot).isEmpty()) continue;
+            check(drawn < items.size(), "Missing preview item at slot " + slot);
+            ItemGuiElementRenderState item = items.get(drawn++);
+            int dx = slot % 9 * 18, dy = slot / 9 * 18;
+            if (drawn == 1) {
+                originX = item.x() - dx;
+                originY = item.y() - dy;
             }
+            check(item.x() == originX + dx && item.y() == originY + dy,
+                    "Preview slot " + slot + " has a unique grid position");
         }
+        check(items.size() == drawn, "No preview items outside occupied slots");
         return items;
     }
 
