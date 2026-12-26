@@ -1,18 +1,19 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 
 public final class ScoreboardHud extends RectHudModule {
     private static final ScoreboardHud INSTANCE = new ScoreboardHud();
 
-    @FunctionalInterface
-    public interface BooleanLike {
-        boolean isValue();
-    }
-
     public static ScoreboardHud getInstance() {
         return INSTANCE;
     }
+
+    private float sidebarWidth;
+    public void setSidebarWidth(float width) { sidebarWidth = Math.max(0, width); }
+    float sidebarWidth() { return sidebarWidth; }
 
     private boolean positionInitialized;
     public void restorePositionMode(Boolean automatic) {
@@ -29,18 +30,31 @@ public final class ScoreboardHud extends RectHudModule {
     @Override public void setHudYRatio(float ratio) { super.setHudYRatio(ratio); positionInitialized = true; }
     @Override public void setHudPositionRatio(float x, float y) { super.setHudPositionRatio(x, y); positionInitialized = true; }
     @Override public void resetHudTransform() { super.resetHudTransform(); positionInitialized = false; }
-    public final BooleanLike showNumbers = () -> true;
-    public final BooleanLike showZeros = () -> true;
+    public final BooleanSetting hideScoreboard = new BooleanSetting("Hide Scoreboard", "Hide the sidebar during gameplay").setValue(false);
+    public final BooleanSetting showNumbers = new BooleanSetting("Show Numbers", "Display scores beside each entry").setValue(true);
+    public final BooleanSetting showZeros = new BooleanSetting("Show Zeros", "Keep zero values in the scores column")
+            .setValue(true).visible(showNumbers::isValue);
+    public final ColorSetting headerColor = new ColorSetting("Header Color", "Background behind the scoreboard title")
+            .value(0x50000000).visible(() -> background.isValue() && this.showTitle.isValue());
     public final BooleanSetting showTitle = new BooleanSetting("Show Title", "Show scoreboard title").setValue(true);
 
     private ScoreboardHud() {
 
         super("scoreboard_hud", "Scoreboard", 0.0f, 0.0f, 1.0f);
 
-        showTitle.setFullWidth(true);
-        settings().remove(showBrackets);
-        settings().remove(cornerRounding);
-        setup(showTitle);
+        textShadow.setDefaultValue(false);
+        textShadow.setValue(false);
+        settings().clear();
+        setup(mainSection, hideScoreboard, background, border, borderThickness, borderColor,
+                new SectionSetting("Display"), showTitle, headerColor, showNumbers, showZeros, textShadow, textColor,
+                new SectionSetting("Background Settings"), backgroundPreset, customBackgroundColor,
+                colorBrightness, backgroundOpacity, backgroundBlurRadius);
+        pair(hideScoreboard, background);
+        pair(borderThickness, borderColor);
+        pair(showTitle, headerColor);
+        pair(showNumbers, showZeros);
+        pair(textShadow, textColor);
+        pair(colorBrightness, backgroundOpacity);
     }
 
     @Override public float getRenderHudScale() {

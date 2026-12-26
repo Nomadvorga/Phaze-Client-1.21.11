@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "manifestVersion": 21,
+  "manifestVersion": 37,
   "clientVersion": "1.31",
   "modules": [
     {
@@ -27,6 +27,11 @@
       "id": "auc_helper",
       "name": "Auc Helper",
       "category": "UTILITIES"
+    },
+    {
+      "id": "audio_subtitles_hud",
+      "name": "Audio Subtitles",
+      "category": "HUD"
     },
     {
       "id": "auto_gg",
@@ -139,6 +144,11 @@
       "category": "OTHER"
     },
     {
+      "id": "direction_hud",
+      "name": "Direction",
+      "category": "HUD"
+    },
+    {
       "id": "discord_rpc",
       "name": "Discord RPC",
       "category": "OTHER"
@@ -219,6 +229,11 @@
       "category": "UTILITIES"
     },
     {
+      "id": "horse_stats_hud",
+      "name": "Horse Stats",
+      "category": "HUD"
+    },
+    {
       "id": "hudoptimizer",
       "name": "HUD Optimizer",
       "category": "HUD"
@@ -249,6 +264,11 @@
       "category": "UTILITIES"
     },
     {
+      "id": "item_tracker_hud",
+      "name": "Item Tracker",
+      "category": "HUD"
+    },
+    {
       "id": "keystrokes_hud",
       "name": "Keystrokes",
       "category": "HUD"
@@ -274,6 +294,11 @@
       "category": "UTILITIES"
     },
     {
+      "id": "markers_hud",
+      "name": "Markers",
+      "category": "HUD"
+    },
+    {
       "id": "memory_hud",
       "name": "Memory HUD",
       "category": "HUD"
@@ -282,6 +307,11 @@
       "id": "mention_highlight",
       "name": "Mention Highlight",
       "category": "UTILITIES"
+    },
+    {
+      "id": "minimap_hud",
+      "name": "Minimap",
+      "category": "HUD"
     },
     {
       "id": "motion_blur",
@@ -359,6 +389,21 @@
       "category": "UTILITIES"
     },
     {
+      "id": "pvp_health_hud",
+      "name": "PvP Health",
+      "category": "HUD"
+    },
+    {
+      "id": "pvp_melee_hud",
+      "name": "PvP Melee",
+      "category": "HUD"
+    },
+    {
+      "id": "pvp_projectile_hud",
+      "name": "PvP Projectiles",
+      "category": "HUD"
+    },
+    {
       "id": "reach_hud",
       "name": "Reach HUD",
       "category": "HUD"
@@ -419,6 +464,11 @@
       "category": "HUD"
     },
     {
+      "id": "team_view_hud",
+      "name": "Team View",
+      "category": "HUD"
+    },
+    {
       "id": "themes",
       "name": "Settings",
       "category": "OTHER"
@@ -439,9 +489,19 @@
       "category": "HUD"
     },
     {
+      "id": "titles_hud",
+      "name": "Titles",
+      "category": "HUD"
+    },
+    {
       "id": "tnt_countdown",
       "name": "TNT Countdown",
       "category": "OTHER"
+    },
+    {
+      "id": "totem_counter_hud",
+      "name": "Totem Counter",
+      "category": "HUD"
     },
     {
       "id": "totem_tracker",

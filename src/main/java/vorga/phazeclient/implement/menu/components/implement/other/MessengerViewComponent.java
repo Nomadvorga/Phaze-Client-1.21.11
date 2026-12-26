@@ -95,7 +95,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     private static final float REQUEST_ICON_SIZE = 7.0F;
     private static final Identifier ACCEPT_ICON = Identifier.of("phaze", "textures/menu/check.png");
     private static final Identifier DECLINE_ICON = Identifier.of("phaze", "textures/menu/cross.png");
-    private static final Identifier SETTINGS_ICON = Identifier.of("phaze", "textures/menu/settings_outline.png");
+    private static final Identifier SETTINGS_ICON = Identifier.of("phaze", "textures/menu/settings_filled.png");
     private static final Identifier POINT_ICON = Identifier.of("phaze", "textures/modules/death_coords.png");
     private static final Identifier DEATH_ICON = Identifier.of("phaze", "textures/modules/skull-outline.png");
     private static final Identifier CONFIG_ICON = Identifier.ofVanilla("textures/file.png");
@@ -619,14 +619,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         drawButtonSurface(context, buttonX, buttonY, size, size,
                 MenuStyle.mix(MenuStyle.PANEL_ROW, MenuStyle.CARD_INNER, 0.12F), MenuStyle.BORDER, hover);
         int color = applyGlobalAlpha(MenuStyle.mix(MenuStyle.TEXT_MUTED, MenuStyle.TEXT_PRIMARY, 0.55F + hover * 0.45F));
-        float arm = 7.0F;
-        float stroke = 1.2F;
-        float cx = buttonX + size / 2.0F;
-        float cy = buttonY + size / 2.0F;
-        rectangle.render(ShapeProperties.create(context.getMatrices(), cx - arm / 2.0F, cy - stroke / 2.0F, arm, stroke)
-                .round(stroke / 2.0F).color(color).build());
-        rectangle.render(ShapeProperties.create(context.getMatrices(), cx - stroke / 2.0F, cy - arm / 2.0F, stroke, arm)
-                .round(stroke / 2.0F).color(color).build());
+        UiMsdfIconAtlas.renderPlus(context, buttonX + size / 2, buttonY + size / 2, 7.0F, color);
     }
 
     private float[][] requestTabRects(float contentX, float contentY, float contentW) {

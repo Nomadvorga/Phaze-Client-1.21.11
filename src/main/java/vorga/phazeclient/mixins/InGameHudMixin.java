@@ -1,5 +1,6 @@
 package vorga.phazeclient.mixins;
 
+import vorga.phazeclient.implement.features.modules.hud.MarkersHud;
 import net.minecraft.client.gl.RenderPipelines;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -44,8 +45,6 @@ import net.minecraft.client.render.entity.state.EntityRenderState;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.Perspective;
 import net.minecraft.client.option.KeyBinding;
-import net.minecraft.entity.player.HungerManager;
-import net.minecraft.entity.player.ItemCooldownManager;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.scoreboard.Scoreboard;
@@ -74,7 +73,6 @@ import vorga.phazeclient.implement.features.modules.hud.ArmorHud;
 import vorga.phazeclient.implement.features.modules.hud.CoordinatesHud;
 import vorga.phazeclient.implement.features.modules.hud.CpsHud;
 import vorga.phazeclient.implement.features.modules.hud.DayCounterHud;
-import vorga.phazeclient.implement.features.modules.hud.DirectionHud;
 import vorga.phazeclient.implement.features.modules.hud.FpsHud;
 import vorga.phazeclient.implement.features.modules.hud.KeystrokesHud;
 import vorga.phazeclient.implement.features.modules.hud.MovementSpeedHud;
@@ -108,7 +106,6 @@ import vorga.phazeclient.implement.features.modules.other.AutoSprint;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.settings.ScaleSnapOverlay;
 import vorga.phazeclient.implement.features.modules.other.Animations;
-import vorga.phazeclient.implement.features.modules.hud.Cooldowns;
 import vorga.phazeclient.implement.features.modules.other.Crosshair;
 import vorga.phazeclient.implement.features.modules.other.HealingHelper;
 import vorga.phazeclient.implement.features.modules.other.HudOptimizer;
@@ -117,14 +114,12 @@ import vorga.phazeclient.implement.features.modules.other.MaceIndicator;
 import vorga.phazeclient.implement.features.modules.other.NickHider;
 import vorga.phazeclient.implement.features.modules.other.NoRender;
 import vorga.phazeclient.implement.features.modules.other.Saturation;
+import vorga.phazeclient.implement.features.modules.other.BetterF3Renderer;
 import vorga.phazeclient.implement.features.modules.other.TrapTimer;
 import vorga.phazeclient.implement.features.modules.hud.InventoryHud;
 import vorga.phazeclient.implement.hud.CustomHudRenderer;
 import vorga.phazeclient.implement.messenger.MessengerToasts;
 import vorga.phazeclient.implement.features.modules.other.StreamerMode;
-import vorga.phazeclient.helpers.ColorHelper;
-import vorga.phazeclient.helpers.IntPoint;
-import vorga.phazeclient.helpers.TextureHelper;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.api.feature.module.Module;
 
@@ -137,8 +132,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Random;
-import java.util.Vector;
 import java.util.function.Supplier;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -157,7 +150,7 @@ public class InGameHudMixin {
 
     @Inject(method = "renderStatusEffectOverlay", at = @At("HEAD"), cancellable = true)
     private void phaze$suppressVanillaStatusEffectOverlay(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
-        if (PotionHud.getInstance().isEnabled()) {
+        if (PotionHud.getInstance().isEnabled() && PotionHud.getInstance().hideModernIcons.isValue()) {
             ci.cancel();
         }
     }
@@ -181,18 +174,15 @@ public class InGameHudMixin {
 
     @Inject(method = "render", at = @At("TAIL"), require = 1)
     private void renderCustomHudFallback(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+        MarkersHud.getInstance().renderPins(context, client);
         CustomHudRenderer.renderFrame(context);
+        BetterF3Renderer.outsideDebug(context, client);
         MessengerToasts.render(context);
     }
 
     @Shadow @Final private MinecraftClient client;
     @Shadow @Final private PlayerListHud playerListHud;
 
-    @Unique private float phaze$satUnclampedFlashAlpha = 0f;
-    @Unique private float phaze$satFlashAlpha = 0f;
-    @Unique private byte phaze$satAlphaDir = 1;
-    @Unique private final SaturationOffsetsCache phaze$satBarOffsets = new SaturationOffsetsCache();
-    @Unique private final SaturationHeldFoodCache phaze$satHeldFood = new SaturationHeldFoodCache();
     @Unique private boolean phaze$bubblesLifted = false;
     @Unique private static final int PHAZE_BUBBLE_LIFT_PX = 10;
 
@@ -202,36 +192,17 @@ public class InGameHudMixin {
 
     @Inject(method = "renderStatusBars", at = @At("TAIL"))
     private void phaze$onSaturationRenderStatusBars(DrawContext context, CallbackInfo ci) {
-        if (!Saturation.getInstance().isEnabled()) return;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null) return;
-
-        PlayerEntity player = mc.player;
-        HungerManager stats = player.getHungerManager();
-        float saturationLevel = stats.getSaturationLevel();
-        if (saturationLevel <= 0) {
-            phaze$resetSaturationFlash();
-            return;
+        Saturation module = Saturation.getInstance();
+        if (module.isEnabled() && client.player != null) {
+            module.drawBars(context, client.player, client.inGameHud.getTicks());
         }
-
-        int right = context.getScaledWindowWidth() / 2 + 91;
-        int top = context.getScaledWindowHeight() - 39;
-        phaze$drawSaturationOverlay(context, saturationLevel, 0, 1.0F, mc.inGameHud.getTicks(), right, top);
-
-        ItemStack heldItem = player.getMainHandStack();
-        if (heldItem.isEmpty()) heldItem = player.getOffHandStack();
-        if (heldItem.isEmpty() || !heldItem.contains(net.minecraft.component.DataComponentTypes.FOOD)) {
-            phaze$resetSaturationFlash();
-            return;
-        }
-        phaze$satOnClientTick();
     }
 
     @Inject(method = "renderAirBubbles", at = @At("HEAD"))
     private void phaze$liftAirBubblesHead(DrawContext context, PlayerEntity player,
                                           int heartCount, int maxAirBubbles, int top,
                                           CallbackInfo ci) {
-        if (phaze$shouldLiftBubbles()) {
+        if (Saturation.getInstance().needsSecondRow(player)) {
             context.getMatrices().pushMatrix();
             context.getMatrices().translate(0.0F, -PHAZE_BUBBLE_LIFT_PX);
             phaze$bubblesLifted = true;
@@ -248,115 +219,6 @@ public class InGameHudMixin {
         }
     }
 
-    @Unique
-    private static boolean phaze$shouldLiftBubbles() {
-        Saturation sat = Saturation.getInstance();
-        if (sat == null || !sat.isEnabled()) return false;
-        return "Second Hunger Bar".equals(sat.style.getSelected());
-    }
-
-    @Unique
-    private void phaze$drawSaturationOverlay(DrawContext context, float saturationLevel, float saturationGained, float alpha, int guiTicks, int right, int top) {
-        if (saturationLevel + saturationGained < 0) return;
-        int alphaColor = ColorHelper.argbFromRGBA(1.0F, 1.0F, 1.0F, alpha);
-        float modifiedSaturation = Math.max(0, Math.min(saturationLevel + saturationGained, 20));
-        int startSaturationBar = 0;
-        int endSaturationBar = (int) Math.ceil(modifiedSaturation / 2.0F);
-        if (saturationGained != 0) startSaturationBar = (int) Math.max(saturationLevel / 2.0F, 0);
-
-        int iconSize = 9;
-        int saturationTop = top - 10;
-        String styleValue = Saturation.getInstance().style.getSelected();
-        boolean isYellowBar = styleValue.equals("Yellow Bar");
-
-        for (int i = startSaturationBar; i < endSaturationBar; ++i) {
-            int x = right - i * 8 - 9;
-            int y = saturationTop;
-            float effectiveSaturationOfBar = (modifiedSaturation / 2.0F) - i;
-
-            if (!isYellowBar) {
-                if (effectiveSaturationOfBar <= 0) continue;
-                Identifier foodTexture = null;
-                if (effectiveSaturationOfBar >= 1) {
-                    foodTexture = TextureHelper.FOOD_FULL_TEXTURE;
-                } else if (effectiveSaturationOfBar >= .5) {
-                    foodTexture = TextureHelper.FOOD_HALF_TEXTURE;
-                }
-                if (foodTexture == null) continue;
-                context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, TextureHelper.FOOD_EMPTY_TEXTURE, x, y, iconSize, iconSize);
-                context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, foodTexture, x, y, iconSize, iconSize);
-            } else {
-                int hungerY = top;
-                int v = 0;
-                int u = 0;
-                if (effectiveSaturationOfBar >= 1) u = 3 * iconSize;
-                else if (effectiveSaturationOfBar > .5) u = 2 * iconSize;
-                else if (effectiveSaturationOfBar > .25) u = 1 * iconSize;
-                context.drawTexture(RenderPipelines.GUI_TEXTURED, TextureHelper.MOD_ICONS, x, hungerY, u, v, iconSize, iconSize, 256, 256, alphaColor);
-            }
-        }
-    }
-
-    @Unique
-    private void phaze$satOnClientTick() {
-        phaze$satUnclampedFlashAlpha += phaze$satAlphaDir * 0.125F;
-        if (phaze$satUnclampedFlashAlpha >= 1.5F) phaze$satAlphaDir = -1;
-        else if (phaze$satUnclampedFlashAlpha <= -0.5F) phaze$satAlphaDir = 1;
-        phaze$satFlashAlpha = Math.max(0F, Math.min(1F, phaze$satUnclampedFlashAlpha));
-    }
-
-    @Unique
-    private void phaze$resetSaturationFlash() {
-        phaze$satUnclampedFlashAlpha = phaze$satFlashAlpha = 0;
-        phaze$satAlphaDir = 1;
-    }
-
-    @Unique
-    private static class SaturationOffsetsCache {
-        private final Vector<IntPoint> foodBarOffsets = new Vector<>();
-        private int lastGuiTick = 0;
-        private final Random random = new Random();
-
-        private void generate(int guiTicks, PlayerEntity player) {
-            final int preferFoodBars = 10;
-            if (foodBarOffsets.size() != preferFoodBars) foodBarOffsets.setSize(preferFoodBars);
-            random.setSeed((long) (guiTicks * 312871));
-            for (int i = 0; i < preferFoodBars; ++i) {
-                int x = -(i * 8) - 9;
-                int y = 0;
-                IntPoint point = foodBarOffsets.get(i);
-                if (point == null) {
-                    point = new IntPoint();
-                    foodBarOffsets.set(i, point);
-                }
-                point.x = x;
-                point.y = y;
-            }
-            lastGuiTick = guiTicks;
-        }
-
-        public Vector<IntPoint> foodBarOffsets(int guiTicks, PlayerEntity player) {
-            if (guiTicks != lastGuiTick) generate(guiTicks, player);
-            return this.foodBarOffsets;
-        }
-    }
-
-    @Unique
-    private static class SaturationHeldFoodCache {
-        private ItemStack lastHeldItem;
-        private int lastGuiTick = 0;
-
-        public ItemStack result(int guiTick, PlayerEntity player) {
-            if (guiTick != lastGuiTick) {
-                ItemStack heldItem = player.getMainHandStack();
-                if (heldItem.isEmpty()) heldItem = player.getOffHandStack();
-                lastHeldItem = heldItem;
-                lastGuiTick = guiTick;
-            }
-            return lastHeldItem;
-        }
-    }
-
     @Inject(
             method = "renderHotbarItem(Lnet/minecraft/client/gui/DrawContext;IILnet/minecraft/client/render/RenderTickCounter;Lnet/minecraft/entity/player/PlayerEntity;Lnet/minecraft/item/ItemStack;I)V",
             at = @At("TAIL")
@@ -365,32 +227,8 @@ public class InGameHudMixin {
             DrawContext context, int x, int y, RenderTickCounter tickCounter,
             PlayerEntity player, ItemStack stack, int seed, CallbackInfo ci
     ) {
-        Cooldowns module = Cooldowns.getInstance();
-        if (module == null || !module.isEnabled()) return;
-        if (stack == null || stack.isEmpty() || player == null) return;
-        ItemCooldownManager manager = player.getItemCooldownManager();
-        if (manager == null) return;
-        float tickDelta = tickCounter.getTickProgress(false);
-        float progress = manager.getCooldownProgress(stack, tickDelta);
-        if (progress <= 0.0F) return;
-
-        Identifier groupId = manager.getGroup(stack);
-        ItemCooldownManager.Entry entry = manager.entries.get(groupId);
-        if (entry == null) return;
-        float remainingTicks = entry.endTick - (manager.tick + tickDelta);
-        if (remainingTicks <= 0.0F) return;
-        float remainingSeconds = remainingTicks / 20.0F;
-
-        String text = module.formatSeconds(remainingSeconds);
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.textRenderer == null) return;
-        int color = module.colorForProgress(progress);
-        int textWidth = mc.textRenderer.getWidth(text);
-        int drawX = x + 8 - textWidth / 2;
-
-        int drawY = y + 1;
-
-        context.drawText(mc.textRenderer, text, drawX, drawY, color, module.textShadow.isValue());
+        vorga.phazeclient.implement.hud.vanilla.HotbarTweaks.drawCooldownNumber(
+                context, x, y, tickCounter.getTickProgress(false), player, stack);
     }
 
     @Unique
@@ -430,6 +268,15 @@ public class InGameHudMixin {
         );
     }
 
+    // Observe the actual left edge, including decorated names and the score column.
+    @ModifyArg(method = "renderScoreboardSidebar(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/scoreboard/ScoreboardObjective;)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;fill(IIIII)V", ordinal = 0), index = 0)
+    private int phaze$rememberSidebarEdge(int left) {
+        var window = client.getWindow();
+        ScoreboardHud.getInstance().setSidebarWidth(window.getWidth() - left * (float) window.getScaleFactor());
+        return left;
+    }
+
     @ModifyArg(
             method = "renderScoreboardSidebar(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/scoreboard/ScoreboardObjective;)V",
             at = @At(value = "INVOKE",
@@ -444,6 +291,7 @@ public class InGameHudMixin {
 
     @Inject(method = "render", at = @At("HEAD"))
     private void phaze$tabSlideTick(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+        ScoreboardHud.getInstance().setSidebarWidth(0);
         TabEditor.getInstance().pollToggle(this.client);
         Animations module = Animations.getInstance();
         if (module == null || !module.isTabSlideEnabled()) {

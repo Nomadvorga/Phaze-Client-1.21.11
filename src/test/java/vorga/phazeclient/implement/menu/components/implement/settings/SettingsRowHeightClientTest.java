@@ -68,6 +68,7 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
             context.runOnClient(client -> checkFractionalDetailLayout());
             checkGroup(context, fixture.checkboxGroup);
             checkGroup(context, fixture.regularGroup);
+            checkScrollableGroup(context);
             checkColorPopup(context, fixture);
             checkMultiColor(context, fixture);
             checkItemPicker(context, fixture);
@@ -269,6 +270,33 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
             AbstractComponent control = child(row, "settingComponent");
             check(row.mouseClicked(control.x + 11.0F / 2, centerY(row), 0),
                     "same group opener toggles the popup closed");
+        });
+        waitClosed(context, window);
+    }
+
+    private static void checkScrollableGroup(ClientGameTestContext context) {
+        GroupWindow window = context.computeOnClient(client -> {
+            GroupSetting group = new GroupSetting("Section layout", "");
+            for (int i = 0; i < 12; i++) group.settings(new BooleanSetting("Field " + i, ""));
+            GroupWindow popup = new GroupWindow(group);
+            popup.position(12, 12).size(137, 23);
+            WindowManager.INSTANCE.add(popup);
+            return popup;
+        });
+        context.waitTicks(8);
+        context.runOnClient(client -> {
+            near(window.height, 200, "long group is clipped to its viewport");
+            near(window.getComponents().getFirst().y, window.y + 19, "first setting is reachable before scrolling");
+            var last = window.getComponents().getLast();
+            check(!window.isHovered(last.x + 10, centerY(last)), "offscreen rows do not consume pointer events");
+            check(window.mouseScrolled(window.x + 10, window.y + 50, -20), "scroll reaches open group");
+            window.smoothedScroll = window.scroll;
+        });
+        context.waitTicks(2);
+        context.runOnClient(client -> {
+            var last = window.getComponents().getLast();
+            near(last.y + last.height, window.y + window.height - 6, "last row reaches the bottom padding");
+            WindowManager.INSTANCE.delete(window);
         });
         waitClosed(context, window);
     }

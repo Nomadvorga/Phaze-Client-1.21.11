@@ -8,7 +8,7 @@ public final class TpsHud extends RectHudModule {
 
     public static final int SAMPLE_WINDOW = 60;
 
-    public final SectionSetting generalSection = new SectionSetting("General");
+    public final SectionSetting generalSection = new SectionSetting("TPS");
     public final BooleanSetting colorByTps = new BooleanSetting(
             "Color By TPS",
             "Tint the TPS reading green / yellow / red based on tier"
@@ -20,8 +20,11 @@ public final class TpsHud extends RectHudModule {
 
     private TpsHud() {
         super("tps_hud", "TPS", 22.0F, 22.0F, 1.0F);
-        colorByTps.setFullWidth(true);
-        setup(generalSection, colorByTps);
+        setupTextPanel();
+        settings().remove(textColor);
+        textColor.visible(() -> !colorByTps.isValue());
+        setup(generalSection, colorByTps, textColor);
+        pair(colorByTps, textColor);
     }
 
     public static TpsHud getInstance() {

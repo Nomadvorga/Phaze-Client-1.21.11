@@ -130,6 +130,14 @@ public final class WaypointStore {
         return added;
     }
 
+    /** Reject stale drags, including a point removed or edited since the mouse press. */
+    public synchronized boolean move(String worldKey, Waypoint source, double x, double y, double z) {
+        if (source == null || !source.equals(find(worldKey, source.id()))) return false;
+        return put(worldKey, new Waypoint(source.id(), source.name(), source.dimension(), x, y, z, source.color(),
+                source.showText(), source.highlight(), source.showBeam(), source.showDistance(),
+                source.createdAt(), source.messageId())) != null;
+    }
+
     public synchronized void remove(String worldKey, long id) {
         List<Waypoint> list = worldKey == null ? null : worlds.get(worldKey);
         if (list == null || !list.removeIf(waypoint -> waypoint.id() == id)) return;

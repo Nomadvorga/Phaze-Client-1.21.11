@@ -56,7 +56,7 @@ public class Blur implements Shape {
     private static final long NAMETAG_BLUR_REFRESH_INTERVAL_NS = 16_666_667L;
     private static final long NAMETAG_BLUR_MIN_CAPTURE_INTERVAL_NS = 16_666_667L;
     private static final int MENU_BLUR_CACHE_SLOTS = 4;
-    private static final int MAX_HUD_BLUR_STATES = 32;
+    private static final int MAX_HUD_BLUR_STATES = 64;
     private static final int MAX_PREPARED_HUD_GAUSSIAN_REGIONS = 32;
 
     private static final RenderPipeline COPY_PIPELINE = RenderPipeline.builder()

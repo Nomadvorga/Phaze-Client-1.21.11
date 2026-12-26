@@ -18,6 +18,7 @@ import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.base.util.other.StringUtil;
 import vorga.phazeclient.implement.menu.MenuStyle;
+import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.ResetIconComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.SettingLabel;
@@ -37,7 +38,7 @@ public class SelectComponent extends AbstractSettingComponent {
     private static final float SELECT_BOX_MAX_WIDTH = 118.0F;
     private static final float SELECT_BOX_RIGHT_MARGIN = 8.0F;
     private static final float ARROW_HIT_WIDTH = 14.0F;
-    private static final float ARROW_TEXT_SIZE = 7.0F;
+    private static final float ARROW_HEIGHT = 5.5F;
     private static final float SLIDE_OFFSET = 6.0F;
     private static final int TRANSITION_MS = 150;
     private static final int HOVER_MS = 120;
@@ -94,7 +95,7 @@ public class SelectComponent extends AbstractSettingComponent {
         float hoverProgress = animatedCardHover(MathUtil.isHovered(mouseX, mouseY, x, y, width, height));
 
         renderSettingCard(context, 0.0f, hoverProgress);
-        renderArrowSelector(matrices, mouseX, mouseY);
+        renderArrowSelector(context, mouseX, mouseY);
 
         resetIcon.position(x, y, height).alpha(currentAlpha * resetIconAlpha).modified(isModified).render(context);
 
@@ -138,7 +139,8 @@ public class SelectComponent extends AbstractSettingComponent {
         return MathUtil.isHovered(mouseX, mouseY, x, y, width, height);
     }
 
-    private void renderArrowSelector(Matrix3x2fc matrices, int mouseX, int mouseY) {
+    private void renderArrowSelector(DrawContext context, int mouseX, int mouseY) {
+        Matrix3x2fc matrices = context.getMatrices();
         float boxX = selectedBoxX();
         float boxY = selectedBoxY();
         float boxWidth = selectedBoxWidth();
@@ -158,16 +160,6 @@ public class SelectComponent extends AbstractSettingComponent {
         float leftProgress = leftHoverAnimation.getOutputFloat();
         float leftAlpha = (0.7F + 0.3F * leftProgress) * currentAlpha;
         int leftColor = MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, leftAlpha);
-        MsdfRenderer.renderText(
-                MsdfFonts.bold(),
-                "<",
-                ARROW_TEXT_SIZE,
-                leftColor,
-                positionMatrix,
-                boxX + 4.0F,
-                MenuStyle.centerMsdfTextY(ARROW_TEXT_SIZE, boxY, SELECT_BOX_HEIGHT),
-                0.0F
-        );
 
         boolean rightHovered = MathUtil.isHovered(mouseX, mouseY, boxX + boxWidth - ARROW_HIT_WIDTH, boxY, ARROW_HIT_WIDTH, SELECT_BOX_HEIGHT);
         if (rightHovered) {
@@ -177,17 +169,9 @@ public class SelectComponent extends AbstractSettingComponent {
         float rightProgress = rightHoverAnimation.getOutputFloat();
         float rightAlpha = (0.7F + 0.3F * rightProgress) * currentAlpha;
         int rightColor = MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, rightAlpha);
-        float rightArrowWidth = MsdfFonts.bold().getWidth(">", ARROW_TEXT_SIZE);
-        MsdfRenderer.renderText(
-                MsdfFonts.bold(),
-                ">",
-                ARROW_TEXT_SIZE,
-                rightColor,
-                positionMatrix,
-                boxX + boxWidth - 4.0F - rightArrowWidth,
-                MenuStyle.centerMsdfTextY(ARROW_TEXT_SIZE, boxY, SELECT_BOX_HEIGHT),
-                0.0F
-        );
+        UiMsdfIconAtlas.renderSelectorArrows(context, boxX + ARROW_HIT_WIDTH / 2,
+                boxX + boxWidth - ARROW_HIT_WIDTH / 2, boxY + SELECT_BOX_HEIGHT / 2,
+                ARROW_HEIGHT, leftColor, rightColor);
 
         float progress = transitionAnimation.getOutputFloat();
         float textAreaX = boxX + ARROW_HIT_WIDTH;
@@ -285,7 +269,7 @@ public class SelectComponent extends AbstractSettingComponent {
     }
 
     private float selectedBoxWidth() {
-        return Math.min(SELECT_BOX_MAX_WIDTH, Math.max(SELECT_BOX_MIN_WIDTH, width * 0.42F));
+        return Math.min(SELECT_BOX_MAX_WIDTH, Math.max(halfHudRow ? 68.0F : SELECT_BOX_MIN_WIDTH, width * 0.42F));
     }
 
     private float selectedBoxX() {

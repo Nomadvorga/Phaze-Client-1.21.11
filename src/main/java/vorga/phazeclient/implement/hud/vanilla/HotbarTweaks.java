@@ -25,7 +25,7 @@ public final class HotbarTweaks {
     private HotbarTweaks() { }
     public static void drawCooldownNumber(DrawContext context, int x, int y, float tickDelta, PlayerEntity player, ItemStack stack) {
         Cooldowns module = Cooldowns.getInstance();
-        if (module == null || !module.isEnabled() || stack == null || stack.isEmpty() || player == null) return;
+        if (module == null || !module.isEnabled() || !module.hotbar.isValue() || stack == null || stack.isEmpty() || player == null) return;
         ItemCooldownManager manager = player.getItemCooldownManager();
         float progress = manager.getCooldownProgress(stack, tickDelta);
         if (progress <= 0) return;

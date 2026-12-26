@@ -43,7 +43,7 @@ public class GlintColorizer extends Module {
 
     @Override
     public String getIcon() {
-        return "color_correction.png";
+        return "glint_colorizer.png";
     }
 
     public int getActiveGlintColor() {

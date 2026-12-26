@@ -22,8 +22,8 @@ public final class ComboCounterHud extends RectHudModule {
 
     private ComboCounterHud() {
         super("combo_counter_hud", "Combo Counter", 100.0f, 50.0f, 1.0f);
-        reverseOrder.setFullWidth(true);
-        setup(reverseOrder);
+        setupTextPanel(46, 62);
+        setup(new SectionSetting("Format"), reverseOrder);
     }
 
     public void onAttack(LivingEntity target) {

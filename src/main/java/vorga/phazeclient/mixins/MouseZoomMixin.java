@@ -1,5 +1,7 @@
 package vorga.phazeclient.mixins;
 
+import vorga.phazeclient.implement.features.modules.hud.MarkersHud;
+import vorga.phazeclient.implement.features.modules.hud.TotemCounterHud;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.Mouse;
 import net.minecraft.client.input.MouseInput;
@@ -35,6 +37,8 @@ public class MouseZoomMixin {
     @Inject(method = "onMouseButton", at = @At("HEAD"))
     private void phaze$onMouseButton(long window, MouseInput input, int action, CallbackInfo ci) {
         if (window == client.getWindow().getHandle()) {
+            MarkersHud.getInstance().onInput(input.button(), action);
+            TotemCounterHud.getInstance().onInput(input.button(), action);
             FreeLook freeLook = FreeLook.getInstance();
             if (freeLook != null && freeLook.isEnabled()) {
                 freeLook.onBindStateChanged(input.button(), action);

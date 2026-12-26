@@ -1,5 +1,7 @@
 package vorga.phazeclient.mixins;
 
+import vorga.phazeclient.implement.features.modules.hud.MarkersHud;
+import vorga.phazeclient.implement.features.modules.hud.TotemCounterHud;
 import net.minecraft.client.Keyboard;
 import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.render.WorldRenderer;
@@ -42,7 +44,17 @@ public abstract class KeyboardMixin {
 
     @Inject(method = "onKey", at = @At("HEAD"))
     private void phaze$onKeyBinds(long window, int action, KeyInput input, CallbackInfo ci) {
+        MarkersHud.getInstance().onInput(input.key(), action);
+        TotemCounterHud.getInstance().onInput(input.key(), action);
         Binds.getInstance().onKey(input.key(), action);
+        vorga.phazeclient.implement.features.modules.hud.CoordinatesHud.getInstance().onCopyKey(input.key(), action);
+        if (action == GLFW.GLFW_PRESS && input.key() >= 0) {
+            var client = net.minecraft.client.MinecraftClient.getInstance();
+            if (client.currentScreen == null && client.player != null) {
+                vorga.phazeclient.implement.features.modules.other.ChatHelper.getInstance().onVisibilityKey(input.key());
+                vorga.phazeclient.implement.features.modules.hud.NametagHud.getInstance().onKey(input.key());
+            }
+        }
     }
 
     @Inject(method = "onKey", at = @At("HEAD"))

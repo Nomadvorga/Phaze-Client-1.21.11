@@ -1,5 +1,6 @@
 package vorga.phazeclient.mixins;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -27,6 +28,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import vorga.phazeclient.api.system.render.QueuedVertexConsumers;
 import vorga.phazeclient.implement.features.modules.hud.NametagHud;
+import vorga.phazeclient.implement.features.modules.hud.ReachHud;
 import vorga.phazeclient.implement.features.modules.other.HitColor;
 import vorga.phazeclient.implement.features.modules.other.HitRange;
 import vorga.phazeclient.implement.hitcolor.OverlayRendered;
@@ -41,6 +43,18 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
 
     @Shadow
     protected abstract float getAnimationCounter(S state);
+
+    @ModifyExpressionValue(
+            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/entity/LivingEntityRenderer;getMixColor(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;)I"),
+            require = 1
+    )
+    private int phaze$reachTint(int color, S state) {
+        if (!(state instanceof PlayerEntityRenderState player) || player.invisibleToPlayer
+                || CosmeticsRenderer.isRenderingPreview()
+                || (player instanceof PreviewMarker marker && marker.phaze$previewSelection() != null)) return color;
+        return ReachHud.getInstance().playerTint(MinecraftClient.getInstance(), player.id, color);
+    }
 
     @Inject(
             method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",

@@ -33,6 +33,6 @@ public class WaveCapes extends Module {
 
     @Override
     public String getIcon() {
-        return "elytrautility.png";
+        return "wave_capes.png";
     }
 }

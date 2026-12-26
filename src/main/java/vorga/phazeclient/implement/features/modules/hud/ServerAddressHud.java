@@ -10,6 +10,7 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.util.Identifier;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 
 import java.io.ByteArrayInputStream;
 import java.util.Arrays;
@@ -34,8 +35,8 @@ public final class ServerAddressHud extends RectHudModule {
 
     private ServerAddressHud() {
         super("server_address_hud", "Server Address", 100.0f, 50.0f, 1.0f);
-        displayServerIcon.setFullWidth(true);
-        setup(displayServerIcon);
+        setupTextPanel(0, 0);
+        setup(new SectionSetting("Server"), displayServerIcon);
     }
 
     public String getServerAddress() {
@@ -121,7 +122,7 @@ public final class ServerAddressHud extends RectHudModule {
                 : UNKNOWN_SERVER_TEXTURE;
 
         int iconSize = Math.max(1, Math.round(rectHeight));
-        int iconX = Math.round(rectX - rectHeight);
+        int iconX = Math.round(rectX);
         int iconY = Math.round(rectY);
 
         context.getMatrices().pushMatrix();

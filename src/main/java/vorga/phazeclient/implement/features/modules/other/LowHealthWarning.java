@@ -80,7 +80,7 @@ public class LowHealthWarning extends Module {
 
     @Override
     public String getIcon() {
-        return "health_indicator.png";
+        return "low_health_warning.png";
     }
 
     @Override

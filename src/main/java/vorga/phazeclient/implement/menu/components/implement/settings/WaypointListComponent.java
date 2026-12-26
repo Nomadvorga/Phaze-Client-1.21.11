@@ -85,10 +85,7 @@ public class WaypointListComponent extends AbstractSettingComponent {
                 .color(MenuStyle.withAlpha(fill, currentAlpha)).build());
         int addText = canAdd ? MenuStyle.mix(MenuStyle.TEXT_PRIMARY, 0xFFFFFFFF, hover * 0.2F) : MenuStyle.TEXT_MUTED;
         float plusX = add[0] + 7.5F, plusY = add[1] + add[3] / 2.0F;
-        rectangle.render(ShapeProperties.create(matrices, plusX - 2.75F, plusY - 0.55F, 5.5F, 1.1F)
-                .round(0.5F).color(MenuStyle.withAlpha(addText, currentAlpha)).build());
-        rectangle.render(ShapeProperties.create(matrices, plusX - 0.55F, plusY - 2.75F, 1.1F, 5.5F)
-                .round(0.5F).color(MenuStyle.withAlpha(addText, currentAlpha)).build());
+        UiMsdfIconAtlas.renderPlus(context, plusX, plusY, 5.5F, MenuStyle.withAlpha(addText, currentAlpha));
         text(matrices, MsdfFonts.bold(), Lang.t("waypoints.add"), 5.6F, add[0] + 13.0F,
                 MenuStyle.centerMsdfTextY(5.6F, add[1], add[3]), MenuStyle.withAlpha(addText, currentAlpha));
 

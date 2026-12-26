@@ -24,14 +24,14 @@ public final class BossBarHud extends RectHudModule {
     private static final long RAINBOW_CACHE_INTERVAL = 1_000_000_000L / 60;
     public final BooleanSetting renderHealth = new BooleanSetting("Render Health", "Show the boss health bar").setValue(true);
     public final BooleanSetting renderText = new BooleanSetting("Render Text", "Show the boss bar name").setValue(true);
+    public final BooleanSetting useGuiScale = new BooleanSetting("Use Minecraft GUI Scale", "Follow the game interface scale").setValue(true);
     public final SectionSetting colorOptions = new SectionSetting("Color");
-    public final SelectSetting colorMode = new SelectSetting("Mode", "Boss bar color mode") {
-        @Override public boolean isFullWidth() { return isSelected("Rainbow"); }
-    }.value("Custom", "Rainbow").selected("Custom");
+    public final SelectSetting colorMode = new SelectSetting("Mode", "Boss bar color mode")
+            .value("Custom", "Rainbow", "Vanilla").selected("Custom").visible(renderHealth::isValue);
     public final ColorSetting fillColor = new ColorSetting("Fill Color", "Boss bar fill color")
-            .value(0xFFAA55FF).noAlpha().popupRow().visible(() -> colorMode.isSelected("Custom"));
+            .value(0xFFAA55FF).noAlpha().popupRow().visible(() -> renderHealth.isValue() && colorMode.isSelected("Custom"));
     public final ValueSetting rainbowSpeed = new ValueSetting("Rainbow Speed", "Speed of the boss bar rainbow cycle")
-            .range(0.1F, 1).step(0.05F).setValue(0.5F).visible(() -> colorMode.isSelected("Rainbow"));
+            .range(0.1F, 1).step(0.05F).setValue(0.5F).visible(() -> renderHealth.isValue() && colorMode.isSelected("Rainbow"));
     private Text[] measuredNames = new Text[8];
     private int[] measuredWidths = new int[8];
     private int baseWidth = 182, baseHeight = 5, nativeX, nativeY = 12;
@@ -43,12 +43,21 @@ public final class BossBarHud extends RectHudModule {
     private int activeFillColor = 0xFFAA55FF;
     private boolean cacheInitialized, lastEnabled, lastHealth, lastText, lastRainbow, lastChat;
     private float lastX, lastY, lastScale, lastGuiScale, lastRainbowSpeed;
-    private int lastCustomColor;
+    private int lastCustomColor, lastTextColor;
+    private boolean lastVanilla, lastShadow, lastUseGuiScale;
     private long lastCacheNanos;
     private BossBarHud() {
         super("bossbar_tweaker", "Boss Bar", 0, 0, 1);
-        settings().clear(); background.setValue(false); rainbowSpeed.setFullWidth(true);
-        setup(mainSection, renderHealth, renderText, colorOptions, colorMode, fillColor, rainbowSpeed);
+        settings().clear();
+        background.setValue(false);
+        textShadow.visible(renderText::isValue);
+        textColor.visible(renderText::isValue);
+        setup(mainSection, renderHealth, renderText, useGuiScale,
+                new SectionSetting("Text Settings"), textShadow, textColor,
+                colorOptions, colorMode, fillColor, rainbowSpeed);
+        pair(renderHealth, renderText);
+        pair(textShadow, textColor);
+        pair(colorMode, fillColor);
     }
     public static BossBarHud getInstance() { return INSTANCE; }
     @Override
@@ -59,8 +68,8 @@ public final class BossBarHud extends RectHudModule {
         super.setState(state);
     }
     @Override public String getDescription() { return "Customizable boss bar"; }
-    @Override public String getIcon() { return "scoreboard_hud.png"; }
-    @Override public float getRenderHudScale() { return getHudScale() * guiScale(); }
+    @Override public String getIcon() { return "boss_bar_hud.png"; }
+    @Override public float getRenderHudScale() { return useGuiScale.isValue() ? getHudScale() * guiScale() : super.getRenderHudScale(); }
     public int getBaseWidth() { return baseWidth; }
     public int getBaseHeight() { return baseHeight; }
     public boolean hasLiveBars() { return liveBars; }
@@ -101,7 +110,7 @@ public final class BossBarHud extends RectHudModule {
     private void updateDefaultPosition(int width) {
         if (!positionInitialized) {
             super.setHudX(Math.max(0, width / 2 * guiScale() - baseWidth * getRenderHudScale() / 2));
-            super.setHudY(nativeY * guiScale());
+            super.setHudY(getRenderHudScale());
         }
     }
     private void measureName(MinecraftClient client, int index, Text name) {
@@ -120,7 +129,8 @@ public final class BossBarHud extends RectHudModule {
     public void applyTransform(DrawContext context) {
         float scale = guiScale();
         context.getMatrices().translate(getHudX() / scale, getHudY() / scale);
-        context.getMatrices().scale(getHudScale(), getHudScale());
+        float transform = getRenderHudScale() / scale;
+        context.getMatrices().scale(transform, transform);
         context.getMatrices().translate(-nativeX, -nativeY);
     }
     public void beginFrame(long nowNanos) {
@@ -147,8 +157,12 @@ public final class BossBarHud extends RectHudModule {
         int customColor = fillColor.getColor();
         boolean changed = !cacheInitialized || enabled != lastEnabled || health != lastHealth || text != lastText
                 || rainbow != lastRainbow || chat != lastChat || x != lastX || y != lastY || scale != lastScale
+                || lastVanilla != colorMode.isSelected("Vanilla") || lastUseGuiScale != useGuiScale.isValue()
+                || lastTextColor != textColor.getColor() || lastShadow != textShadow.isValue()
                 || guiScale != lastGuiScale || customColor != lastCustomColor || speed != lastRainbowSpeed;
         boolean animate = enabled && health && liveBars && rainbow && nowNanos - lastCacheNanos >= RAINBOW_CACHE_INTERVAL;
+        lastVanilla = colorMode.isSelected("Vanilla"); lastUseGuiScale = useGuiScale.isValue();
+        lastTextColor = textColor.getColor(); lastShadow = textShadow.isValue();
         cacheInitialized = true; lastEnabled = enabled; lastHealth = health; lastText = text;
         lastRainbow = rainbow; lastChat = chat; lastX = x; lastY = y; lastScale = scale;
         lastGuiScale = guiScale; lastCustomColor = customColor; lastRainbowSpeed = speed;

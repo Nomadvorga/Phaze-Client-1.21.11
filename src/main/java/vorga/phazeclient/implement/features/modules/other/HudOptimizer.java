@@ -19,9 +19,8 @@ public final class HudOptimizer extends Module {
             .onChange(value -> Blur.INSTANCE.setHudBackgroundFps(value.intValue()));
     private HudOptimizer() {
         super("hudoptimizer", "HUD Optimizer", ModuleCategory.HUD);
-        refreshRate.setFullWidth(true);
-        blurBackgroundFps.setFullWidth(true);
         setup(generalSection, refreshRate, blurBackgroundFps);
+        pair(refreshRate, blurBackgroundFps);
         BatchedHudBuffer.INSTANCE.setTargetFps((int) refreshRate.getValue());
         Blur.INSTANCE.setHudBackgroundFps(blurBackgroundFps.getInt());
     }

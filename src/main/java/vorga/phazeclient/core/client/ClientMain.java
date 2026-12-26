@@ -56,6 +56,8 @@ public class ClientMain implements ClientModInitializer {
                         context.vertexConsumers()));
         SpecialGuiElementRegistry.register(context ->
                 new vorga.phazeclient.implement.hud.PaperDollGuiElementRenderer(context.vertexConsumers()));
+        vorga.phazeclient.implement.hud.CustomHudRenderer.initializePanels(
+                vorga.phazeclient.core.Main.getInstance().getModuleProvider().getModules());
         ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(this::onClientStopping);
         net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.END_MAIN.register(CosmeticsRenderer::drawTrails);
@@ -69,6 +71,7 @@ public class ClientMain implements ClientModInitializer {
                 MsdfFonts.onResourcesReloaded();
                 UiMsdfIconAtlas.onResourcesReloaded();
                 MenuPanoramaRenderer.onResourcesReloaded();
+                vorga.phazeclient.implement.hud.HudTextDraw.invalidateWidths();
                 vorga.phazeclient.implement.features.modules.hud.PackDisplayHud.getInstance().onResourcesReloaded(MinecraftClient.getInstance());
                 vorga.phazeclient.implement.features.modules.hud.BossBarHud.getInstance().invalidateNameWidths();
                 ClientRenderResources.clear(MinecraftClient.getInstance());
@@ -82,6 +85,7 @@ public class ClientMain implements ClientModInitializer {
     }
 
     private void onClientTick(MinecraftClient client) {
+        vorga.phazeclient.implement.hud.CustomHudRenderer.tickPanels(client);
         vorga.phazeclient.implement.features.modules.hud.ComboCounterHud.getInstance().expireIfIdle();
         vorga.phazeclient.implement.cosmetics.CosmeticsSyncService.getInstance().tick(client);
         while (OPEN_MENU_KEY.wasPressed()) {
@@ -96,6 +100,9 @@ public class ClientMain implements ClientModInitializer {
     }
 
     private void onClientStopping(MinecraftClient client) {
+        for (var module : vorga.phazeclient.core.Main.getInstance().getModuleProvider().getModules()) {
+            if (module instanceof vorga.phazeclient.implement.features.modules.hud.PvpStatsHud panel) panel.saveHistory();
+        }
         vorga.phazeclient.core.Main.getInstance().getConfigManager().saveOnShutdown();
         ClientRenderResources.close(client);
         vorga.phazeclient.base.util.MessengerService.getInstance().stop();

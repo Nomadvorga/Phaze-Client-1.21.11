@@ -2,6 +2,7 @@ package vorga.phazeclient.api.feature.module.setting;
 
 import lombok.Getter;
 import lombok.Setter;
+import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -21,6 +22,19 @@ public class Setting {
     private boolean saveToConfig = true;
     @Setter
     private boolean fullWidth = false;
+
+    // A shared token keeps a conditional pair together without referring to the other setting.
+    @Getter(lombok.AccessLevel.NONE)
+    private transient Object rowPair;
+
+    void pairWith(Setting other) {
+        rowPair = other.rowPair = new Object();
+    }
+
+    public boolean sharesHudRowWith(Setting next) {
+        if (rowPair != null || next.rowPair != null) return rowPair == next.rowPair;
+        return this instanceof BooleanSetting && next instanceof BooleanSetting;
+    }
 
     public Setting(String nameKey) {
         this.nameKey = nameKey;

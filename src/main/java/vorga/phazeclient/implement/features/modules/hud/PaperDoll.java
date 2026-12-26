@@ -32,13 +32,15 @@ public final class PaperDoll extends RectHudModule {
     private PaperDoll() {
         super("paper_doll", "PaperDoll", 0, 0, 0.5F);
         background.setVisible(() -> false); backgroundPreset.setVisible(() -> false);
+        customBackgroundColor.setVisible(() -> false);
         colorBrightness.setVisible(() -> false); backgroundOpacity.setVisible(() -> false);
         backgroundBlurRadius.setVisible(() -> false); textShadow.setVisible(() -> false);
         showBrackets.setVisible(() -> false); mainSection.setVisible(() -> false); colorSection.setVisible(() -> false);
         otherSection.setVisible(() -> false); cornerRounding.setVisible(() -> false);
-        headMode.setFullWidth(true); lookingSides.setFullWidth(true); lookingUpDown.setFullWidth(true);
-        setup(dollSection, headMode, lookingSides, lookingUpDown, behaviorSection, lockElytraRotation, lockSpinningRotation,
+        setup(dollSection, headMode, lookingSides, lookingUpDown,
+                behaviorSection, lockElytraRotation, lockSpinningRotation,
                 visibilitySection, autoHide, hideInF5, hideDuringF3, hideDuringScreens);
+        pair(lookingSides, lookingUpDown);
     }
     public static PaperDoll getInstance() { return INSTANCE; }
     @Override protected boolean usesGuiCoordinates() { return true; }

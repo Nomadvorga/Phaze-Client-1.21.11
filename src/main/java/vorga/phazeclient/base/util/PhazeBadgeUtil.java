@@ -180,7 +180,12 @@ public final class PhazeBadgeUtil {
         String trimmed = stripBadgePadding(flat).trim();
         int suffix = trimmed.indexOf(" | ");
         if (suffix > 0) {
-            trimmed = trimmed.substring(0, suffix);
+            // A totem count may sit before the name instead of after it.
+            if (trimmed.startsWith("-") || trimmed.startsWith("Totems: -")) {
+                trimmed = trimmed.substring(suffix + 3);
+            } else {
+                trimmed = trimmed.substring(0, suffix);
+            }
         }
         String direct = sanitizeUsername(trimmed);
         if (direct != null && isPhazeUser(direct)) {

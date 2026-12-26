@@ -31,11 +31,12 @@ public final class HealthIndicator extends RectHudModule {
     }
     private HealthIndicator() {
         super("health_indicator", "Health Indicator", ModuleCategory.OTHER, 320.0f, 200.0f, 1.0f);
-        background.setValue(false);
-        targetDelay.setFullWidth(true);
-        colorByHp.setFullWidth(true);
-        hpPrefix.setFullWidth(true);
-        setup(targetDelay, colorByHp, hpPrefix, cornerRounding);
+        setupTextPanel();
+        settings().remove(textColor);
+        textColor.visible(() -> !colorByHp.isValue());
+        setup(new SectionSetting("Health"), hpPrefix, targetDelay, colorByHp, textColor);
+        pair(hpPrefix, targetDelay);
+        pair(colorByHp, textColor);
     }
     public void recordAttack(PlayerEntity victim) {
         if (victim == null) {

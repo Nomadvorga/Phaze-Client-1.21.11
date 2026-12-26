@@ -11,12 +11,12 @@ public class SectionComponent extends AbstractSettingComponent {
     public SectionComponent(SectionSetting setting) {
         super(setting);
         this.setting = setting;
+        height = 12;
     }
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         updateVisibilityAnimation();
-        height = 12;
 
         float fontSize = 5.5F;
         String text = label.singleLine(setting.getLocalizedName().toUpperCase(java.util.Locale.ROOT));

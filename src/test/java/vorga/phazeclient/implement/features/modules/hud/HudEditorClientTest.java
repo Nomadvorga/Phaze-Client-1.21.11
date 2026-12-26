@@ -105,9 +105,14 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                 HudEditorProbe.start();
                 client.inGameHud.getChatHud().addMessage(Text.literal("LIVE CHAT — never captured in the Phaze HUD texture"));
             });
-            List<Target> targets = context.computeOnClient(client -> List.of(new Target(FpsHud.getInstance(), 0),
-                    new Target(ArmorHud.getInstance(), 29), new Target(Consumable.getInstance(), 22),
-                    new Target(InventoryHud.getInstance(), 26), new Target(PaperDoll.getInstance(), 24)));
+            List<Target> targets = context.computeOnClient(client -> List.of(
+                    new Target(FpsHud.getInstance(), (int) hudField("HUD_FPS")),
+                    new Target(ArmorHud.getInstance(), (int) hudField("HUD_SNAP_ARMOR")),
+                    new Target(Consumable.getInstance(), (int) hudField("HUD_CONSUMABLE")),
+                    new Target(InventoryHud.getInstance(), (int) hudField("HUD_INVENTORY")),
+                    new Target(PaperDoll.getInstance(), (int) hudField("HUD_PAPER_DOLL")),
+                    Target.content(ItemTrackerHud.getInstance()),
+                    Target.content(DirectionHud.getInstance())));
             regionalCoverage(context);
             for (int guiScale : new int[]{1, 2, 3}) for (Target target : targets) dragAndResize(context, mouse, target, guiScale);
             idleBudgets(context, targets.getFirst());
@@ -141,7 +146,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             }
         }
         System.out.println("HUD cached editor native integration PASSED: " + checks
-                + " checks; five input paths at GUI scale 1/2/3, independent background clocks and interruptions (no game FPS benchmark)");
+                + " checks; seven input paths at GUI scale 1/2/3, independent background clocks and interruptions (no game FPS benchmark)");
     }
 
     private static void dragAndResize(ClientGameTestContext context, NativeMouseInput mouse, Target target, int guiScale) {
@@ -201,7 +206,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             return Frozen.capture();
         });
         float reference = context.computeOnClient(client -> target.model() ? PaperDoll.BASE_WIDTH
-                : target.index() == 29 || target.index() == 22
+                : target.module() instanceof ArmorHud || target.module() instanceof Consumable
                 ? 60 : ((float[]) hudField("HUD_LAYOUT_BASE_WIDTH"))[target.index()]);
         for (int step = 1; step <= 3; step++) {
             double delta = reference / 3.0 * step * (target.model() ? guiScale : 1);
@@ -504,8 +509,8 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             float[] bounds = bounds(target);
             float coordinateScale = target.model() ? (float) client.getWindow().getScaleFactor() : 1;
             if (!corner) return new double[]{bounds[0] + 20 * coordinateScale, bounds[1] + 20 * coordinateScale};
-            float inset = target.index() == 22 ? 5 : 0;
-            return new double[]{bounds[0] + bounds[2] - inset, bounds[1] + bounds[3] - (target.index() == 22 ? 5 : 0)};
+            float inset = target.module() instanceof Consumable ? 5 : 0;
+            return new double[]{bounds[0] + bounds[2] - inset, bounds[1] + bounds[3] - inset};
         });
     }
 
@@ -604,11 +609,17 @@ public final class HudEditorClientTest implements FabricClientGameTest {
     }
 
     private record Target(Module module, int index) {
-        boolean model() { return index == 24; }
+        static Target content(RectHudModule module) {
+            var panels = (RectHudModule[]) hudField("contentPanels");
+            int offset = java.util.Arrays.asList(panels).indexOf(module);
+            check(offset >= 0, module.getName() + " registered as a content panel");
+            return new Target(module, (int) hudField("FIRST_CONTENT_SLOT") + offset);
+        }
+        boolean model() { return module instanceof PaperDoll; }
         String label() { return module.getVisibleName(); }
         float scale() { return module instanceof RectHudModule rect ? rect.getHudScale() : ((ArmorHud) module).getHudScale(); }
         boolean interaction(boolean resize) {
-            return index == 29 ? (boolean) hudField(resize ? "armorResizing" : "armorDragging")
+            return module instanceof ArmorHud ? (boolean) hudField(resize ? "armorResizing" : "armorDragging")
                     : ((boolean[]) hudField(resize ? "RECT_RESIZING" : "RECT_DRAGGING"))[index];
         }
     }

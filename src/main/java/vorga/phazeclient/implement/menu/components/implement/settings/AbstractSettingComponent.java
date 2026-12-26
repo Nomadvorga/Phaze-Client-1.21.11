@@ -23,6 +23,13 @@ public abstract class AbstractSettingComponent extends AbstractComponent {
     protected final ResetIconComponent resetIcon = new ResetIconComponent();
     protected final SettingLabel label = new SettingLabel();
     private boolean textOffsetInitialized = false;
+    protected boolean halfHudRow;
+
+    public void setHudRowWidth(float width, boolean half) {
+        if (halfHudRow != half) label.state().resetWidth();
+        this.width = width;
+        halfHudRow = half;
+    }
 
     public float currentAlpha = 1.0f;
     private float externalAlpha = 1.0f;

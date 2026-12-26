@@ -16,19 +16,17 @@ import vorga.phazeclient.base.util.color.ColorUtil;
 import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.core.Main;
-import vorga.phazeclient.implement.menu.components.AbstractComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
 import vorga.phazeclient.implement.menu.components.implement.window.AbstractWindow;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.math.MathHelper;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
 
 @Getter
 public class GroupWindow extends AbstractWindow {
+    private static final float HEADER = 19, FOOTER = 6, MAX_HEIGHT = 200;
     private final List<AbstractSettingComponent> components = new ArrayList<>();
     private final GroupSetting setting;
     private float cachedComponentHeight = 0.0F;
@@ -50,89 +48,62 @@ public class GroupWindow extends AbstractWindow {
                 .getScissorManager();
 
         cachedComponentHeight = calculateComponentHeight();
-        height = MathHelper.clamp(cachedComponentHeight, 0.0F, 200.0F);
+        height = Math.min(cachedComponentHeight, MAX_HEIGHT);
+        double minScroll = height - cachedComponentHeight;
+        scroll = MathHelper.clamp(scroll, minScroll, 0);
+        smoothedScroll = MathHelper.clamp(MathHelper.lerp(0.1, smoothedScroll, scroll), minScroll, 0);
 
         rectangle.render(ShapeProperties.create(matrix, x, y, width, height)
                 .round(4).thickness(2).softness(1).outlineColor(applyGlobalAlpha(ColorUtil.getOutline())).color(applyGlobalAlpha(ColorUtil.getGuiRectColor(1))).build());
 
-        MatrixStack textPose = new MatrixStack();
-        textPose.multiplyPositionMatrix(GuiMatrix.mat4(matrix));
 
         GuiFonts.getSize(15, INTER_BOLD).drawString(context.getMatrices(), setting.getLocalizedName(), x + 9, y + 10, applyGlobalAlpha(ColorUtil.getText()));
 
-        boolean isLimitedHeight = MathHelper.clamp(height, 0, 200) == 200;
-        if (isLimitedHeight) {
-            scissorManager.push(GuiMatrix.mat4(matrix), x, y + 23, width, height - 28);
-            context.enableScissor(
-                    (int) Math.floor(x),
-                    (int) Math.floor(y + 23),
-                    (int) Math.ceil(x + width),
-                    (int) Math.ceil(y + height - 5)
-            );
+        float top = y + HEADER;
+        float viewport = height - HEADER - FOOTER;
+        boolean clipped = cachedComponentHeight > height;
+        if (clipped) {
+            scissorManager.push(GuiMatrix.mat4(matrix), x, top, width, viewport);
+            context.enableScissor((int)Math.floor(x), (int)Math.floor(top),
+                    (int)Math.ceil(x + width), (int)Math.ceil(top + viewport));
+            if (!inViewport(mouseX, mouseY, x, top, width, viewport)) mouseX = mouseY = INACTIVE_MOUSE;
         }
-
-        if (isLimitedHeight && !inViewport(mouseX, mouseY, x, y + 23, width, height - 28)) {
-            mouseX = mouseY = INACTIVE_MOUSE;
-        }
-        float offset = 0;
-        float totalHeight = 0.0F;
-        for (int i = components.size() - 1; i >= 0; i--) {
-            AbstractSettingComponent component = components.get(i);
-            Supplier<Boolean> visible = component.getSetting().getVisible();
-
-            if (visible != null && !visible.get()) {
-                continue;
+        try {
+            float next = top + (float)smoothedScroll;
+            for (AbstractSettingComponent component : components) {
+                if (!component.getSetting().isVisible()) continue;
+                component.x = x;
+                component.y = next;
+                component.width = width;
+                component.globalAlpha = this.globalAlpha;
+                component.render(context, mouseX, mouseY, delta);
+                next += component.height;
             }
-
-            component.x = x;
-            component.y = (float) (y + 19 + offset + (height - 25 - component.height) + smoothedScroll);
-            component.width = width;
-            component.globalAlpha = this.globalAlpha;
-
-            component.render(context, mouseX, mouseY, delta);
-
-            offset -= component.height;
-            totalHeight += component.height;
+        } finally {
+            if (clipped) {
+                context.disableScissor();
+                scissorManager.pop();
+            }
         }
-
-        if (isLimitedHeight) {
-            context.disableScissor();
-            scissorManager.pop();
-        }
-
-        float maxScroll = Math.max(0.0F, totalHeight - (height - 23));
-        scroll = MathHelper.clamp(scroll, -maxScroll, 0);
-        smoothedScroll = MathHelper.lerp(0.1F, smoothedScroll, scroll);
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (MathUtil.isHovered(mouseX, mouseY, x, y, width, 19) && button == 1) {
+        if (MathUtil.isHovered(mouseX, mouseY, x, y, width, HEADER) && button == 1) {
             closeChildGroupWindows(setting);
             windowManager.delete(this);
             return true;
         }
 
-        draggable(MathUtil.isHovered(mouseX, mouseY, x, y, width, 19) && button == 0);
-
-        boolean isAnyComponentHovered = components
-                .stream()
-                .anyMatch(abstractComponent -> abstractComponent.isHover(mouseX, mouseY));
-
-        if (isAnyComponentHovered) {
-            closeChildGroupWindows(setting);
-
-            for (AbstractSettingComponent component : components) {
-                if (component.isHover(mouseX, mouseY)) {
-                    if (component.mouseClicked(mouseX, mouseY, button)) {
-                        return true;
-                    }
-                }
-            }
+        draggable(MathUtil.isHovered(mouseX, mouseY, x, y, width, HEADER) && button == 0);
+        if (!inViewport(mouseX, mouseY, x, y + HEADER, width, height - HEADER - FOOTER)) {
             return super.mouseClicked(mouseX, mouseY, button);
         }
-
-        components.forEach(abstractComponent -> abstractComponent.mouseClicked(mouseX, mouseY, button));
+        for (AbstractSettingComponent component : components) {
+            if (!component.getSetting().isVisible() || !component.isHover(mouseX, mouseY)) continue;
+            closeChildGroupWindows(setting);
+            if (component.mouseClicked(mouseX, mouseY, button)) return true;
+        }
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
@@ -156,28 +127,6 @@ public class GroupWindow extends AbstractWindow {
     }
 
     @Override
-    public boolean isHover(double mouseX, double mouseY) {
-        components.forEach(abstractComponent -> abstractComponent.isHover(mouseX, mouseY));
-
-        for (AbstractComponent abstractComponent : components) {
-            if (abstractComponent.isHover(mouseX, mouseY)) {
-                return true;
-            }
-        }
-        return super.isHover(mouseX, mouseY);
-    }
-
-    @Override
-    public boolean isHovered(double mouseX, double mouseY) {
-        for (AbstractComponent abstractComponent : components) {
-            if (abstractComponent.isHover(mouseX, mouseY)) {
-                return true;
-            }
-        }
-        return super.isHovered(mouseX, mouseY);
-    }
-
-    @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         components.forEach(abstractComponent -> abstractComponent.mouseReleased(mouseX, mouseY, button));
         return super.mouseReleased(mouseX, mouseY, button);
@@ -185,11 +134,15 @@ public class GroupWindow extends AbstractWindow {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
-        boolean scrolled = MathHelper.clamp(height, 0, 200) == 200 && MathUtil.isHovered(mouseX, mouseY, x, y, width, height);
+        boolean scrolled = cachedComponentHeight > height && isHovered(mouseX, mouseY);
         if (scrolled) {
             scroll += amount * 20;
         }
-        components.forEach(abstractComponent -> abstractComponent.mouseScrolled(mouseX, mouseY, amount));
+        for (AbstractSettingComponent component : components) {
+            if (component.getSetting().isVisible() && component.isHover(mouseX, mouseY) && isHovered(mouseX, mouseY)) {
+                component.mouseScrolled(mouseX, mouseY, amount);
+            }
+        }
         return scrolled;
     }
 
@@ -208,15 +161,9 @@ public class GroupWindow extends AbstractWindow {
     private float calculateComponentHeight() {
         float offsetY = 0;
         for (AbstractSettingComponent component : components) {
-            Supplier<Boolean> visible = component.getSetting().getVisible();
-
-            if (visible != null && !visible.get()) {
-                continue;
-            }
-
-            offsetY += component.height;
+            if (component.getSetting().isVisible()) offsetY += component.height;
         }
-        return offsetY + 25;
+        return offsetY + HEADER + FOOTER;
     }
 
     public float getComponentHeight() {

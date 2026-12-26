@@ -327,6 +327,9 @@ public final class MenuProfileManager implements QuickImports {
                     float savedScale = moduleData.get("hud_scale").getAsFloat();
                     rectHudModule.setHudScale(savedScale);
                 }
+                if (moduleData.has("hud_auto_position") && moduleData.get("hud_auto_position").getAsBoolean()) {
+                    rectHudModule.restoreHudAnchor();
+                }
                 if (rectHudModule instanceof ScoreboardHud sidebar) {
                     sidebar.restorePositionMode(moduleData.has("hud_auto_position")
                             ? moduleData.get("hud_auto_position").getAsBoolean() : null);
@@ -350,6 +353,9 @@ public final class MenuProfileManager implements QuickImports {
                 if (moduleData.has("hud_scale")) {
                     float savedScale = moduleData.get("hud_scale").getAsFloat();
                     armorHud.setHudScale(savedScale);
+                }
+                if (moduleData.has("hud_auto_position") && moduleData.get("hud_auto_position").getAsBoolean()) {
+                    armorHud.restoreHudAnchor();
                 }
             }
         }
@@ -380,6 +386,7 @@ public final class MenuProfileManager implements QuickImports {
                 moduleData.addProperty("hud_ref_w", rectHudModule.getHudRefWidth());
                 moduleData.addProperty("hud_ref_h", rectHudModule.getHudRefHeight());
                 moduleData.addProperty("hud_scale", rectHudModule.getHudScale());
+                if (rectHudModule.followsHudAnchor()) moduleData.addProperty("hud_auto_position", true);
                 if (rectHudModule instanceof ScoreboardHud sidebar) {
                     moduleData.addProperty("hud_auto_position", !sidebar.isPositionInitialized());
                 }
@@ -394,6 +401,7 @@ public final class MenuProfileManager implements QuickImports {
                 moduleData.addProperty("hud_ref_w", armorHud.getHudRefWidth());
                 moduleData.addProperty("hud_ref_h", armorHud.getHudRefHeight());
                 moduleData.addProperty("hud_scale", armorHud.getHudScale());
+                if (armorHud.followsHudAnchor()) moduleData.addProperty("hud_auto_position", true);
             }
 
             modulesObject.add(module.getIdentifier(), moduleData);

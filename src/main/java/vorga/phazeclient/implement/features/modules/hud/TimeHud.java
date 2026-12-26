@@ -38,13 +38,11 @@ public final class TimeHud extends RectHudModule {
 
     private TimeHud() {
         super("time_hud", "Time", 22.0f, 442.0f, 1.0f);
-        hour24.setFullWidth(true);
-        showAmPm.setFullWidth(true);
-        showSeconds.setFullWidth(true);
-        showPhase.setFullWidth(true);
-        colorPhase.setFullWidth(true);
+        setupTextPanel(46, 62);
         setup(timeSection, hour24, showAmPm, showSeconds,
                 phaseSection, showPhase, colorPhase);
+        pair(hour24, showAmPm);
+        pair(showPhase, colorPhase);
     }
 
     @Override

@@ -81,6 +81,10 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
             check(first.get(0).state().getModelKey().equals(firstKeySnapshot),
                     "A changed container cannot clear a previously queued model");
             check(preview(client, ContainerComponent.DEFAULT, hovered).isEmpty(), "An empty shulker submits no item states");
+            List<ItemGuiElementRenderState> sparse = preview(client,
+                    ContainerComponent.fromStacks(List.of(diamonds, ItemStack.EMPTY, diamonds.copy())), hovered);
+            check(sparse.size() == 2 && sparse.get(1).x() - sparse.get(0).x() == 36,
+                    "Empty slots retain their place in the shulker grid");
             List<ItemStack> normal = new ArrayList<>();
             List<ItemStack> enchanted = new ArrayList<>();
             List<ItemStack> distinct = new ArrayList<>();
@@ -133,6 +137,7 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
             text.orderedText.accept((index, style, codepoint) -> { label.appendCodePoint(codepoint); return true; });
             countTexts.add(label.toString());
         });
+        check(countTexts.remove(hovered.getName().getString()), "The shulker title is drawn once");
         countTexts.sort(Comparator.naturalOrder());
         check(countTexts.equals(expected.stream().filter(stack -> stack.getCount() != 1)
                         .map(stack -> Integer.toString(stack.getCount())).sorted().toList()),

@@ -13,6 +13,10 @@ public final class SettingLabelState {
     private long widthStarted, started;
     private boolean widthInitialized, running, returning, hovered;
     private float startFraction;
+    // Switching columns changes the clip boundary immediately, unlike the reset icon's animated inset.
+    void resetWidth() {
+        widthInitialized = running = returning = hovered = false;
+    }
     public void layout(String text, float textWidth, float width, float height) {
         layout(text, textWidth, width, height, System.nanoTime());
     }

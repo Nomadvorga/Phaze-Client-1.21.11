@@ -30,6 +30,7 @@ import vorga.phazeclient.api.system.cursor.HudCursorRelay;
 import vorga.phazeclient.implement.features.modules.hud.ArmorHud;
 import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
 import vorga.phazeclient.implement.features.modules.hud.CoordinatesHud;
+import vorga.phazeclient.implement.features.modules.hud.Consumable;
 import vorga.phazeclient.implement.features.modules.hud.CpsHud;
 import vorga.phazeclient.implement.features.modules.hud.DayCounterHud;
 import vorga.phazeclient.implement.features.modules.hud.DirectionHud;
@@ -40,6 +41,8 @@ import vorga.phazeclient.implement.features.modules.hud.PingHud;
 import vorga.phazeclient.implement.features.modules.hud.PotionHud;
 import vorga.phazeclient.implement.features.modules.hud.ReachHud;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
+import vorga.phazeclient.implement.features.modules.hud.HudContent;
+import vorga.phazeclient.implement.features.modules.hud.PvpStatsHud;
 import vorga.phazeclient.implement.features.modules.hud.ScoreboardHud;
 import vorga.phazeclient.implement.features.modules.hud.ScoreboardSidebarEntry;
 import vorga.phazeclient.implement.features.modules.hud.SessionTimeHud;
@@ -72,7 +75,6 @@ import vorga.phazeclient.implement.features.modules.other.TrapTimer;
 import vorga.phazeclient.implement.features.modules.hud.InventoryHud;
 import vorga.phazeclient.implement.features.modules.hud.PaperDoll;
 import vorga.phazeclient.implement.features.modules.other.StreamerMode;
-import vorga.phazeclient.core.Main;
 import vorga.phazeclient.api.feature.module.Module;
 import net.minecraft.entity.EquipmentSlot;
 import java.util.ArrayDeque;
@@ -80,9 +82,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Deque;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Random;
 import java.util.function.Supplier;
 
@@ -93,9 +93,14 @@ public final class CustomHudRenderer {
     private static final int GUIDE_MAX_ALPHA = 140;
     private static final long HUD_TEXT_THROTTLE_MS = 50L;
     private static final EquipmentSlot[] ARMOR_SLOTS = {
-            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+            EquipmentSlot.MAINHAND, EquipmentSlot.HEAD, EquipmentSlot.CHEST,
+            EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.OFFHAND
     };
-    private static final Identifier DIRECTION_TRIANGLE_TEXTURE = Identifier.of("phaze", "textures/down_triangle.png");
+    private static final ItemStack[] PREVIEW_STACKS = new ItemStack[ARMOR_SLOTS.length];
+    private static final net.minecraft.item.Item[] EQUIPMENT_PREVIEW = {
+            Items.DIAMOND_SWORD, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE,
+            Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, Items.SHIELD
+    };
 
     private static final int HUD_FPS = 0;
     private static final int HUD_CPS = 1;
@@ -106,7 +111,6 @@ public final class CustomHudRenderer {
     private static final int HUD_KEYSTROKES = 6;
     private static final int HUD_POTION = 7;
     private static final int HUD_DAY_COUNTER = 8;
-    private static final int HUD_DIRECTION = 9;
     private static final int HUD_TAB = 10;
     private static final int HUD_NAMETAG = 11;
     private static final int HUD_TIME = 12;
@@ -126,26 +130,26 @@ public final class CustomHudRenderer {
     private static final int HUD_INVENTORY = 26;
     private static final int HUD_PACK_DISPLAY = 27;
     private static final int HUD_BOSS_BAR = 28;
-    private static final int RECT_HUD_COUNT = 29;
+    private static final int FIRST_CONTENT_SLOT = HUD_BOSS_BAR + 1;
+    private static final int RECT_HUD_COUNT = 48;
+    private static RectHudModule[] contentPanels = new RectHudModule[0];
+    private static boolean typingInChat;
     private static final int HUD_ARMOR_BLUR_SLOT = RECT_HUD_COUNT;
     private static final int HUD_SNAP_ARMOR = RECT_HUD_COUNT;
     private static final int HUD_SNAP_COUNT = RECT_HUD_COUNT + 1;
-    private static final int KEYSTROKE_W = 0;
-    private static final int KEYSTROKE_A = 1;
-    private static final int KEYSTROKE_S = 2;
-    private static final int KEYSTROKE_D = 3;
-    private static final int KEYSTROKE_LMB = 4;
-    private static final int KEYSTROKE_RMB = 5;
-    private static final int KEYSTROKE_SPACE = 6;
-    private static final List<ShapeProperties> KEYSTROKE_BLUR_RECTS = List.of(
-            createKeystrokeBlurRect(19.0f, 0.0f, 16.0f, 18.0f),
-            createKeystrokeBlurRect(0.0f, 19.0f, 18.0f, 18.0f),
-            createKeystrokeBlurRect(19.0f, 19.0f, 16.0f, 18.0f),
-            createKeystrokeBlurRect(36.0f, 19.0f, 18.0f, 18.0f),
-            createKeystrokeBlurRect(0.0f, 38.0f, 54.0f, 8.0f),
-            createKeystrokeBlurRect(0.0f, 47.0f, 26.0f, 16.0f),
-            createKeystrokeBlurRect(28.0f, 47.0f, 26.0f, 16.0f)
-    );
+    private static final KeyOverlay KEY_OVERLAY = new KeyOverlay();
+    private static KeyLayout keyLayout;
+    private static int keyLayoutSignature;
+    private static List<ShapeProperties> keyBlurRects;
+
+    private static void prepareKeys(KeystrokesHud module) {
+        int signature = KeyLayout.signature(module);
+        if (keyLayout != null && signature == keyLayoutSignature) return;
+        keyLayoutSignature = signature;
+        keyLayout = KeyLayout.of(module);
+        keyBlurRects = keyLayout.boxes().stream()
+                .map(box -> createKeystrokeBlurRect(box.x(), box.y(), box.width(), box.height())).toList();
+    }
 
     private static final boolean[] RECT_DRAGGING = new boolean[RECT_HUD_COUNT];
     private static final boolean[] RECT_RESIZING = new boolean[RECT_HUD_COUNT];
@@ -170,11 +174,29 @@ public final class CustomHudRenderer {
     private static final boolean[] HUD_SNAP_VALID = new boolean[HUD_SNAP_COUNT];
     private static final float[] HUD_LAYOUT_BASE_WIDTH = new float[HUD_SNAP_COUNT];
     private static final float[] HUD_LAYOUT_BASE_HEIGHT = new float[HUD_SNAP_COUNT];
-    private static final int[] HUD_INPUT_ORDER = {HUD_FPS, HUD_CPS, HUD_REACH, HUD_SNAP_ARMOR, HUD_INVENTORY,
+    private static final int[] BASE_INPUT_ORDER = {HUD_FPS, HUD_CPS, HUD_REACH, HUD_SNAP_ARMOR, HUD_INVENTORY,
             HUD_SPRINT, HUD_COORDINATES, HUD_PING, HUD_KEYSTROKES, HUD_POTION, HUD_DAY_COUNTER, HUD_TIME,
             HUD_SESSION, HUD_MEMORY, HUD_TPS, HUD_COMBO, HUD_SERVER_ADDRESS, HUD_TRAP_TIMER,
             HUD_MOVEMENT_SPEED, HUD_WAILA, HUD_HEALTH_INDICATOR, HUD_PACK_DISPLAY, HUD_CONSUMABLE,
             HUD_SCOREBOARD, HUD_BOSS_BAR, HUD_PAPER_DOLL};
+    private static int[] HUD_INPUT_ORDER = BASE_INPUT_ORDER;
+
+    public static void initializePanels(List<Module> modules) {
+        blurPanels = modules.stream().filter(m -> m instanceof RectHudModule || m instanceof ArmorHud).toArray(Module[]::new);
+        previousBlur = new boolean[blurPanels.length];
+        contentPanels = modules.stream().filter(m -> m instanceof RectHudModule && m instanceof HudContent)
+                .map(RectHudModule.class::cast).toArray(RectHudModule[]::new);
+        if (FIRST_CONTENT_SLOT + contentPanels.length > RECT_HUD_COUNT) throw new IllegalStateException("HUD slots exhausted");
+        HUD_INPUT_ORDER = Arrays.copyOf(BASE_INPUT_ORDER, BASE_INPUT_ORDER.length + contentPanels.length);
+        for (int i = 0; i < contentPanels.length; i++) HUD_INPUT_ORDER[BASE_INPUT_ORDER.length + i] = FIRST_CONTENT_SLOT + i;
+    }
+
+    public static void tickPanels(MinecraftClient client) {
+        for (RectHudModule panel : contentPanels) {
+            if (panel.isEnabled()) ((HudContent) panel).tickHud(client);
+        }
+    }
+
     private static final HudBuffer PHAZE_EDITED_HUD_BUFFER = new HudBuffer(org.lwjgl.opengl.GL11C.GL_LINEAR);
     private static int isolatedHudIndex = -1;
     private static HudCachedTransform editedHudTransform;
@@ -182,22 +204,12 @@ public final class CustomHudRenderer {
     private static double lastHudGuiScale = -1;
     private static int lastHudFramebufferWidth = -1;
     private static int lastHudFramebufferHeight = -1;
-    private static final float[] KEYSTROKE_PROGRESS = new float[7];
     private static final String[] HUD_TEXT_CACHE = new String[RECT_HUD_COUNT];
     private static final long[] HUD_TEXT_CACHE_TIME_MS = new long[RECT_HUD_COUNT];
-    private static List<String> coordinatesLinesCache = new ArrayList<>();
-    private static String coordinatesBiomeNameCache = "";
-    private static int coordinatesBiomeColorCache = 0xFFFF55;
-    private static String coordinatesFacingCache = "";
-    private static String coordinatesTopSignCache = "";
-    private static String coordinatesBottomSignCache = "";
-    private static List<ItemStack> armorStacksCache = new ArrayList<>();
-    private static List<String> armorDurabilityTextsCache = new ArrayList<>();
-    private static List<StatusEffectInstance> potionEffectsCache = new ArrayList<>();
-    private static List<String> potionNamesCache = new ArrayList<>();
-    private static List<String> potionDurationsCache = new ArrayList<>();
-    private static boolean potionSampleCache = false;
-    private static boolean potionCacheInitialized = false;
+    private static final List<ItemStack> armorStacksCache = new ArrayList<>(6);
+    private static final EquipmentLayout.Slots EQUIPMENT_LAYOUT = new EquipmentLayout.Slots();
+    private static final List<String> armorDurabilityTextsCache = new ArrayList<>(6);
+    private static final List<String> armorNamesCache = new ArrayList<>(6);
     private static long potionSampleCycle = Long.MIN_VALUE;
     private static int potionSampleIndex;
     private static final Random POTION_PREVIEW_RANDOM = new Random();
@@ -232,6 +244,7 @@ public final class CustomHudRenderer {
     private static boolean scoreboardBackgroundColorsInitialized = false;
 
     private static final Deque<Long> LEFT_CLICKS = new ArrayDeque<>();
+    private static final Deque<Long> ACCEPTED_LEFT_CLICKS = new ArrayDeque<>();
     private static final Deque<Long> RIGHT_CLICKS = new ArrayDeque<>();
     private static boolean renderedThisFrame = false;
     private static boolean wasMouseDown = false;
@@ -255,8 +268,8 @@ public final class CustomHudRenderer {
     private static float hudHorizontalGuideRight = 0.0f;
     private static final HudRenderModes PHAZE_HUD_PASS = new HudRenderModes();
     private static boolean hasActiveHudBlurThisFrame = false;
-    private static final Map<Object, Boolean> PHAZE_LAST_BLUR_STATE = new IdentityHashMap<>();
-    private static float directionDisplayYaw = Float.NaN;
+    private static Module[] blurPanels = new Module[0];
+    private static boolean[] previousBlur = new boolean[0];
 
     public static void resetGuiRenderState() {
     }
@@ -295,6 +308,14 @@ public final class CustomHudRenderer {
         boolean editing = client != null && client.currentScreen instanceof ChatScreen
                 && client.options != null && !client.options.hudHidden;
         ChatScreen editor = editing ? (ChatScreen) client.currentScreen : null;
+        boolean typing = editor != null && editor.getFocused() instanceof net.minecraft.client.gui.widget.TextFieldWidget field
+                && !field.getText().isEmpty();
+        if (typingInChat != typing) {
+            typingInChat = typing;
+            BatchedHudBuffer.INSTANCE.invalidate();
+            PHAZE_EDITED_HUD_BUFFER.invalidate();
+            editedHudTransform = null;
+        }
         if (editor != lastHudEditorScreen) {
             for (int index = 0; index < HUD_SNAP_COUNT; index++) clearHudInteraction(index);
             selectIsolatedHud(-1);
@@ -308,12 +329,13 @@ public final class CustomHudRenderer {
         }
         for (int index = 0; index < HUD_SNAP_COUNT; index++) {
             Module owner = HUD_SNAP_OWNER[index];
-            if (!editing || !HUD_SNAP_VALID[index] || owner == null || !owner.isEnabled()) {
+            boolean hidden = owner == null || !owner.isEnabled() || hiddenWhileTyping(owner);
+            if (!editing || !HUD_SNAP_VALID[index] || hidden) {
                 clearHudInteraction(index);
                 if (index == HUD_SNAP_ARMOR) armorHoverProgress = 0;
                 else RECT_HOVER_PROGRESS[index] = 0;
             }
-            if (owner != null && !owner.isEnabled() && HUD_SNAP_VALID[index]) {
+            if (hidden && HUD_SNAP_VALID[index]) {
                 HUD_SNAP_VALID[index] = false;
                 BatchedHudBuffer.INSTANCE.invalidate();
             }
@@ -475,10 +497,6 @@ public final class CustomHudRenderer {
             return;
         }
 
-        if (!hasAnyHudEnabled()) {
-            return;
-        }
-
         float deltaSeconds;
         if (firstCallThisFrame) {
             long now = System.nanoTime();
@@ -512,8 +530,8 @@ public final class CustomHudRenderer {
         boolean rightMouseDown = GLFW.glfwGetMouseButton(client.getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
         boolean gameplayInput = client.currentScreen == null && client.player != null && client.world != null;
         if (firstCallThisFrame) {
-            updateClicksPerSecond(mouseDown, rightMouseDown, gameplayInput);
-            updateKeystrokeAnimations(client, mouseDown, rightMouseDown, deltaSeconds);
+            updateClicksPerSecond(mouseDown, rightMouseDown, gameplayInput, gameplayInput && client.player.isUsingItem());
+            KEY_OVERLAY.advance(client, mouseDown, rightMouseDown, lastFrameNanos);
             showVerticalGuideThisFrame = false;
             showHorizontalGuideThisFrame = false;
             showHudVerticalGuideThisFrame = false;
@@ -547,41 +565,24 @@ public final class CustomHudRenderer {
                         chatEditing, mouseX, mouseY, mouseDown, getHudDelta(FpsHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
         String cpsText = getCachedHudText(CpsHud.getInstance(), HUD_CPS, chatEditing, () -> {
             CpsHud cpsHud = CpsHud.getInstance();
-            int leftCps = LEFT_CLICKS.size();
-            int rightCps = RIGHT_CLICKS.size();
-            
-            if (cpsHud.rightClickCps.isValue()) {
-                if (cpsHud.showCpsText.isValue()) {
-                    if (cpsHud.reverseText.isValue()) {
-                        return leftCps + " | " + rightCps + " CPS";
-                    } else {
-                        return "CPS: " + leftCps + " | " + rightCps;
-                    }
-                } else {
-                    return leftCps + " | " + rightCps;
-                }
-            } else {
-                if (cpsHud.showCpsText.isValue()) {
-                    if (cpsHud.reverseText.isValue()) {
-                        return leftCps + " CPS";
-                    } else {
-                        return "CPS: " + leftCps;
-                    }
-                } else {
-                    return String.valueOf(leftCps);
-                }
-            }
+            int left = (cpsHud.ignoreCancelledClicks.isValue() ? ACCEPTED_LEFT_CLICKS : LEFT_CLICKS).size();
+            return cpsHud.formatCounts(left, RIGHT_CLICKS.size());
         });
         final String cpsTextWrapped = wrapTextWithBrackets(cpsText, CpsHud.getInstance());
         renderBufferedHud(context, CpsHud.getInstance(), chatEditing, () ->
                 renderRectHud(context, client, CpsHud.getInstance(), cpsTextWrapped, HUD_CPS,
                         chatEditing, mouseX, mouseY, mouseDown, getHudDelta(CpsHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
-        String reachText = getCachedHudText(ReachHud.getInstance(), HUD_REACH, chatEditing, () -> ReachHud.getInstance().getFormattedReach());
-        final String reachTextWrapped = wrapTextWithBrackets(reachText, ReachHud.getInstance());
-        renderBufferedHud(context, ReachHud.getInstance(), chatEditing, () ->
-                renderRectHud(context, client, ReachHud.getInstance(), reachTextWrapped, HUD_REACH,
-                        chatEditing, mouseX, mouseY, mouseDown, getHudDelta(ReachHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
-                        Math.max(BASE_WIDTH + 6.0f, getTextHudBaseWidth(client, reachTextWrapped)), BASE_HEIGHT));
+        ReachHud reach = ReachHud.getInstance();
+        renderBufferedHud(context, reach, chatEditing, () -> {
+            String reachText = reach.getFormattedReach(chatEditing);
+            if (reachText.isEmpty()) {
+                reach.setHudLayoutSize(0, 0);
+                return;
+            }
+            renderRectHud(context, client, reach, wrapTextWithBrackets(reachText, reach), HUD_REACH,
+                    chatEditing, mouseX, mouseY, mouseDown, getHudDelta(reach, chatEditing, deltaSeconds), inverseGuiScale,
+                    screenWidth, screenHeight, screenCenterX, screenCenterY);
+        });
         renderBufferedHud(context, ArmorHud.getInstance(), chatEditing, () ->
                 renderArmorHud(context, client, ArmorHud.getInstance(), chatEditing, mouseX, mouseY, mouseDown, getHudDelta(ArmorHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
         renderBufferedHud(context, InventoryHud.getInstance(), chatEditing, () ->
@@ -592,8 +593,7 @@ public final class CustomHudRenderer {
         final String sprintTextWrapped = wrapTextWithBrackets(sprintText, SprintHud.getInstance());
         renderBufferedHud(context, SprintHud.getInstance(), chatEditing, () ->
                 renderRectHud(context, client, SprintHud.getInstance(), sprintTextWrapped, HUD_SPRINT,
-                        chatEditing, mouseX, mouseY, mouseDown, getHudDelta(SprintHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
-                        getTextHudBaseWidth(client, sprintTextWrapped), BASE_HEIGHT));
+                        chatEditing, mouseX, mouseY, mouseDown, getHudDelta(SprintHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
         renderBufferedHud(context, CoordinatesHud.getInstance(), chatEditing, () ->
                 renderCoordinatesHud(context, client, CoordinatesHud.getInstance(), chatEditing, mouseX, mouseY, mouseDown, getHudDelta(CoordinatesHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
         renderBufferedHud(context, PingHud.getInstance(), chatEditing, () ->
@@ -606,41 +606,40 @@ public final class CustomHudRenderer {
         final String dayTextWrapped = wrapTextWithBrackets(dayText, DayCounterHud.getInstance());
         renderBufferedHud(context, DayCounterHud.getInstance(), chatEditing, () ->
                 renderRectHud(context, client, DayCounterHud.getInstance(), dayTextWrapped, HUD_DAY_COUNTER,
-                        chatEditing, mouseX, mouseY, mouseDown, getHudDelta(DayCounterHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
-                        getTextHudBaseWidth(client, dayTextWrapped), BASE_HEIGHT));
+                        chatEditing, mouseX, mouseY, mouseDown, getHudDelta(DayCounterHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
         String timeText = getTimeHudText(TimeHud.getInstance(), client);
         final String timeTextWrapped = wrapTextWithBrackets(timeText, TimeHud.getInstance());
         renderBufferedHud(context, TimeHud.getInstance(), chatEditing, () ->
-                renderSimpleTextHud(context, client, TimeHud.getInstance(), timeTextWrapped, HUD_TIME, chatEditing, mouseX, mouseY, mouseDown,
+                renderRectHud(context, client, TimeHud.getInstance(), timeTextWrapped, HUD_TIME, chatEditing, mouseX, mouseY, mouseDown,
                         getHudDelta(TimeHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
         String sessionText = getSessionText(SessionTimeHud.getInstance());
         final String sessionTextWrapped = wrapTextWithBrackets(sessionText, SessionTimeHud.getInstance());
         renderBufferedHud(context, SessionTimeHud.getInstance(), chatEditing, () ->
-                renderSessionTimeHud(context, client, SessionTimeHud.getInstance(), sessionTextWrapped, HUD_SESSION, chatEditing, mouseX, mouseY, mouseDown,
+                renderRectHud(context, client, SessionTimeHud.getInstance(), sessionTextWrapped, HUD_SESSION, chatEditing, mouseX, mouseY, mouseDown,
                         getHudDelta(SessionTimeHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
 
         String memoryText = MemoryHud.getInstance().getMemoryText();
         final String memoryTextWrapped = wrapTextWithBrackets(memoryText, MemoryHud.getInstance());
         renderBufferedHud(context, MemoryHud.getInstance(), chatEditing, () ->
-                renderMemoryHud(context, client, MemoryHud.getInstance(), memoryTextWrapped, HUD_MEMORY, chatEditing, mouseX, mouseY, mouseDown,
+                renderRectHud(context, client, MemoryHud.getInstance(), memoryTextWrapped, HUD_MEMORY, chatEditing, mouseX, mouseY, mouseDown,
                         getHudDelta(MemoryHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
 
         String tpsText = TpsHud.getInstance().getFormattedText();
         final String tpsTextWrapped = wrapTextWithBrackets(tpsText, TpsHud.getInstance());
         renderBufferedHud(context, TpsHud.getInstance(), chatEditing, () ->
-                renderTpsHud(context, client, TpsHud.getInstance(), tpsTextWrapped, HUD_TPS, chatEditing, mouseX, mouseY, mouseDown,
+                renderRectHud(context, client, TpsHud.getInstance(), tpsTextWrapped, HUD_TPS, chatEditing, mouseX, mouseY, mouseDown,
                         getHudDelta(TpsHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
 
         String comboText = ComboCounterHud.getInstance().getComboText();
         final String comboTextWrapped = wrapTextWithBrackets(comboText, ComboCounterHud.getInstance());
         renderBufferedHud(context, ComboCounterHud.getInstance(), chatEditing, () ->
-                renderComboHud(context, client, ComboCounterHud.getInstance(), comboTextWrapped, HUD_COMBO, chatEditing, mouseX, mouseY, mouseDown,
+                renderRectHud(context, client, ComboCounterHud.getInstance(), comboTextWrapped, HUD_COMBO, chatEditing, mouseX, mouseY, mouseDown,
                         getHudDelta(ComboCounterHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
 
         String serverAddressText = ServerAddressHud.getInstance().getServerAddress();
         final String serverAddressTextWrapped = wrapTextWithBrackets(serverAddressText, ServerAddressHud.getInstance());
         renderBufferedHud(context, ServerAddressHud.getInstance(), chatEditing, () ->
-                renderServerAddressHud(context, client, ServerAddressHud.getInstance(), serverAddressTextWrapped, HUD_SERVER_ADDRESS, chatEditing, mouseX, mouseY, mouseDown,
+                renderRectHud(context, client, ServerAddressHud.getInstance(), serverAddressTextWrapped, HUD_SERVER_ADDRESS, chatEditing, mouseX, mouseY, mouseDown,
                         getHudDelta(ServerAddressHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
 
         final TrapTimer trapTimer = TrapTimer.getInstance();
@@ -675,10 +674,9 @@ public final class CustomHudRenderer {
         final String speedTextWrapped = wrapTextWithBrackets(speedText, MovementSpeedHud.getInstance());
         renderBufferedHud(context, MovementSpeedHud.getInstance(), chatEditing, () ->
                 renderRectHud(context, client, MovementSpeedHud.getInstance(), speedTextWrapped, HUD_MOVEMENT_SPEED,
-                        chatEditing, mouseX, mouseY, mouseDown, getHudDelta(MovementSpeedHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
-                        getTextHudBaseWidth(client, speedTextWrapped), BASE_HEIGHT));
+                        chatEditing, mouseX, mouseY, mouseDown, getHudDelta(MovementSpeedHud.getInstance(), chatEditing, deltaSeconds), inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY));
 
-        ItemStack wailaIcon = getWailaIcon(client);
+        ItemStack wailaIcon = WailaHud.getInstance().isEnabled() ? getWailaIcon(client) : null;
         String wailaText = getCachedHudText(WailaHud.getInstance(), HUD_WAILA, chatEditing, () -> {
             if (client.player == null) return "";
             return getWailaText(client);
@@ -702,8 +700,7 @@ public final class CustomHudRenderer {
             String wrappedHpText = wrapTextWithBrackets(hpText, healthIndicator);
             renderRectHud(context, client, healthIndicator, wrappedHpText, HUD_HEALTH_INDICATOR,
                     chatEditing, mouseX, mouseY, mouseDown, getHudDelta(healthIndicator, chatEditing, deltaSeconds),
-                    inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
-                    getTextHudBaseWidth(client, wrappedHpText), BASE_HEIGHT);
+                    inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY);
         });
 
         final PackDisplayHud packDisplay = PackDisplayHud.getInstance();
@@ -714,13 +711,14 @@ public final class CustomHudRenderer {
             renderRectHud(context, client, packDisplay, packText, HUD_PACK_DISPLAY,
                     chatEditing, mouseX, mouseY, mouseDown, getHudDelta(packDisplay, chatEditing, deltaSeconds),
                     inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
-                    Math.max(BASE_WIDTH, packDisplay.getPanelBaseWidth(client)),
-                    28.0f);
+                    packDisplay.getPanelBaseWidth(client), packDisplay.getPanelBaseHeight());
             if (packIcon != null) {
                 context.getMatrices().pushMatrix();
                 context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
-                context.getMatrices().translate(packDisplay.getHudX(), packDisplay.getHudY());
-                context.getMatrices().scale(packDisplay.getRenderHudScale(), packDisplay.getRenderHudScale());
+                var origin = packDisplay.hudPosition();
+                context.getMatrices().translate(origin.x(), origin.y());
+                float iconScale = packDisplay.getRenderHudScale() * packDisplay.getPanelBaseHeight() / PackDisplayHud.ICON_SIZE;
+                context.getMatrices().scale(iconScale, iconScale);
                 packDisplay.drawPackIcon(context);
                 context.getMatrices().popMatrix();
             }
@@ -747,6 +745,22 @@ public final class CustomHudRenderer {
         }
 
         renderBufferedHud(context, PaperDoll.getInstance(), chatEditing, () -> renderPaperDollHud(context));
+        for (int i = 0; i < contentPanels.length; i++) {
+            RectHudModule panel = contentPanels[i];
+            if (!panel.isEnabled()) continue;
+            int slot = FIRST_CONTENT_SLOT + i;
+            renderBufferedHud(context, panel, chatEditing, () -> {
+                HudContent.Bounds bounds = ((HudContent) panel).measure(client, chatEditing);
+                if (bounds == null || bounds.width() <= 0 || bounds.height() <= 0) {
+                    HUD_SNAP_VALID[slot] = false;
+                    panel.setHudLayoutSize(0, 0);
+                    return;
+                }
+                renderRectHud(context, client, panel, "", slot, chatEditing, mouseX, mouseY, mouseDown,
+                        deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
+                        bounds.width(), bounds.height());
+            });
+        }
 
         if (lastCallThisFrame) {
             if (chatEditing) {
@@ -766,16 +780,8 @@ public final class CustomHudRenderer {
     }
 
     private static void renderBufferedHud(DrawContext context, RectHudModule module, boolean chatEditing, Runnable renderLogic) {
-        trackBlurStateChange(module, module.hasActiveBackgroundBlur());
         if (PHAZE_HUD_PASS.isLogicOnlyPass()) return;
         renderBufferedHudInternal(context, module, renderLogic);
-    }
-
-    private static void trackBlurStateChange(Object module, boolean current) {
-        Boolean prev = PHAZE_LAST_BLUR_STATE.put(module, current);
-        if (prev != null && prev != current) {
-            invalidateHudContent(module);
-        }
     }
 
     private static void invalidateHudContent(Object module) {
@@ -787,29 +793,14 @@ public final class CustomHudRenderer {
     }
 
     private static void prescanBlurStateFlips() {
-        Main main = Main.getInstance();
-        if (main == null) {
-            hasActiveHudBlurThisFrame = false;
-            return;
-        }
-        var provider = main.getModuleProvider();
-        if (provider == null) {
-            hasActiveHudBlurThisFrame = false;
-            return;
-        }
         boolean anyActualBlur = false;
-        for (Module module : provider.getModules()) {
-            boolean current;
-            if (module instanceof RectHudModule rectModule) {
-                current = rectModule.hasActiveBackgroundBlur();
-            } else if (module instanceof ArmorHud armorModule) {
-                current = armorModule.hasActiveBackgroundBlur();
-            } else {
-                continue;
-            }
-            anyActualBlur |= module.isEnabled() && current;
-            Boolean prev = PHAZE_LAST_BLUR_STATE.put(module, current);
-            if (prev != null && prev != current) {
+        for (int i = 0; i < blurPanels.length; i++) {
+            Module module = blurPanels[i];
+            boolean current = module instanceof RectHudModule rect ? rect.hasActiveBackgroundBlur()
+                    : ((ArmorHud) module).hasActiveBackgroundBlur();
+            if (current && !anyActualBlur && module.isEnabled()) anyActualBlur = true;
+            if (previousBlur[i] != current) {
+                previousBlur[i] = current;
                 invalidateHudContent(module);
             }
         }
@@ -817,7 +808,6 @@ public final class CustomHudRenderer {
     }
 
     private static void renderBufferedHud(DrawContext context, ArmorHud module, boolean chatEditing, Runnable renderLogic) {
-        trackBlurStateChange(module, module.hasActiveBackgroundBlur());
         if (PHAZE_HUD_PASS.isLogicOnlyPass()) return;
         renderBufferedHudInternal(context, module, renderLogic);
     }
@@ -830,8 +820,14 @@ public final class CustomHudRenderer {
         return deltaSeconds;
     }
 
+    private static boolean hiddenWhileTyping(Module module) {
+        if (!typingInChat) return false;
+        if (module instanceof ArmorHud armor) return !armor.showWhileTyping.isValue();
+        return module instanceof RectHudModule panel && !panel.showWhileTyping.isValue();
+    }
+
     private static void renderBufferedHudInternal(DrawContext context, Module module, Runnable renderLogic) {
-        if (!module.isEnabled()) return;
+        if (!module.isEnabled() || hiddenWhileTyping(module)) return;
         if (!PHAZE_HUD_PASS.isBatchPass() || isolatedHudIndex < 0
                 || HUD_SNAP_OWNER[isolatedHudIndex] != module) {
             renderLogic.run();
@@ -915,8 +911,10 @@ public final class CustomHudRenderer {
                 int handleSize = model ? Math.max(4, Math.min(8, Math.round(4 * scale)))
                         : Math.max(4, Math.min(10, Math.round(5 * scale)));
                 float handleInset = index == HUD_CONSUMABLE ? handleSize : handleSize / 2.0F;
-                boolean hovered = isHovered(mx, my, x, y, width, height);
-                boolean handle = isHovered(mx, my, x + width - handleInset, y + height - handleInset, handleSize, handleSize);
+                float insetX = owner instanceof PvpStatsHud stats ? stats.listRightInset() * scale : 0;
+                boolean hovered = owner instanceof PvpStatsHud stats ? stats.containsPoint(mx - x, my - y)
+                        : isHovered(mx, my, x, y, width, height);
+                boolean handle = isHovered(mx, my, x + width - insetX - handleInset, y + height - handleInset, handleSize, handleSize);
                 if (armor) armorHoverProgress = approachExp(armorHoverProgress, hovered ? 1 : 0, 10, deltaSeconds);
                 else RECT_HOVER_PROGRESS[index] = approachExp(RECT_HOVER_PROGRESS[index], hovered ? 1 : 0, 10, deltaSeconds);
 
@@ -1010,15 +1008,18 @@ public final class CustomHudRenderer {
         return HUD_SNAP_X[index] + (index == HUD_PAPER_DOLL ? HUD_SNAP_WIDTH[index] * 0.5F : 0);
     }
 
+    private static float capturePadding(Module owner, float scale) {
+        // The degree readout and bearings extend outside the draggable strip.
+        int bleed = owner instanceof DirectionHud d ? Math.max(d.topInset(), d.bottomInset()) : 0;
+        return Math.max(4, scale * Math.max(4, bleed + 1));
+    }
+
     private static HudCachedTransform captureEditedHudTransform(MinecraftClient client) {
         int index = isolatedHudIndex;
         float scale = hudPixelScale(HUD_SNAP_OWNER[index], client);
         int framebufferWidth = client.getWindow().getFramebufferWidth();
         int framebufferHeight = client.getWindow().getFramebufferHeight();
-        float padding = index == HUD_PAPER_DOLL ? Math.max(framebufferWidth, framebufferHeight) : Math.max(4, scale * 4);
-        if (index == HUD_SERVER_ADDRESS && ServerAddressHud.getInstance().displayServerIcon.isValue()) {
-            padding = Math.max(padding, HUD_SNAP_HEIGHT[index] + 1);
-        }
+        float padding = index == HUD_PAPER_DOLL ? Math.max(framebufferWidth, framebufferHeight) : capturePadding(HUD_SNAP_OWNER[index], scale);
         return HudCachedTransform.capture(editedHudAnchorX(index), HUD_SNAP_Y[index], HUD_SNAP_WIDTH[index], HUD_SNAP_HEIGHT[index],
                 scale, padding, framebufferWidth, framebufferHeight);
     }
@@ -1035,11 +1036,9 @@ public final class CustomHudRenderer {
                 coverage.add(0, 0, width, height, 0);
                 break;
             }
-            float padding = Math.max(4, hudPixelScale(owner, client) * 4) * Math.max(sx, sy);
-            float leftExtension = index == HUD_SERVER_ADDRESS && ServerAddressHud.getInstance().displayServerIcon.isValue()
-                    ? HUD_SNAP_HEIGHT[index] : 0;
-            coverage.add((HUD_SNAP_X[index] - leftExtension) * sx, HUD_SNAP_Y[index] * sy,
-                    (HUD_SNAP_WIDTH[index] + leftExtension) * sx, HUD_SNAP_HEIGHT[index] * sy, padding);
+            float padding = capturePadding(owner, hudPixelScale(owner, client)) * Math.max(sx, sy);
+            coverage.add(HUD_SNAP_X[index] * sx, HUD_SNAP_Y[index] * sy,
+                    HUD_SNAP_WIDTH[index] * sx, HUD_SNAP_HEIGHT[index] * sy, padding);
         }
         BatchedHudBuffer.INSTANCE.setBlitRegions(coverage.snapshot());
     }
@@ -1068,14 +1067,15 @@ public final class CustomHudRenderer {
                 if (hover > 0.05F) {
                     int alpha = model ? 165 : armor ? 160 : 175;
                     int thickness = Math.max(1, Math.round((armor || index == HUD_CONSUMABLE ? 2 : 1) / Math.max(1, scale)));
-                    drawOuterOutline(context, x, y, width, height, thickness, withAlpha(0xFFFFFF, (int) (alpha * hover)));
+                    drawPanelOutline(context, owner, x, y, width, height, scale, thickness, withAlpha(0xFFFFFF, (int) (alpha * hover)));
                 }
                 boolean resizing = armor ? armorResizing : RECT_RESIZING[index];
                 int handleSize = model ? Math.max(4, Math.min(8, Math.round(4 * scale)))
                         : Math.max(4, Math.min(10, Math.round(5 * scale)));
                 float size = handleSize * coordinateScale;
                 float inset = index == HUD_CONSUMABLE ? size : size / 2;
-                float handleX = x + width - inset, handleY = y + height - inset;
+                float insetX = owner instanceof PvpStatsHud stats ? stats.listRightInset() * scale : 0;
+                float handleX = x + width - insetX - inset, handleY = y + height - inset;
                 boolean handle = isHovered(client.mouse.getX(), client.mouse.getY(), handleX, handleY, size, size);
                 float near = (model ? Math.max(12, 10 * scale) : Math.max(14, 12 * scale)) * coordinateScale;
                 if (!resizing && !handle && !isNearRect(client.mouse.getX(), client.mouse.getY(), x, y, width, height, near)) continue;
@@ -1097,7 +1097,11 @@ public final class CustomHudRenderer {
     private static String getCachedHudText(RectHudModule module, int hudIndex, boolean chatEditing, Supplier<String> supplier) {
         if (!module.isEnabled()) return "";
         long now = System.currentTimeMillis();
-        boolean throttledDue = now - HUD_TEXT_CACHE_TIME_MS[hudIndex] >= HUD_TEXT_THROTTLE_MS;
+        long interval = HUD_TEXT_THROTTLE_MS;
+        if (module instanceof MovementSpeedHud speed && speed.useAverageVelocity.isValue()) {
+            interval = Math.min(interval, 1000L / Math.max(1, speed.averagingPeriod.getInt()));
+        }
+        boolean throttledDue = now - HUD_TEXT_CACHE_TIME_MS[hudIndex] >= interval;
         if (HUD_TEXT_CACHE[hudIndex] == null || throttledDue) {
             HUD_TEXT_CACHE[hudIndex] = supplier.get();
             HUD_TEXT_CACHE_TIME_MS[hudIndex] = now;
@@ -1122,8 +1126,18 @@ public final class CustomHudRenderer {
             float screenCenterX,
             float screenCenterY
     ) {
+        float height = module.textPanelHeight(client.textRenderer.fontHeight);
+        float width = module.textPanelWidth(getHudTextWidth(client, text, HUD_TEXT_SIZE) + PanelContent.iconSpace(module));
+        if (hasServerIcon(module)) width += height;
         renderRectHud(context, client, module, text, hudIndex, chatEditing, mouseX, mouseY, mouseDown,
-                deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, BASE_WIDTH, BASE_HEIGHT);
+                deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, width, height);
+        if (module instanceof ServerAddressHud address && address.displayServerIcon.isValue()) {
+            address.renderServerIcon(context, module.getHudX(), module.getHudY(), height * module.getRenderHudScale(), inverseGuiScale);
+        }
+    }
+
+    private static boolean hasServerIcon(RectHudModule module) {
+        return module instanceof ServerAddressHud address && address.displayServerIcon.isValue() && address.getServerInfo() != null;
     }
 
     private static void renderRectHud(
@@ -1158,24 +1172,30 @@ public final class CustomHudRenderer {
         float maxY = Math.max(0.0f, screenHeight - hudHeight);
         int currentScreenWidth = Math.round(screenWidth);
         int currentScreenHeight = Math.round(screenHeight);
-        float x = module.getHudX();
-        float y = module.getHudY();
         module.setHudLayoutSize(hudWidth, hudHeight);
+        var origin = module.hudPosition();
+        float x = origin.x();
+        float y = origin.y();
         boolean resized = RECT_LAYOUT_INITIALIZED[hudIndex]
                 && (RECT_LAST_SCREEN_WIDTH[hudIndex] != currentScreenWidth
                 || RECT_LAST_SCREEN_HEIGHT[hudIndex] != currentScreenHeight);
         x = MathHelper.clamp(x, 0.0f, maxX);
         y = MathHelper.clamp(y, 0.0f, maxY);
-        module.setHudX(x);
-        module.setHudY(y);
+        if (x != origin.x()) module.setHudX(x);
+        if (y != origin.y()) module.setHudY(y);
         RECT_POSITION_RATIO_X[hudIndex] = maxX <= 0.0f ? 0.0f : x / maxX;
         RECT_POSITION_RATIO_Y[hudIndex] = maxY <= 0.0f ? 0.0f : y / maxY;
         RECT_LAST_SCREEN_WIDTH[hudIndex] = currentScreenWidth;
         RECT_LAST_SCREEN_HEIGHT[hudIndex] = currentScreenHeight;
         RECT_LAYOUT_INITIALIZED[hudIndex] = true;
 
+        PvpStatsHud stats = module instanceof PvpStatsHud panel ? panel : null;
+        int tile = stats == null ? 0 : stats.attachedIconSize();
+        int tileX = tile == 0 ? 0 : stats.iconX();
+        int listX = tile == 0 ? 0 : stats.listX();
+        float listWidth = baseWidth - tile;
         int handleSize = Math.max(4, Math.min(10, Math.round(5.0f * scale)));
-        float handleX = x + hudWidth - handleSize / 2.0f;
+        float handleX = x + (listX + listWidth) * scale - handleSize / 2.0f;
         float handleY = y + hudHeight - handleSize / 2.0f;
 
         boolean hoveredHud = false;
@@ -1188,7 +1208,8 @@ public final class CustomHudRenderer {
             RECT_RESIZING[hudIndex] = false;
             RECT_HOVER_PROGRESS[hudIndex] = approachExp(RECT_HOVER_PROGRESS[hudIndex], 0.0f, 10.0f, deltaSeconds);
         } else if (chatEditing && handleInput) {
-            hoveredHud = isHovered(mouseX, mouseY, x, y, hudWidth, hudHeight);
+            hoveredHud = stats == null ? isHovered(mouseX, mouseY, x, y, hudWidth, hudHeight)
+                    : stats.containsPoint(mouseX - x, mouseY - y);
             hoveredHandle = isHovered(mouseX, mouseY, handleX, handleY, handleSize, handleSize);
             nearHud = isNearRect(mouseX, mouseY, x, y, hudWidth, hudHeight, Math.max(14.0f, 12.0f * scale));
             if (!mouseDown) {
@@ -1241,7 +1262,7 @@ public final class CustomHudRenderer {
                     y = newY;
                     RECT_POSITION_RATIO_X[hudIndex] = maxX <= 0.0f ? 0.0f : x / maxX;
                     RECT_POSITION_RATIO_Y[hudIndex] = maxY <= 0.0f ? 0.0f : y / maxY;
-                    handleX = x + hudWidth - handleSize / 2.0f;
+                    handleX = x + (listX + listWidth) * scale - handleSize / 2.0f;
                     handleY = y + hudHeight - handleSize / 2.0f;
                 } else if (RECT_RESIZING[hudIndex]) {
                     float deltaX = (float) mouseX - RECT_RESIZE_START_MOUSE_X[hudIndex];
@@ -1269,7 +1290,7 @@ public final class CustomHudRenderer {
                     RECT_POSITION_RATIO_X[hudIndex] = maxX <= 0.0f ? 0.0f : x / maxX;
                     RECT_POSITION_RATIO_Y[hudIndex] = maxY <= 0.0f ? 0.0f : y / maxY;
                     handleSize = Math.max(4, Math.min(10, Math.round(5.0f * scale)));
-                    handleX = x + hudWidth - handleSize / 2.0f;
+                    handleX = x + (listX + listWidth) * scale - handleSize / 2.0f;
                     handleY = y + hudHeight - handleSize / 2.0f;
                 }
             }
@@ -1302,7 +1323,7 @@ public final class CustomHudRenderer {
             ((BossBarHudAccess) client.inGameHud.getBossBarHud()).phaze$renderPreview(context);
         }
 
-        float textY = (baseHeight - 8.0f) / 2.0f;
+        float textY = textPanelY(baseHeight);
         int hoverOutlineThickness = Math.max(1, Math.round(BASE_HOVER_OUTLINE_THICKNESS / Math.max(1.0f, scale)));
 
         context.getMatrices().pushMatrix();
@@ -1312,31 +1333,25 @@ public final class CustomHudRenderer {
         context.getMatrices().translate(x, y);
         context.getMatrices().scale(scale, scale);
 
-        if (module.background.isValue() && hudIndex != HUD_KEYSTROKES) {
+        boolean standardBackground = hudIndex != HUD_SCOREBOARD && module.drawsBackground();
+        if (standardBackground && hudIndex != HUD_KEYSTROKES) {
             float blurRadius = Math.max(0.0f, module.backgroundBlurRadius.getValue());
             if (blurRadius > 0.0f) {
                 float safeScale = Math.max(scale, 1.0f);
                 float normalizedBlurRadius = blurRadius;
-                float blurX = 0.0f;
-                float blurY = 0.0f;
-                float blurWidth = baseWidth;
-                float blurHeight = baseHeight;
                 float blurQuality = getOptimizedHudBlurQuality(normalizedBlurRadius);
-                long blurStateKey = makeHudBlurStateKey(normalizedBlurRadius, safeScale, blurX, blurY, blurWidth, blurHeight);
+                long blurStateKey = makeHudBlurStateKey(normalizedBlurRadius, safeScale, listX, 0, listWidth, baseHeight);
+                if (tile > 0) blurStateKey ^= makeHudBlurStateKey(normalizedBlurRadius, safeScale, tileX, 0, tile, tile);
                 Blur.INSTANCE.registerHudBlurState(hudIndex, blurStateKey);
 
-                if (blurQuality > 0.0f && blurWidth > 1.5f && blurHeight > 1.5f) {
-                    Blur.INSTANCE.renderCached(ShapeProperties.create(context.getMatrices(), blurX, blurY, blurWidth, blurHeight)
-                            .round(getClampedHudCornerRadius(module.cornerRounding.getValue(), blurWidth, blurHeight))
-                            .softness(0.0f)
-                            .quality(blurQuality)
-                            .color(0xFFFFFFFF)
-                            .build());
+                if (blurQuality > 0.0f && listWidth > 1.5f && baseHeight > 1.5f) {
+                    blurPanel(context, module, listX, listWidth, baseHeight, blurQuality);
+                    if (tile > 0) blurPanel(context, module, tileX, tile, tile, blurQuality);
                 }
             }
         }
 
-        if (module.background.isValue()) {
+        if (standardBackground) {
             int targetBgColor = module.getResolvedBackgroundColor(client);
             if (!RECT_BG_COLOR_INITIALIZED[hudIndex]) {
                 RECT_BG_ANIMATED_COLOR[hudIndex] = targetBgColor;
@@ -1351,20 +1366,21 @@ public final class CustomHudRenderer {
                 bgColor = blendARGB(bgColor, hoverFill);
             }
             if (hudIndex != HUD_KEYSTROKES) {
-                renderSolidHudBackground(context, 0.0F, 0.0F, baseWidth, baseHeight, bgColor,
-                        module.cornerRounding.getValue());
+                renderSolidHudBackground(context, listX, 0, listWidth, baseHeight, bgColor, module.cornerRounding.getValue());
+                HudPaint.drawBorder(context, module, listX, 0, listWidth, baseHeight);
+                if (tile > 0) {
+                    renderSolidHudBackground(context, tileX, 0, tile, tile, bgColor, module.cornerRounding.getValue());
+                    HudPaint.drawBorder(context, module, tileX, 0, tile, tile);
+                }
             }
         }
 
+        if (module instanceof HudContent content) content.paint(context, client, chatEditing);
         context.getMatrices().popMatrix();
 
-        int textColor = resolveHudTextColor();
-        if (module instanceof MemoryHud) {
-            MemoryHud memoryHud = (MemoryHud) module;
-            int memoryColor = memoryHud.getMemoryColor();
-            if (memoryColor != HUD_TEXT_COLOR) {
-                textColor = memoryColor;
-            }
+        int textColor = module.textColor.getColor();
+        if (module instanceof MemoryHud memoryHud) {
+            textColor = memoryHud.getMemoryColor();
         } else if (module instanceof HealthIndicator) {
             int healthColor = ((HealthIndicator) module).getCurrentHpColor();
             if (healthColor != HUD_TEXT_COLOR) {
@@ -1379,14 +1395,15 @@ public final class CustomHudRenderer {
 
         if (module instanceof PackDisplayHud packDisplay) {
             renderPackDisplayText(context, client, packDisplay, x, y, baseHeight, scale, textColor);
-        } else if (hudIndex != HUD_BOSS_BAR) {
-            float textX = (baseWidth - getHudTextWidth(client, text, HUD_TEXT_SIZE)) / 2.0f;
-            renderScaledHudTextColored(context, client, text, x, y, textX, textY, HUD_TEXT_SIZE, scale, module.textShadow.isValue(), textColor);
+        } else if (!text.isEmpty() && hudIndex != HUD_BOSS_BAR) {
+            float textX = RectHudModule.textPanelX(baseWidth + (hasServerIcon(module) ? baseHeight : 0),
+                    getHudTextWidth(client, text, HUD_TEXT_SIZE) + PanelContent.iconSpace(module));
+            PanelContent.draw(context, client, module, text, x, y, scale, textX, textY, textColor);
         }
 
         if (chatEditing && handleInput && RECT_HOVER_PROGRESS[hudIndex] > 0.05f) {
             int borderColor = withAlpha(0xFFFFFF, (int) (175.0f * RECT_HOVER_PROGRESS[hudIndex]));
-            drawOuterOutline(context, x, y, hudWidth, hudHeight, hoverOutlineThickness, borderColor);
+            drawPanelOutline(context, module, x, y, hudWidth, hudHeight, scale, hoverOutlineThickness, borderColor);
         }
 
         boolean showResizeHandle = chatEditing && handleInput && (RECT_RESIZING[hudIndex] || hoveredHandle || hoveredHud || nearHud);
@@ -1408,6 +1425,23 @@ public final class CustomHudRenderer {
         context.getMatrices().popMatrix();
     }
 
+    private static void drawPanelOutline(DrawContext context, Module owner, float x, float y, float width,
+                                         float height, float scale, int thickness, int color) {
+        if (owner instanceof PvpStatsHud panel && panel.attachedIconSize() > 0) {
+            float size = panel.attachedIconSize() * scale;
+            drawOuterOutline(context, x + panel.iconX() * scale, y, size, size, thickness, color);
+            x += panel.listX() * scale;
+            width -= size;
+        }
+        drawOuterOutline(context, x, y, width, height, thickness, color);
+    }
+
+    private static void blurPanel(DrawContext context, RectHudModule module, float x, float width, float height, float quality) {
+        Blur.INSTANCE.renderCached(ShapeProperties.create(context.getMatrices(), x, 0, width, height)
+                .round(getClampedHudCornerRadius(module.cornerRounding.getValue(), width, height))
+                .softness(0).quality(quality).color(0xFFFFFFFF).build());
+    }
+
     private static void renderPackDisplayText(
             DrawContext context,
             MinecraftClient client,
@@ -1422,7 +1456,7 @@ public final class CustomHudRenderer {
         float panelWidth = module.getPanelBaseWidth(client);
         int textX = module.getLineX(panelWidth, -1);
         boolean hasDescription = module.hasDescription(client);
-        float titleY = hasDescription ? 3.0f : (baseHeight - 8.0f) * 0.5f;
+        float titleY = (baseHeight - module.getContentTextHeight()) * 0.5f;
 
         context.getMatrices().pushMatrix();
         context.getMatrices().translate(x, y);
@@ -1430,12 +1464,12 @@ public final class CustomHudRenderer {
         context.drawText(client.textRenderer, title, textX, Math.round(titleY), textColor, module.textShadow.isValue());
 
         if (hasDescription) {
-            float lineY = 14.0f;
+            float lineY = titleY + 11;
             int index = 0;
             for (Text line : module.getDescriptionLines(client)) {
                 textX = module.getLineX(panelWidth, index++);
                 context.drawText(client.textRenderer, line, textX, Math.round(lineY), textColor, module.textShadow.isValue());
-                lineY += 8.0f;
+                lineY += 11;
             }
         }
         context.getMatrices().popMatrix();
@@ -1462,67 +1496,60 @@ public final class CustomHudRenderer {
 
         armorStacksCache.clear();
         armorDurabilityTextsCache.clear();
+        armorNamesCache.clear();
+        boolean names = module.itemNames.isValue();
+        boolean twoLines = false;
 
-        for (EquipmentSlot armorSlot : ARMOR_SLOTS) {
-            ItemStack stack = client.player.getEquippedStack(armorSlot);
+        int maxTextWidth = 0;
+        for (int i = 0; i < ARMOR_SLOTS.length; i++) {
+            EquipmentSlot slot = ARMOR_SLOTS[i];
+            if (slot == EquipmentSlot.MAINHAND && !module.mainHand.isValue()) continue;
+            if (slot == EquipmentSlot.OFFHAND && !module.offHand.isValue()) continue;
+            ItemStack stack = client.player.getEquippedStack(slot);
             if (stack.isEmpty()) {
-                continue;
+                if (!chatEditing) continue;
+                if (PREVIEW_STACKS[i] == null) PREVIEW_STACKS[i] = new ItemStack(EQUIPMENT_PREVIEW[i]);
+                stack = PREVIEW_STACKS[i];
             }
+            String label = module.durabilityLabel(slot, stack);
+            int labelWidth = (int) Math.ceil(getHudTextWidth(client, label, HUD_TEXT_SIZE));
+            if (names) {
+                String name = stack.getName().getString();
+                armorNamesCache.add(name);
+                labelWidth = Math.max(labelWidth, (int) Math.ceil(getHudTextWidth(client, name, HUD_TEXT_SIZE)));
+                twoLines |= !label.isEmpty();
+            }
+            EQUIPMENT_LAYOUT.include(armorStacksCache.size(), labelWidth);
             armorStacksCache.add(stack);
-            armorDurabilityTextsCache.add(formatDurabilityText(module, stack));
+            armorDurabilityTextsCache.add(label);
+            maxTextWidth = Math.max(maxTextWidth, labelWidth);
         }
-
-        ItemStack offHand = client.player.getOffHandStack();
-        if (!offHand.isEmpty() && offHand.isOf(Items.SHIELD)) {
-            armorStacksCache.add(offHand);
-            armorDurabilityTextsCache.add(formatDurabilityText(module, offHand));
-        }
-
-        if (armorStacksCache.isEmpty() && chatEditing) {
-            armorStacksCache.add(new ItemStack(Items.DIAMOND_HELMET));
-            armorStacksCache.add(new ItemStack(Items.DIAMOND_CHESTPLATE));
-            armorStacksCache.add(new ItemStack(Items.DIAMOND_LEGGINGS));
-            armorStacksCache.add(new ItemStack(Items.DIAMOND_BOOTS));
-            for (ItemStack stack : armorStacksCache) {
-                armorDurabilityTextsCache.add(module.formatDurability(stack.getMaxDamage(), stack.getMaxDamage()));
-            }
-        }
-
         List<ItemStack> stacks = armorStacksCache;
         List<String> durabilityTexts = armorDurabilityTextsCache;
-        if (stacks.isEmpty() && !chatEditing) {
-            return;
-        }
+        if (stacks.isEmpty() && !module.showProtection.isValue()) return;
 
-        int iconSize = 16;
-        int rowHeight = 18;
-        int textGap = 3;
-        int numberSidePadding = 2;
-        float maxTextWidth = 0.0f;
-        for (String text : durabilityTexts) {
-            maxTextWidth = Math.max(maxTextWidth, getHudTextWidth(client, text, HUD_TEXT_SIZE));
-        }
-
-        module.setHudScale(MathHelper.clamp(module.getHudScale(), module.getMinHudScale(), module.getMaxHudScale()));
+        EquipmentLayout.Slots layout = EQUIPMENT_LAYOUT;
+        layout.measure(client, module, stacks.size(), maxTextWidth, twoLines);
         float scale = module.getRenderHudScale();
-        float baseWidth = iconSize + textGap + maxTextWidth + numberSidePadding;
-        float baseHeight = stacks.size() * rowHeight;
+        float baseWidth = layout.width();
+        float baseHeight = layout.height();
         float hudWidth = baseWidth * scale;
         float hudHeight = baseHeight * scale;
 
         float maxX = Math.max(0.0f, screenWidth - hudWidth);
         float maxY = Math.max(0.0f, screenHeight - hudHeight);
-        float x = module.getHudX();
-        float y = module.getHudY();
+        module.setHudLayoutSize(hudWidth, hudHeight);
+        var origin = module.hudPosition();
+        float x = origin.x();
+        float y = origin.y();
         int currentScreenWidth = Math.round(screenWidth);
         int currentScreenHeight = Math.round(screenHeight);
-        module.setHudLayoutSize(hudWidth, hudHeight);
         boolean resized = armorLayoutInitialized
                 && (armorLastScreenWidth != currentScreenWidth || armorLastScreenHeight != currentScreenHeight);
         x = MathHelper.clamp(x, 0.0f, maxX);
         y = MathHelper.clamp(y, 0.0f, maxY);
-        module.setHudX(x);
-        module.setHudY(y);
+        if (x != origin.x()) module.setHudX(x);
+        if (y != origin.y()) module.setHudY(y);
         armorPositionRatioX = maxX <= 0.0f ? 0.0f : x / maxX;
         armorPositionRatioY = maxY <= 0.0f ? 0.0f : y / maxY;
         armorLastScreenWidth = currentScreenWidth;
@@ -1644,7 +1671,7 @@ public final class CustomHudRenderer {
             }
         }
 
-        boolean textOnLeft = x > screenWidth * 0.5f;
+        boolean rightHalf = x + hudWidth * 0.5f > screenCenterX;
         int hoverOutlineThickness = Math.max(1, Math.round(2.0f / Math.max(1.0f, scale)));
 
         context.getMatrices().pushMatrix();
@@ -1693,52 +1720,36 @@ public final class CustomHudRenderer {
             }
             renderSolidHudBackground(context, 0.0F, 0.0F, baseWidth, baseHeight, bgColor,
                     module.cornerRounding.getValue());
+            HudPaint.drawBorder(context, module, 0, 0, baseWidth, baseHeight);
         }
 
         for (int i = 0; i < stacks.size(); i++) {
             ItemStack stack = stacks.get(i);
-            String durabilityText = durabilityTexts.get(i);
-            float rowY = i * rowHeight;
-            float textWidth = getHudTextWidth(client, durabilityText, HUD_TEXT_SIZE);
-
-            int iconX;
-            float textX;
-            if (textOnLeft) {
-                iconX = Math.round(numberSidePadding + maxTextWidth + textGap);
-                textX = numberSidePadding + (maxTextWidth - textWidth);
-            } else {
-                iconX = 0;
-                textX = iconSize + textGap;
-            }
-
-            int iconY = Math.round(rowY + 1.0f);
+            int iconX = layout.iconX(i, rightHalf);
+            int iconY = layout.iconY(i);
             context.drawItem(stack, iconX, iconY);
+            EquipmentLayout.drawOverlay(context, client, module, stack, iconX, iconY);
         }
+        layout.drawProtection(context, client, module);
         context.getMatrices().popMatrix();
 
         for (int i = 0; i < stacks.size(); i++) {
             String durabilityText = durabilityTexts.get(i);
-            ItemStack stackForColor = stacks.get(i);
-            float rowY = i * rowHeight;
-            float textWidth = getHudTextWidth(client, durabilityText, HUD_TEXT_SIZE);
-
-            float textX;
-            if (textOnLeft) {
-                textX = numberSidePadding + (maxTextWidth - textWidth);
-            } else {
-                textX = iconSize + textGap;
+            if (names) {
+                String name = armorNamesCache.get(i);
+                float nameX = layout.labelX(i, rightHalf, getHudTextWidth(client, name, HUD_TEXT_SIZE));
+                float nameY = layout.labelY(i) + (twoLines && durabilityText.isEmpty() ? 4 : 0);
+                renderScaledHudTextColored(context, client, name, x, y, nameX, nameY, HUD_TEXT_SIZE, scale, module.textShadow.isValue(), module.textColor.getColor());
             }
-
-            float textY = rowY + 4.0f;
+            if (durabilityText.isEmpty()) continue;
+            ItemStack stackForColor = stacks.get(i);
+            float textWidth = getHudTextWidth(client, durabilityText, HUD_TEXT_SIZE);
+            float textX = layout.labelX(i, rightHalf, textWidth);
+            float textY = layout.labelY(i) + (twoLines ? 9 : 0);
 
             int stackMax = stackForColor.getMaxDamage();
-            int stackRemaining = stackForColor.isDamageable()
-                    ? Math.max(0, stackMax - stackForColor.getDamage())
-                    : stackMax;
+            int stackRemaining = Math.max(0, stackMax - stackForColor.getDamage());
             int textColor = module.colorForDurability(stackRemaining, stackMax);
-            if (textColor == HUD_TEXT_COLOR) {
-                textColor = resolveHudTextColor();
-            }
 
             renderScaledHudTextColored(context, client, durabilityText, x, y, textX, textY, HUD_TEXT_SIZE, scale, module.textShadow.isValue(), textColor);
         }
@@ -1802,11 +1813,12 @@ public final class CustomHudRenderer {
 
         float maxX = Math.max(0.0f, screenWidth - hudWidth);
         float maxY = Math.max(0.0f, screenHeight - hudHeight);
-        float x = MathHelper.clamp(module.getHudX(), 0.0f, maxX);
-        float y = MathHelper.clamp(module.getHudY(), 0.0f, maxY);
         module.setHudLayoutSize(hudWidth, hudHeight);
-        module.setHudX(x);
-        module.setHudY(y);
+        var origin = module.hudPosition();
+        float x = MathHelper.clamp(origin.x(), 0.0f, maxX);
+        float y = MathHelper.clamp(origin.y(), 0.0f, maxY);
+        if (x != origin.x()) module.setHudX(x);
+        if (y != origin.y()) module.setHudY(y);
 
         int handleSize = Math.max(4, Math.min(10, Math.round(5.0f * scale)));
         float handleX = x + hudWidth - handleSize;
@@ -1926,7 +1938,7 @@ public final class CustomHudRenderer {
         context.getMatrices().translate(x, y);
         context.getMatrices().scale(scale, scale);
 
-        if (module.background.isValue()) {
+        if (module.background.isValue() && module.grouped.isValue()) {
             float blurRadius = Math.max(0.0f, module.backgroundBlurRadius.getValue());
             if (blurRadius > 0.0f) {
                 float safeScale = Math.max(scale, 1.0f);
@@ -1950,7 +1962,7 @@ public final class CustomHudRenderer {
             }
         }
 
-        if (module.background.isValue()) {
+        if (module.background.isValue() && module.grouped.isValue()) {
             int targetBgColor = module.getResolvedBackgroundColor(client);
             if (!RECT_BG_COLOR_INITIALIZED[hudIndex]) {
                 RECT_BG_ANIMATED_COLOR[hudIndex] = targetBgColor;
@@ -1965,17 +1977,19 @@ public final class CustomHudRenderer {
             }
             renderSolidHudBackground(context, 0.0F, 0.0F, baseWidth, baseHeight, bgColor,
                     module.cornerRounding.getValue());
+            HudPaint.drawBorder(context, module, 0, 0, baseWidth, baseHeight);
         }
 
-        float padding = 3.0f;
-        float itemSize = 18.0f;
-        for (vorga.phazeclient.implement.features.modules.hud.Consumable.IconEntry entry : layout.entries()) {
-            int iconX = Math.round(padding + 1.0F + entry.col() * itemSize);
-            int iconY = Math.round(padding + entry.row() * itemSize);
-            context.drawItem(entry.stack(), iconX, iconY);
-            if (module.showCount.isValue()) {
-                context.drawStackOverlay(client.textRenderer, entry.stack(), iconX, iconY);
+        for (Consumable.IconEntry entry : layout.entries()) {
+            if ((entry.fill() >>> 24) != 0) {
+                renderSolidHudBackground(context, entry.x(), entry.y(), entry.width(), entry.height(),
+                        entry.fill(), module.cornerRounding.getValue());
             }
+            if (entry.thickness() > 0.0F) {
+                HudPaint.drawBorder(context, entry.x(), entry.y(), entry.width(), entry.height(),
+                        entry.edge(), entry.thickness(), module.cornerRounding.getValue());
+            }
+            module.drawEntry(context, client, entry);
         }
         context.getMatrices().popMatrix();
 
@@ -2021,111 +2035,123 @@ public final class CustomHudRenderer {
             return;
         }
 
-        List<String> updatedLines = new ArrayList<>();
         BlockPos pos = client.player.getBlockPos();
-        boolean hideCoords = StreamerMode.getInstance().isHideCoordinatesEnabled();
-        if (module.showX.isValue() && !hideCoords) {
-            updatedLines.add("X: " + pos.getX());
-        }
-        if (module.showY.isValue() && !hideCoords) {
-            updatedLines.add("Y: " + pos.getY());
-        }
-        if (module.showZ.isValue() && !hideCoords) {
-            updatedLines.add("Z: " + pos.getZ());
-        }
-        if (module.showChunk.isValue() && !hideCoords) {
-            updatedLines.add("C: " + ChunkSectionPos.getLocalCoord(pos.getX()) + "/" + ChunkSectionPos.getLocalCoord(pos.getZ()));
-        }
-        coordinatesBiomeNameCache = "";
-        coordinatesBiomeColorCache = 0xFFFF55;
+        boolean hidden = StreamerMode.getInstance().isHideCoordinatesEnabled();
+        boolean horizontal = module.horizontal.isValue();
+        boolean signs = module.showDirection.isValue() && module.showAxisSigns.isValue();
+        String facing = getFacing8Point(client.player.getYaw(0.0f));
+        String eastWest = signs ? getDirectionXSign(facing) : "";
+        String northSouth = signs ? getDirectionZSign(facing) : "";
+        var lines = COORDINATE_LINES;
+        lines.clear();
+        if (!hidden && module.showX.isValue()) addCoordinate(lines, module, "X", module.coordinate(client.player.getX()), module.valueColorFor("X"));
+        if (!hidden && module.showY.isValue()) addCoordinate(lines, module, "Y", module.coordinate(client.player.getY()), module.valueColorFor("Y"));
+        if (!hidden && module.showZ.isValue()) addCoordinate(lines, module, "Z", module.coordinate(client.player.getZ()), module.valueColorFor("Z"));
+        if (!hidden && module.showChunk.isValue()) addCoordinate(lines, module, "C", ChunkSectionPos.getLocalCoord(pos.getX()) + "/"
+                + ChunkSectionPos.getLocalCoord(pos.getZ()), module.valueColorFor("C"));
         if (module.showBiome.isValue()) {
-            coordinatesBiomeNameCache = getBiomeName(client, pos);
-            coordinatesBiomeColorCache = getBiomeColor(client, pos);
-            updatedLines.add("Biome: " + coordinatesBiomeNameCache);
+            String path = client.world.getBiome(pos).getKey().map(key -> key.getValue().getPath()).orElse("Unknown");
+            if (!path.equals(lastBiomePath)) {
+                lastBiomePath = path;
+                lastBiomeName = toTitleCase(path);
+                lastBiomeColor = getBiomeColor(path);
+            }
+            addCoordinate(lines, module, "Biome", lastBiomeName,
+                    module.presetBiomeColor.isValue() ? lastBiomeColor : module.valueColorFor("Biome"));
         }
-        coordinatesFacingCache = getFacing8Point(client.player.getYaw(0.0f));
-        coordinatesTopSignCache = getDirectionXSign(coordinatesFacingCache);
-        coordinatesBottomSignCache = getDirectionZSign(coordinatesFacingCache);
-        coordinatesLinesCache = updatedLines;
+        if (horizontal && module.showDirection.isValue()) {
+            var title = Text.literal(facing).withColor(module.valueColorFor("Facing") & 0xFFFFFF);
+            if (!eastWest.isEmpty()) title.append(Text.literal(" " + eastWest).withColor(module.xSignColor.getColor() & 0xFFFFFF));
+            if (!northSouth.isEmpty()) title.append(Text.literal(" " + northSouth).withColor(module.zSignColor.getColor() & 0xFFFFFF));
+            lines.add(new CoordinateLine("Facing", title));
+        }
+        if (lines.isEmpty() && !module.showDirection.isValue()) {
+            if (!chatEditing) return;
+            lines.add(new CoordinateLine("X", Text.literal("Coordinates")));
+        }
 
-        List<String> lines = coordinatesLinesCache;
-        String biomeName = coordinatesBiomeNameCache;
-        if (lines.isEmpty() && !chatEditing) {
-            return;
+        int padding = module.background.isValue() ? 5 : 0;
+        int lineHeight = client.textRenderer.fontHeight + 2;
+        int width = 0, height = 0, cursor = 0;
+        for (var line : lines) {
+            line.x = module.offsetX(line.row) + (horizontal ? cursor : 0);
+            line.y = module.offsetY(line.row) + (horizontal ? 0 : cursor);
+            int rowWidth = line.x + client.textRenderer.getWidth(line.text);
+            int rowHeight = line.y + lineHeight;
+            width = Math.max(width, rowWidth);
+            height = Math.max(height, rowHeight);
+            cursor = horizontal ? rowWidth + 6 : cursor + lineHeight;
         }
-        if (lines.isEmpty()) {
-            lines.add("Coordinates");
+        boolean column = module.showDirection.isValue() && !horizontal;
+        int facingX = width + module.offsetX("Facing") + 10;
+        int facingY = module.offsetY("Facing") + (signs ? lineHeight : Math.max(0, (height - lineHeight) / 2));
+        if (column) {
+            width = facingX + 10;
+            height = Math.max(height, facingY + (signs ? 2 : 1) * lineHeight);
         }
-
-        float paddingX = 5.0f;
-        float paddingY = 4.0f;
-        float lineHeight = 10.0f;
-        float maxLineWidth = 0.0f;
-        for (String line : lines) {
-            maxLineWidth = Math.max(maxLineWidth, getHudTextWidth(client, line, HUD_TEXT_SIZE));
-        }
-        boolean showDirection = module.showDirection.isValue();
-        float directionColumn = showDirection ? 26.0f : 0.0f;
-        float baseWidth = Math.max(74.0f, paddingX * 2.0f + maxLineWidth + directionColumn);
-        float baseHeight = Math.max(BASE_HEIGHT, paddingY * 2.0f + lines.size() * lineHeight);
-
         renderRectHud(context, client, module, "", HUD_COORDINATES, chatEditing, mouseX, mouseY, mouseDown,
-                deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, baseWidth, baseHeight);
+                deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
+                width + 2 * padding, height + (padding == 0 ? 0 : padding + 2));
 
-        float x = module.getHudX();
-        float y = module.getHudY();
-        float scale = module.getRenderHudScale();
         context.getMatrices().pushMatrix();
-        context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
-
-        float textBlockHeight = lines.size() * lineHeight;
-        float textOffsetY = (baseHeight - textBlockHeight) * 0.5f;
-        if (textOffsetY < paddingY) {
-            textOffsetY = paddingY;
-        }
-        for (int i = 0; i < lines.size(); i++) {
-            String line = lines.get(i);
-            float textY = textOffsetY + i * lineHeight;
-            if (module.showBiome.isValue() && line.startsWith("Biome: ")) {
-                String label = "Biome: ";
-                renderScaledHudTextColored(context, client, label, x, y, paddingX, textY, HUD_TEXT_SIZE, scale, module.textShadow.isValue(), resolveHudTextColor());
-                float labelWidth = getHudTextWidth(client, label, HUD_TEXT_SIZE);
-                renderScaledHudTextColored(context, client, biomeName, x, y, paddingX + labelWidth, textY, HUD_TEXT_SIZE, scale, module.textShadow.isValue(), coordinatesBiomeColorCache);
-            } else {
-                renderScaledHudText(context, client, line, x, y, paddingX, textY, HUD_TEXT_SIZE, scale, module.textShadow.isValue());
+        try {
+            context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
+            var origin = module.hudPosition();
+            context.getMatrices().translate(origin.x(), origin.y());
+            context.getMatrices().scale(module.getRenderHudScale(), module.getRenderHudScale());
+            context.getMatrices().translate(padding, padding);
+            boolean shadow = module.textShadow.isValue();
+            for (var line : lines) {
+                context.drawText(client.textRenderer, line.text, line.x, line.y, module.textColor.getColor(), shadow);
             }
-        }
-
-        if (showDirection) {
-            String facing = coordinatesFacingCache;
-            float facingWidth = getHudTextWidth(client, facing, HUD_TEXT_SIZE);
-            float facingCenterX = baseWidth - directionColumn * 0.5f;
-            float facingX = facingCenterX - facingWidth * 0.5f;
-            float facingY = baseHeight * 0.5f - 4.0f;
-            if (module.showAxisSigns.isValue()) {
-                String topSign = coordinatesTopSignCache;
-                String bottomSign = coordinatesBottomSignCache;
-                float maxStackHalf = baseHeight * 0.5f - 5.0f;
-                if (maxStackHalf < 0.0f) {
-                    maxStackHalf = 0.0f;
-                }
-                float signOffset = Math.min(10.0f, maxStackHalf);
-                float signTextSize = hideCoords ? 5.0f : HUD_TEXT_SIZE;
-                if (!topSign.isEmpty()) {
-                    float signWidth = getHudTextWidth(client, topSign, signTextSize);
-                    renderScaledHudText(context, client, topSign, x, y, facingCenterX - signWidth * 0.5f, facingY - signOffset, signTextSize, scale, module.textShadow.isValue());
-                }
-                renderScaledHudText(context, client, facing, x, y, facingX, facingY, HUD_TEXT_SIZE, scale, module.textShadow.isValue());
-                if (!bottomSign.isEmpty()) {
-                    float signWidth = getHudTextWidth(client, bottomSign, signTextSize);
-                    renderScaledHudText(context, client, bottomSign, x, y, facingCenterX - signWidth * 0.5f, facingY + signOffset, signTextSize, scale, module.textShadow.isValue());
-                }
-            } else {
-                renderScaledHudText(context, client, facing, x, y, facingX, facingY, HUD_TEXT_SIZE, scale, module.textShadow.isValue());
+            if (column) {
+                context.drawText(client.textRenderer, facing, facingX - client.textRenderer.getWidth(facing) / 2, facingY,
+                        module.valueColorFor("Facing"), shadow);
+                if (!eastWest.isEmpty()) context.drawText(client.textRenderer, eastWest, facingX - client.textRenderer.getWidth(eastWest) / 2,
+                        facingY - lineHeight, module.xSignColor.getColor(), shadow);
+                if (!northSouth.isEmpty()) context.drawText(client.textRenderer, northSouth, facingX - client.textRenderer.getWidth(northSouth) / 2,
+                        facingY + lineHeight, module.zSignColor.getColor(), shadow);
             }
+        } finally {
+            context.getMatrices().popMatrix();
         }
+    }
 
-        context.getMatrices().popMatrix();
+    // One immutable text tree per active row. Width is measured with the current font every frame.
+    private static final java.util.ArrayList<CoordinateLine> COORDINATE_LINES = new java.util.ArrayList<>(6);
+    private static final java.util.Map<String, CoordinateLine> COORDINATE_CACHE = new java.util.HashMap<>();
+    private static String lastBiomePath, lastBiomeName;
+    private static int lastBiomeColor;
+
+    private static final class CoordinateLine {
+        final String row;
+        Text text;
+        String value;
+        int label, brackets, color, x, y;
+
+        CoordinateLine(String row, Text text) {
+            this.row = row;
+            this.text = text;
+        }
+    }
+
+    private static void addCoordinate(java.util.List<CoordinateLine> lines, CoordinatesHud module, String row, String value, int color) {
+        int brackets = !module.background.isValue() && module.showBrackets.isValue() ? module.bracketColor.getColor() & 0xFFFFFF : -1;
+        int label = module.labels.isSelected(row) ? module.labelColorFor(row) & 0xFFFFFF : -1;
+        var cached = COORDINATE_CACHE.computeIfAbsent(row, key -> new CoordinateLine(key, null));
+        if (!value.equals(cached.value) || cached.color != color || cached.label != label || cached.brackets != brackets) {
+            var line = Text.empty();
+            if (brackets >= 0) line.append(Text.literal("[").withColor(brackets));
+            if (label >= 0) line.append(Text.literal(row + ": ").withColor(label));
+            line.append(Text.literal(value).withColor(color & 0xFFFFFF));
+            if (brackets >= 0) line.append(Text.literal("]").withColor(brackets));
+            cached.value = value;
+            cached.color = color;
+            cached.label = label;
+            cached.brackets = brackets;
+            cached.text = line;
+        }
+        lines.add(cached);
     }
 
     private static void renderPingHud(
@@ -2147,76 +2173,27 @@ public final class CustomHudRenderer {
             return;
         }
 
-        boolean local = client.isIntegratedServerRunning() || client.getCurrentServerEntry() == null;
-        boolean reversed = module.reverseOrder.isValue();
-        String label = reversed ? " Ping" : "Ping: ";
-        String value = getCachedHudText(module, HUD_PING, chatEditing, () -> {
-            if (local) {
-                module.resetPingCache();
-                return "... ms";
-            }
-            int rawPing = getServerPing(client);
-            module.updatePing(rawPing);
-            int displayPing = module.getCachedPing();
-            return displayPing >= 0 ? displayPing + " ms" : "... ms";
-        });
-        String fullText = reversed ? value + label : label + value;
-        fullText = wrapTextWithBrackets(fullText, module);
-        float baseWidth = Math.max(48.0f, getHudTextWidth(client, fullText, HUD_TEXT_SIZE) + 12.0f);
-
+        PanelContent.PingLine line = PanelContent.PingLine.read(module, client);
+        boolean bars = module.signalBars.isValue();
+        float textWidth = line.width(client);
+        float baseWidth = bars ? Math.max(28, textWidth + 8) : module.textPanelWidth(textWidth);
+        float height = module.textPanelHeight(client.textRenderer.fontHeight);
+        float baseHeight = bars ? Math.max(28, height + 10) : height;
         renderRectHud(context, client, module, "", HUD_PING, chatEditing, mouseX, mouseY, mouseDown,
-                deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, baseWidth, BASE_HEIGHT);
+                deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, baseWidth, baseHeight);
 
-        float x = module.getHudX();
-        float y = module.getHudY();
         float scale = module.getRenderHudScale();
-        float totalWidth = getHudTextWidth(client, fullText, HUD_TEXT_SIZE);
-        float textX = (baseWidth - totalWidth) * 0.5f;
-        float textY = (BASE_HEIGHT - 8.0f) / 2.0f;
-
         context.getMatrices().pushMatrix();
-        context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
-        renderScaledHudText(context, client, fullText, x, y, textX, textY, HUD_TEXT_SIZE, scale, module.textShadow.isValue());
-        float labelWidth = getHudTextWidth(client, label, HUD_TEXT_SIZE);
-        int pingColor;
-        if (local) {
-            pingColor = 0xFFFF55;
-        } else {
-            int ping = module.getCachedPing();
-            if (module.dynamicPingColor.isValue() && ping > 0) {
-                if (ping < 60) pingColor = 0xFF55FF55;
-                else if (ping < 150) pingColor = 0xFFFFFF55;
-                else if (ping < 300) pingColor = 0xFFFFAA00;
-                else pingColor = 0xFFFF5555;
-            } else {
-                pingColor = resolveHudTextColor();
-            }
+        try {
+            context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
+            var origin = module.hudPosition();
+            context.getMatrices().translate(origin.x(), origin.y());
+            context.getMatrices().scale(scale, scale);
+            line.draw(context, client, module, RectHudModule.textPanelX(baseWidth, textWidth),
+                    bars ? 15 + textPanelY(baseHeight - 15) : textPanelY(baseHeight), baseWidth);
+        } finally {
+            context.getMatrices().popMatrix();
         }
-        float valueX = reversed ? textX : textX + labelWidth;
-        renderScaledHudTextColored(context, client, value, x, y, valueX, textY, HUD_TEXT_SIZE, scale, module.textShadow.isValue(), pingColor);
-        context.getMatrices().popMatrix();
-    }
-
-    private static void renderSimpleTextHud(
-            DrawContext context,
-            MinecraftClient client,
-            RectHudModule module,
-            String text,
-            int hudIndex,
-            boolean chatEditing,
-            double mouseX,
-            double mouseY,
-            boolean mouseDown,
-            float deltaSeconds,
-            float inverseGuiScale,
-            float screenWidth,
-            float screenHeight,
-            float screenCenterX,
-            float screenCenterY
-    ) {
-        float baseWidth = Math.max(48.0f, getHudTextWidth(client, text, HUD_TEXT_SIZE) + 14.0f);
-        renderRectHud(context, client, module, text, hudIndex, chatEditing, mouseX, mouseY, mouseDown,
-                deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, baseWidth, BASE_HEIGHT);
     }
 
     private static void renderTrapTimerHud(
@@ -2236,62 +2213,25 @@ public final class CustomHudRenderer {
             float screenCenterX,
             float screenCenterY
     ) {
-        float baseWidth = Math.max(48.0F, client.textRenderer.getWidth(text) + 14.0F);
-        module.ensureDefaultHudPosition(screenWidth, screenHeight, baseWidth, BASE_HEIGHT);
-        float x = module.getHudX();
-        float y = module.getHudY();
-        float scale = module.getRenderHudScale();
-
-        renderRectHud(context, client, module, "", hudIndex, chatEditing, mouseX, mouseY, mouseDown,
-                deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, baseWidth, BASE_HEIGHT);
-
-        context.getMatrices().pushMatrix();
-        context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
-        context.getMatrices().pushMatrix();
-        context.getMatrices().translate(x, y);
-        context.getMatrices().scale(scale, scale);
-        float textX = 7.0F;
-        float textY = (BASE_HEIGHT - 9.0F) * 0.5F;
-        context.drawText(client.textRenderer, text, Math.round(textX), Math.round(textY), resolveHudTextColor(), module.textShadow.isValue());
-        context.getMatrices().popMatrix();
-        context.getMatrices().popMatrix();
-    }
-
-    private static void renderSessionTimeHud(
-            DrawContext context,
-            MinecraftClient client,
-            RectHudModule module,
-            String text,
-            int hudIndex,
-            boolean chatEditing,
-            double mouseX,
-            double mouseY,
-            boolean mouseDown,
-            float deltaSeconds,
-            float inverseGuiScale,
-            float screenWidth,
-            float screenHeight,
-            float screenCenterX,
-            float screenCenterY
-    ) {
-        float x = module.getHudX();
-        float y = module.getHudY();
-        float scale = module.getRenderHudScale();
-        float textWidth = client.textRenderer.getWidth(text);
-        float baseWidth = Math.max(48.0f, textWidth + 16.0f);
-        float baseHeight = BASE_HEIGHT;
+        float baseWidth = module.textPanelWidth(client.textRenderer.getWidth(text));
+        float baseHeight = module.textPanelHeight(client.textRenderer.fontHeight);
+        module.ensureDefaultHudPosition(screenWidth, screenHeight, baseWidth, baseHeight);
 
         renderRectHud(context, client, module, "", hudIndex, chatEditing, mouseX, mouseY, mouseDown,
                 deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, baseWidth, baseHeight);
+        var origin = module.hudPosition();
+        float x = origin.x();
+        float y = origin.y();
+        float scale = module.getRenderHudScale();
 
         context.getMatrices().pushMatrix();
         context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
         context.getMatrices().pushMatrix();
         context.getMatrices().translate(x, y);
         context.getMatrices().scale(scale, scale);
-        float textX = (baseWidth - textWidth) * 0.5f;
-        float textY = (baseHeight - 9.0f) * 0.5f;
-        context.drawText(client.textRenderer, text, Math.round(textX), Math.round(textY), resolveHudTextColor(), module.textShadow.isValue());
+        float textX = RectHudModule.textPanelX(baseWidth, client.textRenderer.getWidth(text));
+        float textY = textPanelY(baseHeight);
+        context.drawText(client.textRenderer, text, Math.round(textX), Math.round(textY), module.textColor.getColor(), module.textShadow.isValue());
         context.getMatrices().popMatrix();
         context.getMatrices().popMatrix();
     }
@@ -2315,16 +2255,16 @@ public final class CustomHudRenderer {
             return;
         }
 
+        if (module.hideScoreboard.isValue() && !chatEditing) return;
         var scoreboard = client.world.getScoreboard();
         var playerTeam = client.player == null ? null : scoreboard.getScoreHolderTeam(client.player.getNameForScoreboard());
         var teamSlot = playerTeam == null ? null : ScoreboardDisplaySlot.fromFormatting(playerTeam.getColor());
         var objective = teamSlot == null ? null : scoreboard.getObjectiveForSlot(teamSlot);
         if (objective == null) objective = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
-        if (objective == null) {
-            return;
-        }
+        if (objective == null && !chatEditing) return;
 
-        var entries = scoreboard.getScoreboardEntries(objective);
+        var entries = objective == null ? java.util.List.<net.minecraft.scoreboard.ScoreboardEntry>of()
+                : scoreboard.getScoreboardEntries(objective);
         var filteredEntries = entries.stream()
                 .filter(entry -> !entry.hidden())
                 .sorted((a, b) -> {
@@ -2334,14 +2274,14 @@ public final class CustomHudRenderer {
                 })
                 .limit(15)
                 .toList();
-        if (filteredEntries.isEmpty()) {
-            return;
-        }
+        boolean preview = filteredEntries.isEmpty();
+        if (preview && !chatEditing) return;
 
         NickHider nickHider = NickHider.getInstance();
         boolean shouldHideNick = nickHider != null && nickHider.isEnabled();
 
-        var numberFormat = objective.getNumberFormatOr(net.minecraft.scoreboard.number.StyledNumberFormat.RED);
+        var numberFormat = objective == null ? net.minecraft.scoreboard.number.StyledNumberFormat.RED
+                : objective.getNumberFormatOr(net.minecraft.scoreboard.number.StyledNumberFormat.RED);
         var sidebarEntries = new java.util.ArrayList<ScoreboardSidebarEntry>();
         for (var entry : filteredEntries) {
             var team = scoreboard.getScoreHolderTeam(entry.owner());
@@ -2352,12 +2292,20 @@ public final class CustomHudRenderer {
             }
             var formattedScore = entry.formatted(numberFormat);
             int scoreWidth = client.textRenderer.getWidth(formattedScore);
-            boolean hasScore = scoreWidth > 0;
+            boolean hasScore = module.showNumbers.isValue() && scoreWidth > 0;
 
             sidebarEntries.add(new ScoreboardSidebarEntry(decoratedName, formattedScore, hasScore, scoreWidth));
         }
 
-        net.minecraft.text.Text title = objective.getDisplayName();
+        if (preview) {
+            String[] names = {"Quartz", "Birch", "Copper", "Amethyst"};
+            for (int i = 0; i < names.length; i++) {
+                Text score = Text.literal(Integer.toString(names.length - i - 1)).withColor(0xFF5555);
+                sidebarEntries.add(new ScoreboardSidebarEntry(Text.literal(names[i]), score, module.showNumbers.isValue(),
+                        client.textRenderer.getWidth(score)));
+            }
+        }
+        Text title = preview ? Text.literal("Phaze Client") : objective.getDisplayName();
         if (shouldHideNick) {
             title = nickHider.rewrite(title);
         }
@@ -2380,27 +2328,23 @@ public final class CustomHudRenderer {
             }
         }
 
-        float baseWidth = maxContentWidth + 4;
+        float baseWidth = maxContentWidth + 2;
         int topInset = module.showTitle.isValue() ? 10 : 1;
         float baseHeight = entryCount * 9.0f + topInset;
 
         boolean automatic = !module.isPositionInitialized();
         if (automatic) {
             float scale = module.getRenderHudScale();
-            float guiScale = 1f / inverseGuiScale;
-            module.setHudX(Math.max(0, (context.getScaledWindowWidth() - 1) * guiScale - baseWidth * scale));
-            module.setHudY(Math.max(0, (context.getScaledWindowHeight() / 2) * guiScale
-                    - (entryCount * 6 + topInset) * scale));
+            module.setSidebarWidth(baseWidth * scale);
+            module.setHudX(Math.max(0, screenWidth - baseWidth * scale));
+            module.setHudY(Math.max(0, (screenHeight - baseHeight * scale) * 0.5f));
             module.setPositionInitialized(false);
         }
 
-        boolean prevBackground = module.background.isValue();
-        module.background.setValue(false);
         try {
             renderRectHud(context, client, module, "", HUD_SCOREBOARD, chatEditing, mouseX, mouseY, mouseDown,
                     deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, baseWidth, baseHeight);
         } finally {
-            module.background.setValue(prevBackground);
             if (automatic && ((!RECT_DRAGGING[HUD_SCOREBOARD] && !RECT_RESIZING[HUD_SCOREBOARD])
                     || ((float) mouseX == RECT_RESIZE_START_MOUSE_X[HUD_SCOREBOARD]
                     && (float) mouseY == RECT_RESIZE_START_MOUSE_Y[HUD_SCOREBOARD]))) {
@@ -2408,23 +2352,18 @@ public final class CustomHudRenderer {
             }
         }
 
-        float hudX = module.getHudX();
-        float hudY = module.getHudY();
+        var origin = module.hudPosition();
+        float hudX = origin.x();
+        float hudY = origin.y();
         float hudScale = module.getRenderHudScale();
 
         int rightEdgeLocal = Math.round(baseWidth);
         int textLeftLocal = 2;
         int verticalPosLocal = entryCount * 9;
 
-        int targetTitleBgColor;
-        int targetRowBgColor;
-        if (module.shouldUseVanillaColors()) {
-            targetTitleBgColor = client.options.getTextBackgroundColor(0.4F);
-            targetRowBgColor = client.options.getTextBackgroundColor(0.3F);
-        } else {
-            targetTitleBgColor = module.getResolvedBackgroundColor(client);
-            targetRowBgColor = targetTitleBgColor;
-        }
+        int targetTitleBgColor = module.headerColor.getColor();
+        int targetRowBgColor = module.shouldUseVanillaColors()
+                ? 0x50000000 : module.getResolvedBackgroundColor(client);
 
         int titleBgColor;
         int rowBgColor;
@@ -2485,9 +2424,9 @@ public final class CustomHudRenderer {
         }
 
         if (module.showTitle.isValue()) {
-            int titleX = textLeftLocal + maxContentWidth / 2 - titleWidth / 2;
+            int titleX = (rightEdgeLocal - titleWidth) / 2;
             var textRenderer = client.textRenderer;
-            context.drawText(textRenderer, title, titleX, -topInset + 1, -1, false);
+            context.drawText(textRenderer, title, titleX, -topInset + 1, module.textColor.getColor(), module.textShadow.isValue());
         }
 
         for (int i = 0; i < entryCount; i++) {
@@ -2495,7 +2434,7 @@ public final class CustomHudRenderer {
             int rowY = verticalPosLocal - (entryCount - i) * 9;
 
             var textRenderer = client.textRenderer;
-            context.drawText(textRenderer, sidebarEntry.name(), textLeftLocal, rowY, -1, false);
+            context.drawText(textRenderer, sidebarEntry.name(), textLeftLocal, rowY, module.textColor.getColor(), module.textShadow.isValue());
 
             if (module.showNumbers.isValue() && sidebarEntry.hasScore()) {
                 if (!module.showZeros.isValue() && isZeroScoreText(sidebarEntry.score())) {
@@ -2503,7 +2442,7 @@ public final class CustomHudRenderer {
                 }
                 float scoreWidth = sidebarEntry.scoreWidth();
                 float scoreX = rightEdgeLocal - scoreWidth;
-                context.drawText(textRenderer, sidebarEntry.score(), (int)scoreX, rowY, -1, false);
+                context.drawText(textRenderer, sidebarEntry.score(), (int) scoreX, rowY, module.textColor.getColor(), module.textShadow.isValue());
             }
         }
 
@@ -2525,6 +2464,7 @@ public final class CustomHudRenderer {
             context.fill(0, -topInset, rightEdgeLocal, -1, titleBgColor);
         }
         context.fill(0, -1, rightEdgeLocal, verticalPosLocal, rowBgColor);
+        HudPaint.drawBorder(context, module, 0, -topInset, rightEdgeLocal, topInset + verticalPosLocal);
     }
 
     private static boolean shouldBypassHudBatchingForCurrentScreen(MinecraftClient client) {
@@ -2562,150 +2502,6 @@ public final class CustomHudRenderer {
         return sawDigit;
     }
 
-    private static void renderDirectionHud(
-            DrawContext context,
-            MinecraftClient client,
-            DirectionHud module,
-            boolean chatEditing,
-            double mouseX,
-            double mouseY,
-            boolean mouseDown,
-            float deltaSeconds,
-            float inverseGuiScale,
-            float screenWidth,
-            float screenHeight,
-            float screenCenterX,
-            float screenCenterY
-    ) {
-        if (!module.isEnabled() || client.player == null) {
-            return;
-        }
-
-        float baseWidth = module.hudLength.getValue();
-        float baseHeight = 52.0f;
-        renderRectHud(context, client, module, "", HUD_DIRECTION, chatEditing, mouseX, mouseY, mouseDown,
-                deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, baseWidth, baseHeight);
-
-        float targetYaw = wrap360(client.player.getYaw(0.0f));
-        if (Float.isNaN(directionDisplayYaw)) {
-            directionDisplayYaw = targetYaw;
-        }
-        float speed = MathHelper.clamp(module.smoothness.getValue(), 1.0f, 20.0f);
-        directionDisplayYaw = approachAngle(directionDisplayYaw, targetYaw, deltaSeconds * speed * 6.0f);
-
-        float x = module.getHudX();
-        float y = module.getHudY();
-        float scale = module.getRenderHudScale();
-        float centerX = baseWidth * 0.5f;
-        float leftPadding = 8.0f;
-        float rightPadding = 8.0f;
-        float visibleWidth = Math.max(64.0f, baseWidth - leftPadding - rightPadding);
-        float degreesPerPixel = 90.0f / visibleWidth;
-
-        float yawNumberY = 1.0f;
-        float triangleY = 11.0f;
-        float majorTickTop = 14.0f;
-        float majorTickBottom = 28.0f;
-        float minorTickTop = 17.0f;
-        float minorTickBottom = 26.0f;
-        float labelY = 30.0f;
-        float baselineY = 28.0f;
-
-        context.getMatrices().pushMatrix();
-        context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
-        context.fill(Math.round(x + leftPadding), Math.round(y + baselineY), Math.round(x + baseWidth - rightPadding), Math.round(y + baselineY + 1.0f), withAlpha(0xFFFFFF, 30));
-
-        for (int deg = 0; deg < 360; deg += 15) {
-            float markYaw = deg;
-            float delta = shortestAngleDeg(markYaw, directionDisplayYaw);
-            float px = centerX + (delta / degreesPerPixel);
-            if (px < leftPadding || px > baseWidth - rightPadding) continue;
-
-            int alphaCenter = MathHelper.clamp(Math.round(255.0f * directionEdgeFade(px, baseWidth)), 0, 255);
-            if (alphaCenter <= 4) {
-                continue;
-            }
-
-            String label = directionLabel(deg, module.showIntermediate.isValue());
-            if (label.isEmpty()) {
-                int minorHalf = 0;
-                context.fill(
-                        Math.round(x + px - minorHalf),
-                        Math.round(y + minorTickTop),
-                        Math.round(x + px + minorHalf + 1.0f),
-                        Math.round(y + minorTickBottom),
-                        withAlpha(0xFFFFFF, Math.round(130.0f * alphaCenter / 255.0f))
-                );
-            } else {
-                int majorHalf = 0;
-                context.fill(
-                        Math.round(x + px - majorHalf),
-                        Math.round(y + majorTickTop),
-                        Math.round(x + px + majorHalf + 1.0f),
-                        Math.round(y + majorTickBottom),
-                        withAlpha(0xFFFFFF, Math.round(210.0f * alphaCenter / 255.0f))
-                );
-            }
-        }
-
-        for (int deg = 0; deg < 360; deg += 15) {
-            float markYaw = deg;
-            float delta = shortestAngleDeg(markYaw, directionDisplayYaw);
-            float px = centerX + (delta / degreesPerPixel);
-            if (px < leftPadding || px > baseWidth - rightPadding) continue;
-
-            String label = directionLabel(deg, module.showIntermediate.isValue());
-            if (label.isEmpty()) {
-                continue;
-            }
-            int alphaCenter = MathHelper.clamp(Math.round(255.0f * directionEdgeFade(px, baseWidth)), 0, 255);
-            if (alphaCenter <= 4) {
-                continue;
-            }
-
-            float tw = getHudTextWidth(client, label, HUD_TEXT_SIZE);
-            float textLeft = px - tw * 0.5f;
-            float textRight = textLeft + tw;
-            int alphaLeft = MathHelper.clamp(Math.round(255.0f * directionEdgeFade(textLeft + 1.0f, baseWidth)), 0, 255);
-            int alphaRight = MathHelper.clamp(Math.round(255.0f * directionEdgeFade(textRight - 1.0f, baseWidth)), 0, 255);
-            int alpha = Math.min(alphaCenter, Math.min(alphaLeft, alphaRight));
-            if (alpha <= 4) {
-                continue;
-            }
-
-            if (textRight < leftPadding || textLeft > baseWidth - rightPadding) {
-                continue;
-            }
-            renderScaledHudTextWithAlpha(context, client, label, x, y, textLeft, labelY, HUD_TEXT_SIZE, scale, module.textShadow.isValue(), alpha);
-        }
-
-        if (module.showDegreeNumber.isValue()) {
-            String degree = String.valueOf(Math.round(directionDisplayYaw));
-            float tw = getHudTextWidth(client, degree, HUD_TEXT_SIZE);
-            renderScaledHudText(context, client, degree, x, y, centerX - tw * 0.5f, yawNumberY, HUD_TEXT_SIZE, scale, module.textShadow.isValue());
-            int triSize = 18;
-            renderScaledHudTexture(context, x, y, centerX - triSize * 0.5f, triangleY, triSize, triSize, scale);
-        }
-        context.getMatrices().popMatrix();
-    }
-
-    private static void renderScaledHudTexture(
-            DrawContext context,
-            float hudX,
-            float hudY,
-            float localX,
-            float localY,
-            int width,
-            int height,
-            float scale
-    ) {
-        context.getMatrices().pushMatrix();
-        context.getMatrices().translate(hudX, hudY);
-        context.getMatrices().scale(scale, scale);
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, DIRECTION_TRIANGLE_TEXTURE, Math.round(localX), Math.round(localY), 0.0f, 0.0f, width, height, width, height);
-        context.getMatrices().popMatrix();
-    }
-
     private static void renderKeystrokesHud(
             DrawContext context,
             MinecraftClient client,
@@ -2725,13 +2521,19 @@ public final class CustomHudRenderer {
             return;
         }
 
-        float baseWidth = 54.0f;
-        float baseHeight = 63.0f;
+        prepareKeys(module);
+        if (keyLayout.boxes().isEmpty()) {
+            HUD_SNAP_VALID[HUD_KEYSTROKES] = false;
+            return;
+        }
+        float baseWidth = keyLayout.width();
+        float baseHeight = keyLayout.height();
         renderRectHud(context, client, module, "", HUD_KEYSTROKES, chatEditing, mouseX, mouseY, mouseDown,
                 deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, baseWidth, baseHeight);
 
-        float x = module.getHudX();
-        float y = module.getHudY();
+        var origin = module.hudPosition();
+        float x = origin.x();
+        float y = origin.y();
         float scale = module.getRenderHudScale();
         int idleColor = module.background.isValue()
                 ? RECT_BG_ANIMATED_COLOR[HUD_KEYSTROKES]
@@ -2743,23 +2545,10 @@ public final class CustomHudRenderer {
         context.getMatrices().translate(x, y);
         context.getMatrices().scale(scale, scale);
         renderKeystrokeButtonBlur(context, module, scale);
-        float cachedProgressScale = PHAZE_HUD_PASS.isBatchPass() ? 0.0f : 1.0f;
-        renderKeyButton(context, module, 19, 0, 16, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_W] * cachedProgressScale);
-        renderKeyButton(context, module, 0, 19, 18, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_A] * cachedProgressScale);
-        renderKeyButton(context, module, 19, 19, 16, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_S] * cachedProgressScale);
-        renderKeyButton(context, module, 36, 19, 18, 18, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_D] * cachedProgressScale);
-        renderKeyButton(context, module, 0, 38, 54, 8, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_SPACE] * cachedProgressScale);
-        renderKeyButton(context, module, 0, 47, 26, 16, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_LMB] * cachedProgressScale);
-        renderKeyButton(context, module, 28, 47, 26, 16, idleColor, KEYSTROKE_PROGRESS[KEYSTROKE_RMB] * cachedProgressScale);
+        if (!PHAZE_HUD_PASS.isBatchPass()) {
+            KEY_OVERLAY.draw(context, client, module, keyLayout, idleColor, LEFT_CLICKS.size(), RIGHT_CLICKS.size());
+        }
         context.getMatrices().popMatrix();
-
-        renderKeyLabel(context, client, "W", x, y, 19, 4, 16, KEYSTROKE_PROGRESS[KEYSTROKE_W] * cachedProgressScale, scale, module.textShadow.isValue());
-        renderKeyLabel(context, client, "A", x, y, 0, 23, 18, KEYSTROKE_PROGRESS[KEYSTROKE_A] * cachedProgressScale, scale, module.textShadow.isValue());
-        renderKeyLabel(context, client, "S", x, y, 19, 23, 16, KEYSTROKE_PROGRESS[KEYSTROKE_S] * cachedProgressScale, scale, module.textShadow.isValue());
-        renderKeyLabel(context, client, "D", x, y, 36, 23, 18, KEYSTROKE_PROGRESS[KEYSTROKE_D] * cachedProgressScale, scale, module.textShadow.isValue());
-        renderSpacebarLabel(context, x, y, 0, 38, 54, 8, KEYSTROKE_PROGRESS[KEYSTROKE_SPACE] * cachedProgressScale, scale);
-        renderKeyLabel(context, client, "LMB", x, y, 0, 50, 26, KEYSTROKE_PROGRESS[KEYSTROKE_LMB] * cachedProgressScale, scale, module.textShadow.isValue());
-        renderKeyLabel(context, client, "RMB", x, y, 28, 50, 26, KEYSTROKE_PROGRESS[KEYSTROKE_RMB] * cachedProgressScale, scale, module.textShadow.isValue());
         context.getMatrices().popMatrix();
     }
 
@@ -2782,119 +2571,82 @@ public final class CustomHudRenderer {
             return;
         }
 
-        List<StatusEffectInstance> updatedEffects = new ArrayList<>(client.player.getStatusEffects());
-        boolean updatedSample = chatEditing && updatedEffects.isEmpty();
-        long previewCycle = updatedSample ? System.currentTimeMillis() / 3_000L : Long.MIN_VALUE;
-        if (updatedSample && potionSampleCycle != previewCycle) {
-            potionSampleIndex = POTION_PREVIEW_RANDOM.nextInt(PotionPreview.SAMPLES.length);
-        }
-        if (!potionCacheInitialized || !chatEditing || !updatedSample
-                || !potionSampleCache || potionSampleCycle != previewCycle) {
-            updatedEffects.sort(Comparator.comparing(effect -> effect.getEffectType().value().getName().getString()));
-            List<String> updatedNames = new ArrayList<>();
-            List<String> updatedDurations = new ArrayList<>();
-            if (updatedSample) updatedEffects.add(PotionPreview.SAMPLES[potionSampleIndex]);
-            for (StatusEffectInstance effect : updatedEffects) {
-                updatedNames.add(getEffectName(effect));
-                updatedDurations.add(formatEffectDuration(effect));
+        List<StatusEffectInstance> effects = new ArrayList<>(client.player.getStatusEffects());
+        effects.removeIf(module::excluded);
+        boolean sample = chatEditing && effects.isEmpty();
+        if (sample) {
+            long cycle = System.currentTimeMillis() / 3_000L;
+            if (cycle != potionSampleCycle) {
+                potionSampleCycle = cycle;
+                potionSampleIndex = POTION_PREVIEW_RANDOM.nextInt(PotionPreview.SAMPLES.length);
             }
-            potionEffectsCache = updatedEffects;
-            potionNamesCache = updatedNames;
-            potionDurationsCache = updatedDurations;
-            potionSampleCache = updatedSample;
-            potionSampleCycle = previewCycle;
-            potionCacheInitialized = true;
+            effects.add(PotionPreview.SAMPLES[potionSampleIndex]);
+        } else if (effects.isEmpty()) return;
+        else effects.sort(Comparator.comparing(effect -> effect.getEffectType().value().getName().getString()));
+
+        boolean minimal = module.minimal.isValue();
+        boolean names = !minimal && module.showNames.isValue();
+        boolean reverse = module.reversed.isValue();
+        int count = effects.size();
+        String[] labels = new String[count], times = new String[count];
+        float maxWidth = 0;
+        for (int i = 0; i < count; i++) {
+            StatusEffectInstance effect = effects.get(i);
+            if (names) {
+                String label = getEffectName(effect);
+                labels[i] = module.uppercase.isValue() ? label.toUpperCase(java.util.Locale.ROOT) : label;
+                maxWidth = Math.max(maxWidth, getHudTextWidth(client, labels[i], HUD_TEXT_SIZE));
+            }
+            times[i] = module.formatted.isValue() ? module.formattedTime(effect) : formatEffectDuration(effect);
+            maxWidth = Math.max(maxWidth, getHudTextWidth(client, times[i], HUD_TEXT_SIZE));
         }
 
-        List<StatusEffectInstance> effects = potionEffectsCache;
-        boolean sample = potionSampleCache;
-        if (effects.isEmpty() && !sample) {
-            return;
-        }
-
-        float rowHeight = 24.0f;
-        float iconSize = 18.0f;
-        float paddingX = 6.0f;
-        float paddingY = 4.0f;
-        float textX = paddingX + iconSize + 3.0f;
-        int rows = sample ? 1 : effects.size();
-        float maxTextWidth = 0.0f;
-        for (int i = 0; i < rows; i++) {
-            maxTextWidth = Math.max(maxTextWidth, getHudTextWidth(client, potionNamesCache.get(i), HUD_TEXT_SIZE));
-            maxTextWidth = Math.max(maxTextWidth, getHudTextWidth(client, potionDurationsCache.get(i), HUD_TEXT_SIZE));
-        }
-
-        float baseWidth = Math.max(91.0f, textX + maxTextWidth + paddingX - 3.0f);
-        float baseHeight = paddingY + rows * rowHeight;
+        boolean horizontal = module.horizontal.isValue();
+        int columns = horizontal ? Math.min(4, count) : (count + 3) / 4;
+        int rows = horizontal ? (count + 3) / 4 : Math.min(4, count);
+        float cellWidth = Math.max(41, maxWidth + 6);
+        float baseWidth = minimal ? (cellWidth + 3) * columns - 3 : maxWidth + 27;
+        float baseHeight = minimal ? 44 * rows - 3 : 2 + count * 22;
         renderRectHud(context, client, module, "", HUD_POTION, chatEditing, mouseX, mouseY, mouseDown,
                 deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY, baseWidth, baseHeight);
 
-        float x = module.getHudX();
-        float y = module.getHudY();
-        float scale = module.getRenderHudScale();
         context.getMatrices().pushMatrix();
-        context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
-
-        for (int i = 0; i < rows; i++) {
-            float rowY = paddingY + i * rowHeight;
-            context.getMatrices().pushMatrix();
-            context.getMatrices().translate(x, y);
-            context.getMatrices().scale(scale, scale);
-            context.drawGuiTexture(RenderPipelines.GUI_TEXTURED,
-                    InGameHud.getEffectTexture(effects.get(i).getEffectType()),
-                    Math.round(paddingX), Math.round(rowY + 2.0f), Math.round(iconSize), Math.round(iconSize));
+        try {
+            context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
+            var origin = module.hudPosition();
+            context.getMatrices().translate(origin.x(), origin.y());
+            context.getMatrices().scale(module.getRenderHudScale(), module.getRenderHudScale());
+            for (int i = 0; i < count; i++) {
+                StatusEffectInstance effect = effects.get(i);
+                float centerX = (horizontal ? i % 4 : i / 4) * (cellWidth + 3) + cellWidth / 2;
+                float rowY = minimal ? (horizontal ? i / 4 : i % 4) * 44 : 3 + 22 * i;
+                float iconX = minimal ? centerX - 9 : reverse ? baseWidth - 21 : 3;
+                context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, InGameHud.getEffectTexture(effect.getEffectType()),
+                        Math.round(iconX), Math.round(rowY + (minimal ? 7 : 0)), 18, 18);
+                if (names) {
+                    int color = module.textColor.getColor();
+                    if (module.effectColors.isValue()) color = effect.getEffectType().value().getColor();
+                    else if (module.colorByType.isValue()) {
+                        StatusEffectCategory category = effect.getEffectType().value().getCategory();
+                        if (category == StatusEffectCategory.BENEFICIAL) color = 0xFF55FF55;
+                        else if (category == StatusEffectCategory.HARMFUL) color = 0xFFFF5555;
+                    }
+                    float left = reverse ? baseWidth - 23 - getHudTextWidth(client, labels[i], HUD_TEXT_SIZE) : 23;
+                    renderHudTextColored(context, client, labels[i], left, rowY, HUD_TEXT_SIZE, module.textShadow.isValue(), color);
+                }
+                int alpha = 255;
+                if (!sample && module.flashOnExpiry.isValue() && !effect.isInfinite()
+                        && effect.getDuration() <= 20 * module.blinkDuration.getInt()) {
+                    alpha = (int) (162 + 93 * Math.sin(System.nanoTime() / 160_000_000.0));
+                }
+                float timeWidth = getHudTextWidth(client, times[i], HUD_TEXT_SIZE);
+                float left = minimal ? centerX - timeWidth / 2 : reverse ? baseWidth - 23 - timeWidth : 23;
+                renderHudTextColoredWithAlpha(context, client, times[i], left, rowY + (minimal ? 28 : names ? 10 : 5),
+                        HUD_TEXT_SIZE, module.textShadow.isValue(), module.durationColor.getColor(), alpha);
+            }
+        } finally {
             context.getMatrices().popMatrix();
         }
-        for (int i = 0; i < rows; i++) {
-            float rowY = paddingY + i * rowHeight;
-            String name = potionNamesCache.get(i);
-            String duration = potionDurationsCache.get(i);
-
-            int nameColor = resolveHudTextColor();
-            if (module.colorByType.isValue() && !sample && i < potionEffectsCache.size()) {
-                StatusEffectInstance effect = potionEffectsCache.get(i);
-                StatusEffectCategory cat = effect.getEffectType().value().getCategory();
-                if (cat == StatusEffectCategory.BENEFICIAL) nameColor = 0xFF55FF55;
-                else if (cat == StatusEffectCategory.HARMFUL) nameColor = 0xFFFF5555;
-            }
-
-            if (module.flashOnExpiry.isValue() && !sample && i < potionEffectsCache.size()) {
-                StatusEffectInstance effect = potionEffectsCache.get(i);
-                if (!effect.isInfinite() && effect.getDuration() < 200) {
-                    float pulse = (float) (0.5 + 0.5 * Math.sin(System.nanoTime() / 200_000_000.0));
-                    int origAlpha = (nameColor >>> 24) & 0xFF;
-                    int newAlpha = (int) (origAlpha * (0.45f + 0.55f * pulse));
-                    nameColor = (newAlpha << 24) | (nameColor & 0x00FFFFFF);
-                }
-            }
-
-            renderScaledHudTextColored(context, client, name, x, y, textX, rowY + 2.0f, HUD_TEXT_SIZE, scale, module.textShadow.isValue(), nameColor);
-            renderScaledHudText(context, client, duration, x, y, textX, rowY + 12.0f, HUD_TEXT_SIZE, scale, module.textShadow.isValue());
-        }
-
-        context.getMatrices().popMatrix();
-    }
-
-    private static void updateKeystrokeAnimations(
-            MinecraftClient client,
-            boolean leftMouseDown,
-            boolean rightMouseDown,
-            float deltaSeconds
-    ) {
-        if (client == null || client.options == null) {
-            return;
-        }
-        updateKeystroke(KEYSTROKE_W, client.options.forwardKey.isPressed(), deltaSeconds);
-        updateKeystroke(KEYSTROKE_A, client.options.leftKey.isPressed(), deltaSeconds);
-        updateKeystroke(KEYSTROKE_S, client.options.backKey.isPressed(), deltaSeconds);
-        updateKeystroke(KEYSTROKE_D, client.options.rightKey.isPressed(), deltaSeconds);
-        updateKeystroke(KEYSTROKE_LMB, leftMouseDown && client.currentScreen == null, deltaSeconds);
-        updateKeystroke(KEYSTROKE_RMB, rightMouseDown && client.currentScreen == null, deltaSeconds);
-        updateKeystroke(KEYSTROKE_SPACE, client.options.jumpKey.isPressed(), deltaSeconds);
-    }
-
-    private static void updateKeystroke(int index, boolean pressed, float deltaSeconds) {
-        KEYSTROKE_PROGRESS[index] = approachExp(KEYSTROKE_PROGRESS[index], pressed ? 1.0f : 0.0f, 16.0f, deltaSeconds);
     }
 
     private static void renderLiveKeystrokeAnimation(
@@ -2903,23 +2655,15 @@ public final class CustomHudRenderer {
             float inverseGuiScale
     ) {
         KeystrokesHud module = KeystrokesHud.getInstance();
-        if (context == null || client == null || module == null || !module.isEnabled()) {
+        if (context == null || client == null || module == null || !module.isEnabled() || hiddenWhileTyping(module)) {
             return;
         }
 
-        boolean hasVisibleProgress = false;
-        for (float progress : KEYSTROKE_PROGRESS) {
-            if (progress > 0.001f) {
-                hasVisibleProgress = true;
-                break;
-            }
-        }
-        if (!hasVisibleProgress) {
-            return;
-        }
-
-        float x = module.getHudX();
-        float y = module.getHudY();
+        prepareKeys(module);
+        if (keyLayout.boxes().isEmpty()) return;
+        var origin = module.hudPosition();
+        float x = origin.x();
+        float y = origin.y();
         float scale = module.getRenderHudScale();
 
         context.getMatrices().pushMatrix();
@@ -2927,60 +2671,10 @@ public final class CustomHudRenderer {
         context.getMatrices().pushMatrix();
         context.getMatrices().translate(x, y);
         context.getMatrices().scale(scale, scale);
-        renderLiveKeystrokeButton(context, module, 19, 0, 16, 18, KEYSTROKE_PROGRESS[KEYSTROKE_W]);
-        renderLiveKeystrokeButton(context, module, 0, 19, 18, 18, KEYSTROKE_PROGRESS[KEYSTROKE_A]);
-        renderLiveKeystrokeButton(context, module, 19, 19, 16, 18, KEYSTROKE_PROGRESS[KEYSTROKE_S]);
-        renderLiveKeystrokeButton(context, module, 36, 19, 18, 18, KEYSTROKE_PROGRESS[KEYSTROKE_D]);
-        renderLiveKeystrokeButton(context, module, 0, 38, 54, 8, KEYSTROKE_PROGRESS[KEYSTROKE_SPACE]);
-        renderLiveKeystrokeButton(context, module, 0, 47, 26, 16, KEYSTROKE_PROGRESS[KEYSTROKE_LMB]);
-        renderLiveKeystrokeButton(context, module, 28, 47, 26, 16, KEYSTROKE_PROGRESS[KEYSTROKE_RMB]);
+        KEY_OVERLAY.draw(context, client, module, keyLayout, RECT_BG_ANIMATED_COLOR[HUD_KEYSTROKES],
+                LEFT_CLICKS.size(), RIGHT_CLICKS.size());
         context.getMatrices().popMatrix();
-
-        boolean shadow = module.textShadow.isValue();
-        renderLiveKeystrokeLabel(context, client, "W", x, y, 19, 4, 16, KEYSTROKE_PROGRESS[KEYSTROKE_W], scale, shadow);
-        renderLiveKeystrokeLabel(context, client, "A", x, y, 0, 23, 18, KEYSTROKE_PROGRESS[KEYSTROKE_A], scale, shadow);
-        renderLiveKeystrokeLabel(context, client, "S", x, y, 19, 23, 16, KEYSTROKE_PROGRESS[KEYSTROKE_S], scale, shadow);
-        renderLiveKeystrokeLabel(context, client, "D", x, y, 36, 23, 18, KEYSTROKE_PROGRESS[KEYSTROKE_D], scale, shadow);
-        if (KEYSTROKE_PROGRESS[KEYSTROKE_SPACE] > 0.45f) {
-            renderSpacebarLabel(context, x, y, 0, 38, 54, 8, KEYSTROKE_PROGRESS[KEYSTROKE_SPACE], scale);
-        }
-        renderLiveKeystrokeLabel(context, client, "LMB", x, y, 0, 50, 26, KEYSTROKE_PROGRESS[KEYSTROKE_LMB], scale, shadow);
-        renderLiveKeystrokeLabel(context, client, "RMB", x, y, 28, 50, 26, KEYSTROKE_PROGRESS[KEYSTROKE_RMB], scale, shadow);
         context.getMatrices().popMatrix();
-    }
-
-    private static void renderLiveKeystrokeButton(
-            DrawContext context,
-            KeystrokesHud module,
-            int x,
-            int y,
-            int width,
-            int height,
-            float progress
-    ) {
-        int alpha = MathHelper.clamp(Math.round(185.0f * progress), 0, 185);
-        if (alpha > 0) {
-            renderSolidHudBackground(context, x, y, width, height, withAlpha(0xFFFFFF, alpha),
-                    module.cornerRounding.getValue());
-        }
-    }
-
-    private static void renderLiveKeystrokeLabel(
-            DrawContext context,
-            MinecraftClient client,
-            String label,
-            float hudX,
-            float hudY,
-            float keyX,
-            float keyY,
-            float keyWidth,
-            float progress,
-            float scale,
-            boolean shadow
-    ) {
-        if (progress > 0.45f) {
-            renderKeyLabel(context, client, label, hudX, hudY, keyX, keyY, keyWidth, progress, scale, shadow);
-        }
     }
 
     private static void renderKeystrokeButtonBlur(DrawContext context, KeystrokesHud module, float scale) {
@@ -2997,15 +2691,15 @@ public final class CustomHudRenderer {
         if (blurQuality <= 0.0f) {
             return;
         }
-        long blurStateKey = makeHudBlurStateKey(normalizedBlurRadius, safeScale, 0.0f, 0.0f, 54.0f, 63.0f);
-        Blur.INSTANCE.registerHudBlurState(HUD_KEYSTROKES, blurStateKey);
-        for (ShapeProperties shape : KEYSTROKE_BLUR_RECTS) {
+        long blurStateKey = makeHudBlurStateKey(normalizedBlurRadius, safeScale, 0.0f, 0.0f, keyLayout.width(), keyLayout.height());
+        Blur.INSTANCE.registerHudBlurState(HUD_KEYSTROKES, blurStateKey ^ keyLayoutSignature);
+        for (ShapeProperties shape : keyBlurRects) {
             shape.setMatrix(context.getMatrices());
             shape.setQuality(blurQuality);
             shape.getRound().set(getClampedHudCornerRadius(
                     module.cornerRounding.getValue(), shape.getWidth(), shape.getHeight()));
         }
-        Blur.INSTANCE.renderCachedBatch(KEYSTROKE_BLUR_RECTS);
+        Blur.INSTANCE.renderCachedBatch(keyBlurRects);
     }
 
     private static ShapeProperties createKeystrokeBlurRect(float x, float y, float width, float height) {
@@ -3014,47 +2708,6 @@ public final class CustomHudRenderer {
                 .softness(0.0f)
                 .color(0xFFFFFFFF)
                 .build();
-    }
-    private static void renderKeyButton(DrawContext context, KeystrokesHud module, int x, int y, int width, int height, int idleColor, float progress) {
-        int activeOverlay = withAlpha(0xFFFFFF, Math.round(185.0f * progress));
-        int color = blendARGB(idleColor, activeOverlay);
-        renderSolidHudBackground(context, x, y, width, height, color, module.cornerRounding.getValue());
-    }
-
-    private static void renderKeyLabel(
-            DrawContext context,
-            MinecraftClient client,
-            String label,
-            float hudX,
-            float hudY,
-            float keyX,
-            float keyY,
-            float keyWidth,
-            float progress,
-            float scale,
-            boolean shadow
-    ) {
-        float textWidth = getHudTextWidth(client, label, HUD_TEXT_SIZE);
-        int color = progress > 0.45f ? 0x111111 : resolveHudTextColor();
-        float inset = shadow ? 0.0f : 0.5f;
-        float labelX = keyX + (keyWidth - textWidth) * 0.5f + inset;
-        float labelY = keyY + 1.0f + inset;
-        renderScaledHudTextColored(context, client, label, hudX + labelX * scale, hudY + labelY * scale,
-                0, 0, HUD_TEXT_SIZE, scale, shadow, color);
-    }
-
-    private static void renderSpacebarLabel(DrawContext context, float hudX, float hudY, float keyX, float keyY, float keyWidth, float keyHeight, float progress, float scale) {
-        int color = progress > 0.45f ? 0x111111 : resolveHudTextColor();
-        int lineColor = withAlpha(color, 200);
-        float lineWidth = 14.0f;
-        float lineThickness = 1.0f;
-        float lx = keyX + (keyWidth - lineWidth) * 0.5f;
-        float ly = keyY + 2.0f;
-        context.getMatrices().pushMatrix();
-        context.getMatrices().translate(hudX, hudY);
-        context.getMatrices().scale(scale, scale);
-        context.fill(Math.round(lx), Math.round(ly), Math.round(lx + lineWidth), Math.round(ly + lineThickness), lineColor);
-        context.getMatrices().popMatrix();
     }
 
     private static float getOptimizedHudBlurQuality(float normalizedBlurRadius) {
@@ -3083,9 +2736,10 @@ public final class CustomHudRenderer {
         return Math.round(value * precision);
     }
 
-    private static void updateClicksPerSecond(boolean mouseDown, boolean rightMouseDown, boolean gameplayInput) {
+    private static void updateClicksPerSecond(boolean mouseDown, boolean rightMouseDown, boolean gameplayInput, boolean usingItem) {
         if (!gameplayInput) {
             LEFT_CLICKS.clear();
+            ACCEPTED_LEFT_CLICKS.clear();
             RIGHT_CLICKS.clear();
             wasLeftMouseDown = false;
             wasRightMouseDown = false;
@@ -3095,11 +2749,15 @@ public final class CustomHudRenderer {
         long nowMs = System.currentTimeMillis();
         if (mouseDown && !wasLeftMouseDown) {
             LEFT_CLICKS.addLast(nowMs);
+            if (!usingItem) ACCEPTED_LEFT_CLICKS.addLast(nowMs);
         }
         wasLeftMouseDown = mouseDown;
 
         while (!LEFT_CLICKS.isEmpty() && nowMs - LEFT_CLICKS.peekFirst() > 1000L) {
             LEFT_CLICKS.removeFirst();
+        }
+        while (!ACCEPTED_LEFT_CLICKS.isEmpty() && nowMs - ACCEPTED_LEFT_CLICKS.peekFirst() > 1000L) {
+            ACCEPTED_LEFT_CLICKS.removeFirst();
         }
 
         if (rightMouseDown && !wasRightMouseDown) {
@@ -3113,6 +2771,7 @@ public final class CustomHudRenderer {
     }
 
     private static boolean hasAnyHudEnabled() {
+        for (RectHudModule panel : contentPanels) if (panel.isEnabled()) return true;
         return FpsHud.getInstance().isEnabled()
                 || CpsHud.getInstance().isEnabled()
                 || ReachHud.getInstance().isEnabled()
@@ -3353,100 +3012,6 @@ public final class CustomHudRenderer {
         return snappedY;
     }
 
-    private static void renderMemoryHud(
-            DrawContext context,
-            MinecraftClient client,
-            MemoryHud module,
-            String text,
-            int hudIndex,
-            boolean chatEditing,
-            double mouseX,
-            double mouseY,
-            boolean mouseDown,
-            float deltaSeconds,
-            float inverseGuiScale,
-            float screenWidth,
-            float screenHeight,
-            float screenCenterX,
-            float screenCenterY
-    ) {
-        renderRectHud(context, client, module, text, hudIndex,
-                chatEditing, mouseX, mouseY, mouseDown, deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
-                getTextHudBaseWidth(client, text), BASE_HEIGHT);
-    }
-
-    private static void renderTpsHud(
-            DrawContext context,
-            MinecraftClient client,
-            TpsHud module,
-            String text,
-            int hudIndex,
-            boolean chatEditing,
-            double mouseX,
-            double mouseY,
-            boolean mouseDown,
-            float deltaSeconds,
-            float inverseGuiScale,
-            float screenWidth,
-            float screenHeight,
-            float screenCenterX,
-            float screenCenterY
-    ) {
-        renderRectHud(context, client, module, text, hudIndex,
-                chatEditing, mouseX, mouseY, mouseDown, deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
-                getTextHudBaseWidth(client, text), BASE_HEIGHT);
-    }
-
-    private static void renderComboHud(
-            DrawContext context,
-            MinecraftClient client,
-            ComboCounterHud module,
-            String text,
-            int hudIndex,
-            boolean chatEditing,
-            double mouseX,
-            double mouseY,
-            boolean mouseDown,
-            float deltaSeconds,
-            float inverseGuiScale,
-            float screenWidth,
-            float screenHeight,
-            float screenCenterX,
-            float screenCenterY
-    ) {
-        renderRectHud(context, client, module, text, hudIndex,
-                chatEditing, mouseX, mouseY, mouseDown, deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
-                getTextHudBaseWidth(client, text), BASE_HEIGHT);
-    }
-
-    private static void renderServerAddressHud(
-            DrawContext context,
-            MinecraftClient client,
-            ServerAddressHud module,
-            String text,
-            int hudIndex,
-            boolean chatEditing,
-            double mouseX,
-            double mouseY,
-            boolean mouseDown,
-            float deltaSeconds,
-            float inverseGuiScale,
-            float screenWidth,
-            float screenHeight,
-            float screenCenterX,
-            float screenCenterY
-    ) {
-        renderRectHud(context, client, module, text, hudIndex,
-                chatEditing, mouseX, mouseY, mouseDown, deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
-                getTextHudBaseWidth(client, text), BASE_HEIGHT);
-
-        if (module.displayServerIcon.isValue()) {
-            float scale = module.getRenderHudScale();
-            float hudHeight = BASE_HEIGHT * scale;
-            module.renderServerIcon(context, module.getHudX(), module.getHudY(), hudHeight, inverseGuiScale);
-        }
-    }
-
     private static void renderWailaHud(
             DrawContext context,
             MinecraftClient client,
@@ -3465,11 +3030,14 @@ public final class CustomHudRenderer {
             float screenCenterX,
             float screenCenterY
     ) {
-        float lineHeight = 10.0f;
+        float lineHeight = client.textRenderer.fontHeight + 1;
         float scale = module.getRenderHudScale();
-        float nominalIconSize = lineHeight * 2.0f / 1.1f;
-        boolean noTarget = text.isEmpty() || text.contains("No target");
-
+        if (text.isBlank()) {
+            if (!chatEditing) return;
+            text = "Waila";
+        }
+        float padX = module.horizontalPadding.getInt();
+        float padY = module.verticalPadding.getInt();
         String[] lines = text.split("\n");
         float maxTextWidth = 0.0f;
         for (String line : lines) {
@@ -3478,58 +3046,39 @@ public final class CustomHudRenderer {
             }
         }
 
-        float baseHeight = noTarget ? 20.0f : lines.length * lineHeight + 2.0f;
-
-        float effectiveIconSize = icon != null
-                ? Math.max(8.0f, Math.min(nominalIconSize, baseHeight - 4.0f))
-                : 0.0f;
-        float iconOffset = icon != null ? effectiveIconSize + 3.0f : 0.0f;
-
-        float baseWidth = iconOffset + maxTextWidth;
-        baseWidth += 4.0f;
-        baseWidth += 4.0f;
-        if (noTarget) {
-            baseWidth += 2.0f;
-        } else {
-            baseWidth += 2.0f;
-        }
+        float totalTextHeight = lines.length * lineHeight - 1;
+        boolean showIcon = icon != null && !icon.isEmpty();
+        float iconOffset = showIcon ? 19 : 0;
+        float baseWidth = padX * 2 + iconOffset + maxTextWidth;
+        float baseHeight = padY * 2 + Math.max(totalTextHeight, showIcon ? 16 : 0);
 
         renderRectHud(context, client, module, "", hudIndex,
                 chatEditing, mouseX, mouseY, mouseDown, deltaSeconds, inverseGuiScale, screenWidth, screenHeight, screenCenterX, screenCenterY,
                 baseWidth, baseHeight);
 
-        float x = module.getHudX();
-        float y = module.getHudY();
+        var origin = module.hudPosition();
+        float x = origin.x();
+        float y = origin.y();
 
         context.getMatrices().pushMatrix();
         context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
 
-        float iconLocalX = 1.0f + 4.0f;
-
-        if (icon != null) {
-            float iconLocalY = (baseHeight - effectiveIconSize) * 0.5f;
+        if (showIcon) {
             context.getMatrices().pushMatrix();
             context.getMatrices().translate(x, y);
             context.getMatrices().scale(scale, scale);
-            context.getMatrices().translate(iconLocalX, iconLocalY);
-            float iconDrawScale = effectiveIconSize / 16.0f;
-            context.getMatrices().scale(iconDrawScale, iconDrawScale);
+            context.getMatrices().translate(padX, (baseHeight - 16) * 0.5f);
             context.drawItem(icon, 0, 0);
             draw(context);
             context.getMatrices().popMatrix();
         }
 
-        float totalTextHeight = lines.length * lineHeight;
         float verticalOffset = (baseHeight - totalTextHeight) * 0.5f;
-        if (noTarget) {
-            verticalOffset += 1.0f;
-        } else {
-            verticalOffset += 1.0f;
-        }
-        float textXOffset = iconOffset + 4.0f + 4.0f;
+        float textXOffset = padX + iconOffset;
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i];
-            renderScaledHudText(context, client, line, x, y, textXOffset, verticalOffset + (i * lineHeight), HUD_TEXT_SIZE, scale, true);
+            renderScaledHudTextColored(context, client, line, x, y, textXOffset, verticalOffset + (i * lineHeight),
+                    HUD_TEXT_SIZE, scale, module.textShadow.isValue(), i == 0 ? module.textColor.getColor() : module.lineColor(line));
         }
 
         context.getMatrices().popMatrix();
@@ -3554,7 +3103,6 @@ public final class CustomHudRenderer {
     private static final int PHAZE_INV_SLOT = 18;
     private static final int PHAZE_INV_ICON = 16;
     private static final int PHAZE_INV_BORDER = 7;
-    private static final int PHAZE_INV_SLOT_OFFSET = 8;
     private static final Identifier PHAZE_INV_PANEL_SPRITE = Identifier.of("phaze", "shulker_box_tooltip");
 
 
@@ -3773,29 +3321,32 @@ public final class CustomHudRenderer {
             return;
         }
 
+        if (!module.visible(client, chatEditing)) return;
         final int hudIndex = HUD_INVENTORY;
         module.setHudScale(MathHelper.clamp(module.getHudScale(), module.getMinHudScale(), module.getMaxHudScale()));
         float scale = module.getRenderHudScale();
 
-        float baseWidth = PHAZE_INV_BORDER * 2.0F + PHAZE_INV_SLOT * 9.0F;
-        float baseHeight = PHAZE_INV_BORDER * 2.0F + PHAZE_INV_SLOT * 3.0F;
+        int border = module.compact.isValue() ? 0 : PHAZE_INV_BORDER;
+        float baseWidth = border * 2.0F + PHAZE_INV_SLOT * 9.0F;
+        float baseHeight = border * 2.0F + PHAZE_INV_SLOT * 3.0F;
         float hudWidth = baseWidth * scale;
         float hudHeight = baseHeight * scale;
         float maxX = Math.max(0.0F, screenWidth - hudWidth);
         float maxY = Math.max(0.0F, screenHeight - hudHeight);
         int currentScreenWidth = Math.round(screenWidth);
         int currentScreenHeight = Math.round(screenHeight);
-        float panelX = module.getHudX();
-        float panelY = module.getHudY();
         module.setHudLayoutSize(hudWidth, hudHeight);
+        var origin = module.hudPosition();
+        float panelX = origin.x();
+        float panelY = origin.y();
         boolean resized = RECT_LAYOUT_INITIALIZED[hudIndex]
                 && (RECT_LAST_SCREEN_WIDTH[hudIndex] != currentScreenWidth
                 || RECT_LAST_SCREEN_HEIGHT[hudIndex] != currentScreenHeight);
 
         panelX = MathHelper.clamp(panelX, 0.0F, maxX);
         panelY = MathHelper.clamp(panelY, 0.0F, maxY);
-        module.setHudX(panelX);
-        module.setHudY(panelY);
+        if (panelX != origin.x()) module.setHudX(panelX);
+        if (panelY != origin.y()) module.setHudY(panelY);
         RECT_POSITION_RATIO_X[hudIndex] = maxX <= 0.0F ? 0.0F : panelX / maxX;
         RECT_POSITION_RATIO_Y[hudIndex] = maxY <= 0.0F ? 0.0F : panelY / maxY;
         RECT_LAST_SCREEN_WIDTH[hudIndex] = currentScreenWidth;
@@ -3931,16 +3482,22 @@ public final class CustomHudRenderer {
         context.getMatrices().translate(panelX, panelY);
         context.getMatrices().scale(scale, scale);
 
-        context.drawGuiTexture(
-                RenderPipelines.GUI_TEXTURED,
-                PHAZE_INV_PANEL_SPRITE,
-                0,
-                0,
-                (int) baseWidth,
-                (int) baseHeight,
-                0xFFFFFFFF
-        );
-        module.renderItems(context, client, PHAZE_INV_SLOT_OFFSET, PHAZE_INV_SLOT, module.drawCounts.isValue());
+        if (module.background.isValue() && module.compact.isValue()) {
+            context.fill(0, 0, (int) baseWidth, (int) baseHeight, module.getResolvedBackgroundColor(client));
+            if (module.showGrid.isValue()) {
+                for (int row = 0; row < 3; row++) {
+                    for (int col = 0; col < 9; col++) {
+                        int left = col * PHAZE_INV_SLOT + 1, top = row * PHAZE_INV_SLOT + 1;
+                        context.fill(left, top, left + PHAZE_INV_ICON, top + PHAZE_INV_ICON, module.gridColor.getColor());
+                    }
+                }
+            }
+        } else if (module.background.isValue()) {
+            context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, PHAZE_INV_PANEL_SPRITE, 0, 0,
+                    (int) baseWidth, (int) baseHeight, module.tintPanel.isValue() ? module.getResolvedBackgroundColor(client) : 0xFFFFFFFF);
+        }
+        HudPaint.drawBorder(context, module, 0, 0, baseWidth, baseHeight);
+        module.renderItems(context, client, border + 1, PHAZE_INV_SLOT, module.drawCounts.isValue());
         draw(context);
         context.getMatrices().popMatrix();
 

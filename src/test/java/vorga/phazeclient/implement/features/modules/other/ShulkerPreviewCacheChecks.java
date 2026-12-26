@@ -210,13 +210,14 @@ public final class ShulkerPreviewCacheChecks {
                     && left.item.equals(right.item) && left.components.equals(right.components);
         }
         Stack copy() { copies++; return new Stack(item, count, components, damage, glint); }
+        public boolean isEmpty() { return count == 0; }
     }
 
     public static final class Contents {
         private final List<Stack> stacks;
         int streams;
         Contents(List<Stack> stacks) { this.stacks = stacks; }
-        public Stream<Stack> streamNonEmpty() { streams++; return stacks.stream().map(Stack::copy); }
+        public Stream<Stack> stream() { streams++; return stacks.stream().map(Stack::copy); }
     }
 
     public enum Display { GUI }

@@ -1,7 +1,5 @@
 package vorga.phazeclient.implement.menu.components.implement.settings;
 
-import vorga.phazeclient.base.util.render.GuiMatrix;
-
 import org.joml.Matrix3x2fStack;
 
 import net.minecraft.client.MinecraftClient;
@@ -13,8 +11,7 @@ import vorga.phazeclient.api.system.animation.Direction;
 import vorga.phazeclient.api.system.animation.implement.DecelerateAnimation;
 import vorga.phazeclient.api.system.font.FontRenderer;
 import vorga.phazeclient.implement.menu.font.GuiFonts;
-import vorga.phazeclient.api.system.font.msdf.MsdfFonts;
-import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
+import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.implement.menu.ItemPickerScreen;
@@ -28,7 +25,7 @@ import static vorga.phazeclient.api.system.font.Fonts.Type.INTER_BOLD;
 
 public final class ItemPickerComponent extends AbstractSettingComponent {
     private static final float ICON_SIZE = 16.0F;
-    private static final float EMPTY_PLUS_SIZE = 12.4F;
+    private static final float EMPTY_PLUS_SIZE = 8.0F;
     private static final float LEFT_PADDING = 10.0F;
     private static final float TEXT_GAP = 7.0F;
     private static final float COLOR_SIZE = 12.0F;
@@ -75,17 +72,8 @@ public final class ItemPickerComponent extends AbstractSettingComponent {
         if (!previewStack.isEmpty()) {
             renderPreviewItem(context, previewStack, iconX, iconY);
         } else {
-            String plus = "+";
-            MsdfRenderer.renderText(
-                    MsdfFonts.bold(),
-                    plus,
-                    EMPTY_PLUS_SIZE,
-                    MenuStyle.withAlpha(0xFFFFFFFF, currentAlpha),
-                    GuiMatrix.mat4(context.getMatrices()),
-                    MenuStyle.centerMsdfTextX(MsdfFonts.bold(), plus, EMPTY_PLUS_SIZE, iconX, ICON_SIZE) + 3.0F,
-                    MenuStyle.centerMsdfTextY(EMPTY_PLUS_SIZE, iconY, ICON_SIZE) + 0.15F,
-                    0.0F
-            );
+            UiMsdfIconAtlas.renderPlus(context, iconX + ICON_SIZE / 2, iconY + ICON_SIZE / 2,
+                    EMPTY_PLUS_SIZE, MenuStyle.withAlpha(0xFFFFFFFF, currentAlpha));
         }
 
         String title = label.singleLine(setting.getRowTitle());

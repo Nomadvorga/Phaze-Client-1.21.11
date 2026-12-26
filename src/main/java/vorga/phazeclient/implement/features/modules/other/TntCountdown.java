@@ -36,7 +36,8 @@ public class TntCountdown extends Module {
     public final SelectSetting timeFormat = new SelectSetting("Time Format", "Countdown format")
             .value("0.0s", "0.00s", "Ticks").selected("0.00s");
     public final BooleanSetting dynamicColor = new BooleanSetting("Dynamic Color", "Shift green -> yellow -> red as fuse runs down").setValue(true);
-    public final ColorSetting staticColor = new ColorSetting("Color", "Custom countdown text color").value(0xFFFF3333);
+    public final ColorSetting staticColor = new ColorSetting("Color", "Custom countdown text color").value(0xFFFF3333)
+            .visible(() -> !dynamicColor.isValue());
     public final ValueSetting scale = new ValueSetting("Scale", "Size of the countdown tag").range(0.5f, 2.5f).step(0.1f).setValue(1.0f);
 
     private TntCountdown() {
@@ -76,7 +77,7 @@ public class TntCountdown extends Module {
 
     @Override
     public String getIcon() {
-        return "trap_timer.png";
+        return "tnt_countdown.png";
     }
 
     public static void beginOverlayFrame() {

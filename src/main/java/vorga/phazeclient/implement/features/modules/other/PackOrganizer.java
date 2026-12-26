@@ -31,6 +31,6 @@ public class PackOrganizer extends Module {
 
     @Override
     public String getIcon() {
-        return "shulker_preview.png";
+        return "pack_organizer.png";
     }
 }

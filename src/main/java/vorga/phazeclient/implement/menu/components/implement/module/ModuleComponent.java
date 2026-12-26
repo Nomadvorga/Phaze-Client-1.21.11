@@ -52,6 +52,9 @@ public class ModuleComponent extends AbstractComponent {
     private static final float ICON_INK_SIZE = 14.5F;
     private static final float ICON_INK_MAX = 17.0F;
     private static final float ICON_FALLBACK_SIZE = 16.0F;
+    // Keep the 52-pixel scoreboard lettering on the pixel grid at the default 2x menu scale.
+    private static final Identifier SCOREBOARD_ICON = Identifier.of("phaze", "textures/modules/scoreboard_hud.png");
+    private static final float SCOREBOARD_INK_SIZE = 26.0F;
     private String iconSource;
     private String iconTexture;
     private Identifier iconId;
@@ -255,6 +258,10 @@ public class ModuleComponent extends AbstractComponent {
             iconTexture = icon != null ? "phaze:textures/modules/" + icon : "phaze:textures/modules/hand.png";
             iconId = Identifier.of(iconTexture);
             iconQuadHeight = cardIconQuadHeight(iconId);
+        }
+        if (SCOREBOARD_ICON.equals(iconId)) {
+            iconCenterX = Math.round(iconCenterX * 2.0F) / 2.0F;
+            iconCenterY = y + 18.0F;
         }
         int iconColor = applyGlobalAlpha(MenuStyle.TEXT_PRIMARY);
         if (!UiMsdfIconAtlas.renderIconInkScaled(context, iconId, iconCenterX, iconCenterY, iconQuadHeight, iconColor)) {
@@ -461,6 +468,9 @@ public class ModuleComponent extends AbstractComponent {
         UiMsdfIconAtlas.IconInk ink = UiMsdfIconAtlas.ink(icon);
         float inkWidth = Math.max(0.0001F, UiMsdfIconAtlas.resolveAspectRatio(icon) * ink.width());
         float inkHeight = Math.max(0.0001F, ink.height());
+        if (SCOREBOARD_ICON.equals(icon)) {
+            return SCOREBOARD_INK_SIZE / Math.max(inkWidth, inkHeight);
+        }
         float byArea = ICON_INK_SIZE / (float) Math.sqrt(inkWidth * inkHeight);
         return Math.min(byArea, ICON_INK_MAX / Math.max(inkWidth, inkHeight));
     }

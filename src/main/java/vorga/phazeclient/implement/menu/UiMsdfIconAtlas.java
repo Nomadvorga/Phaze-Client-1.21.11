@@ -29,6 +29,8 @@ public final class UiMsdfIconAtlas {
     private static final Identifier ATLAS_TEXTURE_ID = Identifier.of("phaze", "msdf/ui_icons.png");
     private static final Identifier ATLAS_DATA_ID = Identifier.of("phaze", "msdf/ui_icons.json");
     public static final Identifier BACK_ARROW_ICON_ID = Identifier.ofVanilla("textures/back_arrow.png");
+    private static final Identifier FORWARD_ARROW_ICON_ID = Identifier.of("phaze", "textures/menu/forward_arrow.png");
+    private static final Identifier PLUS_ICON_ID = Identifier.of("phaze", "textures/menu/plus.png");
     private static final float BACK_ARROW_INK_HEIGHT = 14.7972F / 24.0F;
     private static final float DEFAULT_DISTANCE_RANGE = 12.0F;
     private static final float SMOOTHNESS = 0.30F;
@@ -83,6 +85,16 @@ public final class UiMsdfIconAtlas {
             return;
         }
         ensureAtlasLoaded();
+    }
+
+    public static void renderPlus(DrawContext context, float x, float y, float size, int color) {
+        renderIconInkFitted(context, PLUS_ICON_ID, x, y, size, size, color);
+    }
+
+    public static void renderSelectorArrows(DrawContext context, float leftCenter, float rightCenter, float centerY,
+                                            float height, int leftColor, int rightColor) {
+        renderIconInkFitted(context, BACK_ARROW_ICON_ID, leftCenter, centerY, height, height, leftColor);
+        renderIconInkFitted(context, FORWARD_ARROW_ICON_ID, rightCenter, centerY, height, height, rightColor);
     }
 
     public static boolean renderBackArrow(DrawContext context, float centerX, float centerY, float size, int color) {

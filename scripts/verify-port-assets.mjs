@@ -72,6 +72,19 @@ for (const icon of iconAtlas.icons) {
         && bounds.left >= 0 && bounds.top >= 0 && bounds.right <= atlasSize.width
         && bounds.bottom <= atlasSize.height && bounds.left < bounds.right && bounds.top < bounds.bottom,
         `MSDF icon outside its atlas: ${icon.id}`);
+    const ink = icon.inkBounds;
+    check(ink && [ink.left, ink.top, ink.right, ink.bottom].every(Number.isFinite)
+        && bounds.left <= ink.left && ink.left < ink.right && ink.right <= bounds.right
+        && bounds.top <= ink.top && ink.top < ink.bottom && ink.bottom <= bounds.bottom,
+        `Invalid MSDF ink bounds: ${icon.id}`);
+    // The generator measures ink at 4x resolution. Allow one sample of rounding.
+    const horizontalOffset = (ink.left - bounds.left) - (bounds.right - ink.right);
+    const verticalOffset = (ink.top - bounds.top) - (bounds.bottom - ink.bottom);
+    check(Math.abs(horizontalOffset) <= 0.25 && Math.abs(verticalOffset) <= 0.25,
+        `Uneven MSDF icon padding: ${icon.id}`);
+}
+for (const name of ['options_settings', 'check', 'cross', 'plus', 'forward_arrow', 'settings_filled', 'flashback']) {
+    check(iconIds.has(`phaze:textures/menu/${name}.png`), `Missing MSDF menu icon: ${name}`);
 }
 const sounds = JSON.parse(readFileSync(join(root, 'assets/phaze/sounds.json'), 'utf8'));
 for (const [event, definition] of Object.entries(sounds)) {
@@ -86,6 +99,8 @@ for (const [event, definition] of Object.entries(sounds)) {
 }
 for (const folder of ['assets/phaze/textures/modules']) {
     for (const file of walk(join(root, folder)).filter(file => file.endsWith('.png'))) {
+        const path = relative(join(root, 'assets/phaze'), file).replaceAll('\\', '/');
+        check(iconIds.has(`phaze:${path}`), `Module icon missing from MSDF atlas: ${path}`);
         check(existsSync(file + '.mcmeta'), `UI fallback lacks filtering metadata: ${file}`);
         const metadata = JSON.parse(readFileSync(file + '.mcmeta', 'utf8'));
         check(metadata.texture?.blur === true, `UI fallback must opt into linear sampling: ${file}`);

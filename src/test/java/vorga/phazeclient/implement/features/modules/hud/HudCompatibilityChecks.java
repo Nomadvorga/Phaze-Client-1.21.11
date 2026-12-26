@@ -32,14 +32,61 @@ public final class HudCompatibilityChecks {
 
     public static void main(String[] args) throws Exception {
         checks = 0;
+        pvpHistory();
         debugTextHooks();
         packIconDraw();
         packIconFit();
         packTextLayout();
         packTextFormatting();
+        compassHeadings();
         hudScaleLimits();
         hudBackgroundOpacity();
         System.out.println("HUD compatibility checks passed: " + checks);
+    }
+
+    private static void compassHeadings() {
+        String[] points = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
+        for (int i = -16; i <= 16; i++) {
+            float yaw = 45 * i;
+            double rad = Math.toRadians(yaw);
+            check(DirectionScale.nearest(yaw, true).equals(points[i & 7]), "Heading " + yaw);
+            float bearing = DirectionScale.bearing(-Math.sin(rad), Math.cos(rad));
+            check(Math.abs(DirectionScale.normalize(yaw) - bearing) < .001, "Bearing " + yaw);
+        }
+        check(DirectionScale.normalize(-.5f) == 359.5f, "Negative angle at the seam");
+        check(DirectionScale.nearest(337.5f, true).equals("S"), "South sector begins at 337.5");
+        check(DirectionScale.nearest(315, false).equals("S"), "Cardinal-only mode");
+    }
+
+    private static void pvpHistory() throws Exception {
+        var folder = java.nio.file.Files.createTempDirectory("phaze-stats");
+        var file = folder.resolve("stats.json");
+        try {
+            var stats = new PvpHistory(2);
+            stats.open(file);
+            var monday = java.time.LocalDate.of(2026, 6, 1);
+            var sunday = monday.minusDays(1);
+            stats.record(sunday, 0, 1);
+            stats.record(sunday, 4, 1);
+            stats.record(sunday, 2, 5);
+            stats.record(monday, 0, 1);
+            stats.record(monday, 4, 7);
+            stats.record(monday, 2, 3);
+            check(stats.select("Week", monday)[4] == 7, "Week begins on Monday");
+            check(stats.select("Month", monday)[0] == 1, "Month rollover");
+            check(stats.select("Day", sunday)[2] == 5, "Previous day's record");
+            double[] year = stats.select("Year", monday);
+            check(year[2] == 5 && year[0] / year[4] == 0.25, "Record and weighted accuracy");
+            stats.resetSession();
+            check(stats.select("Session", monday)[2] == 0, "Reset session");
+            stats.flush();
+            var loaded = new PvpHistory(2);
+            loaded.open(file);
+            check(loaded.select("All Time", monday)[4] == 8, "History survives session reset and reload");
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+            java.nio.file.Files.deleteIfExists(folder);
+        }
     }
 
     private static void debugTextHooks() throws Exception {
@@ -345,8 +392,8 @@ public final class HudCompatibilityChecks {
                     && call.desc.equals("(F)I")).toList();
             check(vanillaColors.size() == 1, type.getSimpleName() + ": Vanilla retains Minecraft's opacity override");
             MethodInsnNode vanillaColor = vanillaColors.getFirst();
-            check(vanillaColor.getPrevious() instanceof LdcInsnNode constant && Float.valueOf(0.5F).equals(constant.cst),
-                    type.getSimpleName() + ": Vanilla uses the shared 0.5 background opacity");
+            check(vanillaColor.getPrevious() instanceof LdcInsnNode constant && Float.valueOf(111.0F / 255.0F).equals(constant.cst),
+                    type.getSimpleName() + ": Vanilla uses the same alpha as the key panels (111/255)");
             check(vanillaColor.getNext().getOpcode() == Opcodes.IRETURN,
                     type.getSimpleName() + ": custom-preset opacity does not alter Vanilla's resolved color");
         }

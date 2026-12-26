@@ -297,7 +297,7 @@ public class MainMenuScreen extends TitleScreen {
         accountSwitcherButton = null;
         if (accountSwitcherLoaded) {
             accountSwitcherButton = new MainMenuButtonWidget(
-                    currentDockX, by, size, size, Text.literal(""), ICON_ACCOUNT_SWITCHER, 2.84F, b -> openAccountSwitcher()
+                    currentDockX, by, size, size, Text.literal(""), ICON_ACCOUNT_SWITCHER, 1.7F, b -> openAccountSwitcher()
             );
             addDrawableChild(accountSwitcherButton);
             currentDockX += dockStep;
@@ -320,7 +320,7 @@ public class MainMenuScreen extends TitleScreen {
                 Text.literal(""),
                 ICON_VANILLA_MAIN_MENU,
                 MainMenuButtonWidget.ButtonVisualStyle.TOP_BAR_ICON,
-                2.96F,
+                1.7F,
                 b -> switchToVanillaMainMenu()
         );
         addDrawableChild(vanillaMainMenuButton);

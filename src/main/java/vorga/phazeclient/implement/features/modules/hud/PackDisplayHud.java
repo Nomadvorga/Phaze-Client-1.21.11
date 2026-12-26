@@ -16,7 +16,12 @@ import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.Util;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.MultiSelectSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
+import vorga.phazeclient.api.system.render.IrisCompat;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import java.io.IOException;
 import java.io.InputStream;
@@ -51,19 +56,53 @@ public class PackDisplayHud extends RectHudModule {
     public final BooleanSetting ignoreServerPack = new BooleanSetting("Игнорировать серверный пак", "Не учитывать серверный resource pack").setValue(false);
     public final SelectSetting packOrder = new SelectSetting("Порядок паков", "Выбирать первый или последний пак")
             .value("Первый", "Последний").selected("Последний");
+    public final ValueSetting contentHeight = new ValueSetting("Высота пака", "Минимальная высота без отступов")
+            .range(12, 64).setValue(24);
+    public final BooleanSetting packExtension = new BooleanSetting("Show Pack Extension", "Keep .zip in pack names").setValue(false);
+    public final BooleanSetting moveTitleDown = new BooleanSetting("Center Title", "Center the title when its description is hidden")
+            .setValue(true).visible(() -> !displayDescription.isValue());
+    public final SelectSetting titleReplacement = new SelectSetting("Title Color Mode", "Apply Text Color to the title")
+            .value("Original", "White Only", "All Text").selected("White Only");
+    public final SelectSetting descriptionReplacement = new SelectSetting("Description Color Mode", "Override the pack description color")
+            .value("Original", "White Only", "All Text").selected("Original").visible(displayDescription::isValue);
+    public final ColorSetting descriptionColor = new ColorSetting("Description Color", "Color applied to the description")
+            .value(-1).noAlpha().visible(() -> displayDescription.isValue() && !descriptionReplacement.isSelected("Original"));
+    public final MultiSelectSetting keepFormatting = new MultiSelectSetting("Keep Formatting", "Preserve selected pack text styles")
+            .value("Bold", "Italic", "Underline", "Strikethrough", "Obfuscated")
+            .selected("Bold", "Italic", "Underline", "Strikethrough", "Obfuscated");
+    public final BooleanSetting displayShader = new BooleanSetting("Shader Pack", "Show the active Iris shader pack").setValue(false);
+    public final BooleanSetting shaderPrefix = new BooleanSetting("Shader Prefix", "Add a label before the shader name")
+            .setValue(false).visible(displayShader::isValue);
+    public final BooleanSetting showWithoutShaders = new BooleanSetting("Show If No Shaders", "Keep a row when shaders are off")
+            .setValue(false).visible(displayShader::isValue);
+    private Text sourceName, sourceDescription;
+    private int observedStyle, reservedDescriptionRows;
+    private String shaderLine = "", currentShader;
+    private long shaderRefreshAfter;
+
     private PackDisplayHud() {
         super("pack_display_hud", "Pack Display", 20, 140, 1);
         cornerRounding.setValue(4);
-        setup(displayPackIcon, displayDescription, ignoreServerPack, packOrder);
+        settings().remove(textColor);
+        setup(new SectionSetting("Resource Packs"), packOrder, ignoreServerPack, packExtension,
+                new SectionSetting("Display"), displayPackIcon, displayDescription, moveTitleDown, contentHeight,
+                new SectionSetting("Formatting"), titleReplacement, descriptionReplacement, textColor, descriptionColor, keepFormatting,
+                new SectionSetting("Shaders"), displayShader, shaderPrefix, showWithoutShaders);
+        pair(displayPackIcon, displayDescription);
+        pair(textColor, descriptionColor);
+        pair(shaderPrefix, showWithoutShaders);
     }
     public static PackDisplayHud getInstance() { return INSTANCE; }
     @Override public String getDescription() { return "HUD widget showing name of current active resource pack"; }
-    @Override public String getIcon() { return "item_scroller.png"; }
+    @Override public String getIcon() { return "pack_display_hud.png"; }
     private void updatePackName(MinecraftClient client) {
         if (client == null || client.getResourcePackManager() == null) return;
         Collection<ResourcePackProfile> profiles = client.getResourcePackManager().getEnabledProfiles();
         boolean first = "Первый".equals(packOrder.getSelected()), ignoreServer = ignoreServerPack.isValue();
-        if (profiles == observedProfiles && first == observedFirst && ignoreServer == observedIgnoreServer) return;
+        int style = styleKey();
+        String shader = shaderText();
+        if (profiles == observedProfiles && first == observedFirst && ignoreServer == observedIgnoreServer
+                && style == observedStyle && shader.equals(shaderLine) && !textStale && !iconStale) return;
         observedProfiles = profiles; observedFirst = first; observedIgnoreServer = ignoreServer;
         Text name = Text.literal("Default"), description = Text.empty();
         ResourcePackProfile selected = null, defaultProfile = null;
@@ -80,12 +119,29 @@ public class PackDisplayHud extends RectHudModule {
         if (iconStale || !Objects.equals(cachedProfileId, id)) {
             cachedProfileId = id; iconStale = false; requestIcon(client, selected);
         }
-        if (textStale || !cachedNameText.equals(name) || !cachedDescriptionText.equals(description)) {
+        if (textStale || !name.equals(sourceName) || !description.equals(sourceDescription)
+                || style != observedStyle || !shader.equals(shaderLine)) {
+            sourceName = name;
+            sourceDescription = description;
+            observedStyle = style;
+            shaderLine = shader;
             textStale = false;
-            cachedPackName = name.getString(); cachedText = cachedPackName; cachedDescription = description.getString();
+            cachedNameText = formatTitle(name);
+            cachedPackName = cachedNameText.getString();
+            cachedText = cachedPackName;
+            cachedDescriptionText = description;
+            cachedDescription = description.getString();
             cachedTextWithDescription = cachedText + "\n" + cachedDescription;
-            cachedNameText = name; cachedDescriptionText = description; cachedDescriptionLines = splitDescription(description);
-            cachedTextWidth = client.textRenderer.getWidth(name); cachedDescriptionWidth = 0;
+            List<Text> lines = cachedDescription.isBlank() ? List.of() : splitDescription(description);
+            reservedDescriptionRows = lines.size();
+            List<Text> visible = new ArrayList<>();
+            if (displayDescription.isValue()) {
+                for (Text line : lines) visible.add(formatLine(line, descriptionReplacement, descriptionColor.getColor(), false));
+            }
+            if (!shader.isEmpty()) visible.add(Text.literal(shader).withColor(textColor.getColor() & 0xFFFFFF));
+            cachedDescriptionLines = List.copyOf(visible);
+            cachedTextWidth = client.textRenderer.getWidth(cachedNameText);
+            cachedDescriptionWidth = 0;
             lineWidths = new int[cachedDescriptionLines.size()];
             for (int i = 0; i < lineWidths.length; i++) {
                 lineWidths[i] = client.textRenderer.getWidth(cachedDescriptionLines.get(i));
@@ -94,6 +150,69 @@ public class PackDisplayHud extends RectHudModule {
             invalidateHud();
         }
     }
+    private int styleKey() {
+        int value = titleReplacement.getSelected().hashCode();
+        value = value * 31 + descriptionReplacement.getSelected().hashCode();
+        value = value * 31 + textColor.getColor();
+        value = value * 31 + descriptionColor.getColor();
+        value = value * 31 + bracketColor.getColor();
+        value = value * 31 + keepFormatting.getSelected().hashCode();
+        return value * 8 + (packExtension.isValue() ? 1 : 0) + (displayDescription.isValue() ? 2 : 0)
+                + (!background.isValue() && showBrackets.isValue() ? 4 : 0);
+    }
+
+    private Text formatTitle(Text raw) {
+        Text title = formatLine(splitDescription(raw).getFirst(), titleReplacement, textColor.getColor(), true);
+        if (background.isValue() || !showBrackets.isValue()) return title;
+        int color = bracketColor.getColor() & 0xFFFFFF;
+        return Text.empty().append(Text.literal("[").withColor(color)).append(title).append(Text.literal("]").withColor(color));
+    }
+
+    private Text formatLine(Text source, SelectSetting replacement, int rgb, boolean title) {
+        MutableText result = Text.empty();
+        boolean stripZip = title && !packExtension.isValue() && source.getString().toLowerCase(Locale.ROOT).endsWith(".zip");
+        int[] remaining = {stripZip ? source.getString().length() - 4 : Integer.MAX_VALUE};
+        source.visit((style, fragment) -> {
+            if (remaining[0] > 0 && !fragment.isEmpty()) {
+                String part = fragment.substring(0, Math.min(remaining[0], fragment.length()));
+                remaining[0] -= part.length();
+                Style applied = style;
+                if (!keepFormatting.isSelected("Bold")) applied = applied.withBold(false);
+                if (!keepFormatting.isSelected("Italic")) applied = applied.withItalic(false);
+                if (!keepFormatting.isSelected("Underline")) applied = applied.withUnderline(false);
+                if (!keepFormatting.isSelected("Strikethrough")) applied = applied.withStrikethrough(false);
+                if (!keepFormatting.isSelected("Obfuscated")) applied = applied.withObfuscated(false);
+                int original = style.getColor() == null ? 0xFFFFFF : style.getColor().getRgb();
+                boolean tint = replacement.isSelected("All Text") || replacement.isSelected("White Only") && original == 0xFFFFFF;
+                result.append(Text.literal(part).setStyle(applied.withColor(tint ? rgb & 0xFFFFFF : original)));
+            }
+            return java.util.Optional.empty();
+        }, source.getStyle());
+        return result;
+    }
+
+    private String shaderText() {
+        if (!displayShader.isValue()) return "";
+        long now = System.currentTimeMillis();
+        if (now >= shaderRefreshAfter) {
+            shaderRefreshAfter = now + 1000;
+            currentShader = null;
+            if (IrisCompat.isShaderPackInUse()) {
+                try {
+                    Object name = Class.forName("net.irisshaders.iris.Iris").getMethod("getCurrentPackName").invoke(null);
+                    if (name instanceof String value && !value.isBlank() && !value.equals("(off)")) {
+                        currentShader = value.replace('+', ' ').replaceFirst("(?i)\\.zip$", "");
+                    }
+                } catch (ReflectiveOperationException | LinkageError ignored) {
+                    // Iris versions without a name query can still report whether a shader is running.
+                    currentShader = "Shaders active";
+                }
+            }
+        }
+        if (currentShader == null && !showWithoutShaders.isValue()) return "";
+        return (shaderPrefix.isValue() ? "Shader Pack: " : "") + (currentShader == null ? "No shaders" : currentShader);
+    }
+
     private static boolean isModPack(ResourcePackProfile profile) {
         if ("fabric".equals(profile.getId())) return true;
         ResourcePackSource source = profile.getSource();
@@ -113,14 +232,20 @@ public class PackDisplayHud extends RectHudModule {
     public int getDisplayTextWidth() { return cachedTextWidth; }
     public Text getNameText(MinecraftClient client) { updatePackName(client); return cachedNameText; }
     public Text getDescriptionText(MinecraftClient client) { updatePackName(client); return cachedDescriptionText; }
-    public boolean hasDescription(MinecraftClient client) { updatePackName(client); return displayDescription.isValue() && !cachedDescription.isBlank(); }
+    public boolean hasDescription(MinecraftClient client) { updatePackName(client); return displayDescription.isValue() && !cachedDescription.isBlank() || !shaderLine.isEmpty(); }
     public List<Text> getDescriptionLines(MinecraftClient client) { updatePackName(client); return cachedDescriptionLines; }
     public int getLineX(float panelWidth, int line) {
         if (displayPackIcon.isValue()) return Math.round(getTextStartX());
         return Math.round((panelWidth - (line < 0 ? cachedTextWidth : lineWidths[line])) * .5f);
     }
 
-    public float getTextStartX() { return (displayPackIcon.isValue() ? ICON_SIZE : 0) + TEXT_PADDING; }
+    public int getContentTextHeight() {
+        int visibleRows = cachedDescriptionLines.size();
+        if (!displayDescription.isValue() && !moveTitleDown.isValue()) visibleRows += reservedDescriptionRows;
+        return 9 + visibleRows * 11;
+    }
+    public int getPanelBaseHeight() { return Math.max(contentHeight.getInt(), getContentTextHeight()) + 4; }
+    public float getTextStartX() { return (displayPackIcon.isValue() ? getPanelBaseHeight() : 0) + TEXT_PADDING; }
     public float getPanelBaseWidth(MinecraftClient client) {
         updatePackName(client);
         return getTextStartX() + (hasDescription(client) ? Math.max(cachedTextWidth, cachedDescriptionWidth) : cachedTextWidth) + TEXT_PADDING;

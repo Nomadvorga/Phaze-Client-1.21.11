@@ -13,6 +13,7 @@ import vorga.phazeclient.base.util.RemoteRulesService;
 import vorga.phazeclient.base.util.ServerUtil;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.features.modules.hud.ComboCounterHud;
+import vorga.phazeclient.implement.features.modules.hud.PvpHealthHud;
 import vorga.phazeclient.implement.features.modules.other.ColorCorrection;
 import vorga.phazeclient.implement.features.modules.other.FreeLook;
 import vorga.phazeclient.implement.features.modules.other.LockSlot;
@@ -23,6 +24,11 @@ import vorga.phazeclient.implement.features.modules.other.TotemTracker;
 public class ClientPlayerEntityMixin {
 
     private static String phaze$lastObservedHost = null;
+
+    @Inject(method = "updateHealth", at = @At("TAIL"))
+    private void phaze$sampleHealth(float health, CallbackInfo ci) {
+        PvpHealthHud.getInstance().onHealthUpdate((ClientPlayerEntity) (Object) this);
+    }
 
     @Inject(method = "requestRespawn", at = @At("HEAD"))
     private void onRequestRespawn(CallbackInfo ci) {

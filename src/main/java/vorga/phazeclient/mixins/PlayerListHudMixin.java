@@ -26,6 +26,7 @@ import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 import vorga.phazeclient.base.util.PhazeBadgeUtil;
 import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
 import vorga.phazeclient.implement.features.modules.hud.TabEditor;
+import vorga.phazeclient.implement.features.modules.hud.TotemCounterHud;
 import vorga.phazeclient.implement.features.modules.other.Animations;
 import vorga.phazeclient.implement.features.modules.other.NickHider;
 
@@ -46,7 +47,7 @@ public class PlayerListHudMixin {
         MinecraftClient client = MinecraftClient.getInstance();
         Collection<PlayerListEntry> listed = client == null || client.player == null ? null
                 : client.player.networkHandler.getListedPlayerListEntries();
-        List<PlayerListEntry> shown = TabEditor.getInstance().moveSelfFirst(cir.getReturnValue(), listed);
+        List<PlayerListEntry> shown = TabEditor.getInstance().moveSelfFirst(TabEditor.getInstance().visibleEntries(cir.getReturnValue()), listed);
         phaze$rowEntries = shown;
         if (shown != cir.getReturnValue()) cir.setReturnValue(shown);
     }
@@ -105,9 +106,13 @@ public class PlayerListHudMixin {
         if (!editor.isEnabled()) {
             return;
         }
-        ci.cancel();
         int ping = entry.getLatency();
-        if (editor.hidesPing(ping)) return;
+        if (editor.hidesPing(ping)) {
+            ci.cancel();
+            return;
+        }
+        if (!editor.showsNumericPing()) return;
+        ci.cancel();
         TextRenderer renderer = MinecraftClient.getInstance().textRenderer;
         String text = String.valueOf(ping);
         int textWidth = renderer.getWidth(text);
@@ -235,8 +240,12 @@ public class PlayerListHudMixin {
         name = phaze$colorTeammate(entry, name);
         NickHider hider = NickHider.getInstance();
         if (hider != null && hider.isEnabled()) name = hider.rewrite(name);
+        name = TotemCounterHud.getInstance().decorateTab(name, entry.getProfile().id());
         String username = entry.getProfile().name();
         if (name != null && PhazeBadgeUtil.isPhazeUser(username)) {
+            if (TabEditor.getInstance().badgeOnRight()) {
+                return name.copy().append(PhazeBadgeUtil.withBadge(Text.empty(), PhazeBadgeUtil.isCodeBadgeUser(username)));
+            }
             name = PhazeBadgeUtil.withBadge(name, PhazeBadgeUtil.isCodeBadgeUser(username),
                     phaze$needsExtraNickHiderPadding(entry) ? 1 : 0);
         }
@@ -325,11 +334,14 @@ public class PlayerListHudMixin {
         ExordiumAnimationBridge.recordTabElement(
                 context, x - 3.0F, y - 3.0F, x + renderer.getWidth(text) + 1.0F, y + 10.0F
         );
+        var tab = TabEditor.getInstance();
+        if (tab.isEnabled()) color = (color & 0xFF000000) | (tab.textColor.getColor() & 0xFFFFFF);
         int fadedColor = phaze$applyTabAlpha(color);
         if (entry != null && PhazeBadgeUtil.isPhazeUser(entry.getProfile().name())) {
             boolean codeBadge = PhazeBadgeUtil.isCodeBadgeUser(entry.getProfile().name());
             PhazeBadgeUtil.drawGuiBadge(
-                    context, x, y, PhazeBadgeUtil.TAB_BADGE_SIZE,
+                    context, tab.badgeOnRight() ? x + renderer.getWidth(text) - PhazeBadgeUtil.TAB_BADGE_SIZE : x,
+                    y, PhazeBadgeUtil.TAB_BADGE_SIZE,
                     PhazeBadgeUtil.alphaWhite(fadedColor), codeBadge
             );
         }

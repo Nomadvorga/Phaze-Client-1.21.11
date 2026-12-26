@@ -62,11 +62,15 @@ public abstract class BossBarHudMixin implements BossBarHudAccess {
         return !module.isEnabled() || module.renderHealth.isValue();
     }
 
-    @WrapWithCondition(method = "render(Lnet/minecraft/client/gui/DrawContext;)V", at = @At(value = "INVOKE", target =
+    @WrapOperation(method = "render(Lnet/minecraft/client/gui/DrawContext;)V", at = @At(value = "INVOKE", target =
             "Lnet/minecraft/client/gui/DrawContext;drawTextWithShadow(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/text/Text;III)V"), require = 1, allow = 1)
-    private boolean phaze$renderText(DrawContext context, TextRenderer renderer, Text text, int x, int y, int color) {
+    private void phaze$renderText(DrawContext context, TextRenderer renderer, Text text, int x, int y, int color, Operation<Void> original) {
         var module = vorga.phazeclient.implement.features.modules.hud.BossBarHud.getInstance();
-        return !module.isEnabled() || module.renderText.isValue();
+        if (!module.isEnabled()) original.call(context, renderer, text, x, y, color);
+        else if (module.renderText.isValue()) {
+            if (module.textShadow.isValue()) original.call(context, renderer, text, x, y, module.textColor.getColor());
+            else context.drawText(renderer, text, x, y, module.textColor.getColor(), false);
+        }
     }
 
     @WrapOperation(method = "render(Lnet/minecraft/client/gui/DrawContext;)V", at = @At(value = "INVOKE", target =
@@ -84,7 +88,7 @@ public abstract class BossBarHudMixin implements BossBarHudAccess {
             int textureWidth, int textureHeight, int u, int v, int x, int y, int width, int height,
             Operation<Void> original, @Local(argsOnly = true, ordinal = 0) Identifier[] textures) {
         var module = vorga.phazeclient.implement.features.modules.hud.BossBarHud.getInstance();
-        boolean tintProgress = textures == PROGRESS_TEXTURES && module.isEnabled();
+        boolean tintProgress = textures == PROGRESS_TEXTURES && module.isEnabled() && !module.colorMode.isSelected("Vanilla");
         int previous = BossBarColorContext.setTint(tintProgress ? module.getActiveFillColor() : 0xFFFFFFFF);
         try {
             if (tintProgress) {
@@ -115,7 +119,9 @@ public abstract class BossBarHudMixin implements BossBarHudAccess {
             if (module.renderHealth.isValue()) phaze$renderBossBar(context, center - 91, 12, phaze$preview);
             if (module.renderText.isValue()) {
                 Text name = phaze$preview.getName();
-                context.drawTextWithShadow(client.textRenderer, name, center - module.getNameWidth(client.textRenderer, name) / 2, 3, 0xFFFFFFFF);
+                int x = center - module.getNameWidth(client.textRenderer, name) / 2;
+                if (module.textShadow.isValue()) context.drawTextWithShadow(client.textRenderer, name, x, 3, module.textColor.getColor());
+                else context.drawText(client.textRenderer, name, x, 3, module.textColor.getColor(), false);
             }
         } finally { context.getMatrices().popMatrix(); }
     }

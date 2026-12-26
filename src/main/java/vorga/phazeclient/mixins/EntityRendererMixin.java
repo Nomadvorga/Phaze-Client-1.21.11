@@ -104,7 +104,7 @@ public abstract class EntityRendererMixin {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.options == null) return;
 
-        if (module.hideInF1.isValue() && client.options.hudHidden) {
+        if (module.shouldHide(false)) {
             ci.cancel();
             return;
         }

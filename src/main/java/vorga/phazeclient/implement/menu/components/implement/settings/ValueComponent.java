@@ -73,8 +73,10 @@ public class ValueComponent extends AbstractSettingComponent {
     }
 
     private void computeSliderGeometry() {
-        cachedSliderWidth = Math.min(SLIDER_FIXED_WIDTH, width * 0.35F);
-        cachedSliderEndX = x + width - SLIDER_MARGIN - RESET_AREA;
+        float previousWidth = cachedSliderWidth > 0 ? cachedSliderWidth : SLIDER_FIXED_WIDTH;
+        cachedSliderWidth = Math.min(SLIDER_FIXED_WIDTH, width * (halfHudRow ? 0.29F : 0.35F));
+        if (previousWidth != cachedSliderWidth) animation *= cachedSliderWidth / previousWidth;
+        cachedSliderEndX = x + width - (halfHudRow ? 12.0F : SLIDER_MARGIN + RESET_AREA);
         cachedSliderStartX = cachedSliderEndX - cachedSliderWidth;
         cachedSliderY = y + height / 2.0F;
     }

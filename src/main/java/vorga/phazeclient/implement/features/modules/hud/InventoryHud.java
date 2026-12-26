@@ -8,10 +8,20 @@ import net.minecraft.item.ItemDisplayContext;
 import net.minecraft.item.ItemStack;
 import org.joml.Matrix3x2f;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 
 public final class InventoryHud extends RectHudModule {
     private static final InventoryHud INSTANCE = new InventoryHud();
 
+    public final BooleanSetting showEmpty = new BooleanSetting("Show Empty", "Keep the panel when storage is empty").setValue(true);
+    public final BooleanSetting compact = new BooleanSetting("Compact Grid", "Use smaller margins around the inventory").setValue(true);
+    public final BooleanSetting showGrid = new BooleanSetting("Slot Grid", "Mark individual slots").setValue(true)
+            .visible(() -> background.isValue() && compact.isValue());
+    public final ColorSetting gridColor = new ColorSetting("Grid Color", "Tint the slot interiors")
+            .value(0x28FFFFFF).visible(() -> background.isValue() && compact.isValue() && showGrid.isValue());
+    public final BooleanSetting tintPanel = new BooleanSetting("Tint Panel", "Tint the inventory texture with the background color")
+            .setValue(false).visible(() -> background.isValue() && !compact.isValue());
     public final BooleanSetting drawCounts = new BooleanSetting(
             "Item Counts",
             "Draw the stack count badge on each item"
@@ -21,21 +31,20 @@ public final class InventoryHud extends RectHudModule {
 
         super("inventory_hud", "Inventory");
 
-        background.setVisible(() -> false);
-        backgroundPreset.setVisible(() -> false);
-        colorBrightness.setVisible(() -> false);
-        backgroundOpacity.setVisible(() -> false);
+        backgroundPreset.setVisible(() -> background.isValue() && (compact.isValue() || tintPanel.isValue()));
+        colorBrightness.setVisible(() -> background.isValue() && (compact.isValue() || tintPanel.isValue())
+                && !isVanillaPreset() && !isCustomColorPreset());
+        backgroundOpacity.setVisible(() -> background.isValue() && (compact.isValue() || tintPanel.isValue()) && !isVanillaPreset());
+        customBackgroundColor.setVisible(() -> background.isValue() && (compact.isValue() || tintPanel.isValue()) && isCustomColorPreset());
         backgroundBlurRadius.setVisible(() -> false);
-        textShadow.setVisible(() -> false);
+        textShadow.setVisible(drawCounts::isValue);
+        textColor.setVisible(drawCounts::isValue);
         showBrackets.setVisible(() -> false);
-
-        mainSection.setVisible(() -> false);
-        colorSection.setVisible(() -> false);
-        settings().remove(otherSection);
         settings().remove(cornerRounding);
-
-        drawCounts.setFullWidth(true);
-        setup(drawCounts);
+        setup(new SectionSetting("Inventory"), showEmpty, drawCounts,
+                new SectionSetting("Grid"), compact, tintPanel, showGrid, gridColor);
+        pair(compact, tintPanel);
+        pair(showGrid, gridColor);
     }
 
     public static InventoryHud getInstance() {
@@ -55,6 +64,15 @@ public final class InventoryHud extends RectHudModule {
         InventoryHudItems ITEMS = ItemSnapshots.ITEMS;
         ITEMS.refresh(mc != null && mc.player != null ? mc.player.getInventory().getMainStacks() : null);
         ITEMS.refreshOverlays(mc != null && mc.player != null ? mc.player.getItemCooldownManager() : null);
+    }
+
+    public boolean visible(MinecraftClient client, boolean editing) {
+        if (editing || showEmpty.isValue()) return true;
+        var stacks = client.player.getInventory().getMainStacks();
+        for (int i = InventoryHudItems.FIRST_SLOT; i < stacks.size(); i++) {
+            if (!stacks.get(i).isEmpty()) return true;
+        }
+        return false;
     }
 
     public static ItemStack[] getSnapshotStacks() {
@@ -97,9 +115,20 @@ public final class InventoryHud extends RectHudModule {
             submittedItems++;
             lastSubmittedItems++;
             if (drawCounts && ITEMS.overlays[slot]) {
-                context.drawStackOverlay(client.textRenderer, stack, x, y);
+                if (stack.getCount() == 1 || textColor.getColor() == 0xFFFFFFFF && textShadow.isValue()) {
+                    context.drawStackOverlay(client.textRenderer, stack, x, y);
+                } else {
+                    drawColoredCount(context, client, stack, x, y);
+                }
             }
         }
+    }
+
+    private void drawColoredCount(DrawContext context, MinecraftClient client, ItemStack stack, int x, int y) {
+        context.drawStackOverlay(client.textRenderer, stack, x, y, "");
+        String count = Integer.toString(stack.getCount());
+        context.drawText(client.textRenderer, count, x + 17 - client.textRenderer.getWidth(count), y + 9,
+                textColor.getColor(), textShadow.isValue());
     }
 
     public static long getItemRenderPasses() { return itemRenderPasses; }
@@ -112,7 +141,7 @@ public final class InventoryHud extends RectHudModule {
 
     @Override
     public String getDescription() {
-        return "Renders your 27 storage slots or last-seen ender chest on the HUD";
+        return "Shows your 27 inventory storage slots on the HUD";
     }
 
     @Override

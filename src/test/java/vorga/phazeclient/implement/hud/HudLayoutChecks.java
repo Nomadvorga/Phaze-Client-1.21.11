@@ -1,0 +1,278 @@
+package vorga.phazeclient.implement.hud;
+
+import vorga.phazeclient.implement.features.modules.hud.*;
+import vorga.phazeclient.implement.features.modules.other.HealthIndicator;
+import vorga.phazeclient.implement.features.modules.other.TrapTimer;
+
+import java.util.List;
+
+public final class HudLayoutChecks {
+    public static void main(String[] args) {
+        textPanels();
+        equipment();
+        keys();
+        keyAnimations();
+        System.out.println("HUD layout checks passed");
+    }
+
+    private static void textPanels() {
+        check(HudStyle.HUD_TEXT_SIZE == 8 && HudStyle.textPanelY(18) == 5, "Vanilla glyph box centered vertically");
+        for (RectHudModule hud : List.of(FpsHud.getInstance(), CpsHud.getInstance(), TpsHud.getInstance(),
+                TimeHud.getInstance(), MovementSpeedHud.getInstance(), SprintHud.getInstance(),
+                HealthIndicator.getInstance(), TrapTimer.getInstance())) {
+            check(hud.textPanelWidth(30) == 56 && hud.textPanelHeight(9) == 18, hud.getName());
+            check(RectHudModule.textPanelX(hud.textPanelWidth(30), 30) == 13, "Short text centered");
+            check(hud.textPanelWidth(125) == 133 && RectHudModule.textPanelX(133, 125) == 4, "Long text insets");
+            hud.panelWidth.setValue(60);
+            hud.panelHeight.setValue(22);
+            check(hud.textPanelWidth(30) == 60 && hud.textPanelHeight(9) == 22, "User dimensions");
+            hud.fixedWidth.setValue(false);
+            hud.fixedHeight.setValue(false);
+            check(hud.textPanelWidth(30) == 38 && hud.textPanelHeight(9) == 17, "Dynamic panel");
+            hud.fixedWidth.reset();
+            hud.fixedHeight.reset();
+            hud.panelWidth.reset();
+            hud.panelHeight.reset();
+            hud.background.setValue(false);
+            check(hud.textPanelWidth(30) == 30 && hud.textPanelHeight(9) == 9, "Bare text");
+            hud.background.reset();
+        }
+        for (RectHudModule hud : List.of(MemoryHud.getInstance(), ServerAddressHud.getInstance(), DayCounterHud.getInstance())) {
+            check(hud.textPanelWidth(20) == 28 && hud.textPanelHeight(9) == 18, hud.getName());
+        }
+        panelRange(ComboCounterHud.getInstance(), 46, 56, 62);
+        panelRange(SessionTimeHud.getInstance(), 60, 80, 120);
+        panelRange(ReachHud.getInstance(), 40, 65, 72);
+        var cps = CpsHud.getInstance();
+        check(cps.formatCounts(5, 3).equals("5 CPS") && !cps.lineColor.isVisible(), "Single CPS count");
+        cps.rightClickCps.setValue(true);
+        check(cps.lineColor.isVisible() && cps.lineColor.getColor() == 0xFF202020, "CPS line default");
+        check(cps.formatCounts(12, 3).equals("12  3 CPS"), "Space for a geometric separator");
+        cps.reverseText.setValue(true);
+        check(cps.formatCounts(12, 3).equals("CPS 12  3"), "CPS prefix");
+        cps.showCpsText.setValue(false);
+        check(cps.formatCounts(12, 3).equals("12  3"), "CPS counts alone");
+        cps.showCpsText.reset();
+        cps.rightClickCps.reset();
+        cps.reverseText.reset();
+        var reach = ReachHud.getInstance();
+        check(reach.formatDistance(2.0).equals("2") && reach.formatDistance(2.1).equals("2.1")
+                && reach.formatDistance(2.987).equals("2.99"), "Reach rounds to at most two decimal places");
+        check(reach.getFormattedReach().equals("0 blocks") && !reach.highlightColor.isVisible(), "Reach defaults");
+        reach.reverseOrder.setValue(true);
+        reach.highlightAttackablePlayers.setValue(true);
+        check(reach.getFormattedReach().equals("Reach: 0") && reach.highlightColor.isVisible(), "Reach options");
+        check(ReachHud.tint(0x80FFFFFF, 0xFF00FF00) == 0x8000FF00
+                && ReachHud.tint(0x80FFFFFF, 0x0000FF00) == 0x80FFFFFF, "Reach tint preserves model alpha");
+        reach.reverseOrder.reset();
+        reach.highlightAttackablePlayers.reset();
+        var fps = FpsHud.getInstance();
+        fps.setHudPosition(25, 11, 1280, 720);
+        check(!fps.followsHudAnchor(), "Saved coordinates override anchors");
+        fps.resetHudTransform();
+        check(fps.followsHudAnchor(), "Reset restores automatic placement");
+        var armor = ArmorHud.getInstance();
+        armor.setHudPosition(12, 32, 1280, 720);
+        check(!armor.followsHudAnchor(), "Manual equipment placement");
+        armor.restoreHudAnchor();
+        check(armor.followsHudAnchor(), "Restored equipment placement");
+    }
+
+    private static void panelRange(RectHudModule hud, int min, int initial, int max) {
+        check(hud.panelWidth.getMin() == min && hud.panelWidth.getMax() == max, hud.getName() + " range");
+        check(hud.textPanelWidth(20) == initial && hud.panelWidth.isVisible(), hud.getName() + " default width");
+        hud.panelWidth.setValue(max);
+        check(hud.textPanelWidth(20) == max && hud.textPanelWidth(max) == max + 8, "Long labels still fit");
+        hud.fixedWidth.setValue(false);
+        check(!hud.panelWidth.isVisible() && hud.textPanelWidth(20) == 28, "Automatic width");
+        hud.fixedWidth.reset();
+        hud.panelWidth.reset();
+        check(hud.textPanelWidth(20) == initial, "Width reset");
+    }
+
+    private static void equipment() {
+        var armor = ArmorHud.getInstance();
+        armor.durabilityMode.setSelected("Percent");
+        check(armor.formatDurability(809, 1000).equals("80%"), "Percentage matches color threshold");
+        armor.durabilityMode.reset();
+        var slots = new EquipmentLayout.Slots();
+        slots.include(0, 100);
+        slots.include(1, 20);
+        slots.include(2, 0);
+        armor.horizontal.setValue(true);
+        slots.measure(null, armor, 3, 100, false);
+        check(slots.width() == 176 && slots.iconX(2, false) == 160, "Only the named item needs the extra width");
+        armor.horizontal.reset();
+        slots.measure(null, armor, 3, 100, false);
+        check(slots.width() == 120 && slots.iconX(2, true) == 104, "Vertical equipment shares one edge");
+        check(EquipmentLayout.measure(false, "Auto", 0, false).height(6) == 96, "Two hands and four armor slots");
+        for (String side : List.of("Auto", "Left", "Right", "Top", "Bottom")) {
+            for (boolean horizontal : List.of(false, true)) {
+                for (boolean rightHalf : List.of(false, true)) {
+                    for (int width : new int[]{0, 6, 48, 151}) {
+                        var layout = EquipmentLayout.measure(horizontal, side, width, width > 48);
+                        for (int i = 0; i < 6; i++) {
+                            int x = layout.iconX(i, rightHalf), y = layout.iconY(i);
+                            int left = horizontal ? i * layout.cellWidth() : 0;
+                            int top = horizontal ? 0 : i * layout.cellHeight();
+                            int right = left + layout.cellWidth(), bottom = top + layout.cellHeight();
+                            check(x >= left && y >= top && x + 16 <= right && y + 16 <= bottom, "Icon inside cell");
+                            if (width == 0) continue;
+                            float tx = layout.labelX(i, rightHalf, width), ty = layout.labelY(i);
+                            check(tx >= left && ty >= top && tx + width <= right && ty + (layout.twoLines() ? 18 : 9) <= bottom, "Label inside cell");
+                            check(tx + width <= x || x + 16 <= tx || ty + 9 <= y || y + 16 <= ty, "Label clears item");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void keys() {
+        check(KeyLayout.of(18).width() == 56 && KeyLayout.of(18).height() == 66, "Default key grid");
+        for (int size = 10; size <= 32; size++) {
+            var layout = KeyLayout.of(size);
+            for (var a : layout.boxes()) {
+                check(a.x() >= 0 && a.y() >= 0 && a.x() + a.width() <= layout.width()
+                        && a.y() + a.height() <= layout.height(), "Key in grid");
+                for (var b : layout.boxes()) {
+                    if (a == b) continue;
+                    check(a.x() + a.width() + 1 <= b.x() || b.x() + b.width() + 1 <= a.x()
+                            || a.y() + a.height() + 1 <= b.y() || b.y() + b.height() + 1 <= a.y(), "Key gap");
+                }
+            }
+        }
+    }
+
+    private static void keyAnimations() {
+        var keys = KeystrokesHud.getInstance();
+        var options = keys.animation;
+        check(keys.settings().stream().noneMatch(s -> s.getNameKey().equals("Mode") || s.getNameKey().equals("Key Fade Delay")
+                || s instanceof vorga.phazeclient.api.feature.module.setting.implement.GroupSetting), "Single shared grid");
+        check(!options.animate.isValue() && !options.animateColor.isValue() && options.type.isSelected("Stacked")
+                && options.timer.isSelected("Half") && options.shape.isSelected("Ripple") && options.timing.isSelected("Linear")
+                && options.duration.getValue() == .5f && options.shape.getList().size() == 19, "Key effect defaults");
+        keys.textShadow.reset();
+        keys.borderThickness.reset();
+        keys.borderColor.reset();
+        check(!keys.textShadow.isValue() && keys.borderThickness.getValue() == 1 && keys.borderColor.getColor() == 0xFFFFFFFF,
+                "Reset preserves key label and outline defaults");
+        check(options.shape.getList().equals(java.util.List.of("Fill", "Smooth Fill", "Ripple", "Collapse", "Zipper", "Triangulate",
+                "Spiral", "Sand", "Circular Fill", "Multi Square Fill", "Head Fill", "Cross Collapse", "Cross Grow",
+                "Horizontal Collapse", "Horizontal Grow", "Vertical Collapse", "Vertical Grow", "Diagonal Collapse", "Diagonal Grow")),
+                "Effect selector matches key_mask shader IDs");
+        var key = new KeyPulse();
+        int normal = 0x6F000000, red = 0xFFFF0000;
+        key.advance(true, options, 0);
+        check(key.isDown() && key.background(options, normal, red) == normal, "Text responds before background");
+        key.advance(true, options, 37_500_000L);
+        check(key.background(options, normal, red) == 0xB7800000, "Linear ARGB halfway");
+        key.advance(true, options, 75_000_000L);
+        check(key.background(options, normal, red) == red && key.count() == 0, "Plain fill after 75 ms");
+        key.advance(false, options, 80_000_000L);
+        check(!key.isDown() && key.background(options, normal, red) == red, "Instant text release");
+        key.advance(false, options, 155_000_000L);
+        check(key.background(options, normal, red) == normal, "Plain fade ends");
+
+        options.animate.setValue(true);
+        check(options.timer.isVisible() && options.timing.isVisible(), "Stacked settings");
+        check(KeyPulse.effectColor(options, 0x80FF0000, 1.5f) == 0x80FF0000, "Pressed color and alpha");
+        check(!options.start.isVisible() && !options.middle.isVisible() && !options.end.isVisible(), "Solid color hides palette");
+        options.animateColor.setValue(true);
+        check(!keys.pressedFill.isVisible() && options.start.isVisible() && options.middle.isVisible() && options.end.isVisible(),
+                "Half keeps the full palette editable");
+        options.start.setColor(0x40FF0080);
+        options.middle.setColor(0xC0FF8000);
+        options.end.setColor(0xFF0080FF);
+        check(KeyPulse.effectColor(options, red, .5f) == 0x80FF0000, "Shortest hue arc across red");
+        check(KeyPulse.effectColor(options, red, 1) == options.middle.getColor()
+                && KeyPulse.effectColor(options, red, 2) == options.end.getColor(), "Raw phase color stops");
+        for (String curve : options.timing.getList()) {
+            options.timing.setSelected(curve);
+            var tap = new KeyPulse();
+            tap.advance(true, options, 0);
+            tap.advance(false, options, 125_000_000L);
+            float expected = curve.equals("Ease") ? .1984375f : .15625f;
+            check(Math.abs(tap.wave(0).progress(false) - expected) < .00001f && tap.wave(0).phase() == .25f,
+                    curve + " quarter cycle geometry and color");
+        }
+        options.timing.setSelected("Ease In");
+        key.advance(true, options, 200_000_000L);
+        key.advance(false, options, 260_000_000L);
+        key.advance(true, options, 450_000_000L);
+        check(key.count() == 2 && key.wave(0).phase() == .5f && key.wave(0).progress(false) == .5f
+                && key.wave(1).phase() == 0, "Stacked taps keep independent phases and ease only geometry");
+        key.advance(true, options, 700_000_000L);
+        check(key.count() == 1 && key.wave(0).phase() == .5f, "Half expires on time while held");
+        key.advance(true, options, 950_000_000L);
+        check(key.count() == 0 && key.isDown(), "Holding never retriggers Stacked");
+        options.start.setColor(red);
+        options.middle.setColor(0xFF00FF00);
+        options.end.setColor(0xFF0000FF);
+        key = new KeyPulse();
+        key.advance(true, options, 0);
+        key.advance(false, options, 375_000_000L);
+        check(KeyPulse.effectColor(options, red, key.wave(0).phase()) == 0xFF80FF00, "Half at 75% still approaches green");
+        options.timer.setSelected("Complete");
+        check(options.end.isVisible(), "Complete uses third stop");
+        key = new KeyPulse();
+        key.advance(true, options, 0);
+        key.advance(true, options, 125_000_000L);
+        check(KeyPulse.effectColor(options, red, key.wave(0).phase()) == 0xFFFFFF00, "Complete at 25% passes yellow");
+        key.advance(false, options, 250_000_000L);
+        check(key.wave(0).phase() == 1 && KeyPulse.effectColor(options, red, key.wave(0).phase()) == 0xFF00FF00,
+                "Complete at 50% reaches green");
+        key.advance(false, options, 375_000_000L);
+        check(KeyPulse.effectColor(options, red, key.wave(0).phase()) == 0xFF00FFFF, "Complete at 75% passes cyan");
+        check(key.wave(0).phase() == 1.5f && key.wave(0).progress(false) == .5f, "Return after release");
+        key.advance(false, options, 500_000_000L);
+        check(key.count() == 0, "Complete uses one duration");
+
+        options.type.setSelected("Synced");
+        check(!options.timer.isVisible() && !options.timing.isVisible(), "Synced ignores stacked controls");
+        for (String timer : options.timer.getList()) {
+            options.timer.setSelected(timer);
+            for (String shape : options.shape.getList()) {
+                options.shape.setSelected(shape);
+                key = new KeyPulse();
+                key.advance(true, options, 0);
+                var wave = key.wave(0);
+                key.advance(false, options, 125_000_000L);
+                check(wave.progress(true) == .5f && key.background(options, normal, red) == normal, shape + " overlay only");
+                key.advance(true, options, 187_500_000L);
+                check(key.count() == 1 && key.wave(0) == wave && wave.progress(true) == .25f, shape + " reverse in place");
+                key.advance(true, options, 1_000_000_000L);
+                check(wave.phase() == 1, shape + " hold peak");
+                key.advance(false, options, 1_000_000_000L);
+                key.advance(false, options, 1_125_000_000L);
+                check(wave.phase() == 1.5f && wave.progress(true) == .5f, shape + " synced exit");
+                key.advance(false, options, 1_250_000_000L);
+                check(key.count() == 0, shape + " removed");
+            }
+        }
+        var sand = new KeySand(0);
+        sand.update(10_000_000L);
+        long first = sand.cells();
+        check(first == 8 || first == 16, "Sand starts from the centre");
+        sand.update(19_000_000L);
+        check(sand.cells() == first, "Sand respects step");
+        sand.update(20_000_000L);
+        check((sand.cells() >>> 8) == first && Long.bitCount(sand.cells()) == 2, "One grain per step");
+        sand.update(500_000_000L);
+        check(Long.bitCount(sand.cells()) == 50, "Sand uses elapsed time");
+        sand.update(700_000_000L);
+        check(sand.cells() == -1L, "Sand settles");
+        options.shape.reset();
+        options.type.reset();
+        options.timer.reset();
+        options.timing.reset();
+        options.start.reset();
+        options.middle.reset();
+        options.end.reset();
+        options.animateColor.reset();
+        options.animate.reset();
+    }
+    private static void check(boolean ok, String message) {
+        if (!ok) throw new AssertionError(message);
+    }
+}

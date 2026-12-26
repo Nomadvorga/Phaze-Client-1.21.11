@@ -6,7 +6,7 @@ import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
-import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.ProjectileEntity;
 import net.minecraft.entity.projectile.thrown.SnowballEntity;
 import net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket;
@@ -28,6 +28,7 @@ import vorga.phazeclient.implement.features.modules.other.ItemPickupLogger;
 import vorga.phazeclient.implement.features.modules.other.MentionHighlight;
 import vorga.phazeclient.implement.features.modules.other.Predictions;
 import vorga.phazeclient.implement.features.modules.other.TotemTracker;
+import vorga.phazeclient.implement.features.modules.hud.TotemCounterHud;
 
 import java.util.Iterator;
 
@@ -42,6 +43,11 @@ public abstract class ClientPlayNetworkHandlerMixin {
     @Inject(method = "onGameJoin", at = @At("HEAD"))
     private void phaze$chunkAnimatorOnGameJoin(GameJoinS2CPacket packet, CallbackInfo ci) {
         ChunkAnimator.getInstance().resetTracker();
+    }
+
+    @Inject(method = "onGameJoin", at = @At("TAIL"))
+    private void phaze$startTotemSession(GameJoinS2CPacket packet, CallbackInfo ci) {
+        TotemCounterHud.getInstance().clearCounters();
     }
 
     @Inject(method = "onPlayerRespawn", at = @At("HEAD"))
@@ -102,8 +108,9 @@ public abstract class ClientPlayNetworkHandlerMixin {
             return;
         }
         Entity entity = packet.getEntity(w);
-        if (entity instanceof LivingEntity living) {
-            tracker.recordTotemUse(living);
+        if (entity instanceof PlayerEntity player) {
+            TotemCounterHud.getInstance().recordPop(mc, player.getUuid());
+            tracker.recordTotemUse(player);
         }
     }
 

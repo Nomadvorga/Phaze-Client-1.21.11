@@ -15,8 +15,8 @@ public final class FpsHud extends RectHudModule {
 
     private FpsHud() {
         super("fps_hud", "FPS");
-        reverseOrder.setFullWidth(true);
-        setup(reverseOrder);
+        setupTextPanel();
+        setup(new SectionSetting("Format"), reverseOrder);
     }
 
     @Override

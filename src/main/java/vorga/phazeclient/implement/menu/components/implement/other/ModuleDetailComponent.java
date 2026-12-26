@@ -9,6 +9,8 @@ import net.minecraft.client.gui.DrawContext;
 import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
+import vorga.phazeclient.api.feature.module.ModuleCategory;
+import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.SettingComponentAdder;
@@ -243,7 +245,11 @@ public class ModuleDetailComponent extends AbstractComponent {
         float innerWidth = panelWidth - 4.0F;
         float innerHeight = panelHeight - 4.0F;
 
-        boolean singleColumnLayout = settingComponents.size() <= 2;
+        boolean pairedHud = module.getCategory() == ModuleCategory.HUD || module instanceof RectHudModule
+                    || module instanceof vorga.phazeclient.implement.features.modules.other.ChatHelper
+                    || module instanceof vorga.phazeclient.implement.features.modules.other.BetterF3
+                    || module instanceof vorga.phazeclient.implement.features.modules.other.ShulkerPreview;
+        boolean singleColumnLayout = !pairedHud && settingComponents.size() <= 2;
         float columnWidth = singleColumnLayout ? innerWidth : (innerWidth - COLUMN_GAP) / 2.0F;
         float scissorTopLift = 6.0F;
         float scissorX = innerX;
@@ -269,10 +275,26 @@ public class ModuleDetailComponent extends AbstractComponent {
         for (int index = 0; index < settingComponents.size(); index++) {
             AbstractSettingComponent component = settingComponents.get(index);
             if (!shouldRenderSetting(component.getSetting())
-                    || (component.getSetting() instanceof SectionSetting && !hasVisibleRows(index))) {
+                    || (component.getSetting() instanceof SectionSetting && !hasVisibleRows(settingComponents, index))) {
                 continue;
             }
 
+            if (pairedHud) {
+                int partnerIndex = hudRowPartner(settingComponents, index);
+                float componentY = (float) (innerY + columnOffsets[0] - smoothedScroll);
+                component.setHudRowWidth(partnerIndex < 0 ? innerWidth : columnWidth, partnerIndex >= 0);
+                float rowHeight = renderHudControl(component, context, mouseX, mouseY, delta, panelAlpha,
+                        innerX, componentY, visibleTop, visibleBottom);
+                if (partnerIndex >= 0) {
+                    index = partnerIndex;
+                    AbstractSettingComponent partner = settingComponents.get(index);
+                    partner.setHudRowWidth(columnWidth, true);
+                    rowHeight = Math.max(rowHeight, renderHudControl(partner, context, mouseX, mouseY,
+                            delta, panelAlpha, innerX + columnWidth + COLUMN_GAP, componentY, visibleTop, visibleBottom));
+                }
+                columnOffsets[0] += rowHeight + ROW_GAP;
+                continue;
+            }
             boolean fullWidthSetting = singleColumnLayout || component.getSetting().isFullWidth();
             if (fullWidthSetting) {
                 float rowOffset = Math.max(columnOffsets[0], columnOffsets[1]);
@@ -319,7 +341,30 @@ public class ModuleDetailComponent extends AbstractComponent {
         smoothedScroll = MathUtil.interpolateSmooth(2, smoothedScroll, scroll);
     }
 
-    private boolean hasVisibleRows(int headerIndex) {
+    static int hudRowPartner(List<AbstractSettingComponent> settingComponents, int index) {
+        Setting left = settingComponents.get(index).getSetting();
+        if (left instanceof SectionSetting) return -1;
+        for (int i = index + 1; i < settingComponents.size(); i++) {
+            Setting next = settingComponents.get(i).getSetting();
+            if (next instanceof SectionSetting) break;
+            if (shouldRenderSetting(next)) return left.sharesHudRowWith(next) ? i : -1;
+        }
+        return -1;
+    }
+
+    private float renderHudControl(AbstractSettingComponent component, DrawContext context, int mouseX, int mouseY,
+                                   float delta, float alpha, float x, float y, float top, float bottom) {
+        component.x = x;
+        component.y = y;
+        if (y + component.getExpandedHeight() >= top && y <= bottom) {
+            component.setExternalAlpha(alpha);
+            component.render(context, mouseX, mouseY, delta);
+            component.setExternalAlpha(1.0F);
+        }
+        return component.getExpandedHeight();
+    }
+
+    static boolean hasVisibleRows(List<AbstractSettingComponent> settingComponents, int headerIndex) {
         for (int i = headerIndex + 1; i < settingComponents.size(); i++) {
             Setting row = settingComponents.get(i).getSetting();
             if (row instanceof SectionSetting) break;
@@ -328,7 +373,7 @@ public class ModuleDetailComponent extends AbstractComponent {
         return false;
     }
 
-    private boolean shouldRenderSetting(Setting setting) {
+    private static boolean shouldRenderSetting(Setting setting) {
         return setting != null && setting.isVisible();
     }
 

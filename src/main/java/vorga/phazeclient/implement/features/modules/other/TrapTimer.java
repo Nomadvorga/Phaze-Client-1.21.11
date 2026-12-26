@@ -37,11 +37,9 @@ public final class TrapTimer extends RectHudModule {
     private Text activeItemText = Text.empty();
     private TrapTimer() {
         super("trap_timer", "Trap Timer", ModuleCategory.UTILITIES, 0.0F, 0.0F, 1.0F);
-        background.setValue(false);
-        trapSection.setFullWidth(true);
-        trapType.setFullWidth(true);
-        trapName.setFullWidth(true);
-        setup(trapSection, trapType, trapName, otherSection, cornerRounding);
+        setupTextPanel();
+        setup(trapSection, trapType, trapName);
+        pair(trapType, trapName);
     }
     public static TrapTimer getInstance() {
         return INSTANCE;

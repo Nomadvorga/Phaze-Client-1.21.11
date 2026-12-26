@@ -7,7 +7,6 @@ import java.util.EnumMap;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
-import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.base.util.Lang;
@@ -20,6 +19,8 @@ import vorga.phazeclient.implement.menu.MenuUiSettings;
 
 public final class Theme extends Module {
     private static final Theme INSTANCE = new Theme();
+
+    @Override public String getIcon() { return "theme.png"; }
 
     public static Theme getInstance() {
         return INSTANCE;
@@ -67,13 +68,6 @@ public final class Theme extends Module {
             .setValue(MenuUiSettings.DEFAULT_GUI_SCALE)
             .onChange(this::applyGuiScale);
 
-    public final ColorSetting hudTextColor = new ColorSetting(
-            "Hud Text Color",
-            "Default color for HUD text that does not use its own dynamic tint"
-    )
-            .value(0xFFFFFFFF)
-            .noAlpha()
-            .popupRow();
 
     public final SelectSetting language = new SelectSetting("Language", "UI language for menu strings")
             .value(Lang.EN, Lang.RU)
@@ -137,12 +131,11 @@ public final class Theme extends Module {
 
     private Theme() {
         super("themes", "Settings", ModuleCategory.OTHER, false, false);
-        hudTextColor.setFullWidth(true);
         language.setFullWidth(true);
         guiScale.setFullWidth(true);
         customLoadingScreen.setFullWidth(true);
         fullLogs.setFullWidth(true);
-        setup(menuTheme, blurRadius, language, hudTextColor, guiScale, customLoadingScreen, fullLogs);
+        setup(menuTheme, blurRadius, language, guiScale, customLoadingScreen, fullLogs);
         setupCosmetics();
 
         Lang.setActive(language.getSelected());
@@ -190,9 +183,6 @@ public final class Theme extends Module {
         return 2.5f;
     }
 
-    public int getHudTextColor() {
-        return 0xFF000000 | (hudTextColor.getColor() & 0x00FFFFFF);
-    }
 
     public void syncGuiScale(float value) {
         syncingGuiScale = true;

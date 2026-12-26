@@ -1,6 +1,7 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 
@@ -12,15 +13,28 @@ public final class MemoryHud extends RectHudModule {
     }
 
     public final SelectSetting displayMode = new SelectSetting("Display Mode", "Memory display format")
-            .value("Percentage", "Megabytes", "Gigabytes");
+            .value("Percentage", "Megabytes", "Gigabytes").selected("Percentage");
     public final BooleanSetting colorBasedOnUsage = new BooleanSetting("Color Based On Usage", "Change color based on memory usage").setValue(true);
 
     public final BooleanSetting reverseOrder = new BooleanSetting("Reverse Order", "Show value before label, e.g. \"50% Mem\" instead of \"Mem: 50%\"").setValue(false);
 
+    public final ColorSetting lowUsageColor = usageColor("Low Usage Color", "Below 50% heap usage", 0xFF00FF00);
+    public final ColorSetting mediumUsageColor = usageColor("Medium Usage Color", "Between 50% and 75% heap usage", 0xFFFFFF00);
+    public final ColorSetting highUsageColor = usageColor("High Usage Color", "At least 75% heap usage", 0xFFFF0000);
+
+    private ColorSetting usageColor(String name, String description, int value) {
+        return new ColorSetting(name, description).value(value).noAlpha().visible(colorBasedOnUsage::isValue);
+    }
+
     private MemoryHud() {
         super("memory_hud", "Memory HUD", 100.0f, 50.0f, 1.0f);
-        reverseOrder.setFullWidth(true);
-        setup(displayMode, colorBasedOnUsage, reverseOrder);
+        setupTextPanel(0, 0);
+        settings().remove(textColor);
+        textColor.visible(() -> !colorBasedOnUsage.isValue());
+        setup(new SectionSetting("Format"), displayMode, reverseOrder,
+                new SectionSetting("Usage Colors"), colorBasedOnUsage, textColor, lowUsageColor, mediumUsageColor, highUsageColor);
+        pair(colorBasedOnUsage, textColor);
+        pair(lowUsageColor, mediumUsageColor);
     }
 
     public String getMemoryText() {
@@ -45,34 +59,10 @@ public final class MemoryHud extends RectHudModule {
     }
 
     public int getMemoryColor() {
-        if (!colorBasedOnUsage.isValue()) {
-            return 0xFFFFFFFF;
-        }
-
+        if (!colorBasedOnUsage.isValue()) return textColor.getColor();
         Runtime runtime = Runtime.getRuntime();
-        long totalMemory = runtime.totalMemory();
-        long freeMemory = runtime.freeMemory();
-        long usedMemory = totalMemory - freeMemory;
-        long maxMemory = runtime.maxMemory();
-        double percentage = (usedMemory * 100.0) / maxMemory;
-
-        if (percentage < 50) {
-            return 0xFF00FF00;
-        } else if (percentage < 75) {
-            return 0xFFFFFF00;
-        } else {
-            return 0xFFFF0000;
-        }
-    }
-
-    @Override
-    public void activate() {
-        super.activate();
-    }
-
-    @Override
-    public void deactivate() {
-        super.deactivate();
+        double used = (runtime.totalMemory() - runtime.freeMemory()) * 100.0 / runtime.maxMemory();
+        return (used < 50 ? lowUsageColor : used < 75 ? mediumUsageColor : highUsageColor).getColor();
     }
 
     @Override

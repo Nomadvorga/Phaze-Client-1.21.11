@@ -66,7 +66,7 @@ public class ChunkBorders extends Module {
 
     @Override
     public String getIcon() {
-        return "block_overlay.png";
+        return "chunk_borders.png";
     }
 
     public void renderCustomChunkBorders(MatrixStack matrices, VertexConsumerProvider vertexConsumers, double cameraX, double cameraY, double cameraZ) {

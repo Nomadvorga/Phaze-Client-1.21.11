@@ -70,7 +70,7 @@ public final class HolyWorldHelper extends Module {
     }
     @Override
     public String getIcon() {
-        return "ft_helper.png";
+        return "holy_world_helper.png";
     }
     @Override
     public float getIconSize() {

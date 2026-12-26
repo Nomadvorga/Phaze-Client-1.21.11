@@ -43,6 +43,6 @@ public class ThreeDSkins extends Module {
 
     @Override
     public String getIcon() {
-        return "player_model_hud.png";
+        return "three_d_skins.png";
     }
 }

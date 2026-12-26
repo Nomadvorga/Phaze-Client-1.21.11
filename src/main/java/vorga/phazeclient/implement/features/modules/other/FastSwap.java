@@ -122,7 +122,7 @@ public final class FastSwap extends Module {
     }
     @Override
     public String getIcon() {
-        return "autoswap.png";
+        return "fast_swap.png";
     }
     @Override
     public float getIconSize() {

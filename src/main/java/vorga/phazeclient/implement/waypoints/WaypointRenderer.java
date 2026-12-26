@@ -3,6 +3,8 @@ package vorga.phazeclient.implement.waypoints;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
+import net.minecraft.client.world.ClientWorld;
+import java.lang.ref.WeakReference;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.VertexFormats;
@@ -69,12 +71,32 @@ public final class WaypointRenderer {
         float labelWidth;
     }
 
+    @FunctionalInterface
+    public interface BearingVisitor {
+        void accept(double x, double z, int color);
+    }
+
+    private static WeakReference<ClientWorld> renderedWorld = new WeakReference<>(null);
+    private static int savedCount;
+
+    /** Visit the same filtered points as the world overlay, before distance sorting. */
+    public static void visitBearings(ClientWorld world, BearingVisitor saved, BearingVisitor shared) {
+        if (world == null || !renderedWorld.refersTo(world)) return;
+        for (int i = 0; i < count; i++) {
+            BearingVisitor visitor = i < savedCount ? saved : shared;
+            if (visitor == null) continue;
+            Mark mark = POOL.get(i);
+            visitor.accept(mark.x + .5, mark.z + .5, mark.color);
+        }
+    }
+
     public static void render(MatrixStack matrices, Vec3d camera) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.world == null || camera == null) return;
         String dimension = ChatWorld.dimension();
         if (dimension == null) return;
         count = 0;
+        if (!renderedWorld.refersTo(client.world)) renderedWorld = new WeakReference<>(client.world);
         collect(client, dimension);
         if (count == 0) return;
 
@@ -124,6 +146,7 @@ public final class WaypointRenderer {
             }
         }
 
+        savedCount = count;
         String server = ChatWorld.serverKey();
         if (server == null) return;
         if (module.chatWaypoints.isValue()) {

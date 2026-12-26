@@ -4,6 +4,9 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
+import org.lwjgl.glfw.GLFW;
+import vorga.phazeclient.api.feature.module.setting.implement.BindSetting;
 import net.minecraft.text.MutableText;
 import net.minecraft.text.Style;
 import net.minecraft.text.Text;
@@ -33,6 +36,10 @@ public final class TabEditor extends Module {
     public final BooleanSetting displayPlayerHead = new BooleanSetting("Display Player Head", "Show player heads where the server sends skins").setValue(true);
     public final BooleanSetting disableFooter = new BooleanSetting("Disable Footer", "Hide the server's tab footer").setValue(false);
 
+    public final BooleanSetting hideNpcs = new BooleanSetting("Hide NPCs", "Hide entries marked as NPCs by their team").setValue(false);
+    public final BooleanSetting badgeOnRight = new BooleanSetting("Badges on Right", "Place the Phaze badge after the player name").setValue(false);
+    public final BindSetting tabKey = new BindSetting("Tab Key", "Leave unbound to use the Minecraft player list key").setKey(GLFW.GLFW_KEY_UNKNOWN);
+    public final ColorSetting textColor = new ColorSetting("Text Color", "Text for this widget").value(0xFFFFFFFF).noAlpha();
     public final SectionSetting colorSection = new SectionSetting("Color");
     public final ColorSetting headerColor = new ColorSetting("Header Color", "Background behind the tab header")
             .value(VANILLA_PANEL_COLOR).visible(() -> !disableHeader.isValue());
@@ -47,17 +54,22 @@ public final class TabEditor extends Module {
     public final SectionSetting nameSection = new SectionSetting("Name");
     public final BooleanSetting highlightOwnName = new BooleanSetting("Highlight Own Name On Tab", "Recolour your own nickname in the list").setValue(true);
     public final ColorSetting tabNameColor = new ColorSetting("Tab Name Color", "Colour of your own nickname")
-            .value(0xFFFF5555).noAlpha();
+            .value(0xFFFF5555).noAlpha().visible(highlightOwnName::isValue);
     public final BooleanSetting nameShadow = new BooleanSetting("Add Shadow for Name", "Draw player names with a shadow").setValue(true);
     public final BooleanSetting moveSelfToTop = new BooleanSetting("Move Self To Top", "Put your own row first in the list").setValue(false);
 
     public final SectionSetting pingSection = new SectionSetting("Ping Options");
     public final BooleanSetting hidePing = new BooleanSetting("Hide Ping", "Hide everyone's ping").setValue(false);
-    public final BooleanSetting hidePingOver500 = new BooleanSetting("Hide Ping If Over 500", "Hide ping above 500 ms").setValue(false);
+    public final BooleanSetting hidePingOver500 = new BooleanSetting("Hide Ping If Over 500", "Hide ping above 500 ms")
+            .setValue(false).visible(() -> !hidePing.isValue());
+    public final BooleanSetting numericPing = new BooleanSetting("Display Ping as Number", "Replace the signal bars with the latency in milliseconds")
+            .setValue(false).visible(() -> !hidePing.isValue());
     public final BooleanSetting pingNumberShadow = new BooleanSetting("Ping Number Shadow", "Draw the ping number with a shadow").setValue(true)
-            .visible(() -> !hidePing.isValue());
+            .visible(this::showsNumericPing);
     public final BooleanSetting dynamicPingNumber = new BooleanSetting("Dynamic Ping Number", "Colour the ping number by latency").setValue(true)
-            .visible(() -> !hidePing.isValue());
+            .visible(this::showsNumericPing);
+    public final ColorSetting pingNumberColor = new ColorSetting("Ping Number Color", "Use a single color for ping numbers")
+            .value(0xFFFFFF55).noAlpha().visible(() -> showsNumericPing() && !dynamicPingNumber.isValue());
     public final ColorSetting lowPingColor = pingColorSetting("Low Ping Color (< 65)", 0xFF55FF55);
     public final ColorSetting mediumPingColor = pingColorSetting("Medium Ping Color (> 65)", 0xFFFFFF55);
     public final ColorSetting highPingColor = pingColorSetting("High Ping Color (> 120)", 0xFFFF5555);
@@ -65,6 +77,7 @@ public final class TabEditor extends Module {
 
     private boolean toggledOpen;
     private boolean toggleArmed;
+    private boolean customWasDown;
 
     public static TabEditor getInstance() {
         return INSTANCE;
@@ -72,20 +85,28 @@ public final class TabEditor extends Module {
 
     private TabEditor() {
         super("tab_hud", "Tab Editor", ModuleCategory.HUD);
-        for (var setting : List.of(headerColor, footerColor, backgroundColor, usePingColorForRow, rowColor,
-                lowPingColor, mediumPingColor, highPingColor, extremePingColor)) {
-            setting.setFullWidth(true);
-        }
-        setup(generalSection, toggleTab, disableHeader, displayPlayerHead, disableFooter,
-                colorSection, headerColor, footerColor, backgroundColor, usePingColorForRow, rowColor,
-                nameSection, highlightOwnName, tabNameColor, nameShadow, moveSelfToTop,
-                pingSection, hidePing, hidePingOver500, pingNumberShadow, dynamicPingNumber,
-                lowPingColor, mediumPingColor, highPingColor, extremePingColor);
+        setup(generalSection, toggleTab, tabKey, displayPlayerHead, badgeOnRight, hideNpcs, moveSelfToTop,
+                new SectionSetting("Header and Footer"), disableHeader, headerColor, disableFooter, footerColor,
+                colorSection, backgroundColor, usePingColorForRow, rowColor,
+                nameSection, nameShadow, textColor, highlightOwnName, tabNameColor,
+                pingSection, hidePing, hidePingOver500, numericPing, pingNumberShadow, dynamicPingNumber, pingNumberColor,
+                new SectionSetting("Ping Colors"), lowPingColor, mediumPingColor, highPingColor, extremePingColor);
+        pair(toggleTab, tabKey);
+        pair(disableHeader, headerColor);
+        pair(disableFooter, footerColor);
+        pair(usePingColorForRow, rowColor);
+        pair(nameShadow, textColor);
+        pair(highlightOwnName, tabNameColor);
+        pair(hidePing, hidePingOver500);
+        pair(numericPing, pingNumberShadow);
+        pair(dynamicPingNumber, pingNumberColor);
+        pair(lowPingColor, mediumPingColor);
+        pair(highPingColor, extremePingColor);
     }
 
     private ColorSetting pingColorSetting(String name, int color) {
         return new ColorSetting(name, "Ping number colour in this range").value(color).noAlpha()
-                .visible(() -> (!hidePing.isValue() && dynamicPingNumber.isValue()) || usePingColorForRow.isValue());
+                .visible(() -> (showsNumericPing() && dynamicPingNumber.isValue()) || usePingColorForRow.isValue());
     }
 
     @Override
@@ -103,16 +124,47 @@ public final class TabEditor extends Module {
         return 21.0F;
     }
 
+    public boolean showsNumericPing() {
+        return numericPing.isValue() && !hidePing.isValue();
+    }
+
+    public boolean badgeOnRight() {
+        return isEnabled() && badgeOnRight.isValue();
+    }
+
+    public List<PlayerListEntry> visibleEntries(List<PlayerListEntry> entries) {
+        if (!isEnabled() || !hideNpcs.isValue()) return entries;
+        return entries.stream().filter(entry -> !isNpc(entry) || isSelf(entry)).toList();
+    }
+
+    public static boolean isNpc(PlayerListEntry entry) {
+        var team = entry.getScoreboardTeam();
+        if (team == null) return false;
+        String marker = team.getName().toLowerCase(Locale.ROOT);
+        return marker.contains("npc") || marker.startsWith("cit-");
+    }
+
+    private boolean customDown(MinecraftClient client) {
+        int key = tabKey.getKey();
+        return client.currentScreen == null && key >= GLFW.GLFW_KEY_SPACE && key <= GLFW.GLFW_KEY_LAST
+                && InputUtil.isKeyPressed(client.getWindow(), key);
+    }
+
     public void pollToggle(MinecraftClient client) {
         if (!isEnabled() || !toggleTab.isValue() || client == null || client.options == null || client.player == null) {
             toggledOpen = false;
             toggleArmed = false;
+            customWasDown = false;
             return;
         }
-        KeyBinding key = client.options.playerListKey;
         int presses = 0;
-        while (key.wasPressed()) {
-            presses++;
+        if (tabKey.getKey() == GLFW.GLFW_KEY_UNKNOWN) {
+            KeyBinding key = client.options.playerListKey;
+            while (key.wasPressed()) presses++;
+        } else {
+            boolean down = customDown(client);
+            if (down && !customWasDown) presses++;
+            customWasDown = down;
         }
         if (!toggleArmed) {
             toggleArmed = true;
@@ -128,7 +180,9 @@ public final class TabEditor extends Module {
         if (editor.isEnabled() && editor.toggleTab.isValue()) {
             return editor.toggledOpen;
         }
-        return client != null && client.options != null && client.options.playerListKey.isPressed();
+        if (client == null || client.options == null) return false;
+        if (editor.isEnabled() && editor.tabKey.getKey() != GLFW.GLFW_KEY_UNKNOWN) return editor.customDown(client);
+        return client.options.playerListKey.isPressed();
     }
 
     public boolean showsPlayerHeads() {
@@ -166,7 +220,8 @@ public final class TabEditor extends Module {
     public int pingSlotWidth(int vanilla, TextRenderer renderer) {
         if (!isEnabled()) return vanilla;
         if (hidePing.isValue()) return 2;
-        return Math.max(vanilla, renderer.getWidth("000") + 3);
+        if (!numericPing.isValue()) return vanilla;
+        return Math.max(vanilla, renderer.getWidth(hidePingOver500.isValue() ? "000" : "0000") + 3);
     }
 
     public boolean hidesPing(int latency) {
@@ -174,7 +229,7 @@ public final class TabEditor extends Module {
     }
 
     public int pingTextColor(int latency) {
-        return dynamicPingNumber.isValue() ? pingColor(latency) : 0xFFFFFFFF;
+        return dynamicPingNumber.isValue() ? pingColor(latency) : pingNumberColor.getColor();
     }
 
     public int pingColor(int latency) {

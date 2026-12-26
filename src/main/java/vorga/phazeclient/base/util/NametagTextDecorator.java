@@ -1,11 +1,11 @@
 package vorga.phazeclient.base.util;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.MutableText;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import vorga.phazeclient.api.system.nametag.NametagBlurStorage;
 import vorga.phazeclient.implement.features.modules.hud.NametagHud;
+import vorga.phazeclient.implement.features.modules.hud.TotemCounterHud;
 import vorga.phazeclient.implement.features.modules.other.TotemTracker;
 
 public final class NametagTextDecorator {
@@ -21,8 +21,7 @@ public final class NametagTextDecorator {
         if (original == null) {
             return null;
         }
-        Text text = recolorSelfName(original);
-        text = appendTotemSuffix(text);
+        Text text = NametagHud.getInstance().styleName(original, false);
         Text decorated = playerLabel ? prependBadgePadding(text) : text;
 
         if (decorated != null) {
@@ -31,35 +30,29 @@ public final class NametagTextDecorator {
         return decorated;
     }
 
-    private static Text recolorSelfName(Text original) {
-        NametagHud module = NametagHud.getInstance();
-        if (!module.isEnabled()) return original;
-
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.player == null) return original;
-
-        String selfName = client.player.getName().getString();
-        int textColor = 0xFFFFFF;
-        if (module.replaceOwnNameColor.isValue() && selfName.equals(original.getString())) {
-            textColor = 0x55FFFF;
+    public static Text decoratePlayer(Text original, float distance, boolean self, PlayerEntity player, Text pops) {
+        Text name = NametagHud.getInstance().styleName(original, self);
+        if (pops != null) {
+            var counter = TotemCounterHud.getInstance();
+            if (!counter.separateNametag.isValue()) name = counter.inline(name, pops);
+        } else if (player != null && !self) {
+            name = appendTotemSuffix(name, player);
         }
-
-        MutableText styled = original.copy();
-        styled.setStyle(styled.getStyle().withColor(textColor));
-        return styled;
+        Text result = prependBadgePadding(name);
+        NametagBlurStorage.recordLabelDistance(result, distance);
+        return result;
     }
 
-    private static Text appendTotemSuffix(Text original) {
+    private static Text appendTotemSuffix(Text original, PlayerEntity player) {
         TotemTracker tracker = TotemTracker.getInstance();
         if (tracker == null || !tracker.isEnabled() || !tracker.nametagSuffix.isValue()) {
             return original;
         }
-        String displayed = original.getString();
-        int count = tracker.getLossCountFromText(displayed);
+        int count = tracker.getLossCount(player.getName().getString());
         if (count <= 0) {
             return original;
         }
-        MutableText decorated = original.copy();
+        var decorated = original.copy();
         decorated.append(Text.literal(" | ").formatted(Formatting.GRAY));
         decorated.append(Text.literal("-" + count).formatted(Formatting.RED));
         return decorated;

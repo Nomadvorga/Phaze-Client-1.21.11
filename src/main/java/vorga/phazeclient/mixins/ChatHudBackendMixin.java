@@ -1,6 +1,9 @@
 package vorga.phazeclient.mixins;
 
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.text.OrderedText;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import vorga.phazeclient.implement.features.modules.other.ChatHelper;
 import net.minecraft.client.gui.hud.MessageIndicator;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,6 +18,11 @@ import vorga.phazeclient.base.util.PhazeBadgeUtil;
 @Mixin(targets = "net.minecraft.client.gui.hud.ChatHud$Hud")
 abstract class ChatHudBackendMixin implements ChatHudBadgeRenderAccess {
     @Shadow(remap = false) @Final private DrawContext context;
+
+    @ModifyVariable(method = "text", at = @At("HEAD"), argsOnly = true)
+    private OrderedText phaze$styleLine(OrderedText original) {
+        return ChatHelper.getInstance().styleLine(original);
+    }
 
     @Override
     public void phaze$recordElement(float x1, float y1, float x2, float y2,

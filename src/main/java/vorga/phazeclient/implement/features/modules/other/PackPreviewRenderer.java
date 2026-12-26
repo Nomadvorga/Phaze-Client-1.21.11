@@ -3,6 +3,7 @@ package vorga.phazeclient.implement.features.modules.other;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gl.RenderPipelines;
+import net.minecraft.util.Identifier;
 
 import java.util.List;
 
@@ -10,6 +11,9 @@ public final class PackPreviewRenderer {
     private static final int HEIGHT = 44;
     private static final int ICON_SIZE = 16;
     private static final int SLOT = 18;
+    private static final Identifier CHECK = Identifier.ofVanilla("textures/check.png");
+    private static final Identifier CROSS = Identifier.ofVanilla("textures/cross.png");
+    private static final int STATUS_SIZE = 8;
     private static final String[] BUCKETS = {"bucket", "lava_bucket", "water_bucket"};
     private static final String[] BOWS = {"bow", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2"};
     private static final String[] TOOLS = {"iron_sword", "iron_pickaxe", "diamond_sword", "diamond_pickaxe", "totem_of_undying"};
@@ -50,9 +54,9 @@ public final class PackPreviewRenderer {
         int dividerX = 10 * SLOT + 1;
         int textX = dividerX + 5;
         int infoWidth = Math.max(client.textRenderer.getWidth("Res: " + resolution),
-                client.textRenderer.getWidth("Animations: ✓"));
-        infoWidth = Math.max(infoWidth, client.textRenderer.getWidth("Lightmap: ✓"));
-        infoWidth = Math.max(infoWidth, client.textRenderer.getWidth("Sounds: ✓"));
+                client.textRenderer.getWidth("Animations: ") + STATUS_SIZE);
+        infoWidth = Math.max(infoWidth, client.textRenderer.getWidth("Lightmap: ") + STATUS_SIZE);
+        infoWidth = Math.max(infoWidth, client.textRenderer.getWidth("Sounds: ") + STATUS_SIZE);
         float scale = Math.min((float) width / (textX + infoWidth + 1), (float) height / HEIGHT);
 
         context.getMatrices().pushMatrix();
@@ -76,23 +80,26 @@ public final class PackPreviewRenderer {
             drawIcon(context, data.particles().get("critical_hit"), 8 * SLOT, 25);
             drawIcon(context, data.particles().get("enchanted_hit"), 9 * SLOT, 25);
             context.fill(dividerX, 1, dividerX + 1, HEIGHT - 1, 0xFFFFFFFF);
-            drawStatus(context, "Res: ", resolution, textX, 1, 0xFF71E58B);
-            drawStatus(context, "Animations: ", data.animations() ? "✓" : "✕", textX, 12,
-                    data.animations() ? 0xFF49E879 : 0xFFFF4D4D);
-            drawStatus(context, "Lightmap: ", data.lightmap() ? "✓" : "✕", textX, 23,
-                    data.lightmap() ? 0xFF49E879 : 0xFFFF4D4D);
-            drawStatus(context, "Sounds: ", data.sounds() ? "✓" : "✕", textX, 34,
-                    data.sounds() ? 0xFF49E879 : 0xFFFF4D4D);
+            context.drawText(client.textRenderer, "Res: ", textX, 1, 0xFFFFFFFF, false);
+            context.drawText(client.textRenderer, resolution, textX + client.textRenderer.getWidth("Res: "), 1, 0xFF71E58B, false);
+            drawStatus(context, "Animations: ", data.animations(), textX, 12);
+            drawStatus(context, "Lightmap: ", data.lightmap(), textX, 23);
+            drawStatus(context, "Sounds: ", data.sounds(), textX, 34);
         } finally {
             context.getMatrices().popMatrix();
         }
         return true;
     }
 
-    private static void drawStatus(DrawContext context, String label, String value, int x, int y, int color) {
+    private static void drawStatus(DrawContext context, String label, boolean enabled, int x, int y) {
         var font = MinecraftClient.getInstance().textRenderer;
         context.drawText(font, label, x, y, 0xFFFFFFFF, false);
-        context.drawText(font, value, x + font.getWidth(label), y, color, false);
+        // Keep the SVG fallbacks in the same deferred, clipped vanilla draw pass as the pack entry.
+        int size = enabled ? 11 : 12;
+        int offset = (STATUS_SIZE - size) / 2;
+        context.drawTexture(RenderPipelines.GUI_TEXTURED, enabled ? CHECK : CROSS,
+                x + font.getWidth(label) + offset, y + offset, 0, 0, size, size, size, size,
+                enabled ? 0xFF49E879 : 0xFFFF4D4D);
     }
 
     private static void drawIcon(DrawContext context, PackPreviewAssets.Sprite sprite, int x, int y) {

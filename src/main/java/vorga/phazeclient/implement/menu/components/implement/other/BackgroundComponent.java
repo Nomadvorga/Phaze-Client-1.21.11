@@ -685,19 +685,10 @@ public class BackgroundComponent extends AbstractComponent {
                 .color(MenuStyle.withAlpha(tabColor, 0))
                 .build());
 
-        float iconSize = TOP_TAB_HEIGHT * 0.50F;
+        float iconSize = TOP_TAB_HEIGHT * 0.36F;
         float chipCx = tabX + TOP_TAB_HEIGHT * 0.5F;
         float chipCy = tabY + TOP_TAB_HEIGHT * 0.5F;
-        matrix.pushMatrix();
-
-        matrix.rotateAbout((float) Math.toRadians(45.0F), chipCx, chipCy);
-        image.setTexture("phaze:textures/menu/cross.png")
-                .render(ShapeProperties.create(matrix,
-                        chipCx - iconSize * 0.5F, chipCy - iconSize * 0.5F,
-                        iconSize, iconSize)
-                        .color(applyGlobalAlpha(iconColor))
-                        .build());
-        matrix.popMatrix();
+        UiMsdfIconAtlas.renderPlus(context, chipCx, chipCy, iconSize, applyGlobalAlpha(iconColor));
     }
 
     private void renderConfigCross(Matrix3x2fc matrix, float x, float y, float size, int color) {

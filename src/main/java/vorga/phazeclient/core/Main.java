@@ -10,8 +10,20 @@ import vorga.phazeclient.implement.features.modules.hud.ArmorHud;
 import vorga.phazeclient.implement.features.modules.hud.CoordinatesHud;
 import vorga.phazeclient.implement.features.modules.hud.CpsHud;
 import vorga.phazeclient.implement.features.modules.hud.DayCounterHud;
+import vorga.phazeclient.implement.features.modules.hud.DirectionHud;
 import vorga.phazeclient.implement.config.ConfigManager;
 import vorga.phazeclient.implement.features.modules.hud.FpsHud;
+import vorga.phazeclient.implement.features.modules.hud.PvpProjectileHud;
+import vorga.phazeclient.implement.features.modules.hud.PvpMeleeHud;
+import vorga.phazeclient.implement.features.modules.hud.PvpHealthHud;
+import vorga.phazeclient.implement.features.modules.hud.TeamViewHud;
+import vorga.phazeclient.implement.features.modules.hud.MarkersHud;
+import vorga.phazeclient.implement.features.modules.hud.HorseStatsHud;
+import vorga.phazeclient.implement.features.modules.hud.TotemCounterHud;
+import vorga.phazeclient.implement.features.modules.hud.TitlesHud;
+import vorga.phazeclient.implement.features.modules.hud.AudioSubtitlesHud;
+import vorga.phazeclient.implement.features.modules.hud.MinimapHud;
+import vorga.phazeclient.implement.features.modules.hud.ItemTrackerHud;
 import vorga.phazeclient.implement.features.modules.hud.KeystrokesHud;
 import vorga.phazeclient.implement.features.modules.hud.MovementSpeedHud;
 import vorga.phazeclient.implement.features.modules.hud.PingHud;
@@ -78,6 +90,39 @@ public class Main implements ModInitializer {
         if (moduleProvider.get(AutoSprint.class) == null) {
             moduleProvider.getModules().add(AutoSprint.getInstance());
         }
+        if (moduleProvider.get(ItemTrackerHud.class) == null) {
+            moduleProvider.getModules().add(ItemTrackerHud.getInstance());
+        }
+        if (moduleProvider.get(MinimapHud.class) == null) {
+            moduleProvider.getModules().add(MinimapHud.getInstance());
+        }
+        if (moduleProvider.get(AudioSubtitlesHud.class) == null) {
+            moduleProvider.getModules().add(AudioSubtitlesHud.getInstance());
+        }
+        if (moduleProvider.get(TitlesHud.class) == null) {
+            moduleProvider.getModules().add(TitlesHud.getInstance());
+        }
+        if (moduleProvider.get(TotemCounterHud.class) == null) {
+            moduleProvider.getModules().add(TotemCounterHud.getInstance());
+        }
+        if (moduleProvider.get(HorseStatsHud.class) == null) {
+            moduleProvider.getModules().add(HorseStatsHud.getInstance());
+        }
+        if (moduleProvider.get(MarkersHud.class) == null) {
+            moduleProvider.getModules().add(MarkersHud.getInstance());
+        }
+        if (moduleProvider.get(TeamViewHud.class) == null) {
+            moduleProvider.getModules().add(TeamViewHud.getInstance());
+        }
+        if (moduleProvider.get(PvpHealthHud.class) == null) {
+            moduleProvider.getModules().add(PvpHealthHud.getInstance());
+        }
+        if (moduleProvider.get(PvpMeleeHud.class) == null) {
+            moduleProvider.getModules().add(PvpMeleeHud.getInstance());
+        }
+        if (moduleProvider.get(PvpProjectileHud.class) == null) {
+            moduleProvider.getModules().add(PvpProjectileHud.getInstance());
+        }
         if (moduleProvider.get(FpsHud.class) == null) {
             moduleProvider.getModules().add(FpsHud.getInstance());
         }
@@ -105,6 +150,9 @@ public class Main implements ModInitializer {
         }
         if (moduleProvider.get(PotionHud.class) == null) {
             moduleProvider.getModules().add(PotionHud.getInstance());
+        }
+        if (moduleProvider.get(DirectionHud.class) == null) {
+            moduleProvider.getModules().add(DirectionHud.getInstance());
         }
         if (moduleProvider.get(DayCounterHud.class) == null) {
             moduleProvider.getModules().add(DayCounterHud.getInstance());

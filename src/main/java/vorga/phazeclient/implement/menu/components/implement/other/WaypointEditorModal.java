@@ -72,7 +72,7 @@ public class WaypointEditorModal extends AbstractComponent {
     private static final long CONFIRM_MS = 3000L;
     private static final int DANGER = 0xFFE05050;
     private static final float ARROW_HIT = 14.0F;
-    private static final float ARROW_SIZE = 7.0F;
+    private static final float ARROW_SIZE = 5.5F;
     private static final float DIMENSION_TEXT = 6.1F;
     private static final float DIMENSION_ICON_SIZE = 9.0F;
     private static final float DIMENSION_ICON_RADIUS = 1.8F;
@@ -83,7 +83,7 @@ public class WaypointEditorModal extends AbstractComponent {
     private static final Identifier CLOSE_ICON = Identifier.of("phaze", "textures/menu/cross.png");
     private static final Identifier CHECK_ICON = Identifier.of("phaze", "textures/menu/check.png");
     private static final Identifier NAME_ICON = Identifier.ofVanilla("textures/edit.png");
-    private static final Identifier COORDS_ICON = Identifier.of("phaze", "textures/modules/coordinates_hud.png");
+    private static final Identifier COORDS_ICON = Identifier.of("phaze", "textures/menu/coordinates.png");
     private static final Identifier PIN_ICON = Identifier.of("phaze", "textures/menu/location_filled.png");
     private static final Identifier DIMENSION_ICON = Identifier.of("phaze", "textures/menu/globe_filled.png");
     private static final Identifier DISPLAY_ICON = Identifier.of("phaze", "textures/modules/block_overlay.png");
@@ -361,19 +361,15 @@ public class WaypointEditorModal extends AbstractComponent {
                 .round(4.0F).thickness(1.5F)
                 .outlineColor(MenuStyle.withAlpha(MenuStyle.BORDER, alpha))
                 .color(MenuStyle.withAlpha(MenuStyle.CARD_INNER, alpha)).build());
-        float arrowY = MenuStyle.centerMsdfTextY(ARROW_SIZE, box[1], box[3]);
         float left = hover("dim:prev", inside(mouseX, mouseY, previousArrow(box)));
         float right = hover("dim:next", inside(mouseX, mouseY, nextArrow(box)));
-        MsdfFont font = MsdfFonts.bold();
-        float leftArrowX = box[0] + 5.0F;
-        float rightArrowX = box[0] + box[2] - 5.0F - font.getWidth(">", ARROW_SIZE);
-        text(context, font, "<", ARROW_SIZE, leftArrowX, arrowY,
-                MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, 0.7F + 0.3F * left));
-        text(context, font, ">", ARROW_SIZE, rightArrowX,
-                arrowY, MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, 0.7F + 0.3F * right));
+        UiMsdfIconAtlas.renderSelectorArrows(context, box[0] + ARROW_HIT / 2, box[0] + box[2] - ARROW_HIT / 2,
+                box[1] + box[3] / 2, ARROW_SIZE,
+                MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, alpha * (0.7F + 0.3F * left)),
+                MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, alpha * (0.7F + 0.3F * right)));
 
-        float areaX = leftArrowX + font.getInkRight("<", ARROW_SIZE);
-        float areaW = rightArrowX + font.getInkLeft(">", ARROW_SIZE) - areaX;
+        float areaX = box[0] + ARROW_HIT;
+        float areaW = box[2] - 2 * ARROW_HIT;
         float iconY = box[1] + (box[3] - DIMENSION_ICON_SIZE) / 2.0F;
         float textY = MenuStyle.centerMsdfTextY(DIMENSION_TEXT, box[1], box[3]);
         float progress = dimensionSlide.getOutputFloat();

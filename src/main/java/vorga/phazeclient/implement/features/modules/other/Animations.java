@@ -116,10 +116,8 @@ public final class Animations extends Module {
     private long f5AnimationStartNanos = 0L;
     private Animations() {
         super("animations", "Animations", ModuleCategory.HUD);
-        tabSlide.setFullWidth(true);
         tabAnimationType.setFullWidth(true);
         tabAnimationType.visible(tabSlide::isValue);
-        tabFade.setFullWidth(true);
         tabFade.visible(() -> tabSlide.isValue() && !isTabSlideStyle());
         tabSlideSpeed.setFullWidth(true);
         tabSlideSpeed.visible(tabSlide::isValue);
@@ -128,7 +126,6 @@ public final class Animations extends Module {
         tabInterpolationOpen.visible(() -> tabSlide.isValue() && !isTabSlideStyle());
         tabInterpolationClose.visible(() -> tabSlide.isValue() && !isTabSlideStyle());
 
-        chatSmoothScroll.setFullWidth(true);
         chatMessageAnimationType.setFullWidth(true);
         chatMessageAnimationType.visible(chatSmoothScroll::isValue);
         chatSmoothSpeed.setFullWidth(true);
@@ -136,28 +133,26 @@ public final class Animations extends Module {
         chatLeftInterpolation.setFullWidth(true);
         chatLeftInterpolation.visible(() -> chatSmoothScroll.isValue()
                 && "Left".equalsIgnoreCase(chatMessageAnimationType.getSelected()));
-        smoothInputField.setFullWidth(true);
-        hotbarSlide.setFullWidth(true);
-        hotbarRollover.setFullWidth(true);
         hotbarRollover.visible(hotbarSlide::isValue);
         hotbarSpeed.setFullWidth(true);
         hotbarSpeed.visible(hotbarSlide::isValue);
         listSmoothScroll.setFullWidth(true);
-        listSpeed.setFullWidth(true);
         listSpeed.visible(listSmoothScroll::isValue);
-        listLinesPerScroll.setFullWidth(true);
-        smoothF5.setFullWidth(true);
-        smoothF5Speed.setFullWidth(true);
         smoothF5Speed.visible(smoothF5::isValue);
         smoothF5Interpolation.setFullWidth(true);
         smoothF5Interpolation.visible(smoothF5::isValue);
         setup(
-                tabSection, tabSlide, tabAnimationType, tabFade, tabSlideSpeed, tabInterpolationOpen, tabInterpolationClose,
-                chatSection, chatSmoothScroll, chatMessageAnimationType, chatSmoothSpeed, chatLeftInterpolation, smoothInputField,
+                tabSection, tabSlide, tabFade, tabAnimationType, tabSlideSpeed, tabInterpolationOpen, tabInterpolationClose,
+                chatSection, chatSmoothScroll, smoothInputField, chatMessageAnimationType, chatSmoothSpeed, chatLeftInterpolation,
                 hotbarSection, hotbarSlide, hotbarRollover, hotbarSpeed,
                 cameraSection, smoothF5, smoothF5Speed, smoothF5Interpolation,
                 listsSection, listSmoothScroll, listSpeed, listLinesPerScroll
         );
+        pair(tabSlide, tabFade);
+        pair(chatSmoothScroll, smoothInputField);
+        pair(hotbarSlide, hotbarRollover);
+        pair(smoothF5, smoothF5Speed);
+        pair(listSpeed, listLinesPerScroll);
     }
     public static Animations getInstance() {
         return INSTANCE;

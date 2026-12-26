@@ -20,6 +20,7 @@ import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BindSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 public final class ShulkerPreview extends Module {
     private static final ShulkerPreview INSTANCE = new ShulkerPreview();
@@ -34,12 +35,12 @@ public final class ShulkerPreview extends Module {
     private static final int GRID_COLS = 9;
     private static final int GRID_ROWS = 3;
     private static final int SLOT_OFFSET_X = 8;
-    private static final int SLOT_OFFSET_Y = 8;
+    private static final int SLOT_OFFSET_Y = 18;
     private static final int PREVIEW_W = 14 + GRID_COLS * SLOT_SIZE;
-    private static final int PREVIEW_H = 14 + GRID_ROWS * SLOT_SIZE;
+    private static final int PREVIEW_H = SLOT_OFFSET_Y + GRID_ROWS * SLOT_SIZE + 8;
     private static final int HIGHLIGHT_SIZE = 24;
     private static final int HIGHLIGHT_OFFSET = 4;
-    private static final int CURSOR_OFFSET = 14;
+    private static final int CURSOR_OFFSET = 8;
     private static final ItemStack[] CACHED_STACKS = new ItemStack[GRID_COLS * GRID_ROWS];
     private static final boolean[] CACHED_OVERLAYS = new boolean[GRID_COLS * GRID_ROWS];
     private static final int[] CACHED_MODEL_SLOTS = new int[GRID_COLS * GRID_ROWS];
@@ -55,18 +56,22 @@ public final class ShulkerPreview extends Module {
     public final BindSetting showBind = new BindSetting(
             "Show Bind",
             "Hold this key to show the preview while Always Show is off"
-    );
+    ).setKey(GLFW.GLFW_KEY_TAB);
     public final BooleanSetting colorByShulker = new BooleanSetting(
             "Color By Shulker",
             "Tint the chest preview background with the shulker box's dye colour"
     ).setValue(true);
+    public final BooleanSetting textShadow = new BooleanSetting("Text Shadow", "Add a shadow to the box name").setValue(true);
+    public final ColorSetting textColor = new ColorSetting("Text Color", "Color of the box name").value(0xFFFFFFFF).noAlpha();
+
     private ShulkerPreview() {
         super("shulker_preview", "Shulker Preview", ModuleCategory.UTILITIES);
-        alwaysShow.setFullWidth(true);
-        showBind.setFullWidth(true);
         showBind.visible(() -> !alwaysShow.isValue());
-        colorByShulker.setFullWidth(true);
-        setup(generalSection, alwaysShow, showBind, colorByShulker);
+        textColor.visible(() -> !colorByShulker.isValue());
+        setup(generalSection, alwaysShow, showBind,
+                new SectionSetting("Style"), colorByShulker, textColor, textShadow);
+        pair(alwaysShow, showBind);
+        pair(colorByShulker, textColor);
     }
     public static ShulkerPreview getInstance() {
         return INSTANCE;
@@ -108,7 +113,7 @@ public final class ShulkerPreview extends Module {
         if (!(block instanceof ShulkerBoxBlock)) {
             return null;
         }
-        return stack.get(DataComponentTypes.CONTAINER);
+        return stack.getOrDefault(DataComponentTypes.CONTAINER, ContainerComponent.DEFAULT);
     }
     private static DyeColor resolveShulkerColor(ItemStack stack) {
         if (stack == null || !(stack.getItem() instanceof BlockItem blockItem)) {
@@ -142,9 +147,8 @@ public final class ShulkerPreview extends Module {
         if (x + PREVIEW_W > screenW) {
             x = mouseX - CURSOR_OFFSET - PREVIEW_W;
         }
-        int y = mouseY - PREVIEW_H / 2;
-        if (y < 4) y = 4;
-        if (y + PREVIEW_H > screenH - 4) y = screenH - 4 - PREVIEW_H;
+        x = Math.max(0, Math.min(x, screenW - PREVIEW_W));
+        int y = Math.max(0, Math.min(mouseY - CURSOR_OFFSET, screenH - PREVIEW_H - 4));
         context.createNewRootLayer();
         int tintArgb = -1;
         if (colorByShulker.isValue()) {
@@ -159,8 +163,27 @@ public final class ShulkerPreview extends Module {
                 tintArgb = 0xFF000000 | UNCOLORED_SHULKER_RGB;
             }
         }
-        context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, PANEL_SPRITE,
-                x, y, PREVIEW_W, PREVIEW_H, tintArgb);
+        // Extend the Phaze slot sprite with a flat header, keeping the 18px slot tiles intact.
+        int panel = net.minecraft.util.math.ColorHelper.mix(tintArgb, 0xFFC6C6C6);
+        int right = x + PREVIEW_W;
+        context.fill(x + 1, y, right - 1, y + PREVIEW_H, 0xFF000000);
+        context.fill(x, y + 1, right, y + PREVIEW_H - 1, 0xFF000000);
+        context.fill(x + 1, y + 1, right - 1, y + PREVIEW_H - 1, tintArgb);
+        context.fill(x + 1, y + 3, right - 1, y + PREVIEW_H - 1,
+                net.minecraft.util.math.ColorHelper.mix(tintArgb, 0xFF555555));
+        context.fill(x + 1, y + 1, x + 3, y + PREVIEW_H - 3, tintArgb);
+        context.fill(x + 3, y + 3, right - 3, y + PREVIEW_H - 3, panel);
+        context.enableScissor(x + 7, y + 17, right - 7, y + 17 + GRID_ROWS * SLOT_SIZE);
+        try {
+            context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, PANEL_SPRITE,
+                    x, y + 10, PREVIEW_W, GRID_ROWS * SLOT_SIZE + 14, tintArgb);
+        } finally {
+            context.disableScissor();
+        }
+        if (hoveredStack != null) {
+            String title = mc.textRenderer.trimToWidth(hoveredStack.getName().getString(), PREVIEW_W - 16);
+            context.drawText(mc.textRenderer, title, x + 8, y + 6, textColor.getColor(), textShadow.isValue());
+        }
         int tick = mc.inGameHud != null ? mc.inGameHud.getTicks() : 0;
         boolean contentsChanged = refreshContents(container, hoveredStack);
         if (contentsChanged || tick != lastTick) {
@@ -217,7 +240,7 @@ public final class ShulkerPreview extends Module {
         if (hoveredStack == lastHoveredStack && container == lastContainer) return false;
         int idx = 0;
         int cap = GRID_COLS * GRID_ROWS;
-        java.util.Iterator<ItemStack> iter = container.streamNonEmpty().iterator();
+        java.util.Iterator<ItemStack> iter = container.stream().iterator();
         while (idx < cap && iter.hasNext()) {
             ItemStack stack = iter.next();
             CACHED_STACKS[idx] = stack;
@@ -243,7 +266,7 @@ public final class ShulkerPreview extends Module {
     private static KeyedItemRenderState[] resolveItemModels(MinecraftClient mc) {
         KeyedItemRenderState[] models = new KeyedItemRenderState[cachedSlotsToDraw];
         for (int i = 0; i < cachedSlotsToDraw; i++) {
-            if (CACHED_MODEL_SLOTS[i] != i) continue;
+            if (CACHED_MODEL_SLOTS[i] != i || CACHED_STACKS[i].isEmpty()) continue;
             KeyedItemRenderState model = new KeyedItemRenderState();
             mc.getItemModelManager().clearAndUpdate(model, CACHED_STACKS[i], ItemDisplayContext.GUI,
                     mc.world, mc.player, 0);

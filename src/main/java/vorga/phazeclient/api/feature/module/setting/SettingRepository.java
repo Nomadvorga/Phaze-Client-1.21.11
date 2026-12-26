@@ -17,6 +17,11 @@ public class SettingRepository implements Setupable {
         settings.addAll(Arrays.asList(setting));
     }
 
+    /** Bind adjacent controls. When either disappears the other gets the complete row. */
+    protected final void pair(Setting left, Setting right) {
+        left.pairWith(right);
+    }
+
     public Setting get(String name) {
         return settings.stream()
                 .filter(setting -> setting.getNameKey().equalsIgnoreCase(name))
