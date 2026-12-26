@@ -99,6 +99,9 @@ public final class DirectionHud extends RectHudModule implements HudContent {
     @Override public String getIcon() { return "direction_hud.png"; }
     @Override public String getDescription() { return "Shows your heading, nearby teammates and marked destinations"; }
 
+    @Override float topOverhang() { return topInset() * getRenderHudScale(); }
+    @Override float bottomOverhang() { return bottomInset() * getRenderHudScale(); }
+
     public int topInset() {
         if (!strip()) return 0;
         if (showDegreeNumber.isValue()) return 16;

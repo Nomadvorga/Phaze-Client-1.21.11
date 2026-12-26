@@ -9,7 +9,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.ClientBossBar;
-import vorga.phazeclient.implement.hud.CustomHudRenderer;
+import vorga.phazeclient.implement.hud.HudStateProbe;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.world.WorldCreator;
@@ -64,7 +64,6 @@ import java.util.zip.GZIPInputStream;
 
 public final class BossBarClientTest implements FabricClientGameTest {
     private static final BossBarHud MODULE = BossBarHud.getInstance();
-    private static final int HUD_INDEX = 28;
     private static final int FILL = 0xFF35C975;
     private static final Identifier SENTINEL = Identifier.ofVanilla("boss_bar/white_progress");
     private static final String LONG_NAME = "A long boss name: bold text, descenders gjpqy, and a vanilla shadow";
@@ -697,7 +696,7 @@ public final class BossBarClientTest implements FabricClientGameTest {
             });
             mouse.hold(context);
             render(context, 2);
-            context.runOnClient(client -> check(interaction("RECT_DRAGGING"), "native chat mouse press begins the shared Boss Bar drag"));
+            context.runOnClient(client -> check(HudStateProbe.dragging(BossBarHud.getInstance()), "native chat mouse press begins the shared Boss Bar drag"));
             context.getInput().setCursorPos(240, 250);
             render(context, 3);
             context.runOnClient(client -> {
@@ -711,7 +710,7 @@ public final class BossBarClientTest implements FabricClientGameTest {
             mouse.release(context);
             render(context, 2);
             context.runOnClient(client -> {
-                check(!interaction("RECT_DRAGGING"), "release ends the drag");
+                check(!HudStateProbe.dragging(BossBarHud.getInstance()), "release ends the drag");
                 MODULE.renderText.setValue(false);
                 MODULE.setHudPosition(80, 80, 1600, 900);
             });
@@ -723,7 +722,7 @@ public final class BossBarClientTest implements FabricClientGameTest {
             mouse.hold(context);
             render(context, 2);
             context.runOnClient(client -> {
-                check(interaction("RECT_RESIZING"), "the actual bottom-right corner starts shared resizing");
+                check(HudStateProbe.resizing(BossBarHud.getInstance()), "the actual bottom-right corner starts shared resizing");
                 check(!CursorManager.ownsCursor(client.currentScreen),
                         "chat Boss Bar resizing leaves the cursor native-owned");
             });
@@ -737,20 +736,20 @@ public final class BossBarClientTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 check(GLFW.glfwGetMouseButton(client.getWindow().getHandle(), 0) == GLFW.GLFW_PRESS,
                         "native mouse stays held across the resize screenshot; focused=" + client.isWindowFocused());
-                check(interaction("RECT_RESIZING"), "shared resizing remains active across the screenshot");
+                check(HudStateProbe.resizing(BossBarHud.getInstance()), "shared resizing remains active across the screenshot");
             });
             context.getInput().setCursorPos(50, 50);
             render(context, 3);
             context.runOnClient(client -> close(MODULE.getHudScale(), 0.5F,
                     "real corner drag reaches the 0.5x minimum; native="
                             + GLFW.glfwGetMouseButton(client.getWindow().getHandle(), 0)
-                            + ", resizing=" + interaction("RECT_RESIZING")
+                            + ", resizing=" + HudStateProbe.resizing(BossBarHud.getInstance())
                             + ", pointer=" + client.mouse.getX() + "," + client.mouse.getY()
                             + ", focused=" + client.isWindowFocused()));
             screenshot(context, "editor-resize-half");
             mouse.release(context);
             render(context, 2);
-            context.runOnClient(client -> check(!interaction("RECT_RESIZING"), "release ends resizing"));
+            context.runOnClient(client -> check(!HudStateProbe.resizing(BossBarHud.getInstance()), "release ends resizing"));
             for (boolean disable : new boolean[]{true, false}) {
                 context.runOnClient(client -> {
                     MODULE.setStateSilent(true);
@@ -763,12 +762,12 @@ public final class BossBarClientTest implements FabricClientGameTest {
                 mouse.hold(context);
                 render(context, 2);
                 context.runOnClient(client -> {
-                    check(interaction("RECT_DRAGGING"), "drag is live before interruption");
+                    check(HudStateProbe.dragging(BossBarHud.getInstance()), "drag is live before interruption");
                     if (disable) MODULE.setStateSilent(false);
                     else client.setScreen(null);
                 });
                 render(context, 2);
-                context.runOnClient(client -> check(!interaction("RECT_DRAGGING") && !interaction("RECT_RESIZING"),
+                context.runOnClient(client -> check(!HudStateProbe.dragging(BossBarHud.getInstance()) && !HudStateProbe.resizing(BossBarHud.getInstance()),
                         "disable/exit chat clears both interaction guards"));
                 mouse.release(context);
             }
@@ -963,10 +962,6 @@ public final class BossBarClientTest implements FabricClientGameTest {
 
     private static int visibleRows(MinecraftClient client) {
         return Math.min(bars(client).size(), Math.max(1, (client.getWindow().getScaledHeight() / 3 - 12 + 18) / 19));
-    }
-
-    private static boolean interaction(String field) {
-        return ((boolean[]) BossBarProbe.field(CustomHudRenderer.class, field, null))[HUD_INDEX];
     }
 
     private static AbstractSettingComponent row(Setting setting) {

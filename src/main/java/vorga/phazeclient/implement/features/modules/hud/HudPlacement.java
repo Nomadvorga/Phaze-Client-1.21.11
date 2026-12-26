@@ -1,14 +1,19 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
 import vorga.phazeclient.api.system.hud.HudScaleLimits;
+import vorga.phazeclient.implement.features.modules.other.Saturation;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 /** Margins use the same units as a widget at its default scale. */
 record HudPlacement(float anchorX, float anchorY, int offsetX, int offsetY) {
     private static final int SECOND_COLUMN = 70;
-    static final HudPlacement ARMOR = new HudPlacement(1, 1, -10, -10);
+    private static final float GAP = 2 * HudScaleLimits.RENDER_MULTIPLIER;
 
     static HudPlacement forModule(String id) {
         return switch (id) {
+            case "armor_hud" -> new HudPlacement(1, 1, -10, -10);
             case "keystrokes_hud" -> new HudPlacement(0, 0, 10, 46);
             case "cps_hud" -> new HudPlacement(0, 0, 10, 103);
             case "fps_hud" -> new HudPlacement(0, 0, SECOND_COLUMN, 46);
@@ -51,62 +56,64 @@ record HudPlacement(float anchorX, float anchorY, int offsetX, int offsetY) {
     float x(float screen, float size) { return position(screen - size, anchorX, offsetX); }
     float y(float screen, float size) { return position(screen - size, anchorY, offsetY); }
 
-    // Automatic neighbours may grow with their text, key size or extra rows.
-    // Only look up the preceding row so dragged widgets stay independent.
     float rowY(RectHudModule owner, float screen, float height) {
-        float top = y(screen, height);
-        if (anchorX == 1 && anchorY == 1) {
-            ArmorHud armor = ArmorHud.getInstance();
-            if (armor.isEnabled() && armor.followsHudAnchor()) {
-                top = Math.min(top, armor.getHudY() - height - 2 * HudScaleLimits.RENDER_MULTIPLIER);
-            }
-        }
-        if (owner instanceof AudioSubtitlesHud) {
-            var counter = TotemCounterHud.getInstance();
-            if (counter.isEnabled() && counter.followsHudAnchor() && counter.getHudLayoutHeight() > 0) {
-                top = Math.min(top, counter.getHudY() - height - 2 * HudScaleLimits.RENDER_MULTIPLIER);
-            }
-        }
-        if (owner instanceof DirectionHud direction) {
-            float inset = direction.topInset() * direction.getRenderHudScale();
-            top = Math.max(top, below(0, DayCounterHud.getInstance()) + inset);
-        }
-        if (owner instanceof WailaHud) {
-            DirectionHud direction = DirectionHud.getInstance();
-            float edge = below(0, direction);
-            if (edge > 0) top = Math.max(top, edge + direction.bottomInset() * direction.getRenderHudScale());
-        }
-        if (owner instanceof KeystrokesHud) top = below(top, SprintHud.getInstance());
-        if (owner instanceof CpsHud) top = below(top, KeystrokesHud.getInstance());
-        if (inSecondColumn() || owner instanceof CoordinatesHud) {
-            RectHudModule previous = null;
-            for (RectHudModule row : SecondColumn.WIDGETS) {
-                if (row == owner) break;
-                if (row.followsHudAnchor() && row.isEnabled() && row.getHudLayoutHeight() > 0) {
-                    previous = row;
-                }
-            }
-            if (previous != null) top = below(top, previous);
-        }
-        if (owner instanceof CoordinatesHud) top = below(below(top, KeystrokesHud.getInstance()), CpsHud.getInstance());
-        if (owner instanceof PotionHud) top = below(top, CoordinatesHud.getInstance());
-        if (owner instanceof MemoryHud) top = below(top, TimeHud.getInstance());
-        if (owner instanceof vorga.phazeclient.implement.features.modules.other.Saturation) top = below(top, MemoryHud.getInstance());
-        if (owner instanceof ComboCounterHud) top = below(below(top, MemoryHud.getInstance()),
-                vorga.phazeclient.implement.features.modules.other.Saturation.getInstance());
-        if (owner instanceof PvpMeleeHud) top = below(top, PvpHealthHud.getInstance());
-        if (owner instanceof PvpProjectileHud) top = below(below(top, PvpHealthHud.getInstance()), PvpMeleeHud.getInstance());
-        if (owner instanceof TeamViewHud) {
-            top = below(top, PackDisplayHud.getInstance());
-            top = below(below(below(top, PvpHealthHud.getInstance()), PvpMeleeHud.getInstance()), PvpProjectileHud.getInstance());
-        }
-        if (owner instanceof PackDisplayHud) top = below(top, ComboCounterHud.getInstance());
-        return Math.max(0, Math.min(screen - height, top));
+        Column column = Columns.BY_WIDGET.get(owner);
+        if (column == null) return y(screen, height);
+        return column.top(owner, screen);
     }
 
-    private static float below(float top, RectHudModule above) {
-        if (!above.followsHudAnchor() || !above.isEnabled() || above.getHudLayoutHeight() <= 0) return top;
-        return Math.max(top, above.anchoredBottom() + 2 * HudScaleLimits.RENDER_MULTIPLIER);
+    // The holder is lazy because each singleton constructs its placement before registration.
+    // Branches of a column can join at the same row without querying another widget's position.
+    private static final class Columns {
+        static final Map<RectHudModule, Column> BY_WIDGET = new IdentityHashMap<>();
+        static final RectHudModule[] KEYS = {KeystrokesHud.getInstance(), CpsHud.getInstance()};
+        static final Column PVP = new Column(false, PvpHealthHud.getInstance(), PvpMeleeHud.getInstance(),
+                PvpProjectileHud.getInstance());
+        static {
+            Column keys = new Column(false, SprintHud.getInstance(), KeystrokesHud.getInstance(), CpsHud.getInstance());
+            Column metrics = new Column(false, FpsHud.getInstance(), MovementSpeedHud.getInstance(),
+                    SessionTimeHud.getInstance(), ServerAddressHud.getInstance(), PingHud.getInstance(),
+                    ReachHud.getInstance(), TpsHud.getInstance());
+            new Column(false, CoordinatesHud.getInstance(), PotionHud.getInstance()).after(keys, metrics);
+            Column status = new Column(false, TimeHud.getInstance(), MemoryHud.getInstance(),
+                    Saturation.getInstance(), ComboCounterHud.getInstance(), PackDisplayHud.getInstance());
+            new Column(false, TeamViewHud.getInstance()).after(status, PVP);
+            new Column(true, ArmorHud.getInstance(), TotemCounterHud.getInstance(), AudioSubtitlesHud.getInstance());
+            new Column(false, DayCounterHud.getInstance(), DirectionHud.getInstance(), WailaHud.getInstance());
+        }
+    }
+
+    private static final class Column {
+        private final boolean upwards;
+        private final RectHudModule[] rows;
+        private Column[] above = {};
+
+        Column(boolean upwards, RectHudModule... rows) {
+            this.upwards = upwards;
+            this.rows = rows;
+            for (RectHudModule row : rows) Columns.BY_WIDGET.put(row, this);
+        }
+
+        void after(Column... above) { this.above = above; }
+
+        float top(RectHudModule owner, float screen) {
+            float edge = upwards ? screen : 0;
+            for (Column branch : above) edge = Math.max(edge, branch.scan(null, screen, 0));
+            return scan(owner, screen, edge);
+        }
+
+        private float scan(RectHudModule owner, float screen, float edge) {
+            for (RectHudModule row : rows) {
+                float height = row.getHudLayoutHeight();
+                if (row != owner && (!row.followsHudAnchor() || !row.isEnabled() || height <= 0)) continue;
+                float origin = row.placement().y(screen, height);
+                float top = upwards ? Math.min(origin, edge - height) : Math.max(origin, edge + row.topOverhang());
+                top = Math.max(0, Math.min(screen - height, top));
+                if (row == owner) return top;
+                edge = upwards ? top - GAP : top + height + row.bottomOverhang() + GAP;
+            }
+            return edge;
+        }
     }
 
     float columnX(RectHudModule owner, float screen, float width) {
@@ -115,14 +122,16 @@ record HudPlacement(float anchorX, float anchorY, int offsetX, int offsetY) {
             MinimapHud map = MinimapHud.getInstance();
             if (map.isEnabled() && map.followsHudAnchor()) left = Math.max(0, left - map.getHudLayoutWidth());
         }
-        if (owner instanceof PvpStatsHud || owner instanceof TeamViewHud) {
+        if (Columns.BY_WIDGET.get(owner) == Columns.PVP || owner == TeamViewHud.getInstance()) {
             float sidebar = ScoreboardHud.getInstance().sidebarWidth();
             if (sidebar > 0) left = Math.max(0, Math.min(left, screen - width - sidebar - 4 * HudScaleLimits.RENDER_MULTIPLIER));
         }
         if (!inSecondColumn()) return left;
-        for (RectHudModule neighbour : LeftColumn.WIDGETS) {
+        for (RectHudModule neighbour : Columns.KEYS) {
             if (neighbour.isEnabled() && neighbour.followsHudAnchor()) {
-                left = Math.max(left, neighbour.anchoredRight() + 4 * HudScaleLimits.RENDER_MULTIPLIER);
+                float size = neighbour.getHudLayoutWidth();
+                float right = neighbour.placement().x(screen, size) + size;
+                left = Math.max(left, right + 4 * HudScaleLimits.RENDER_MULTIPLIER);
             }
         }
         return Math.max(0, Math.min(screen - width, left));
@@ -130,16 +139,6 @@ record HudPlacement(float anchorX, float anchorY, int offsetX, int offsetY) {
 
     private boolean inSecondColumn() {
         return anchorX == 0 && anchorY == 0 && offsetX >= SECOND_COLUMN;
-    }
-
-    private static final class SecondColumn {
-        static final RectHudModule[] WIDGETS = {FpsHud.getInstance(), MovementSpeedHud.getInstance(),
-                SessionTimeHud.getInstance(), ServerAddressHud.getInstance(), PingHud.getInstance(),
-                ReachHud.getInstance(), TpsHud.getInstance()};
-    }
-
-    private static final class LeftColumn {
-        static final RectHudModule[] WIDGETS = {KeystrokesHud.getInstance(), CpsHud.getInstance()};
     }
 
     private static float position(float space, float anchor, int offset) {

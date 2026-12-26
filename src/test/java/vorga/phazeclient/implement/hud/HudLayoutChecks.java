@@ -1,18 +1,101 @@
 package vorga.phazeclient.implement.hud;
 
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
+import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.implement.features.modules.hud.*;
 import vorga.phazeclient.implement.features.modules.other.HealthIndicator;
 import vorga.phazeclient.implement.features.modules.other.TrapTimer;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public final class HudLayoutChecks {
     public static void main(String[] args) {
+        panelRegistration();
+        snapping();
         textPanels();
         equipment();
         keys();
         keyAnimations();
         System.out.println("HUD layout checks passed");
+    }
+
+    private static final class TestPanel extends RectHudModule implements HudContent {
+        boolean visible = true;
+
+        TestPanel(int id) { super("test_panel_" + id, "Test " + id); }
+        @Override public boolean isEnabled() { return visible; }
+        @Override public Bounds measure(MinecraftClient client, boolean editing) { return new Bounds(20, 10); }
+        @Override public void paint(DrawContext context, MinecraftClient client, boolean editing) {}
+    }
+
+    private static void panelRegistration() {
+        HudRegistry registry = new HudRegistry();
+        List<Module> modules = new ArrayList<>();
+        for (int i = 0; i < 80; ++i) modules.add(new TestPanel(i));
+        TestPanel first = (TestPanel) modules.getFirst();
+        TestPanel last = (TestPanel) modules.getLast();
+        modules.add(first);
+        registry.initialize(modules);
+        check(registry.panels().size() == 80 && registry.contentPanels().size() == 80, "No panel limit or duplicate");
+        HudState original = registry.state(first);
+        check(original.blurSlot == 0 && registry.state(last).blurSlot == 79, "Stable registration order for blur");
+        registry.registerInput(last);
+        registry.registerInput(first);
+        registry.registerInput(last);
+        check(registry.inputOrder().equals(List.of(registry.state(last), original)), "Input follows first draw order");
+        registry.initialize(List.of(first));
+        check(registry.inputOrder().isEmpty() && registry.panels().size() == 1 && registry.state(first) != original,
+                "Reinitialization drops removed panels and stale input state");
+        PackDisplayHud pack = PackDisplayHud.getInstance();
+        BossBarHud boss = BossBarHud.getInstance();
+        boolean wasPackEnabled = pack.isEnabled(), wasBossEnabled = boss.isEnabled();
+        try {
+            registry.initialize(List.of(pack, boss));
+            pack.setStateSilent(true);
+            boss.setStateSilent(false);
+            check(registry.hasEnabledPanel(false), "Standalone Pack Display enables rendering");
+            pack.setStateSilent(false);
+            check(!registry.hasEnabledPanel(true), "No active HUD panels");
+            boss.setStateSilent(true);
+            check(!registry.hasEnabledPanel(false) && registry.hasEnabledPanel(true), "Boss bar preview only in editor");
+        } finally {
+            pack.setStateSilent(wasPackEnabled);
+            boss.setStateSilent(wasBossEnabled);
+        }
+    }
+
+    private static void snapping() {
+        HudSnapManager snap = new HudSnapManager();
+        HudFrame frame = new HudFrame(true, 0, 0, true, .01f, 2, 1024, 768, 384);
+        TestPanel panel = new TestPanel(1);
+        HudState target = new HudState(panel, 0), moving = new HudState(new TestPanel(2), 1);
+        target.width = 80;
+        target.height = 40;
+        target.x = target.y = 100;
+        moving.width = 40;
+        moving.height = 20;
+        moving.x = 142;
+        moving.y = 99;
+        List<HudState> targets = List.of(moving, target);
+        snap.align(moving, targets, frame);
+        check(moving.x == 142 && moving.y == 99, "Ignore unmeasured panels");
+        target.valid = true;
+        panel.visible = false;
+        snap.align(moving, targets, frame);
+        check(moving.x == 142 && moving.y == 99, "Ignore disabled panels");
+        panel.visible = true;
+        snap.align(moving, targets, frame);
+        check(moving.x == 140 && moving.y == 100, "Align right and top edges independently");
+        moving.x = 121;
+        moving.y = 108;
+        snap.align(moving, targets, frame);
+        check(moving.x == 120 && moving.y == 110, "Align widget centers despite unequal sizes");
+        moving.x = 495;
+        moving.y = 371;
+        snap.align(moving, targets, frame);
+        check(moving.x == 492 && moving.y == 374, "Align panel center to screen center in pixels");
     }
 
     private static void textPanels() {

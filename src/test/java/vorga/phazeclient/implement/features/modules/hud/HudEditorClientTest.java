@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import vorga.phazeclient.implement.hud.CustomHudRenderer;
+import vorga.phazeclient.implement.hud.HudStateProbe;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.world.WorldCreator;
@@ -106,11 +107,11 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                 client.inGameHud.getChatHud().addMessage(Text.literal("LIVE CHAT — never captured in the Phaze HUD texture"));
             });
             List<Target> targets = context.computeOnClient(client -> List.of(
-                    new Target(FpsHud.getInstance(), (int) hudField("HUD_FPS")),
-                    new Target(ArmorHud.getInstance(), (int) hudField("HUD_SNAP_ARMOR")),
-                    new Target(Consumable.getInstance(), (int) hudField("HUD_CONSUMABLE")),
-                    new Target(InventoryHud.getInstance(), (int) hudField("HUD_INVENTORY")),
-                    new Target(PaperDoll.getInstance(), (int) hudField("HUD_PAPER_DOLL")),
+                    new Target(FpsHud.getInstance()),
+                    new Target(ArmorHud.getInstance()),
+                    new Target(Consumable.getInstance()),
+                    new Target(InventoryHud.getInstance()),
+                    new Target(PaperDoll.getInstance()),
                     Target.content(ItemTrackerHud.getInstance()),
                     Target.content(DirectionHud.getInstance())));
             regionalCoverage(context);
@@ -157,7 +158,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         mouse.hold(context);
         render(context, 2);
         Frozen drag = context.computeOnClient(client -> {
-            check(target.interaction(false) && selected() == target.index(), target.label() + ": native press starts cached drag");
+            check(target.interaction(false) && HudStateProbe.selected() == target.module(), target.label() + ": native press starts cached drag");
             check(!CursorManager.ownsCursor(client.currentScreen), "chat HUD dragging leaves the cursor native-owned");
             check(!hasAlpha(HudEditorProbe.batchFramebuffer, bounds(target)), "selected widget is removed from the shared texture");
             check(!hasAlpha(HudEditorProbe.batchFramebuffer, new float[]{0, 720, 420, 180}), "vanilla chat/input rows never enter the shared texture");
@@ -201,13 +202,13 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         mouse.hold(context);
         render(context, 2);
         Frozen resize = context.computeOnClient(client -> {
-            check(target.interaction(true) && selected() == target.index(), target.label() + ": native corner starts cached resize");
+            check(target.interaction(true) && HudStateProbe.selected() == target.module(), target.label() + ": native corner starts cached resize");
             check(!CursorManager.ownsCursor(client.currentScreen), "chat HUD resizing leaves the cursor native-owned");
             return Frozen.capture();
         });
         float reference = context.computeOnClient(client -> target.model() ? PaperDoll.BASE_WIDTH
                 : target.module() instanceof ArmorHud || target.module() instanceof Consumable
-                ? 60 : ((float[]) hudField("HUD_LAYOUT_BASE_WIDTH"))[target.index()]);
+                ? 60 : HudStateProbe.baseWidth(target.module()));
         for (int step = 1; step <= 3; step++) {
             double delta = reference / 3.0 * step * (target.model() ? guiScale : 1);
             float expected = 1 + 0.15F * step;
@@ -217,9 +218,9 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                 close(target.scale(), expected, target.label() + ": resize preserves its legacy sensitivity");
                 float pixelScale = target.scale() * 2 * (target.model() ? guiScale : 1);
                 float expectedWidth = target.model() ? PaperDoll.panelWidth(target.scale() * 2) * guiScale
-                        : ((float[]) hudField("HUD_LAYOUT_BASE_WIDTH"))[target.index()] * pixelScale;
+                        : HudStateProbe.baseWidth(target.module()) * pixelScale;
                 close(bounds(target)[2], expectedWidth, "live resize updates the snap width");
-                close(bounds(target)[3], ((float[]) hudField("HUD_LAYOUT_BASE_HEIGHT"))[target.index()] * pixelScale, "live resize updates the snap height");
+                close(bounds(target)[3], HudStateProbe.baseHeight(target.module()) * pixelScale, "live resize updates the snap height");
                 check(field(ScaleSnapOverlay.class, "valueText", null) != null, "scale readout stays live outside the textures");
                 resize.assertUnchanged();
             });
@@ -269,12 +270,6 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                 module.setStateSilent(true);
                 index++;
             }
-            ArmorHud armor = ArmorHud.getInstance();
-            armor.background.setValue(true);
-            armor.backgroundBlurRadius.setValue(0);
-            armor.setHudScale(1.5F);
-            armor.setHudPosition(33, 34, client.getWindow().getWidth(), client.getWindow().getHeight());
-            armor.setStateSilent(true);
             for (boolean blur : new boolean[]{false, true}) {
                 FpsHud.getInstance().backgroundBlurRadius.setValue(blur ? 8 : 0);
                 BatchedHudBuffer.INSTANCE.invalidate();
@@ -391,7 +386,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         context.runOnClient(client -> {
             HudOptimizer.getInstance().setStateSilent(false);
             render(client, 2);
-            check(target.interaction(false) && selected() == -1, "disabling the optimizer preserves the current native drag");
+            check(target.interaction(false) && HudStateProbe.selected() == null, "disabling the optimizer preserves the current native drag");
         });
         context.getInput().setCursorPos(pointer[0] + 47.5, pointer[1] + 31.25);
         context.runOnClient(client -> {
@@ -399,7 +394,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             close(bounds(target)[0], 111.5F, "direct fallback retains the drag offset");
             HudOptimizer.getInstance().setStateSilent(true);
             render(client, 2);
-            check(target.interaction(false) && selected() == target.index(), "re-enabling the optimizer resumes isolated dragging without another press");
+            check(target.interaction(false) && HudStateProbe.selected() == target.module(), "re-enabling the optimizer resumes isolated dragging without another press");
             Frozen frozen = Frozen.capture();
             render(client, 15);
             frozen.assertUnchanged();
@@ -428,7 +423,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         if (kind.equals("framebuffer")) context.getInput().resizeWindow(1440, 810);
         context.runOnClient(client -> {
             render(client, 2);
-            check(!target.interaction(false) && !target.interaction(true) && selected() == -1,
+            check(!target.interaction(false) && !target.interaction(true) && HudStateProbe.selected() == null,
                     target.label() + ": " + kind + " clears both interaction guards and isolated membership");
             client.options.hudHidden = false;
             target.module().setStateSilent(true);
@@ -472,28 +467,19 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             solid(neighbour);
             neighbour.setHudScale(1);
             neighbour.setHudPosition(1200, 36, 1600, 900);
-            if (target.module() instanceof RectHudModule rect) {
-                solid(rect);
-                rect.setHudScale(1);
-                float coordinateScale = target.model() ? guiScale : 1;
-                rect.setHudPosition(64 / coordinateScale, 64 / coordinateScale,
-                        target.model() ? client.getWindow().getScaledWidth() : client.getWindow().getWidth(),
-                        target.model() ? client.getWindow().getScaledHeight() : client.getWindow().getHeight());
-                if (target.model()) PaperDoll.getInstance().headMode.setSelected(PaperDoll.HEAD_LOCKED);
-            } else {
-                ArmorHud armor = (ArmorHud) target.module();
-                armor.background.setValue(true);
-                armor.backgroundPreset.setSelected("Custom Color");
-                armor.backgroundBlurRadius.setValue(0);
-                armor.cornerRounding.setValue(4);
-                armor.setHudScale(1);
-                armor.setHudPosition(64, 64, client.getWindow().getWidth(), client.getWindow().getHeight());
-            }
+            RectHudModule rect = target.module();
+            solid(rect);
+            rect.setHudScale(1);
+            float coordinateScale = target.model() ? guiScale : 1;
+            rect.setHudPosition(64 / coordinateScale, 64 / coordinateScale,
+                    target.model() ? client.getWindow().getScaledWidth() : client.getWindow().getWidth(),
+                    target.model() ? client.getWindow().getScaledHeight() : client.getWindow().getHeight());
+            if (target.model()) PaperDoll.getInstance().headMode.setSelected(PaperDoll.HEAD_LOCKED);
             target.module().setStateSilent(true);
             client.setScreen(new ChatScreen("", false));
             BatchedHudBuffer.INSTANCE.invalidate();
             render(client, 3);
-            check(((boolean[]) hudField("HUD_SNAP_VALID"))[target.index()], target.label() + ": warm capture publishes native bounds");
+            check(HudStateProbe.valid(target.module()), target.label() + ": warm capture publishes native bounds");
         });
     }
 
@@ -519,7 +505,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         mouse.release(context);
         context.runOnClient(client -> {
             render(client, 3);
-            check(!target.interaction(false) && !target.interaction(true) && selected() == -1 && transform() == null,
+            check(!target.interaction(false) && !target.interaction(true) && HudStateProbe.selected() == null && transform() == null,
                     target.label() + ": release clears cached " + (resize ? "resize" : "drag"));
             check(HudEditorProbe.batchCaptures > before && hasAlpha(HudEditorProbe.batchFramebuffer, bounds(target)),
                     "release immediately merges the widget into the shared texture at its final transform");
@@ -537,7 +523,6 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         for (int frame = 0; frame < frames; frame++) client.gameRenderer.render(RenderTickCounter.ZERO, true);
     }
 
-    private static int selected() { return (int) hudField("isolatedHudIndex"); }
     private static HudCachedTransform transform() { return (HudCachedTransform) hudField("editedHudTransform"); }
     private static HudBuffer editedBuffer() { return (HudBuffer) hudField("PHAZE_EDITED_HUD_BUFFER"); }
     private static Object hudField(String name) { return field(CustomHudRenderer.class, name, null); }
@@ -558,9 +543,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
     }
 
     private static float[] bounds(Target target) {
-        int index = target.index();
-        return new float[]{((float[]) hudField("HUD_SNAP_X"))[index], ((float[]) hudField("HUD_SNAP_Y"))[index],
-                ((float[]) hudField("HUD_SNAP_WIDTH"))[index], ((float[]) hudField("HUD_SNAP_HEIGHT"))[index]};
+        return HudStateProbe.bounds(target.module());
     }
 
     private static HudAnimationRefreshClock clock(Object buffer) { return (HudAnimationRefreshClock) field(buffer.getClass(), "refreshClock", buffer); }
@@ -608,19 +591,16 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         }
     }
 
-    private record Target(Module module, int index) {
+    private record Target(RectHudModule module) {
         static Target content(RectHudModule module) {
-            var panels = (RectHudModule[]) hudField("contentPanels");
-            int offset = java.util.Arrays.asList(panels).indexOf(module);
-            check(offset >= 0, module.getName() + " registered as a content panel");
-            return new Target(module, (int) hudField("FIRST_CONTENT_SLOT") + offset);
+            check(module instanceof HudContent, module.getName() + " supplies panel content");
+            return new Target(module);
         }
         boolean model() { return module instanceof PaperDoll; }
         String label() { return module.getVisibleName(); }
-        float scale() { return module instanceof RectHudModule rect ? rect.getHudScale() : ((ArmorHud) module).getHudScale(); }
+        float scale() { return module.getHudScale(); }
         boolean interaction(boolean resize) {
-            return module instanceof ArmorHud ? (boolean) hudField(resize ? "armorResizing" : "armorDragging")
-                    : ((boolean[]) hudField(resize ? "RECT_RESIZING" : "RECT_DRAGGING"))[index];
+            return resize ? HudStateProbe.resizing(module) : HudStateProbe.dragging(module);
         }
     }
 

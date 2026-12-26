@@ -1,5 +1,6 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
+import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
@@ -30,7 +31,7 @@ public final class PaperDoll extends RectHudModule {
     public final BooleanSetting hideDuringF3 = new BooleanSetting("Hide During F3", "Hide the doll while the debug screen is open").setValue(true);
     public final BooleanSetting hideDuringScreens = new BooleanSetting("Hide During Screens", "Hide the doll while any screen (inventory, menus) is open").setValue(false);
     private PaperDoll() {
-        super("paper_doll", "PaperDoll", 0, 0, 0.5F);
+        super("paper_doll", "PaperDoll", ModuleCategory.HUD, 0, 0, 0.5F, PanelStyle.MODEL);
         background.setVisible(() -> false); backgroundPreset.setVisible(() -> false);
         customBackgroundColor.setVisible(() -> false);
         colorBrightness.setVisible(() -> false); backgroundOpacity.setVisible(() -> false);

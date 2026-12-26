@@ -3,6 +3,7 @@ package vorga.phazeclient.implement.features.modules.hud;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
+import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.BindSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
@@ -114,7 +115,7 @@ public final class CoordinatesHud extends RectHudModule {
     }
 
     private CoordinatesHud() {
-        super("coordinates_hud", "Coordinates", 22.0f, 124.0f, 1.0f);
+        super("coordinates_hud", "Coordinates", ModuleCategory.HUD, 22.0f, 124.0f, 1.0f, PanelStyle.CHAT_AWARE);
         coordinateLabelColor.visible(() -> !separateColors.isValue());
         setup(new SectionSetting("Coordinates"), displayItems, horizontal, decimalCoordinates, copyCoords,
                 new SectionSetting("Labels"), labels, coordinateLabelColor, presetBiomeColor, xSignColor, zSignColor,

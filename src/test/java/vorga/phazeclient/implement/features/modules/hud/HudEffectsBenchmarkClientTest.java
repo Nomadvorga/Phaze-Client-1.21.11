@@ -282,13 +282,10 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         boolean legacyGradients = FpsHud.getInstance().backgroundPreset.getList().contains("Gradient");
         boolean liveBackground = Main.getInstance().getModuleProvider().getModules().stream()
                 .filter(Module::isEnabled).anyMatch(module -> {
-                    boolean blur = module instanceof RectHudModule rect ? rect.hasActiveBackgroundBlur()
-                            : module instanceof ArmorHud armor && armor.hasActiveBackgroundBlur();
-                    if (blur) return true;
-                    boolean gradient = legacyGradients && (module instanceof RectHudModule rect
-                            ? rect.background.isValue() && "Gradient".equals(rect.backgroundPreset.getSelected())
-                            : module instanceof ArmorHud armor && armor.background.isValue()
-                                    && "Gradient".equals(armor.backgroundPreset.getSelected()));
+                    if (!(module instanceof RectHudModule rect)) return false;
+                    if (rect.hasActiveBackgroundBlur()) return true;
+                    boolean gradient = legacyGradients && rect.background.isValue()
+                            && "Gradient".equals(rect.backgroundPreset.getSelected());
                     return gradient && module.settings().stream().anyMatch(setting ->
                             "Gradient Speed".equals(setting.getNameKey())
                                     && setting instanceof vorga.phazeclient.api.feature.module.setting.implement.ValueSetting speed
@@ -334,8 +331,7 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
             if (module != HudOptimizer.getInstance())
                 check(loaded.get("hud_scale").getAsFloat() == profile.scale(), "HUD scale mismatch: " + module.getName());
             JsonObject settings = loaded.getAsJsonObject("settings");
-            boolean legacyGradients = module instanceof RectHudModule rect ? rect.backgroundPreset.getList().contains("Gradient")
-                    : module instanceof ArmorHud armor && armor.backgroundPreset.getList().contains("Gradient");
+            boolean legacyGradients = module instanceof RectHudModule rect && rect.backgroundPreset.getList().contains("Gradient");
             JsonObject expectedSettings = expected.getAsJsonObject("settings").deepCopy();
             if (!legacyGradients && expectedSettings.has("Background Preset")
                     && "Gradient".equals(expectedSettings.get("Background Preset").getAsString())) {
@@ -371,8 +367,8 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
                 && Math.abs(client.player.getZ() - 0.5) < 0.02 && Math.abs(client.player.getYaw()) < 0.02
                 && Math.abs(client.player.getPitch()) < 0.02, "Fixed camera/player position changed");
         for (Module module : Main.getInstance().getModuleProvider().getModules()) {
-            if (module.isEnabled() && isWidget(module)) {
-                float scale = module instanceof RectHudModule rect ? rect.getHudScale() : ((ArmorHud) module).getHudScale();
+            if (module.isEnabled() && module instanceof RectHudModule rect) {
+                float scale = rect.getHudScale();
                 check(scale == hudScale, "Source HUD scale changed during window");
             }
         }
@@ -390,7 +386,7 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
                 .filter(module -> isWidget(module) && module.isEnabled()).map(Module::getName).toList();
     }
 
-    private static boolean isWidget(Module module) { return module instanceof RectHudModule || module instanceof ArmorHud; }
+    private static boolean isWidget(Module module) { return module instanceof RectHudModule; }
 
     private static void prepareWorld(TestSingleplayerContext world) {
         world.getServer().runOnServer(server -> {

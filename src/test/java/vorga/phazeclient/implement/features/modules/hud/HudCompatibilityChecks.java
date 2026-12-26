@@ -41,7 +41,55 @@ public final class HudCompatibilityChecks {
         compassHeadings();
         hudScaleLimits();
         hudBackgroundOpacity();
+        anchoredColumns();
         System.out.println("HUD compatibility checks passed: " + checks);
+    }
+
+    private static void anchoredColumns() {
+        var armor = ArmorHud.getInstance();
+        var totem = TotemCounterHud.getInstance();
+        var subtitles = AudioSubtitlesHud.getInstance();
+        var keys = KeystrokesHud.getInstance();
+        var fps = FpsHud.getInstance();
+        var coordinates = CoordinatesHud.getInstance();
+        var day = DayCounterHud.getInstance();
+        var direction = DirectionHud.getInstance();
+        var waila = WailaHud.getInstance();
+        var panels = List.of(armor, totem, subtitles, keys, fps, coordinates, day, direction, waila);
+        List<Boolean> enabled = panels.stream().map(RectHudModule::isEnabled).toList();
+        try {
+            for (var panel : panels) {
+                panel.setStateSilent(true);
+                panel.resetHudTransform();
+                panel.setHudLayoutSize(100, 40);
+            }
+            check(armor.placement().columnX(armor, 1280, 100) == 1160 && rowTop(armor) == 660,
+                    "Armor defaults to the original bottom right margin");
+            check(rowTop(totem) == 616 && rowTop(subtitles) == 572, "Equipment stacks upwards with a four pixel gap");
+            totem.setStateSilent(false);
+            check(rowTop(subtitles) == 616, "Hidden counter releases its row");
+            armor.setHudPosition(240, 120, 1280, 720);
+            check(rowTop(subtitles) == 630, "Dragged armor is outside the automatic column");
+            keys.setHudLayoutSize(210, 250);
+            fps.setHudLayoutSize(100, 300);
+            check(fps.placement().columnX(fps, 1280, 100) == 238, "Wide keys shift the second column");
+            check(rowTop(coordinates) == 396, "Coordinates clear the taller of both columns");
+            fps.setStateSilent(false);
+            check(rowTop(coordinates) == 346, "Coordinates follow the remaining column");
+            check(rowTop(direction) >= 44 + direction.topOverhang(), "Direction readout clears day counter");
+            check(rowTop(waila) >= rowTop(direction) + 44 + direction.bottomOverhang(), "Waila clears compass labels");
+        } finally {
+            for (int i = 0; i < panels.size(); ++i) {
+                var panel = panels.get(i);
+                panel.setStateSilent(enabled.get(i));
+                panel.setHudLayoutSize(0, 0);
+                panel.resetHudTransform();
+            }
+        }
+    }
+
+    private static float rowTop(RectHudModule panel) {
+        return panel.placement().rowY(panel, 720, panel.getHudLayoutHeight());
     }
 
     private static void compassHeadings() {
@@ -350,10 +398,9 @@ public final class HudCompatibilityChecks {
         List<Class<?>> samples = List.of(FpsHud.class, ArmorHud.class, InventoryHud.class, ScoreboardHud.class, TrapTimer.class, BossBarHud.class);
         for (String name : classes) {
             Class<?> type = Class.forName(name, false, HudCompatibilityChecks.class.getClassLoader());
-            if (!RectHudModule.class.isAssignableFrom(type) && type != ArmorHud.class) continue;
+            if (!RectHudModule.class.isAssignableFrom(type)) continue;
             for (String method : List.of("getMaxHudScale", "getRenderHudScale")) {
-                Class<?> scaleOwner = type == ArmorHud.class ? ArmorHud.class
-                        : (type == BossBarHud.class || type == ScoreboardHud.class) && method.equals("getRenderHudScale")
+                Class<?> scaleOwner = (type == BossBarHud.class || type == ScoreboardHud.class) && method.equals("getRenderHudScale")
                         ? type : RectHudModule.class;
                 check(type.getMethod(method).getDeclaringClass() == scaleOwner,
                         type.getSimpleName() + ": shared limit with native baselines for Boss Bar and Scoreboard");
@@ -386,7 +433,9 @@ public final class HudCompatibilityChecks {
 
     private static void hudBackgroundOpacity() throws Exception {
         for (Class<?> type : List.of(ArmorHud.class, RectHudModule.class)) {
-            MethodNode resolver = method(readClass(type.getName().replace('.', '/')), "getResolvedBackgroundColor");
+            Class<?> owner = type.getMethod("getResolvedBackgroundColor", net.minecraft.client.MinecraftClient.class).getDeclaringClass();
+            check(owner == RectHudModule.class, "Armor and text panels share a background resolver");
+            MethodNode resolver = method(readClass(owner.getName().replace('.', '/')), "getResolvedBackgroundColor");
             List<MethodInsnNode> vanillaColors = calls(resolver).stream().filter(call -> call.owner.equals(
                     "net/minecraft/client/option/GameOptions") && call.name.equals("getTextBackgroundColor")
                     && call.desc.equals("(F)I")).toList();
@@ -401,7 +450,13 @@ public final class HudCompatibilityChecks {
         ArmorHud armor = ArmorHud.getInstance();
         String savedPreset = armor.backgroundPreset.getSelected();
         float savedOpacity = armor.backgroundOpacity.getValue();
+        boolean savedBackground = armor.background.isValue();
         try {
+            armor.background.setValue(true);
+            armor.backgroundOpacity.setValue(100);
+            armor.background.reset();
+            armor.backgroundOpacity.reset();
+            check(!armor.background.isValue() && armor.backgroundOpacity.getInt() == 30, "Armor keeps its original reset defaults");
             check(!armor.backgroundPreset.getList().contains("Gradient"), "Armor has no gradient preset");
             check(!FpsHud.getInstance().backgroundPreset.getList().contains("Gradient"), "rectangular HUDs have no gradient preset");
             for (String preset : List.of("Blue", "Custom Color")) {
@@ -418,6 +473,7 @@ public final class HudCompatibilityChecks {
         } finally {
             armor.backgroundPreset.setSelected(savedPreset);
             armor.backgroundOpacity.setValue(savedOpacity);
+            armor.background.setValue(savedBackground);
         }
     }
 

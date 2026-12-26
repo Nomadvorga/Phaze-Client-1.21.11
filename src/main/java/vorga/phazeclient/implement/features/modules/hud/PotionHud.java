@@ -1,6 +1,7 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
 import net.minecraft.entity.effect.StatusEffectInstance;
+import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.MultiSelectSetting;
@@ -71,7 +72,7 @@ public final class PotionHud extends RectHudModule {
     }
 
     private PotionHud() {
-        super("potion_hud", "Potions", 22.0f, 286.0f, 1.0f);
+        super("potion_hud", "Potions", ModuleCategory.HUD, 22.0f, 286.0f, 1.0f, PanelStyle.CHAT_AWARE);
         settings().remove(showBrackets);
         settings().remove(bracketColor);
         showNames.visible(() -> !minimal.isValue());

@@ -5,7 +5,6 @@ import net.minecraft.util.math.MathHelper;
 import vorga.phazeclient.api.system.hud.HudRoundedBackground;
 import vorga.phazeclient.api.system.hud.HudBackgroundSettings;
 
-import vorga.phazeclient.implement.features.modules.hud.ArmorHud;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 
 final class HudPaint {
@@ -20,12 +19,6 @@ final class HudPaint {
         else HudRoundedBackground.draw(context, x, y, width, height, color, radius);
     }
     static void drawBorder(DrawContext ctx, RectHudModule panel, float x, float y, float width, float height) {
-        if (panel.background.isValue() && panel.border.isValue()) {
-            drawBorder(ctx, x, y, width, height, panel.borderColor.getColor(), panel.borderThickness.getValue(), panel.cornerRounding.getValue());
-        }
-    }
-
-    static void drawBorder(DrawContext ctx, ArmorHud panel, float x, float y, float width, float height) {
         if (panel.background.isValue() && panel.border.isValue()) {
             drawBorder(ctx, x, y, width, height, panel.borderColor.getColor(), panel.borderThickness.getValue(), panel.cornerRounding.getValue());
         }

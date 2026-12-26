@@ -96,32 +96,7 @@ public abstract class RectHudModule extends Module {
                 super.setSelected(getList().contains(value) ? value : getDefaultSelected());
             }
         }
-            .value(
-                    "Vanilla",
-                    "Blue",
-                    "Mocha Gold",
-                    "Rose Quartz",
-                    "Emerald Frost",
-                    "Arctic Mint",
-                    "Crimson Silk",
-                    "Solar Ember",
-                    "Midnight Bloom",
-                    "Desert Mirage",
-                    "Sapphire Steel",
-                    "Velvet Plum",
-                    "Frosted Peach",
-                    "Moss Smoke",
-                    "Polar Night",
-                    "Snow",
-                    "Obsidian",
-                    "Nebula",
-                    "Coral",
-                    "Jade",
-                    "Sunset",
-                    "Violet",
-                    "Ocean",
-                    "Custom Color"
-            )
+            .value(MenuPalettes.hudPresetNames())
             .selected("Vanilla")
             .visible(() -> background.isValue());
     }
@@ -146,7 +121,7 @@ public abstract class RectHudModule extends Module {
 
     public final SectionSetting colorSection = new SectionSetting("Background Settings")
             .visible(() -> background.isValue());
-    public final SectionSetting otherSection = new SectionSetting("Panel Size");
+    public final SectionSetting otherSection;
     public final ValueSetting cornerRounding = new ValueSetting("Corner Rounding", "Round this HUD background's corners")
             .range(0.0F, 10.0F)
             .step(0.5F)
@@ -177,15 +152,15 @@ public abstract class RectHudModule extends Module {
         hudLayoutWidth = Float.isFinite(width) ? Math.max(0, width) : 0;
         hudLayoutHeight = Float.isFinite(height) ? Math.max(0, height) : 0;
     }
-    // Resolve one axis at a time when a neighbouring widget needs our edge.
-    final float anchoredBottom() {
-        return placement.rowY(this, screenHeight(MinecraftClient.getInstance()), hudLayoutHeight) + hudLayoutHeight;
-    }
-    final float anchoredRight() {
-        return placement.x(screenWidth(MinecraftClient.getInstance()), hudLayoutWidth) + hudLayoutWidth;
-    }
+    final HudPlacement placement() { return placement; }
+
+    float topOverhang() { return 0; }
+    float bottomOverhang() { return 0; }
+
     public float getHudLayoutWidth() { return hudLayoutWidth; }
     public float getHudLayoutHeight() { return hudLayoutHeight; }
+
+    protected enum PanelStyle { STANDARD, CHAT_AWARE, MODEL, EQUIPMENT }
 
     protected RectHudModule(String name, String visibleName) {
         this(name, visibleName, DEFAULT_HUD_X, DEFAULT_HUD_Y, DEFAULT_HUD_SCALE);
@@ -196,7 +171,13 @@ public abstract class RectHudModule extends Module {
     }
 
     protected RectHudModule(String name, String visibleName, ModuleCategory category, float defaultHudX, float defaultHudY, float defaultHudScale) {
+        this(name, visibleName, category, defaultHudX, defaultHudY, defaultHudScale, PanelStyle.STANDARD);
+    }
+
+    protected RectHudModule(String name, String visibleName, ModuleCategory category, float defaultHudX,
+                            float defaultHudY, float defaultHudScale, PanelStyle style) {
         super(name, visibleName, category, true, false);
+        otherSection = new SectionSetting(style == PanelStyle.EQUIPMENT ? "Equipment" : "Panel Size");
         placement = HudPlacement.forModule(name);
         this.defaultHudX = defaultHudX;
         this.defaultHudY = defaultHudY;
@@ -204,7 +185,12 @@ public abstract class RectHudModule extends Module {
         this.hudX = defaultHudX;
         this.hudY = defaultHudY;
         this.hudScale = defaultHudScale;
-        if (this instanceof PaperDoll) {
+        if (style == PanelStyle.EQUIPMENT) {
+            background.setDefaultValue(false).setValue(false);
+            backgroundOpacity.setDefaultValue(30f).setValue(30);
+            return; // Armor declares its own sections, including the common settings.
+        }
+        if (style == PanelStyle.MODEL) {
             setup(mainSection, textShadow, background, showBrackets, colorSection, backgroundPreset, colorBrightness, backgroundOpacity,
                     customBackgroundColor, backgroundBlurRadius, otherSection, cornerRounding);
             return;
@@ -212,7 +198,7 @@ public abstract class RectHudModule extends Module {
         setup(mainSection, background, border, borderThickness, borderColor);
         pair(background, border);
         pair(borderThickness, borderColor);
-        if (this instanceof CoordinatesHud || this instanceof PotionHud) setup(showWhileTyping);
+        if (style == PanelStyle.CHAT_AWARE) setup(showWhileTyping);
         setup(new SectionSetting("Text Settings"), textShadow, textColor, showBrackets, bracketColor);
         pair(textShadow, textColor);
         pair(showBrackets, bracketColor);

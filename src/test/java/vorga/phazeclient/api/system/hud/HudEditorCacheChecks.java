@@ -139,17 +139,25 @@ public final class HudEditorCacheChecks {
                         || call.name.equals("drawItem") || call.name.equals("openCapture") || call.name.equals("computeLayout")),
                 "mouse input neither renders content nor dirties caches");
         check(calls(input).stream().anyMatch(call -> call.name.equals("selectIsolatedHud")), "input only changes cache membership on selection/release");
-        for (String name : List.of("renderRectHud", "renderArmorHud", "renderConsumableHud", "renderInventoryHud", "renderPaperDollHud")) {
+        ClassNode editor = read("vorga/phazeclient/implement/hud/HudEditor");
+        check(index(input, "updateCached") < index(input, "selectIsolatedHud"), "select after the common editor handles input");
+        check(calls(method(editor, "updateCached")).stream().anyMatch(call -> call.name.equals("update")),
+                "cached input uses the common drag and resize handler");
+        MethodNode layout = method(hud, "layout");
+        check(index(layout, "isBatchPass") < index(layout, "update"), "layout keeps direct input out of captures");
+        for (String name : List.of("renderRectHud", "renderConsumableHud", "renderInventoryHud", "renderPaperDollHud")) {
             check(hud.methods.stream().filter(m -> m.name.equals(name)).flatMap(m -> calls(m).stream())
-                            .anyMatch(call -> call.name.equals("isBatchPass")), name + " keeps legacy input out of captures");
+                            .anyMatch(call -> call.name.equals("layout")), name + " uses the common layout");
         }
+        check(calls(method(read("vorga/phazeclient/implement/hud/ArmorRenderer"), "draw")).stream()
+                .anyMatch(call -> call.name.equals("layout")), "Armor uses the common layout");
         check(hud.methods.stream().noneMatch(m -> m.name.equals("drawPaperDoll")), "PaperDoll has no unthrottled TAIL path");
         check(read("vorga/phazeclient/mixins/InGameHudMixin").methods.stream().noneMatch(m -> m.name.contains("PaperDoll")),
                 "PaperDoll has no unthrottled vanilla hook");
         check(hud.methods.stream().flatMap(m -> calls(m).stream()).anyMatch(call -> call.name.equals("renderPaperDollHud")),
                 "PaperDoll participates in the common dispatcher");
-        check(calls(method(hud, "hasAnyHudEnabled")).stream().anyMatch(call -> call.owner.endsWith("/PackDisplayHud")),
-                "a standalone Pack Display does not get dropped by the guard");
+        check(calls(method(hud, "renderCustomHud")).stream().anyMatch(call -> call.name.equals("hasEnabledPanel")),
+                "HUD rendering checks the whole registry, including standalone Pack Display");
         MethodNode child = method(hud, "renderBufferedHudInternal");
         check(index(child, "shouldUpdate") < index(child, "openCapture"), "selected content has an independent clock");
         check(index(child, "draw") < index(child, "openCapture"), "neighbour draws are flushed before child capture");

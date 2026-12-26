@@ -61,15 +61,10 @@ public final class HudScaleClientTest implements FabricClientGameTest {
                 Module.setGlobalStateChangeListener(null);
                 for (SavedHud savedHud : saved.huds()) {
                     savedHud.module().setStateSilent(false);
-                    if (savedHud.module() instanceof RectHudModule hud) {
-                        hud.setHudScale(100);
-                        check(hud.getHudScale() == 3 && hud.getMaxHudScale() == 3,
-                                hud.getName() + ": the actual HUD instance clamps its scale to 3x");
-                    } else {
-                        var armor = (ArmorHud) savedHud.module();
-                        armor.setHudScale(100);
-                        check(armor.getHudScale() == 3 && armor.getMaxHudScale() == 3, "Armor: shared 3x limit");
-                    }
+                    RectHudModule hud = savedHud.module();
+                    hud.setHudScale(100);
+                    check(hud.getHudScale() == 3 && hud.getMaxHudScale() == 3,
+                            hud.getName() + ": the actual HUD instance clamps its scale to 3x");
                 }
                 HudOptimizer.getInstance().setStateSilent(false);
                 client.options.hudHidden = false;
@@ -432,7 +427,7 @@ public final class HudScaleClientTest implements FabricClientGameTest {
             screenshot(context, "hud-direction-optimized");
             context.runOnClient(client -> {
                 check(hud.getHudLayoutWidth() == 1008, "Narrowest strip at 3x");
-                check(hud.getHudY() - hud.topInset() * 6 > DayCounterHud.getInstance().anchoredBottom(), "Degree readout clears the day counter");
+                check(hud.getHudY() - hud.topInset() * 6 > DayCounterHud.getInstance().getHudY() + DayCounterHud.getInstance().getHudLayoutHeight(), "Degree readout clears the day counter");
                 MinimapHud.getInstance().setStateSilent(true);
                 MinimapHud.getInstance().openFullView(client);
             });
@@ -646,28 +641,17 @@ public final class HudScaleClientTest implements FabricClientGameTest {
         System.out.println("HUD 3x screenshot: " + context.takeScreenshot(name));
     }
 
-    private record SavedHud(Module module, boolean enabled, float x, float y, float scale, int width, int height, boolean anchored) {
-        static SavedHud capture(Module module) {
-            if (module instanceof RectHudModule hud) {
-                return new SavedHud(module, module.state, hud.getHudX(), hud.getHudY(), hud.getHudScale(),
-                        hud.getHudRefWidth(), hud.getHudRefHeight(), hud.followsHudAnchor());
-            }
-            var armor = (ArmorHud) module;
-            return new SavedHud(module, module.state, armor.getHudX(), armor.getHudY(), armor.getHudScale(),
-                    armor.getHudRefWidth(), armor.getHudRefHeight(), armor.followsHudAnchor());
+    private record SavedHud(RectHudModule module, boolean enabled, float x, float y, float scale,
+                            int width, int height, boolean anchored) {
+        static SavedHud capture(RectHudModule module) {
+            return new SavedHud(module, module.state, module.getHudX(), module.getHudY(), module.getHudScale(),
+                    module.getHudRefWidth(), module.getHudRefHeight(), module.followsHudAnchor());
         }
 
         void restore() {
-            if (module instanceof RectHudModule hud) {
-                hud.setHudPosition(x, y, width, height);
-                hud.setHudScale(scale);
-                if (anchored) hud.restoreHudAnchor();
-            } else {
-                var armor = (ArmorHud) module;
-                armor.setHudPosition(x, y, width, height);
-                armor.setHudScale(scale);
-                if (anchored) armor.restoreHudAnchor();
-            }
+            module.setHudPosition(x, y, width, height);
+            module.setHudScale(scale);
+            if (anchored) module.restoreHudAnchor();
             module.setStateSilent(enabled);
         }
     }
@@ -680,7 +664,7 @@ public final class HudScaleClientTest implements FabricClientGameTest {
         static SavedState capture(MinecraftClient client) {
             List<SavedHud> huds = new ArrayList<>();
             for (Module module : Main.getInstance().getModuleProvider().getModules()) {
-                if (module instanceof RectHudModule || module instanceof ArmorHud) huds.add(SavedHud.capture(module));
+                if (module instanceof RectHudModule panel) huds.add(SavedHud.capture(panel));
             }
             return new SavedState(client.currentScreen, client.getWindow().getWidth(), client.getWindow().getHeight(),
                     client.options.getGuiScale().getValue(), client.options.getViewDistance().getValue(),
