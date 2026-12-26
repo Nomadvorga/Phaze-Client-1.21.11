@@ -108,7 +108,7 @@ public class ColorWindow extends AbstractWindow {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         components.forEach(component -> {
             if (setting.isNoAlpha() && component == alphaComponent) {
                 return;

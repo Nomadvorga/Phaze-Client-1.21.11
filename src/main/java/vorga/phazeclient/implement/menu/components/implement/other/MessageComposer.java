@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
+import vorga.phazeclient.implement.menu.TextInput;
+
 import java.util.function.Consumer;
 
 /** UI-thread editor. Network callbacks publish a result only to their own send attempt. */
@@ -64,7 +66,7 @@ final class MessageComposer {
     }
 
     void moveTo(int position, boolean extend) {
-        cursor = position;
+        cursor = TextInput.boundary(input, position);
         if (!extend) selectionAnchor = cursor;
     }
 
@@ -84,7 +86,8 @@ final class MessageComposer {
 
     void replaceSelection(String value) {
         if (value == null || value.isEmpty()) return;
-        replace(selectionStart(), selectionEnd(), value.replace('\r', ' ').replace('\n', ' '));
+        String filtered = TextInput.filter(value.replace('\r', ' ').replace('\n', ' '), MAX_INPUT_CODEPOINTS + 1);
+        if (!filtered.isEmpty()) replace(selectionStart(), selectionEnd(), filtered);
     }
 
     boolean applyMention(int mentionAt, String username) {

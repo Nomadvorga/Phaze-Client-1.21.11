@@ -761,7 +761,7 @@ public class WaypointEditorModal extends AbstractComponent {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         if (!open) return false;
         MessengerTextField focused = focusedField();
         if (focused != null) {

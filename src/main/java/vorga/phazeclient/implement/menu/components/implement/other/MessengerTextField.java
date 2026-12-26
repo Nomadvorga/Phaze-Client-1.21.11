@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
+import vorga.phazeclient.implement.menu.TextInput;
+
 import net.minecraft.client.MinecraftClient;
 import org.joml.Matrix3x2fc;
 import org.lwjgl.glfw.GLFW;
@@ -179,8 +181,6 @@ final class MessengerTextField implements QuickImports {
         }
     }
 
-    boolean charTyped(char chr) { return charTyped((int) chr); }
-
     boolean charTyped(int codePoint) {
         if (!focused || !acceptsInputCodePoint(codePoint)) return false;
         insert(new String(Character.toChars(codePoint)));
@@ -190,19 +190,24 @@ final class MessengerTextField implements QuickImports {
     private void clear() { value = ""; cursor = 0; allSelected = false; }
 
     private void insert(String text) {
-        invalid = false;
-        if (allSelected) clear();
+        int available = maxCodePoints - (allSelected ? 0 : value.codePointCount(0, value.length()));
         StringBuilder filtered = new StringBuilder();
-        text.codePoints().filter(this::acceptsInputCodePoint).forEach(filtered::appendCodePoint);
-        String candidate = value.substring(0, cursor) + filtered + value.substring(cursor);
-        if (candidate.codePointCount(0, candidate.length()) > maxCodePoints) return;
-        value = candidate;
+        for (int i = 0; i < text.length();) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            if (!acceptsInputCodePoint(cp)) continue;
+            if (--available < 0) return;
+            filtered.appendCodePoint(cp);
+        }
+        if (filtered.isEmpty()) return;
+        if (allSelected) clear();
+        value = value.substring(0, cursor) + filtered + value.substring(cursor);
         cursor += filtered.length();
+        invalid = false;
     }
 
     private boolean acceptsInputCodePoint(int codePoint) {
-        return Character.isValidCodePoint(codePoint) && (codePoint < 0xD800 || codePoint > 0xDFFF)
-                && !Character.isISOControl(codePoint) && accepts.test(codePoint);
+        return TextInput.printable(codePoint) && accepts.test(codePoint);
     }
 
     private static float width(String text) {

@@ -2305,7 +2305,7 @@ public class MainMenuScreen extends TitleScreen {
                     return true;
                 }
                 if (keyCode == GLFW.GLFW_KEY_BACKSPACE && !themeSelectorSearchQuery.isEmpty()) {
-                    themeSelectorSearchQuery = themeSelectorSearchQuery.substring(0, themeSelectorSearchQuery.length() - 1);
+                    themeSelectorSearchQuery = themeSelectorSearchQuery.substring(0, themeSelectorSearchQuery.offsetByCodePoints(themeSelectorSearchQuery.length(), -1));
                     return true;
                 }
                 if (keyCode == GLFW.GLFW_KEY_DELETE && !themeSelectorSearchQuery.isEmpty()) {
@@ -2372,15 +2372,7 @@ public class MainMenuScreen extends TitleScreen {
     }
 
     private String sanitizeThemeSelectorSearch(String text) {
-        StringBuilder builder = new StringBuilder();
-        String raw = text == null ? "" : text;
-        for (int i = 0; i < raw.length(); i++) {
-            char chr = raw.charAt(i);
-            if (!Character.isISOControl(chr) && builder.length() < 28) {
-                builder.append(chr);
-            }
-        }
-        return builder.toString();
+        return TextInput.filter(text, 28);
     }
 
     private static class MainMenuButtonWidget extends ButtonWidget {

@@ -70,7 +70,7 @@ public abstract class AbstractComponent implements Component, QuickImports, Resi
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         return false;
     }
 

@@ -117,6 +117,12 @@ public final class GuiInteractionChecks {
         for (int invalid : new int[]{-1, 0x110000, 0xD800, 0xDFFF, '\n', 0}) {
             check(Boolean.FALSE.equals(typed.invoke(field, invalid)), "messenger rejects invalid/control input code point: " + invalid);
         }
+        key.invoke(field, org.lwjgl.glfw.GLFW.GLFW_KEY_A, org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL);
+        insert.invoke(field, "1234");
+        insert.invoke(field, "\u0001");
+        check(value.invoke(field).equals("AB"), "invalid and oversized paste preserve the old value");
+        typed.invoke(field, 0x1F600);
+        check(value.invoke(field).equals("😀"), "invalid paste also preserves the selection");
         setValue.invoke(field, (Object) null);
         check(value.invoke(field).equals(""), "null messenger input resets safely");
         insert.invoke(field, "A\uD800\u0001\uD83D\uDE00B");

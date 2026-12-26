@@ -546,7 +546,7 @@ public class ModuleDetailComponent extends AbstractComponent {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         if (!isOpen()) {
             return false;
         }

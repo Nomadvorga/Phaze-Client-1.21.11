@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
+import vorga.phazeclient.implement.menu.TextInput;
+
 import vorga.phazeclient.base.util.render.GuiMatrix;
 
 import org.joml.Matrix3x2fStack;
@@ -73,7 +75,7 @@ public class SearchComponent extends AbstractComponent {
     }
 
     public void setCursorPosition(int position) {
-        this.cursorPosition = Math.max(0, Math.min(position, text.length()));
+        this.cursorPosition = TextInput.boundary(text, position);
     }
 
     private boolean hasSelection() {
@@ -319,9 +321,9 @@ public class SearchComponent extends AbstractComponent {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         float maxTextWidth = EXPANDED_WIDTH - ICON_SIZE - 17;
-        if (typing && MsdfFonts.bold().getWidth(text, SEARCH_TEXT_SIZE) < maxTextWidth) {
+        if (typing && TextInput.printable(chr) && (hasSelection() || MsdfFonts.bold().getWidth(text, SEARCH_TEXT_SIZE) < maxTextWidth)) {
             if ((chr == '/' || chr == '.') && text.isEmpty()) {
                 return true;
             }
@@ -335,8 +337,8 @@ public class SearchComponent extends AbstractComponent {
             }
 
             deleteSelectedText();
-            text = text.substring(0, cursorPosition) + chr + text.substring(cursorPosition);
-            cursorPosition++;
+            text = text.substring(0, cursorPosition) + Character.toString(chr) + text.substring(cursorPosition);
+            cursorPosition += Character.charCount(chr);
             clearSelection();
             return true;
         }
@@ -361,14 +363,16 @@ public class SearchComponent extends AbstractComponent {
                         }
                     }
                     case GLFW.GLFW_KEY_V -> {
-                        String clip = client().keyboard.getClipboard();
+                        String clip = TextInput.filter(client().keyboard.getClipboard(), 1024);
                         if (clip != null && !clip.isEmpty()) {
                             deleteSelectedText();
                             float maxTextWidth = EXPANDED_WIDTH - ICON_SIZE - 17;
-                            for (char c : clip.toCharArray()) {
+                            for (int i = 0; i < clip.length();) {
+                                int c = clip.codePointAt(i);
+                                i += Character.charCount(c);
                                 if (MsdfFonts.bold().getWidth(text, SEARCH_TEXT_SIZE) >= maxTextWidth) break;
-                                text = text.substring(0, cursorPosition) + c + text.substring(cursorPosition);
-                                cursorPosition++;
+                                text = text.substring(0, cursorPosition) + Character.toString(c) + text.substring(cursorPosition);
+                                cursorPosition += Character.charCount(c);
                             }
                             clearSelection();
                             MenuScreen menuScreen = MenuScreen.INSTANCE;
@@ -395,8 +399,9 @@ public class SearchComponent extends AbstractComponent {
             if (hasSelection()) {
                 deleteSelectedText();
             } else if (cursorPosition > 0) {
-                text = text.substring(0, cursorPosition - 1) + text.substring(cursorPosition);
-                cursorPosition--;
+                int start = text.offsetByCodePoints(cursorPosition, -1);
+                text = text.substring(0, start) + text.substring(cursorPosition);
+                cursorPosition = start;
             }
 
             if (text.isEmpty()) {
@@ -419,13 +424,13 @@ public class SearchComponent extends AbstractComponent {
 
     private void moveCursor(int keyCode, int modifiers) {
         boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+        if (shift && selectionStart == -1) selectionStart = cursorPosition;
         if (keyCode == GLFW.GLFW_KEY_LEFT && cursorPosition > 0) {
-            cursorPosition--;
+            cursorPosition = text.offsetByCodePoints(cursorPosition, -1);
         } else if (keyCode == GLFW.GLFW_KEY_RIGHT && cursorPosition < text.length()) {
-            cursorPosition++;
+            cursorPosition = text.offsetByCodePoints(cursorPosition, 1);
         }
         if (shift) {
-            if (selectionStart == -1) selectionStart = cursorPosition;
             selectionEnd = cursorPosition;
         } else {
             clearSelection();
@@ -437,11 +442,12 @@ public class SearchComponent extends AbstractComponent {
         float relativeX = (float) mouseX - x - inputTextXOffset(font) + xOffset;
         int position = 0;
         while (position < text.length()) {
-            float textWidth = font.getWidth(text.substring(0, position + 1), SEARCH_TEXT_SIZE);
+            int next = text.offsetByCodePoints(position, 1);
+            float textWidth = font.getWidth(text.substring(0, next), SEARCH_TEXT_SIZE);
             if (textWidth > relativeX) {
                 break;
             }
-            position++;
+            position = next;
         }
         return position;
     }

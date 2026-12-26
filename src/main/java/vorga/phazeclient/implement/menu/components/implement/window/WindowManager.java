@@ -198,7 +198,7 @@ public class WindowManager extends AbstractComponent {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         windows.forEach(window -> window.charTyped(chr, modifiers));
         return super.charTyped(chr, modifiers);
     }

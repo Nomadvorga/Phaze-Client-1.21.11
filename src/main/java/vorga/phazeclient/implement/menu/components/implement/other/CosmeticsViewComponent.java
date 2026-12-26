@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
+import vorga.phazeclient.implement.menu.TextInput;
+
 import vorga.phazeclient.implement.cosmetics.CosmeticPlayerPreviewInputs;
 import vorga.phazeclient.implement.cosmetics.CosmeticPlayerPreviewRenderer;
 import vorga.phazeclient.implement.cosmetics.CosmeticPreviewFrame;
@@ -1065,13 +1067,13 @@ public final class CosmeticsViewComponent extends AbstractComponent {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         if (!open) return false;
         if (!searchFocused) return false;
-        if (!Character.isISOControl(chr) && (searchSelectAll || searchQuery.length() < 128)) {
+        if (!Character.isISOControl(chr) && (searchSelectAll || searchQuery.codePointCount(0, searchQuery.length()) < 128)) {
             if (searchSelectAll) searchQuery = "";
             searchSelectAll = false;
-            searchQuery += chr;
+            searchQuery += Character.toString(chr);
             resetCatalogScroll();
         }
         return true;
@@ -1106,9 +1108,9 @@ public final class CosmeticsViewComponent extends AbstractComponent {
             searchSelectAll = false;
             resetCatalogScroll();
         } else if (keyCode == GLFW.GLFW_KEY_V && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
-            String clipboard = MinecraftClient.getInstance().keyboard.getClipboard().replaceAll("[\\p{Cntrl}]", "");
-            String pasted = (searchSelectAll ? "" : searchQuery) + clipboard;
-            searchQuery = pasted.substring(0, Math.min(128, pasted.length()));
+            String clipboard = TextInput.filter(MinecraftClient.getInstance().keyboard.getClipboard(), 128);
+            if (clipboard.isEmpty()) return true;
+            searchQuery = TextInput.filter((searchSelectAll ? "" : searchQuery) + clipboard, 128);
             searchSelectAll = false;
             resetCatalogScroll();
         } else if (keyCode == GLFW.GLFW_KEY_ENTER) searchFocused = false;

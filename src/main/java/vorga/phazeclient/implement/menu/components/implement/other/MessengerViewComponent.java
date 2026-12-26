@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
+import vorga.phazeclient.implement.menu.TextInput;
+
 import com.google.gson.JsonObject;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -2810,7 +2812,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         if (!open) return false;
         MessengerTextField field = editingNote ? noteField
                 : nameField.focused() ? nameField : nickField.focused() ? nickField : null;
@@ -2818,8 +2820,8 @@ public final class MessengerViewComponent extends AbstractComponent {
             field.charTyped(chr);
             return true;
         }
-        if (!inputFocused || !canEditInput() || composer.pending() || Character.isISOControl(chr)) return false;
-        composer.replaceSelection(String.valueOf(chr));
+        if (!inputFocused || !canEditInput() || composer.pending() || !TextInput.printable(chr)) return false;
+        composer.replaceSelection(Character.toString(chr));
         return true;
     }
 

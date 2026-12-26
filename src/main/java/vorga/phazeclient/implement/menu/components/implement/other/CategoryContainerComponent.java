@@ -120,7 +120,7 @@ public class CategoryContainerComponent extends AbstractComponent {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         categoryComponents.forEach(categoryComponent -> categoryComponent.charTyped(chr, modifiers));
         return super.charTyped(chr, modifiers);
     }

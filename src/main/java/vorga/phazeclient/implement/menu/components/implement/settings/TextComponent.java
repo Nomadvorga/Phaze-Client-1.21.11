@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu.components.implement.settings;
 
+import vorga.phazeclient.implement.menu.TextInput;
+
 import vorga.phazeclient.base.util.render.GuiMatrix;
 
 import org.joml.Matrix3x2fStack;
@@ -57,7 +59,7 @@ public class TextComponent extends AbstractSettingComponent {
             String stored = setting.getText() == null ? "" : setting.getText();
             if (!stored.equals(text)) {
                 text = stored;
-                cursorPosition = Math.min(cursorPosition, text.length());
+                cursorPosition = TextInput.boundary(text, cursorPosition);
                 clearSelection();
                 completion.reset();
             }
@@ -225,14 +227,12 @@ public class TextComponent extends AbstractSettingComponent {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         completion.reset();
-        if (hasTypingFocus() && (text.length() < setting.getMax() || hasSelection()) && !Character.isISOControl(chr)) {
-            deleteSelectedText();
-            text = text.substring(0, cursorPosition) + chr + text.substring(cursorPosition);
-            cursorPosition++;
-            clearSelection();
-            persistCompletionText();
+        if (hasTypingFocus() && TextInput.printable(chr)) {
+            int start = hasSelection() ? getStartOfSelection() : cursorPosition;
+            int end = hasSelection() ? getEndOfSelection() : cursorPosition;
+            replaceText(start, end, Character.toString(chr));
             if (!setting.getTabCompletions().isEmpty()) return true;
         }
         return super.charTyped(chr, modifiers);
@@ -268,7 +268,7 @@ public class TextComponent extends AbstractSettingComponent {
                 case GLFW.GLFW_KEY_C -> copyToClipboard();
             }
             else switch (keyCode) {
-                case GLFW.GLFW_KEY_BACKSPACE, GLFW.GLFW_KEY_ENTER -> handleTextModification(keyCode);
+                case GLFW.GLFW_KEY_BACKSPACE, GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_ENTER -> handleTextModification(keyCode);
                 case GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_RIGHT -> moveCursor(keyCode, input.hasShift());
             }
         }
@@ -301,9 +301,10 @@ public class TextComponent extends AbstractSettingComponent {
     }
 
     private void pasteFromClipboard() {
-        String clipboardText = client().keyboard.getClipboard();
-        if (clipboardText != null) {
-            replaceText(cursorPosition, cursorPosition, clipboardText);
+        String clipboardText = TextInput.filter(client().keyboard.getClipboard(), Integer.MAX_VALUE);
+        if (!clipboardText.isEmpty()) {
+            replaceText(hasSelection() ? getStartOfSelection() : cursorPosition,
+                    hasSelection() ? getEndOfSelection() : cursorPosition, clipboardText);
         }
     }
 
@@ -318,12 +319,18 @@ public class TextComponent extends AbstractSettingComponent {
         selectionEnd = text.length();
     }
 
+    private void deleteSelectedText() {
+        replaceText(getStartOfSelection(), getEndOfSelection(), "");
+    }
+
     private void handleTextModification(int keyCode) {
-        if (keyCode == GLFW.GLFW_KEY_BACKSPACE) {
+        if (keyCode == GLFW.GLFW_KEY_BACKSPACE || keyCode == GLFW.GLFW_KEY_DELETE) {
             if (hasSelection()) {
-                replaceText(getStartOfSelection(), getEndOfSelection(), "");
+                deleteSelectedText();
+            } else if (keyCode == GLFW.GLFW_KEY_DELETE) {
+                if (cursorPosition < text.length()) replaceText(cursorPosition, text.offsetByCodePoints(cursorPosition, 1), "");
             } else if (cursorPosition > 0) {
-                replaceText(cursorPosition - 1, cursorPosition, "");
+                replaceText(text.offsetByCodePoints(cursorPosition, -1), cursorPosition, "");
             }
         } else if (keyCode == GLFW.GLFW_KEY_ENTER) {
             if (text.length() >= setting.getMin() && text.length() <= setting.getMax()) {
@@ -334,17 +341,17 @@ public class TextComponent extends AbstractSettingComponent {
     }
 
     private void moveCursor(int keyCode, boolean shiftDown) {
+        if (shiftDown && selectionStart == -1) selectionStart = cursorPosition;
         if (keyCode == GLFW.GLFW_KEY_LEFT && cursorPosition > 0) {
-            cursorPosition--;
+            cursorPosition = text.offsetByCodePoints(cursorPosition, -1);
         } else if (keyCode == GLFW.GLFW_KEY_RIGHT && cursorPosition < text.length()) {
-            cursorPosition++;
+            cursorPosition = text.offsetByCodePoints(cursorPosition, 1);
         }
         updateSelectionAfterCursorMove(shiftDown);
     }
 
     private void updateSelectionAfterCursorMove(boolean shiftDown) {
         if (shiftDown) {
-            if (selectionStart == -1) selectionStart = cursorPosition;
             selectionEnd = cursorPosition;
         } else {
             clearSelection();
@@ -356,6 +363,7 @@ public class TextComponent extends AbstractSettingComponent {
         if (end > text.length()) end = text.length();
         if (start > end) start = end;
 
+        if (!replacement.isEmpty() && replacement.length() > setting.getMax() - (text.length() - (end - start))) return;
         text = text.substring(0, start) + replacement + text.substring(end);
         cursorPosition = start + replacement.length();
         clearSelection();
@@ -388,11 +396,12 @@ public class TextComponent extends AbstractSettingComponent {
         float relativeX = (float) mouseX - rectX - 3 + xOffset;
         int position = 0;
         while (position < text.length()) {
-            float textWidth = font.getStringWidth(text.substring(0, position + 1));
+            int next = text.offsetByCodePoints(position, 1);
+            float textWidth = font.getStringWidth(text.substring(0, next));
             if (textWidth > relativeX) {
                 break;
             }
-            position++;
+            position = next;
         }
         return position;
     }
@@ -403,12 +412,6 @@ public class TextComponent extends AbstractSettingComponent {
             xOffset = cursorX;
         } else if (cursorX - xOffset > rectWidth - 7) {
             xOffset = cursorX - (rectWidth - 7);
-        }
-    }
-
-    private void deleteSelectedText() {
-        if (hasSelection()) {
-            replaceText(getStartOfSelection(), getEndOfSelection(), "");
         }
     }
 }

@@ -413,7 +413,7 @@ public class ConfigShareModalComponent extends AbstractComponent {
         }
         if (!inputFocused) return false;
         if (keyCode == GLFW.GLFW_KEY_BACKSPACE && !inputText.isEmpty()) {
-            inputText = inputText.substring(0, inputText.length() - 1);
+            inputText = inputText.substring(0, inputText.offsetByCodePoints(inputText.length(), -1));
             return true;
         }
 
@@ -437,7 +437,7 @@ public class ConfigShareModalComponent extends AbstractComponent {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         if (!open || !inputFocused) return false;
 
         if (mode == Mode.SHARE) {
@@ -446,12 +446,12 @@ public class ConfigShareModalComponent extends AbstractComponent {
             if (inputText.isEmpty() && chr == '0') return true;
         } else if (mode == Mode.IMPORT) {
 
-            char lc = Character.toLowerCase(chr);
+            int lc = Character.toLowerCase(chr);
             if (!((lc >= 'a' && lc <= 'z') || (lc >= '0' && lc <= '9') || lc == '-' || lc == '_')) {
                 return true;
             }
-            if (inputText.length() >= 32) return true;
-            inputText = inputText + lc;
+            if (inputText.length() + Character.charCount(chr) > 32) return true;
+            inputText = inputText + Character.toString(lc);
             return true;
         } else {
 
@@ -460,9 +460,9 @@ public class ConfigShareModalComponent extends AbstractComponent {
                     || chr == '?' || chr == '"' || chr == '<' || chr == '>' || chr == '|') {
                 return true;
             }
-            if (inputText.length() >= 32) return true;
+            if (inputText.length() + Character.charCount(chr) > 32) return true;
         }
-        inputText = inputText + chr;
+        inputText = inputText + Character.toString(chr);
         return true;
     }
 

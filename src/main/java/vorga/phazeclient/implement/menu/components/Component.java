@@ -19,7 +19,7 @@ public interface Component {
 
     boolean keyReleased(int keyCode, int scanCode, int modifiers);
 
-    boolean charTyped(char chr, int modifiers);
+    boolean charTyped(int chr, int modifiers);
 
     boolean isHover(double mouseX, double mouseY);
 }

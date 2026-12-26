@@ -153,7 +153,7 @@ public class GroupWindow extends AbstractWindow {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         components.forEach(abstractComponent -> abstractComponent.charTyped(chr, modifiers));
         return super.charTyped(chr, modifiers);
     }

@@ -983,7 +983,8 @@ public class MenuScreen extends Screen implements QuickImports {
     @Override
     public boolean charTyped(CharInput input) {
         invalidateFrame();
-        char chr = (char) input.codepoint();
+        int chr = input.codepoint();
+        if (!TextInput.printable(chr)) return false;
         int modifiers = input.modifiers();
         if (configShareModal.shouldRender()) {
             if (configShareModal.isOpen()) configShareModal.charTyped(chr, modifiers);

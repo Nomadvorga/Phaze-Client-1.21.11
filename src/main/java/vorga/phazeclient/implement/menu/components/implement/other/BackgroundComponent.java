@@ -446,7 +446,7 @@ public class BackgroundComponent extends AbstractComponent {
             } else if (keyCode == GLFW.GLFW_KEY_BACKSPACE) {
 
                 if (!editingText.isEmpty()) {
-                    editingText = editingText.substring(0, editingText.length() - 1);
+                    editingText = editingText.substring(0, editingText.offsetByCodePoints(editingText.length(), -1));
                 }
                 return true;
             }
@@ -455,11 +455,11 @@ public class BackgroundComponent extends AbstractComponent {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(int chr, int modifiers) {
         if (editingConfigName != null) {
 
             if (Character.isLetterOrDigit(chr) || chr == '_' || chr == '-') {
-                editingText += chr;
+                editingText += Character.toString(chr);
             }
             return true;
         }

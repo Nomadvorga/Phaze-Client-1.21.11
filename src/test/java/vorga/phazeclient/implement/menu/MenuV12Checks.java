@@ -222,7 +222,7 @@ public final class MenuV12Checks {
         text.methods.add(constructor(text.superName));
         Class<?> type = new OfflineClasses().define(text);
         Method key = type.getMethod("keyPressed", int.class, int.class, int.class);
-        Method typed = type.getMethod("charTyped", char.class, int.class);
+        Method typed = type.getMethod("charTyped", int.class, int.class);
         TextSetting setting = new TextSetting("test", "test") {
             @Override public List<String> getTabCompletions() { return List.of("{player}", "{ping}"); }
         }.setText("{p").setMax(30);
@@ -254,6 +254,12 @@ public final class MenuV12Checks {
         setting.setMax(3);
         check((boolean) typed.invoke(field, 'Z', 0) && setting.getText().equals("Z"),
                 "typing replaces selected text even when the old value was at maximum length");
+        check((boolean) typed.invoke(field, 0x1F600, 0) && setting.getText().equals("Z😀"), "supplementary input remains intact");
+        key.invoke(field, 263, 0, 1);
+        typed.invoke(field, 0x1F601, 0);
+        check(setting.getText().equals("Z😁"), "Shift+Left selects one whole code point");
+        key.invoke(field, 259, 0, 0);
+        check(setting.getText().equals("Z"), "Backspace deletes one whole code point");
         check(!(boolean) typed.invoke(field, '\n', 0) && setting.getText().equals("Z"),
                 "single-line text fields reject control characters");
     }
@@ -274,7 +280,7 @@ public final class MenuV12Checks {
 
     public static class InputBase {
         public boolean keyPressed(int key, int scan, int modifiers) { return false; }
-        public boolean charTyped(char character, int modifiers) { return false; }
+        public boolean charTyped(int character, int modifiers) { return false; }
     }
 
     public static final class WindowStub {
