@@ -5,11 +5,11 @@ import com.google.gson.JsonParser;
 import net.minecraft.client.MinecraftClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import vorga.phazeclient.implement.config.JsonFiles;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -164,15 +164,7 @@ public final class MessengerPrefs {
         com.google.gson.JsonArray hidden = new com.google.gson.JsonArray();
         hiddenPoints.forEach(hidden::add);
         root.add("hiddenPoints", hidden);
-        try {
-            Path file = file();
-            Files.createDirectories(file.getParent());
-            Path temp = file.resolveSibling("messenger.json.tmp");
-            Files.writeString(temp, root.toString(), StandardCharsets.UTF_8);
-            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (Exception failed) {
-            LOG.debug("Messenger preferences could not be saved", failed);
-        }
+        JsonFiles.write(file(), root, false);
     }
 
     private static Path file() {

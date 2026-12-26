@@ -5,11 +5,11 @@ import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import vorga.phazeclient.implement.config.JsonFiles;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 
 final class UpdatePreferences {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeUpdates");
@@ -82,13 +82,6 @@ final class UpdatePreferences {
         JsonObject root = new JsonObject();
         if (ignoredVersion != null) root.addProperty("ignoredVersion", ignoredVersion);
         if (ignoredClientVersion != null) root.addProperty("ignoredClientVersion", ignoredClientVersion);
-        try {
-            Files.createDirectories(file.getParent());
-            Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(temp, root.toString(), StandardCharsets.UTF_8);
-            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (Exception error) {
-            LOG.debug("Update preferences could not be saved", error);
-        }
+        JsonFiles.write(file, root, false);
     }
 }
