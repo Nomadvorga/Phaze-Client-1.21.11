@@ -9,7 +9,13 @@ import java.nio.file.Path;
 public final class MessengerPrefsChecks {
     private MessengerPrefsChecks() {}
 
-    public static void verify(Path file) throws IOException {
+    public static void main(String[] args) throws IOException {
+        Path root = Files.createTempDirectory(Path.of("build"), "messenger-prefs-checks-");
+        verify(root.resolve("messenger.json"));
+        System.out.println("Messenger preferences checks passed");
+    }
+
+    private static void verify(Path file) throws IOException {
         String user = "a".repeat(32);
         String partial = "b".repeat(32);
         Path backup = JsonFiles.backup(file);
