@@ -70,6 +70,17 @@ def bounds(x, y, right, bottom):
     return dict(left=x, top=y, right=right, bottom=bottom)
 
 
+def centered_cell(x, y, w, h, l, t, r, b):
+    # Move the sampling window, keeping all texels and the original quad size.
+    # Leave one sample of tolerance for rounding in the 4x reference mask.
+    dx, dy = (l + r - w) / 2, (t + b - h) / 2
+    dx = dx if abs(dx) > .125 else 0
+    dy = dy if abs(dy) > .125 else 0
+    if max(abs(dx), abs(dy)) > GAP / 2 or min(l - dx, t - dy, w + dx - r, h + dy - b) < 0:
+        raise ValueError("Center the SVG in its viewBox before packing this tile")
+    return bounds(x + dx, y + dy, x + w + dx, y + h + dy)
+
+
 def distance_field(tool, path, output, scale):
     reference = render(path, scale * 4).getchannel("A")
     w, h = reference.width // 4, reference.height // 4
@@ -128,7 +139,7 @@ def build(tool):
             if x + w + GAP > WIDTH:
                 x, y, row_height = GAP, y + row_height + GAP, 0
             tiles.append((tile, (x, y)))
-            cells[name] = dict(contentAspectRatio=w / h, atlasBounds=bounds(x, y, x + w, y + h),
+            cells[name] = dict(contentAspectRatio=w / h, atlasBounds=centered_cell(x, y, w, h, l, t, r, b),
                                inkBounds=bounds(x + l, y + t, x + r, y + b))
             x += w + GAP
             row_height = max(row_height, h)
