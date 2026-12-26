@@ -270,6 +270,7 @@ public class Module extends SettingRepository implements QuickImports {
 
     private void setModuleContextRecursive(Setting setting, String moduleName) {
         setting.setModuleContext(moduleName);
+        setting.captureDefault();
 
         if (setting instanceof GroupSetting group) {
             for (Setting subSetting : group.getSubSettings()) {

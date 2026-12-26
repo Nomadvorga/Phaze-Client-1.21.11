@@ -74,6 +74,11 @@ public class GroupSetting extends Setting {
         return this;
     }
     @Override
+    public void captureDefault() {
+        if (defaultValue == null) defaultValue = value;
+    }
+
+    @Override
     public boolean isModified() {
         if (defaultValue != null && this.value != defaultValue) {
             return true;

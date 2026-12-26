@@ -35,6 +35,11 @@ public class BindSetting extends Setting {
     }
 
     @Override
+    public void captureDefault() {
+        if (defaultKey == null) defaultKey = key;
+    }
+
+    @Override
     public boolean isModified() {
         if (defaultKey == null) {
             return false;

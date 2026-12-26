@@ -195,6 +195,11 @@ public final class ConfigPersistenceChecks {
         SettingSerializer.forDocument(new JsonObject()).prepareFlat(module, values).run();
         check(text.getText().equals("Снежок заморозка"), "legacy FT text default migrates when loading a menu profile");
         check(picker.getMatchName().equals("снежок заморозка"), "legacy FT item-picker match migrates when loading a menu profile");
+        String literal = "снежок заморозки";
+        values.addProperty(text.getRawName(), literal);
+        SettingSerializer.CURRENT.prepareFlat(module, values).run();
+        check(literal.equals(text.getText()) && literal.equals(picker.getMatchName()),
+                "current text and picker names matching a legacy default survive verbatim");
         values.addProperty(text.getRawName(), "Любое%%имя");
         item.addProperty("matchName", "Любое имя");
         SettingSerializer.forDocument(new JsonObject()).prepareFlat(module, values).run();

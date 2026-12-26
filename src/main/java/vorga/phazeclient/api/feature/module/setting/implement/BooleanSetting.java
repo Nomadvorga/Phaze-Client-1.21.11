@@ -49,6 +49,11 @@ public class BooleanSetting extends Setting {
     }
 
     @Override
+    public void captureDefault() {
+        if (defaultValue == null) defaultValue = value;
+    }
+
+    @Override
     public boolean isModified() {
         if (defaultValue == null) {
             return false;

@@ -78,6 +78,10 @@ public class Setting {
         return getDescription();
     }
 
+    /** Called once settings have been declared, before user changes or profile loads. */
+    public void captureDefault() {
+    }
+
     public boolean isModified() {
         return false;
     }

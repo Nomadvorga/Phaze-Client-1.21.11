@@ -158,8 +158,12 @@ public enum SettingSerializer {
             }
             case TextSetting text -> {
                 String raw = value.getAsString();
-                String decoded = this == LEGACY ? raw.replace("%%", " ").replace("++", "/") : raw;
-                changes.add(() -> text.setSerializedText(decoded));
+                if (this == LEGACY) {
+                    String decoded = raw.replace("%%", " ").replace("++", "/");
+                    changes.add(() -> text.setSerializedText(decoded));
+                } else {
+                    changes.add(() -> text.setText(raw));
+                }
             }
             case BindSetting bind -> {
                 int key = value.getAsInt();
@@ -210,7 +214,7 @@ public enum SettingSerializer {
         }
     }
 
-    private static Runnable preparePicker(ItemPickerSetting picker, JsonElement value) {
+    private Runnable preparePicker(ItemPickerSetting picker, JsonElement value) {
         if (value.isJsonPrimitive()) {
             boolean enabled = bool(value);
             return () -> {
@@ -225,8 +229,12 @@ public enum SettingSerializer {
         Boolean enabled = item.has("enabled") ? bool(item.get("enabled")) : null;
         Integer color = item.has("highlightColor") ? item.get("highlightColor").getAsInt() : null;
         boolean active = item.has("active") ? bool(item.get("active")) : !id.isBlank();
-        return () -> picker.setSerializedState(active, id, displayName, matchName,
-                enabled != null ? enabled : picker.isEnabled(), color != null ? color : picker.getHighlightColor());
+        return () -> {
+            boolean state = enabled != null ? enabled : picker.isEnabled();
+            int highlight = color != null ? color : picker.getHighlightColor();
+            if (this == LEGACY) picker.setSerializedState(active, id, displayName, matchName, state, highlight);
+            else picker.restoreState(active, id, displayName, matchName, state, highlight);
+        };
     }
 
     static boolean bool(JsonElement value) {

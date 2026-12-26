@@ -197,6 +197,11 @@ public class ItemPickerSetting extends Setting {
         if (legacyMatchName != null && legacyMatchName.equals(matchName) && defaultItemId.equals(itemId)) {
             matchName = defaultMatchName;
         }
+        restoreState(active, itemId, displayName, matchName, enabled, highlightColor);
+    }
+
+    /** Current documents preserve even a user-supplied name matching the old preset. */
+    public void restoreState(boolean active, String itemId, String displayName, String matchName, boolean enabled, int highlightColor) {
         boolean changed = this.enabled != enabled || this.highlightColor != highlightColor;
         this.enabled = enabled;
         this.highlightColor = highlightColor;

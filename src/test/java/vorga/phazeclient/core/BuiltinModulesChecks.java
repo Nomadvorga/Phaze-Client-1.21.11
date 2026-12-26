@@ -1,0 +1,83 @@
+package vorga.phazeclient.core;
+
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.Bootstrap;
+import net.minecraft.SharedConstants;
+import vorga.phazeclient.api.feature.module.Module;
+import vorga.phazeclient.api.feature.module.ModuleCategory;
+import vorga.phazeclient.api.feature.module.ModuleProvider;
+import vorga.phazeclient.api.feature.module.setting.Setting;
+import vorga.phazeclient.api.feature.module.setting.implement.*;
+import vorga.phazeclient.implement.config.SettingSerializer;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+
+public final class BuiltinModulesChecks {
+    public static void main(String[] args) throws Exception {
+        // Fabric is not launched in HeadlessMinecraftChecks. Isolate modules that look up gameDir.
+        var loader = FabricLoader.getInstance();
+        var gameDir = loader.getClass().getDeclaredField("gameDir");
+        gameDir.setAccessible(true);
+        Object previous = gameDir.get(loader);
+        gameDir.set(loader, Files.createTempDirectory(Path.of("build"), "builtin-checks-").toAbsolutePath());
+        try {
+            SharedConstants.createGameVersion();
+            Bootstrap.initialize();
+            ModuleProvider registry = new ModuleProvider();
+            BuiltinModules.registerAll(registry);
+            BuiltinModules.registerAll(registry);
+            var names = new HashSet<String>();
+            for (Module module : registry.getModules()) {
+                if (module != registry.get(module.getClass()) || module != registry.get(module.getIdentifier())
+                        || !names.add(module.getName())) throw new AssertionError(module.getIdentifier());
+                var document = SettingSerializer.writeFlat(module);
+                SettingSerializer.CURRENT.prepareFlat(module, document);
+                for (var setting : module.settings()) verifyDefault(module, setting);
+            }
+            if (names.size() != 109) throw new AssertionError("Unexpected module count " + names.size());
+            resetAfterFirstEdit();
+            System.out.println("Builtin registry, setting defaults and serialization passed for " + names.size() + " modules");
+        } finally {
+            gameDir.set(loader, previous);
+        }
+    }
+
+    private static void verifyDefault(Module module, Setting setting) {
+        if (!setting.isSaveToConfig()) return;
+        boolean missing = switch (setting) {
+            case BindSetting bind -> bind.getDefaultKey() == null;
+            case BooleanSetting flag -> flag.getDefaultValue() == null;
+            case GroupSetting group -> {
+                for (var child : group.getSubSettings()) verifyDefault(module, child);
+                yield group.getDefaultValue() == null;
+            }
+            case ValueSetting slider -> slider.getDefaultValue() == null;
+            case SelectSetting choice -> choice.getDefaultSelected() == null;
+            case MultiSelectSetting choices -> choices.getDefaultSelected() == null;
+            case TextSetting text -> text.getDefaultText() == null;
+            case ColorSetting color -> color.getDefaultColor() == null;
+            default -> false;
+        };
+        if (missing) throw new AssertionError("Missing default in " + module.getIdentifier() + "/" + setting.getConfigId());
+    }
+
+    private static void resetAfterFirstEdit() {
+        var key = new BindSetting("Key", "");
+        int unbound = key.getKey();
+        var explicit = new BindSetting("Explicit", "").setKey(341);
+        var border = new BooleanSetting("Border", "");
+        var group = new GroupSetting("Group", "").settings(key, explicit, border);
+        new Module("fixture", ModuleCategory.OTHER).setup(group);
+        key.setKey(65);
+        explicit.setKey(66);
+        group.setValue(true);
+        border.setValue(true);
+        if (!group.isModified()) throw new AssertionError("First edits must be detected");
+        group.reset();
+        if (group.isModified() || group.isValue() || border.isValue() || key.getKey() != unbound || explicit.getKey() != 341) {
+            throw new AssertionError("First profile leaked into defaults");
+        }
+    }
+}
