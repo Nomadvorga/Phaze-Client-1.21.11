@@ -11,6 +11,19 @@ public final class ModuleProviderChecks {
     }
 
     public static void main(String[] args) {
+        class Probe extends Module {
+            int lookups;
+            Probe(boolean toggle) { super("probe", ModuleCategory.OTHER, toggle, true); }
+            @Override public boolean isServerLocked() { lookups++; return true; }
+        }
+        var toggle = new Probe(true);
+        if (toggle.isEnabled() || toggle.lookups != 0) throw new AssertionError("Disabled module queried server rules");
+        toggle.state = true;
+        if (toggle.isEnabled() || toggle.lookups != 1) throw new AssertionError("Active module skipped server rules");
+        var alwaysOn = new Probe(false);
+        if (alwaysOn.isEnabled() || alwaysOn.lookups != 1 || !alwaysOn.isCanBind()) {
+            throw new AssertionError("Always-on module must retain binding and obey server rules");
+        }
         ModuleProvider registry = new ModuleProvider();
         var first = new First("module.one.name");
         var second = new Second("two");

@@ -15,7 +15,6 @@ import vorga.phazeclient.base.util.HolyWorldFeatureControlService;
 import vorga.phazeclient.base.util.RemoteRulesService;
 import vorga.phazeclient.base.util.ServerUtil;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.Formatting;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
 
@@ -34,53 +33,23 @@ public class Module extends SettingRepository implements QuickImports {
     Animation animation = new DecelerateAnimation().setMs(150).setValue(1);
 
     public Module(String name, ModuleCategory category) {
-        this.name = name;
-        this.category = category;
-        this.visibleName = name;
-        this.secondaryCategory = null;
-        this.showEnable = true;
-        this.canBind = false;
-        initializeModule();
+        this(name, name, category, true, false);
     }
 
     public Module(String name, ModuleCategory category, boolean showEnable) {
-        this.name = name;
-        this.category = category;
-        this.visibleName = name;
-        this.secondaryCategory = null;
-        this.showEnable = showEnable;
-        this.canBind = false;
-        initializeModule();
+        this(name, name, category, showEnable, false);
     }
 
     public Module(String name, ModuleCategory category, boolean showEnable, boolean canBind) {
-        this.name = name;
-        this.category = category;
-        this.visibleName = name;
-        this.secondaryCategory = null;
-        this.showEnable = showEnable;
-        this.canBind = canBind;
-        initializeModule();
+        this(name, name, category, showEnable, canBind);
     }
 
     public Module(String name, String visibleName, ModuleCategory category) {
-        this.name = name;
-        this.visibleName = visibleName;
-        this.category = category;
-        this.secondaryCategory = null;
-        this.showEnable = true;
-        this.canBind = false;
-        initializeModule();
+        this(name, visibleName, category, true, false);
     }
 
     public Module(String name, String visibleName, ModuleCategory category, boolean showEnable) {
-        this.name = name;
-        this.visibleName = visibleName;
-        this.category = category;
-        this.secondaryCategory = null;
-        this.showEnable = showEnable;
-        this.canBind = false;
-        initializeModule();
+        this(name, visibleName, category, showEnable, false);
     }
 
     public Module(String name, String visibleName, ModuleCategory category, boolean showEnable, boolean canBind) {
@@ -90,7 +59,7 @@ public class Module extends SettingRepository implements QuickImports {
         this.secondaryCategory = null;
         this.showEnable = showEnable;
         this.canBind = canBind;
-        initializeModule();
+        if (category == ModuleCategory.HUD) settingLayout().enablePairedRows();
     }
 
     @NonFinal
@@ -152,7 +121,6 @@ public class Module extends SettingRepository implements QuickImports {
         animation.setDirection(state ? Direction.FORWARDS : Direction.BACKWARDS);
         if (state != this.state) {
             this.state = state;
-            toggleSilent(isEnabled());
             if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
                 vorga.phazeclient.api.system.logging.FullLogRuntime.moduleChanged(this);
             }
@@ -209,24 +177,10 @@ public class Module extends SettingRepository implements QuickImports {
                 deactivate();
             }
         }
-        toggleSilent(isEnabled());
-    }
-
-    private void toggleSilent(boolean activate) {
-    }
-
-    private void initializeModule() {
-        if (category == ModuleCategory.HUD) settingLayout().enablePairedRows();
-        if (!showEnable) {
-            toggleSilent(true);
-        }
     }
 
     public boolean isEnabled() {
-        if (isServerLocked()) {
-            return false;
-        }
-        return !showEnable || state;
+        return (!showEnable || state) && !isServerLocked();
     }
 
     public boolean isDefaultStateOn() {
