@@ -8,6 +8,7 @@ import vorga.phazeclient.base.util.HolyWorldFeatureControlService;
 import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.implement.config.ConfigManager;
 import vorga.phazeclient.implement.features.modules.client.Theme;
+import vorga.phazeclient.implement.features.modules.hud.TpsHud;
 
 @Getter
 public class Main implements ModInitializer {
@@ -64,10 +65,16 @@ public class Main implements ModInitializer {
         );
 
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register(
-                (handler, sender, client) -> discordManager.onWorldJoin()
+                (handler, sender, client) -> {
+                    TpsHud.getInstance().resetSamples();
+                    discordManager.onWorldJoin();
+                }
         );
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
-                (handler, client) -> discordManager.onWorldDisconnect()
+                (handler, client) -> {
+                    TpsHud.getInstance().resetSamples();
+                    discordManager.onWorldDisconnect();
+                }
         );
         discordManager.init();
 
