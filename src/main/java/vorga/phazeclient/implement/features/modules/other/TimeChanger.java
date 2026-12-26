@@ -20,7 +20,9 @@ public final class TimeChanger extends Module {
     }
 
     public long displayTime(long actualTime) {
-        return state && isEnabled() ? (long) timeValue.getValue() : actualTime;
+        if (!state || !isEnabled()) return actualTime;
+        // Keep the world day for the debug screen and day counters. 24000 is dawn of the same day.
+        return actualTime - Math.floorMod(actualTime, 24000L) + (long) timeValue.getValue() % 24000L;
     }
 
     @Override

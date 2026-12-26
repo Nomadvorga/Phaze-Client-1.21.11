@@ -15,8 +15,12 @@ public final class TimeChangerChecks {
             }
             changer.timeValue.setValue(7000);
             changer.setStateSilent(true);
-            if (changer.displayTime(52100) != 7000 || changer.displayTime(0) != 7000) {
-                throw new AssertionError("Display override must be independent of the loaded world");
+            if (changer.displayTime(52100) != 55000 || changer.displayTime(0) != 7000) {
+                throw new AssertionError("Time override must retain the current world day");
+            }
+            changer.timeValue.setValue(24000);
+            if (changer.displayTime(71999) != 48000 || changer.displayTime(72000) != 72000) {
+                throw new AssertionError("Dawn must not add another day");
             }
             changer.setStateSilent(false);
             if (changer.displayTime(52500) != 52500) throw new AssertionError("Show the current clock immediately");
