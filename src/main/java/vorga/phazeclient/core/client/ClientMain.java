@@ -104,6 +104,7 @@ public class ClientMain implements ClientModInitializer {
             if (module instanceof vorga.phazeclient.implement.features.modules.hud.PvpStatsHud panel) panel.saveHistory();
         }
         vorga.phazeclient.core.Main.getInstance().getConfigManager().saveOnShutdown();
+        vorga.phazeclient.implement.waypoints.WaypointStore.flushPending();
         ClientRenderResources.close(client);
         vorga.phazeclient.base.util.MessengerService.getInstance().stop();
         vorga.phazeclient.base.util.RemoteRulesService.getInstance().stop();

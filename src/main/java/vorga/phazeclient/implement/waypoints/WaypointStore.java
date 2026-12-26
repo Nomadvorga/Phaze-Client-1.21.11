@@ -1,29 +1,38 @@
 package vorga.phazeclient.implement.waypoints;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonWriter;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.WorldSavePath;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import vorga.phazeclient.implement.messenger.ChatWorld;
 
+import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 public final class WaypointStore {
@@ -33,7 +42,8 @@ public final class WaypointStore {
     public static final double COORD_LIMIT = 30_000_000.0D;
     public static final double Y_LIMIT = 4_096.0D;
     private static final int MAX_WORLDS = 256;
-    private static final long MAX_FILE_BYTES = 2L * 1024L * 1024L;
+    // A full store can encode 25,600 points, including escaped names and 81-byte dimension IDs.
+    static final long MAX_FILE_BYTES = 16L * 1024L * 1024L;
     private static final Pattern WORLD_KEY = Pattern.compile("(?:sp-)?[0-9a-f]{64}");
     private static final Pattern DIMENSION = Pattern.compile("[a-z0-9_.-]{1,32}:[a-z0-9_./-]{1,48}");
     private static final WaypointStore INSTANCE = new WaypointStore();
@@ -44,15 +54,24 @@ public final class WaypointStore {
     });
 
     private final Map<String, List<Waypoint>> worlds = new LinkedHashMap<>();
-    private final AtomicReference<String> pendingJson = new AtomicReference<>();
-    private final AtomicBoolean writeScheduled = new AtomicBoolean();
+    private Path file;
+    private boolean readOnly;
+    private boolean dirty;
+    private boolean writeScheduled;
     private volatile int version;
     private long lastId;
-    private boolean loaded;
-    private String cachedLevel;
+    private volatile boolean loaded;
+    private WeakReference<MinecraftServer> cachedServer = new WeakReference<>(null);
+    private final Set<String> inheritedWorlds = new LinkedHashSet<>();
+    private final Set<String> sharedReadOnly = new HashSet<>();
     private String cachedLevelKey;
 
     private WaypointStore() {
+    }
+
+    WaypointStore(Path file) {
+        this.file = file;
+        ensureLoaded();
     }
 
     public static WaypointStore get() {
@@ -69,7 +88,7 @@ public final class WaypointStore {
         if (client.world == null) return null;
         String server = ChatWorld.worldKey();
         if (server != null) return server;
-        return INSTANCE.singleplayerKey(client);
+        return get().singleplayerKey(client);
     }
 
     public static boolean isValidWorldKey(String key) {
@@ -101,11 +120,12 @@ public final class WaypointStore {
 
     public synchronized boolean isFull(String worldKey) {
         List<Waypoint> list = worldKey == null ? null : worlds.get(worldKey);
-        return list != null && list.size() >= MAX_PER_WORLD;
+        return readOnly || sharedReadOnly.contains(worldKey)
+                || (list == null ? worlds.size() >= MAX_WORLDS : list.size() >= MAX_PER_WORLD);
     }
 
     public synchronized Waypoint put(String worldKey, Waypoint candidate) {
-        if (!isValidWorldKey(worldKey)) return null;
+        if (readOnly || sharedReadOnly.contains(worldKey) || !isValidWorldKey(worldKey)) return null;
         Waypoint clean = sanitize(candidate);
         if (clean == null) return null;
         List<Waypoint> list = worlds.get(worldKey);
@@ -124,7 +144,7 @@ public final class WaypointStore {
             }
         }
         if (list.size() >= MAX_PER_WORLD) return null;
-        Waypoint added = clean.withId(nextId());
+        Waypoint added = clean.withId(nextId(worldKey));
         list.add(added);
         changed();
         return added;
@@ -140,8 +160,9 @@ public final class WaypointStore {
 
     public synchronized void remove(String worldKey, long id) {
         List<Waypoint> list = worldKey == null ? null : worlds.get(worldKey);
-        if (list == null || !list.removeIf(waypoint -> waypoint.id() == id)) return;
-        if (list.isEmpty()) worlds.remove(worldKey);
+        if (readOnly || sharedReadOnly.contains(worldKey) || list == null || !list.removeIf(waypoint -> waypoint.id() == id)) return;
+        // A deliberately empty migrated world must not inherit the old points again on restart.
+        if (list.isEmpty() && !inheritedWorlds.contains(worldKey)) worlds.remove(worldKey);
         changed();
     }
 
@@ -185,70 +206,128 @@ public final class WaypointStore {
         return Math.round(clamped * 100.0D) / 100.0D;
     }
 
-    private long nextId() {
-        long now = System.currentTimeMillis();
-        lastId = Math.max(lastId + 1L, now);
+    private long nextId(String worldKey) {
+        if (lastId == Long.MAX_VALUE) {
+            long candidate = System.currentTimeMillis();
+            while (find(worldKey, candidate) != null) candidate++;
+            return candidate;
+        }
+        lastId = Math.max(lastId + 1L, System.currentTimeMillis());
         return lastId;
     }
 
     private void changed() {
         version++;
-        save();
-    }
-
-    private String singleplayerKey(MinecraftClient client) {
-        try {
-            var server = client.getServer();
-            if (server == null) return null;
-            String level = server.getSaveProperties().getLevelName();
-            if (level == null) return null;
-            if (level.equals(cachedLevel)) return cachedLevelKey;
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            cachedLevelKey = "sp-" + HexFormat.of().formatHex(digest.digest(("phaze-world-v1:" + level).getBytes(StandardCharsets.UTF_8)));
-            cachedLevel = level;
-            return cachedLevelKey;
-        } catch (Exception unavailable) {
-            return null;
+        dirty = true;
+        if (!writeScheduled) {
+            writeScheduled = true;
+            WRITER.execute(this::flush);
         }
     }
 
+    private String singleplayerKey(MinecraftClient client) {
+        MinecraftServer server = client.getServer();
+        if (server == null) return null;
+        if (cachedServer.get() == server) return cachedLevelKey;
+        String key = singleplayerKey(server.getSavePath(WorldSavePath.ROOT), server.getSaveProperties().getLevelName());
+        cachedServer = new WeakReference<>(server);
+        return key;
+    }
+
+    synchronized String singleplayerKey(Path saveRoot, String displayName) {
+        Path directory = saveRoot.normalize().getFileName();
+        if (directory == null) return null;
+        cachedLevelKey = worldHash("phaze-world-v2:" + directory);
+        String legacyKey = displayName == null ? null : worldHash("phaze-world-v1:" + displayName);
+        List<Waypoint> legacy = worlds.get(legacyKey);
+        if (legacy != null && !worlds.containsKey(cachedLevelKey)) {
+            // The old display-name key can represent several saves. Never consume it during migration.
+            if (worlds.size() >= MAX_WORLDS || readOnly) {
+                LOG.warn("Waypoint store cannot migrate this world. Showing shared waypoints read-only");
+                sharedReadOnly.add(legacyKey);
+                cachedLevelKey = legacyKey;
+            } else {
+                inheritedWorlds.add(cachedLevelKey);
+                worlds.put(cachedLevelKey, new ArrayList<>(legacy));
+                changed();
+            }
+        }
+        return cachedLevelKey;
+    }
+
+    static String worldHash(String identity) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return "sp-" + HexFormat.of().formatHex(digest.digest(identity.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException unavailable) {
+            throw new IllegalStateException("SHA-256 unavailable", unavailable);
+        }
+    }
 
     private synchronized void ensureLoaded() {
         if (loaded) return;
+        if (file == null) file = file();
         try {
-            load();
+            if (Files.notExists(file)) return;
+            if (!Files.isRegularFile(file) || Files.size(file) > MAX_FILE_BYTES) {
+                throw new IOException("Waypoints file is not a supported size or type");
+            }
+            try (var reader = Files.newBufferedReader(file)) {
+                JsonObject document = JsonParser.parseReader(reader).getAsJsonObject();
+                if (document.has("format") && document.get("format").getAsInt() != 1) {
+                    throw new IOException("Unknown waypoint format");
+                }
+                loadWorlds(document.getAsJsonObject("worlds"));
+                // Remember migration even if the player later renames the world and deletes its last point.
+                if (document.has("migrated")) {
+                    for (JsonElement element : document.getAsJsonArray("migrated")) {
+                        String key = element.getAsString();
+                        if (!worlds.containsKey(key) || !key.startsWith("sp-")) {
+                            throw new IOException("Invalid migrated world reference");
+                        }
+                        inheritedWorlds.add(key);
+                    }
+                }
+            }
+            version++;
+        } catch (IOException | RuntimeException corrupt) {
+            readOnly = true;
+            LOG.warn("Keeping unreadable waypoints file intact at {}", file, corrupt);
         } finally {
             loaded = true;
         }
     }
 
-    private void load() {
-        try {
-            Path file = file();
-            if (!Files.isRegularFile(file) || Files.size(file) > MAX_FILE_BYTES) return;
-            JsonElement parsed = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
-            if (!parsed.isJsonObject() || !parsed.getAsJsonObject().has("worlds")
-                    || !parsed.getAsJsonObject().get("worlds").isJsonObject()) return;
-            for (Map.Entry<String, JsonElement> world : parsed.getAsJsonObject().getAsJsonObject("worlds").entrySet()) {
-                if (worlds.size() >= MAX_WORLDS) break;
-                if (!isValidWorldKey(world.getKey()) || !world.getValue().isJsonArray()) continue;
-                List<Waypoint> list = new ArrayList<>();
-                for (JsonElement element : world.getValue().getAsJsonArray()) {
-                    if (list.size() >= MAX_PER_WORLD) break;
-                    Waypoint waypoint = element.isJsonObject() ? read(element.getAsJsonObject()) : null;
-                    if (waypoint == null || waypoint.id() == 0L) continue;
-                    boolean duplicate = false;
-                    for (Waypoint existing : list) duplicate |= existing.id() == waypoint.id();
-                    if (duplicate) continue;
-                    list.add(waypoint);
-                    lastId = Math.max(lastId, waypoint.id());
-                }
-                if (!list.isEmpty()) worlds.put(world.getKey(), list);
+    private void loadWorlds(JsonObject saved) throws IOException {
+        if (saved == null || saved.size() > MAX_WORLDS) throw new IOException("Invalid number of worlds");
+        for (Map.Entry<String, JsonElement> world : saved.entrySet()) {
+            if (!isValidWorldKey(world.getKey()) || !world.getValue().isJsonArray()) {
+                readOnly = true;
+                continue;
             }
-            version++;
-        } catch (Exception corrupt) {
-            LOG.warn("Waypoints file could not be read, starting empty", corrupt);
+            List<Waypoint> list = new ArrayList<>();
+            for (JsonElement element : world.getValue().getAsJsonArray()) {
+                if (list.size() >= MAX_PER_WORLD) {
+                    readOnly = true;
+                    break;
+                }
+                Waypoint waypoint = element.isJsonObject() ? read(element.getAsJsonObject()) : null;
+                if (waypoint == null || waypoint.id() == 0L) {
+                    readOnly = true;
+                    continue;
+                }
+                boolean duplicate = false;
+                for (Waypoint existing : list) duplicate |= existing.id() == waypoint.id();
+                if (duplicate) {
+                    readOnly = true;
+                    continue;
+                }
+                list.add(waypoint);
+                lastId = Math.max(lastId, waypoint.id());
+            }
+            if (!list.isEmpty() || world.getKey().startsWith("sp-")) worlds.put(world.getKey(), list);
         }
+        if (readOnly) LOG.warn("Skipped invalid waypoint entries. Keeping {} read-only", file);
     }
 
     private static Waypoint read(JsonObject object) {
@@ -268,55 +347,83 @@ public final class WaypointStore {
         return !object.has(key) || !object.get(key).isJsonPrimitive() || object.get(key).getAsBoolean();
     }
 
-    private void save() {
-        JsonObject root = new JsonObject();
-        root.addProperty("format", 1);
-        JsonObject worldsObject = new JsonObject();
-        for (Map.Entry<String, List<Waypoint>> world : worlds.entrySet()) {
-            JsonArray array = new JsonArray();
-            for (Waypoint waypoint : world.getValue()) array.add(write(waypoint));
-            worldsObject.add(world.getKey(), array);
-        }
-        root.add("worlds", worldsObject);
-        pendingJson.set(root.toString());
-        if (writeScheduled.compareAndSet(false, true)) WRITER.execute(this::flush);
+    /** Wait for earlier writer tasks at client shutdown. Do not initialize storage for unused waypoints. */
+    public static void flushPending() {
+        if (INSTANCE.loaded) INSTANCE.awaitPending();
     }
 
-    private static JsonObject write(Waypoint waypoint) {
-        JsonObject object = new JsonObject();
-        object.addProperty("id", waypoint.id());
-        object.addProperty("name", waypoint.name());
-        object.addProperty("dimension", waypoint.dimension());
-        object.addProperty("x", waypoint.x());
-        object.addProperty("y", waypoint.y());
-        object.addProperty("z", waypoint.z());
-        object.addProperty("color", waypoint.color());
-        object.addProperty("text", waypoint.showText());
-        object.addProperty("highlight", waypoint.highlight());
-        object.addProperty("beam", waypoint.showBeam());
-        object.addProperty("distance", waypoint.showDistance());
-        object.addProperty("created", waypoint.createdAt());
-        if (waypoint.messageId() != 0L) object.addProperty("message", waypoint.messageId());
-        return object;
+    void awaitPending() {
+        try {
+            // Also retry a failed last write, without letting an older snapshot overwrite a newer one.
+            WRITER.submit(this::flush).get(5L, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            LOG.warn("Interrupted waiting for waypoints to be saved", interrupted);
+        } catch (ExecutionException | TimeoutException failure) {
+            LOG.warn("Could not finish saving waypoints at shutdown", failure);
+        }
     }
 
     private void flush() {
-        writeScheduled.set(false);
-        String json = pendingJson.getAndSet(null);
-        if (json == null) return;
+        Map<String, List<Waypoint>> snapshot;
+        List<String> migrated;
+        synchronized (this) {
+            writeScheduled = false;
+            if (!dirty) return;
+            dirty = false;
+            migrated = List.copyOf(inheritedWorlds);
+            snapshot = new LinkedHashMap<>(worlds.size());
+            worlds.forEach((key, points) -> snapshot.put(key, List.copyOf(points)));
+        }
+        // Waypoint is immutable. Keep JSON encoding and disk access outside the client thread and lock.
         try {
-            Path file = file();
             Files.createDirectories(file.getParent());
-            Path temp = file.resolveSibling("waypoints.json.tmp");
-            Files.writeString(temp, json, StandardCharsets.UTF_8);
+            Path temp = file.resolveSibling(file.getFileName() + ".tmp");
+            try (JsonWriter writer = new JsonWriter(Files.newBufferedWriter(temp))) {
+                writer.beginObject().name("format").value(1).name("worlds").beginObject();
+                for (var world : snapshot.entrySet()) {
+                    writer.name(world.getKey()).beginArray();
+                    for (Waypoint point : world.getValue()) write(writer, point);
+                    writer.endArray();
+                }
+                writer.endObject();
+                if (!migrated.isEmpty()) {
+                    writer.name("migrated").beginArray();
+                    for (String key : migrated) writer.value(key);
+                    writer.endArray();
+                }
+                writer.endObject();
+            }
+            if (Files.size(temp) > MAX_FILE_BYTES) throw new IOException("Waypoint snapshot exceeds the read limit");
             try {
                 Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
                 Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
             }
-        } catch (Exception failed) {
-            LOG.warn("Waypoints could not be saved", failed);
+        } catch (IOException | RuntimeException failed) {
+            synchronized (this) {
+                dirty = true;
+            }
+            LOG.warn("Waypoints could not be saved to {}", file, failed);
         }
+    }
+
+    private static void write(JsonWriter writer, Waypoint point) throws IOException {
+        writer.beginObject();
+        writer.name("id").value(point.id());
+        writer.name("name").value(point.name());
+        writer.name("dimension").value(point.dimension());
+        writer.name("x").value(point.x());
+        writer.name("y").value(point.y());
+        writer.name("z").value(point.z());
+        writer.name("color").value(point.color());
+        writer.name("text").value(point.showText());
+        writer.name("highlight").value(point.highlight());
+        writer.name("beam").value(point.showBeam());
+        writer.name("distance").value(point.showDistance());
+        writer.name("created").value(point.createdAt());
+        if (point.messageId() != 0L) writer.name("message").value(point.messageId());
+        writer.endObject();
     }
 
     private static Path file() {
