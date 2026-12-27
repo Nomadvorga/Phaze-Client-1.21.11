@@ -29,6 +29,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -45,6 +46,7 @@ public final class PackPreviewCacheChecks {
         renderThreadContracts();
         coalescedRequests();
         invalidation();
+        cancellationDoesNotPoisonCache();
         cacheLimits();
         transferOwnership();
         backgroundCancellation();
@@ -170,6 +172,30 @@ public final class PackPreviewCacheChecks {
             check(cache.get("same-id") == fresh.data && !fresh.data.isClosed(), "a fresh generation remains usable");
             cache.clear();
             check(fresh.data.isClosed(), "screen removal also releases cached preview textures");
+        }
+    }
+
+    private static void cancellationDoesNotPoisonCache() throws Exception {
+        for (boolean wrapped : new boolean[]{false, true}) {
+            ManualWorker worker = new ManualWorker();
+            List<String> requested = new ArrayList<>();
+            PackPreviewCache cache = cache(worker, requested);
+            cache.get("cancelled");
+            cache.get("next");
+            if (wrapped) result(cache).completeExceptionally(new CompletionException(new CancellationException()));
+            else result(cache).cancel(false);
+            worker.runNext();
+            cache.beginFrame();
+            check(worker.tasks.size() == 1, "cancellation still advances the pending hover");
+            Fixture next = prepared("next", 1024);
+            result(cache).complete(next.prepared);
+            worker.runNext();
+            cache.beginFrame();
+            check(cache.get("next") == next.data, "a cancelled preview never replaces the next pack");
+            cache.get("cancelled");
+            check(worker.tasks.size() == 1, "a cancelled pack can be retried in the same generation");
+            cache.clear();
+            worker.runNext();
         }
     }
 

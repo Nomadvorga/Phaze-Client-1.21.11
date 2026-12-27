@@ -1,7 +1,9 @@
 package vorga.phazeclient.base.util;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -68,10 +70,12 @@ public final class HardwareId {
                         continue;
                     }
                     macs.add("mac:" + toHex(mac));
-                } catch (Throwable ignored) {
+                } catch (SocketException | SecurityException unavailable) {
+                    FailureNotice.NETWORK_ADAPTER.warnOnce(unavailable);
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (SocketException | SecurityException unavailable) {
+            FailureNotice.NETWORK_INTERFACES.warnOnce(unavailable);
         }
         return macs;
     }

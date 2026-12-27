@@ -1,5 +1,6 @@
 package vorga.phazeclient.implement.features.modules.appearance;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.util.Identifier;
 import org.joml.Vector3f;
@@ -67,12 +68,14 @@ public final class ThreeDSkinsVoxelizer {
         if (client == null || !client.isOnThread()) return null;
         try {
             var texture = client.getTextureManager().getTexture(id);
-            if (texture instanceof net.minecraft.client.texture.NativeImageBackedTexture dynamic && dynamic.getImage() != null) {
+            if (texture instanceof net.minecraft.client.texture.NativeImageBackedTexture dynamic) {
                 capture(id, dynamic.getImage());
                 source = SOURCES.get(id);
                 if (source != null) return bakeSource(source);
             }
-        } catch (RuntimeException ignored) {}
+        } catch (RuntimeException failure) {
+            FailureNotice.SKIN_TEXTURE.warnOnce(failure);
+        }
         long now = System.nanoTime();
         Long retry = RETRIES.get(id);
         if (retry != null && now - retry < RETRY_NANOS) return null;
@@ -87,15 +90,19 @@ public final class ThreeDSkinsVoxelizer {
                     if (source != null) return bakeSource(source);
                 }
             }
-        } catch (java.io.IOException | RuntimeException ignored) {}
+        } catch (java.io.IOException | RuntimeException failure) {
+            FailureNotice.SKIN_RESOURCE.warnOnce(failure);
+        }
         return null;
     }
 
     public static synchronized void capture(Identifier id, NativeImage image) {
         if (id == null || image == null) return;
         try {
-            if (image.getWidth() != 64 || image.getHeight() != 64) {
-                SOURCES.remove(id); RETRIES.remove(id); return;
+            if (image.getWidth() != 64 || image.getHeight() != 64 || image.getFormat() != NativeImage.Format.RGBA) {
+                // Reject the replacement without resetting the resource retry timer every render frame.
+                SOURCES.remove(id);
+                return;
             }
             byte[] alpha = new byte[4096];
             for (int v = 0; v < 64; v++) for (int u = 0; u < 64; u++) {
@@ -106,7 +113,10 @@ public final class ThreeDSkinsVoxelizer {
             if (!next.equals(SOURCES.get(id))) SOURCES.put(id, next);
             trim(SOURCES, SOURCE_LIMIT);
             RETRIES.remove(id);
-        } catch (RuntimeException ignored) {}
+        } catch (RuntimeException failure) {
+            SOURCES.remove(id);
+            FailureNotice.SKIN_CAPTURE.warnOnce(failure);
+        }
     }
 
     public static synchronized void bake(Identifier id, NativeImage image) {

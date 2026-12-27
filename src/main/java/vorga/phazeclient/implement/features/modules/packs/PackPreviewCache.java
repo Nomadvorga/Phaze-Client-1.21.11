@@ -70,9 +70,10 @@ final class PackPreviewCache {
                     uploading = completed.result.getNow(null);
                     uploadingPack = completed.packId;
                     reserve(uploading.textureBytes());
-                } catch (CancellationException ignored) {
-                } catch (CompletionException e) {
-                    fail(completed.packId, e.getCause());
+                } catch (CancellationException | CompletionException failure) {
+                    // A decoder throwing CancellationException is wrapped by supplyAsync.
+                    Throwable cause = failure instanceof CompletionException ? failure.getCause() : failure;
+                    if (!(cause instanceof CancellationException)) fail(completed.packId, cause);
                 }
             }
         }

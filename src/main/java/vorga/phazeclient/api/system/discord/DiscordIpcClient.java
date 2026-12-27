@@ -1,5 +1,6 @@
 package vorga.phazeclient.api.system.discord;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
@@ -219,7 +220,11 @@ final class DiscordIpcClient implements AutoCloseable {
 
     private static void closeLater(Transport transport) {
         Thread closer = new Thread(() -> {
-            try { transport.close(); } catch (IOException ignored) { }
+            try {
+                transport.close();
+            } catch (IOException failure) {
+                FailureNotice.DISCORD_CLOSE.warnOnce(failure);
+            }
         }, "Discord-IPC-Close");
         closer.setDaemon(true);
         closer.start();

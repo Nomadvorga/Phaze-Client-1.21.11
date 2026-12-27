@@ -1,5 +1,6 @@
 package vorga.phazeclient.base.util;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.resource.language.TranslationStorage;
 import net.minecraft.component.DataComponentTypes;
@@ -152,7 +153,9 @@ public final class ClientItemNames {
             Map<String, String> values = new HashMap<>();
             try (InputStream input = Language.class.getResourceAsStream("/assets/minecraft/lang/en_us.json")) {
                 if (input != null) Language.load(input, values::put);
-            } catch (IOException ignored) {
+            } catch (IOException | com.google.gson.JsonParseException failure) {
+                FailureNotice.ITEM_LANGUAGE.warnOnce(failure);
+                return Map.of();
             }
             return Map.copyOf(values);
         }

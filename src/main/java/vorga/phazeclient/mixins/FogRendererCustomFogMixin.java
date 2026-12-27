@@ -1,5 +1,6 @@
 package vorga.phazeclient.mixins;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.block.enums.CameraSubmersionType;
@@ -122,8 +123,13 @@ public abstract class FogRendererCustomFogMixin {
                     color.x, color.y, color.z, color.w,
                     PHAZE_UNREACHABLE, PHAZE_UNREACHABLE, start, end);
             phaze$sodiumFogField.set(this, parameters);
-        } catch (ReflectiveOperationException | LinkageError ignored) {
-
+        } catch (ClassNotFoundException absent) {
+            // Sodium is optional. The completed lookup prevents probing again next frame.
+            return;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+            phaze$sodiumFogConstructor = null;
+            phaze$sodiumFogField = null;
+            FailureNotice.SODIUM_FOG.warnOnce(failure);
         }
     }
 

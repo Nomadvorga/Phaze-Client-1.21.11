@@ -353,6 +353,13 @@ public final class ModuleRenderParityClientTest implements FabricClientGameTest 
         } finally {
             module.voxelThickness.setValue(depth);
         }
+        try (NativeImage rgb = new NativeImage(NativeImage.Format.RGB, 64, 64, true);
+             NativeImage valid = new NativeImage(64, 64, true)) {
+            ThreeDSkinsVoxelizer.capture(cacheSkin, rgb);
+            check(ThreeDSkinsVoxelizer.get(cacheSkin) == null, "RGB-only replacements invalidate stale alpha masks");
+            ThreeDSkinsVoxelizer.capture(cacheSkin, valid);
+            check(ThreeDSkinsVoxelizer.get(cacheSkin) != null, "a new RGBA capture immediately recovers from a bad source");
+        }
         try (NativeImage unsupported = new NativeImage(32, 32, true)) {
             ThreeDSkinsVoxelizer.capture(cacheSkin, unsupported);
             check(ThreeDSkinsVoxelizer.get(cacheSkin) == null, "An unsupported replacement cannot retain stale geometry");
