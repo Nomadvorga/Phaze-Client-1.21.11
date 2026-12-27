@@ -17,6 +17,9 @@ public final class HudFrameExercise {
     private long samples, changed, stale;
     private double totalError, maxError;
     private final Timings opens = new Timings(), closes = new Timings();
+    private final Timings openScreen = new Timings(), closeScreen = new Timings();
+    private final Timings openHud = new Timings(), closeHud = new Timings();
+    private long hudAtSwitch, screenNanos;
 
     private HudFrameExercise(boolean turn, boolean control) {
         this.turn = turn;
@@ -25,7 +28,7 @@ public final class HudFrameExercise {
 
     public static HudFrameExercise forScene(String scene) {
         return switch (scene) {
-            case "turn" -> new HudFrameExercise(true, false);
+            case "turn", "turn-max" -> new HudFrameExercise(true, false);
             case "open", "open-off" -> new HudFrameExercise(false, scene.equals("open-off"));
             default -> null;
         };
@@ -34,7 +37,7 @@ public final class HudFrameExercise {
     public boolean chat() { return chat; }
     public float yaw() { return targetYaw; }
 
-    void observed(MinecraftClient client, long now, boolean fresh, boolean background) {
+    void observed(MinecraftClient client, long now, boolean fresh, boolean background, long hudNanos) {
         if (turn) {
             float yaw = client.player.getYaw();
             if (background) {
@@ -50,12 +53,14 @@ public final class HudFrameExercise {
             }
         } else if (pending) {
             (chat ? opens : closes).add(now - switched);
+            (chat ? openScreen : closeScreen).add(screenNanos);
+            (chat ? openHud : closeHud).add(hudNanos - hudAtSwitch);
             if (!control && !(fresh && background)) stale++;
             pending = false;
         }
     }
 
-    void next(MinecraftClient client, long now) {
+    void next(MinecraftClient client, long now, long hudNanos) {
         if (first == 0) first = switched = now;
         if (turn) {
             // Sweep across the striped wall, peak angular speed 360 degrees/s.
@@ -66,7 +71,11 @@ public final class HudFrameExercise {
             switched = now;
             chat = !chat;
             pending = true;
+            hudAtSwitch = hudNanos;
+            boolean measure = HudEffectsBenchmarkProbe.recordingDiagnostics();
+            long start = measure ? System.nanoTime() : 0;
             client.setScreen(chat ? new ChatScreen("", false) : null);
+            if (measure) screenNanos = System.nanoTime() - start;
         }
     }
 
@@ -89,6 +98,10 @@ public final class HudFrameExercise {
         } else {
             result.put("openFrameMs", opens.statistics());
             result.put("closeFrameMs", closes.statistics());
+            result.put("openScreenMs", openScreen.statistics());
+            result.put("closeScreenMs", closeScreen.statistics());
+            result.put("openHudMs", openHud.statistics());
+            result.put("closeHudMs", closeHud.statistics());
             result.put("staleTransitions", stale);
             result.put("exerciseVerified", opens.count > 0 && closes.count > 0 && stale == 0);
         }

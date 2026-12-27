@@ -11,6 +11,7 @@ public final class BlurFramebuffersChecks {
 
     public static void main(String[] args) {
         cache();
+        cadence();
         nametags();
         BlurFramebuffers targets = new BlurFramebuffers();
         List<Probe> allocated = install(targets);
@@ -72,27 +73,67 @@ public final class BlurFramebuffersChecks {
     private static void cache() {
         HudBlurCache cache = new HudBlurCache();
         Blur.BlurRegion region = new Blur.BlurRegion(10, 10, 20, 20), write = new Blur.BlurRegion(6, 6, 28, 28);
-        int slot = cache.select(2, 12.0F, region, write, 1L);
+        int slot = cache.selectWrite(write, 1L);
         cache.remember(slot, 2, 12.0F, region, write);
-        check(cache.hasPrepared(2, 12.0F, region, 1L), "prepared region hit");
-        check(!cache.hasPrepared(2, 12.001F, region, 1L), "radius change cannot read a stale blur");
-        check(!cache.hasPrepared(2, 12.0F, region, 2L), "new world source cannot reuse old pixels");
+        check(cache.preparedSlot(2, 12.0F, region, 1L) >= 0, "prepared region hit");
+        check(cache.preparedSlot(2, 12.001F, region, 1L) < 0, "radius change cannot read a stale blur");
+        check(cache.preparedSlot(2, 12.0F, region, 2L) < 0, "new world source cannot reuse old pixels");
         Blur.BlurRegion moved = new Blur.BlurRegion(11, 10, 20, 20);
-        check(!cache.hasPrepared(2, 12.0F, moved, 1L), "moving and growing HUD falls back to live preparation");
+        check(cache.preparedSlot(2, 12.0F, moved, 1L) < 0, "moving and growing HUD falls back to live preparation");
         Blur.BlurRegion neighbour = new Blur.BlurRegion(31, 6, 5, 5);
         check(!cache.discardOverlapping(slot, new Blur.BlurRegion(100, 60, 8, 9), 1), "disjoint writes leave the GUI batch intact");
         check(cache.discardOverlapping(slot, neighbour, 1), "flush before overwriting a queued blur slot");
-        check(!cache.hasPrepared(2, 12.0F, region, 1L), "overlapping half-resolution guard invalidates metadata");
+        check(cache.preparedSlot(2, 12.0F, region, 1L) < 0, "overlapping half-resolution guard invalidates metadata");
         for (int i = 0; i < 17; i++) {
             Blur.BlurRegion part = new Blur.BlurRegion(i * 2, 0, 20, 20);
             cache.remember(slot, 2, 24.0F, part, part);
         }
         for (int i = 0; i < 17; i++) {
             Blur.BlurRegion part = new Blur.BlurRegion(i * 2, 0, 20, 20);
-            check(cache.hasPrepared(2, 24.0F, part, 1L), "overlapping same-radius group retains every prepared region");
+            check(cache.preparedSlot(2, 24.0F, part, 1L) >= 0, "overlapping same-radius group retains every prepared region");
         }
-        cache.select(2, 12.0F, region, write, 2L);
-        check(!cache.hasPrepared(2, 24.0F, new Blur.BlurRegion(0, 0, 20, 20), 1L), "source revision invalidates all regions");
+        cache.selectWrite(write, 2L);
+        check(cache.preparedSlot(2, 24.0F, new Blur.BlurRegion(0, 0, 20, 20), 1L) < 0, "source revision invalidates all regions");
+    }
+
+    private static void cadence() {
+        HudBlurCadence clock = new HudBlurCadence();
+        long tick = 1_000_000_000L / 120;
+        for (float requested : new float[]{12, 16.125f, 24, 43.5f, 68}) {
+            clock.reset();
+            boolean reused = false;
+            int updates = 0;
+            for (int i = 1; i <= 120; i++) {
+                float threshold = clock.begin(i * tick, 5, 6, 7, 8, 9);
+                boolean keep = Math.min(24, requested) >= threshold;
+                check(!keep || !reused, "never carry blur through two captures");
+                if (!keep) updates++;
+                reused = keep;
+                clock.observe(requested);
+            }
+            check(updates == (requested < 16 ? 120 : requested < 43.5f ? 100 : 60), "radius-specific cadence");
+        }
+        clock.reset();
+        clock.begin(tick, 0, 0, 0, 0, 0);
+        clock.observe(68); clock.observe(24);
+        check(clock.begin(2 * tick, 0, 0, 0, 0, 0) > 24, "mixed saturated kernel follows faster consumer");
+        check(clock.begin(3 * tick, 2, 0, 0, 0, 0) > 24, "fast camera turn forces fresh pixels");
+        check(clock.begin(4 * tick, 2, 0, 0.25, 0, 0) > 24, "fast translation forces fresh pixels");
+        check(clock.begin(7 * tick, 2, 0, 0.25, 0, 0) > 24, "after a stall refresh immediately");
+        check(clock.begin(8 * tick, 2, 0, 0.25, 0, 0) == 24, "steady camera resumes reuse");
+
+        HudBlurCache cache = new HudBlurCache();
+        var a = new Blur.BlurRegion(1, 1, 10, 10);
+        var b = new Blur.BlurRegion(40, 1, 20, 20);
+        int slot = cache.selectWrite(a, 1);
+        cache.remember(slot, 2, 16, a, a);
+        cache.remember(slot, 2, 24, b, b);
+        cache.advance(2, 24);
+        check(cache.preparedSlot(2, 16, a, 2) < 0 && cache.preparedSlot(2, 24, b, 2) >= 0, "only strong region survives");
+        check(cache.preparedSlot(2, 24, a, 2) < 0, "uncovered region requires fresh filtering");
+        check(cache.preparedSlot(2, 23.99f, b, 2) < 0, "different kernel cannot borrow pixels");
+        cache.advance(4, 16);
+        check(cache.preparedSlot(2, 24, b, 4) < 0, "skipped revision revokes every region");
     }
 
     private static List<Probe> install(BlurFramebuffers targets) {

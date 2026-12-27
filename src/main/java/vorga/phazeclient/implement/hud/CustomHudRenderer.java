@@ -196,11 +196,11 @@ public final class CustomHudRenderer {
                 client.getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
     }
 
-    // Vanilla renders ChatScreen in this same GUI state, after InGameHud. A separate root
-    // orders the layers without submitting a full GUI pass just for the editor handles.
-    private static boolean canShareChatPass(DrawContext context) {
+    // Vanilla consumes the main GUI state after InGameHud, including when no screen is open.
+    // Foreign screens and offscreen targets can change that lifetime and need an explicit flush.
+    private static boolean canShareGuiPass(DrawContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
-        return client != null && client.currentScreen != null && client.currentScreen.getClass() == ChatScreen.class
+        return client != null && (client.currentScreen == null || client.currentScreen.getClass() == ChatScreen.class)
                 && client.getOverlay() == null && client.world != null && !client.options.hudHidden
                 && client.gameRenderer != null && context.state == ((GameRendererGuiAccessor) client.gameRenderer).phaze$getGuiState()
                 && HudBuffer.activeCaptureTarget < 0 && !GuiProjection.hasTargetSize()
@@ -213,7 +213,7 @@ public final class CustomHudRenderer {
         Render2DState state;
         boolean shared;
         try {
-            shared = canShareChatPass(context);
+            shared = canShareGuiPass(context);
             if (shared) {
                 GuiBatch.use(context);
                 MsdfBatch.flush();
@@ -234,7 +234,7 @@ public final class CustomHudRenderer {
                     Blur.INSTANCE.endCachedFrame();
                 } finally {
                     PHAZE_HUD_PASS.reset();
-                    if (shared && complete && canShareChatPass(context)) {
+                    if (shared && complete && canShareGuiPass(context)) {
                         MsdfBatch.flush();
                         context.createNewRootLayer();
                     } else draw(context);
@@ -262,7 +262,7 @@ public final class CustomHudRenderer {
                     BatchedHudBuffer.INSTANCE.invalidate();
                     if (blurred) {
                         draw(context);
-                        Blur.INSTANCE.captureBaseFrameForBlur();
+                        Blur.INSTANCE.captureBaseFrameForBlur(false);
                     }
                     renderHudInternal(context, client, frame);
                     EDITOR.finish(frame);
@@ -283,7 +283,7 @@ public final class CustomHudRenderer {
                         EDITOR.cancel(isolatedHud);
                         selectIsolatedHud(null);
                     }
-                    BatchedHudBuffer.INSTANCE.blit(shared && isolatedHud == null && canShareChatPass(context) ? context : null);
+                    BatchedHudBuffer.INSTANCE.blit(shared && isolatedHud == null && canShareGuiPass(context) ? context : null);
                     // Live keys stay over their own blur and under any other selected panel.
                     boolean selectedKeys = isolatedHud != null && isolatedHud.owner instanceof KeystrokesHud;
                     if (selectedKeys) drawIsolatedHud(client);
@@ -317,7 +317,8 @@ public final class CustomHudRenderer {
         try {
             try {
                 // While capturing, Blur can sample the original main framebuffer directly.
-                if (blurred) Blur.INSTANCE.captureBaseFrameForBlur();
+                if (blurred) Blur.INSTANCE.captureBaseFrameForBlur(isolatedHud == null && client.getOverlay() == null
+                        && buffer.hasContent() && (!frame.chatEditing() || !frame.mouseDown()));
                 renderHudInternal(context, client, frame);
                 prepareBatchedHudBlit(client);
             } finally {
@@ -325,6 +326,7 @@ public final class CustomHudRenderer {
             }
             successful = true;
         } finally {
+            if (!successful && blurred) Blur.INSTANCE.invalidateHudKawaseCachePublic();
             buffer.endCapture(successful);
         }
     }

@@ -15,18 +15,50 @@ final class HudBlurCache {
     private final long[] lastUse = new long[SLOT_COUNT];
     private long revision = Long.MIN_VALUE;
     private long sequence;
-    private boolean selectedPrepared;
-
-    boolean selectedPrepared() { return selectedPrepared; }
+    private float retainedFrom = Float.POSITIVE_INFINITY;
 
     void invalidate() {
+        retainedFrom = Float.POSITIVE_INFINITY;
         revision = Long.MIN_VALUE;
-        selectedPrepared = false;
         for (int i = 0; i < SLOT_COUNT; i++) {
             java.util.Arrays.fill(regions[i], 0, counts[i], null);
             java.util.Arrays.fill(writes[i], 0, counts[i], null);
             counts[i] = 0;
         }
+    }
+
+    boolean retained(float radius) { return radius >= retainedFrom; }
+
+    /** Promote only immediately preceding, fully filtered regions. Misses still read this frame's world. */
+    void advance(long nextRevision, float minimumRadius) {
+        if (revision != nextRevision - 1 || !Float.isFinite(minimumRadius)) {
+            invalidate();
+        } else {
+            retainedFrom = minimumRadius;
+            for (int slot = 0; slot < SLOT_COUNT; slot++) {
+                int kept = 0;
+                for (int i = 0; i < counts[slot]; i++) {
+                    if (modes[slot][i] == 2 && retained(radii[slot][i])) copy(slot, i, kept++);
+                }
+                truncate(slot, kept);
+            }
+        }
+        revision = nextRevision;
+    }
+
+    private void copy(int slot, int from, int to) {
+        if (from == to) return;
+        regions[slot][to] = regions[slot][from];
+        writes[slot][to] = writes[slot][from];
+        modes[slot][to] = modes[slot][from];
+        radii[slot][to] = radii[slot][from];
+    }
+
+    private void truncate(int slot, int kept) {
+        if (kept == counts[slot]) return;
+        java.util.Arrays.fill(regions[slot], kept, counts[slot], null);
+        java.util.Arrays.fill(writes[slot], kept, counts[slot], null);
+        counts[slot] = kept;
     }
 
     private boolean contains(int slot, int mode, float radius, BlurRegion region) {
@@ -37,27 +69,25 @@ final class HudBlurCache {
         return false;
     }
 
-    boolean hasPrepared(int mode, float radius, BlurRegion region, long sourceRevision) {
-        if (revision != sourceRevision) return false;
-        for (int slot = 0; slot < regions.length; slot++) {
-            if (contains(slot, mode, radius, region)) return true;
+    int preparedSlot(int mode, float radius, BlurRegion region, long sourceRevision) {
+        if (revision == sourceRevision) {
+            for (int slot = 0; slot < regions.length; slot++) {
+                if (contains(slot, mode, radius, region)) {
+                    lastUse[slot] = ++sequence;
+                    return slot;
+                }
+            }
         }
-        return false;
+        return -1;
     }
 
-    int select(int mode, float radius, BlurRegion region, BlurRegion write, long sourceRevision) {
-        selectedPrepared = false;
+    int selectWrite(BlurRegion write, long sourceRevision) {
         if (revision != sourceRevision) {
             invalidate();
             revision = sourceRevision;
         }
         int best = 0, bestOverlaps = Integer.MAX_VALUE;
         for (int slot = 0; slot < regions.length; slot++) {
-            if (contains(slot, mode, radius, region)) {
-                selectedPrepared = true;
-                lastUse[slot] = ++sequence;
-                return slot;
-            }
             int overlaps = 0;
             for (int i = 0; i < counts[slot]; i++) {
                 if (write.intersects(writes[slot][i])) overlaps++;
@@ -78,17 +108,10 @@ final class HudBlurCache {
         int kept = 0;
         for (int i = 0; i < counts[slot]; i++) {
             if (write.intersects(writes[slot][i])) continue;
-            regions[slot][kept] = regions[slot][i];
-            writes[slot][kept] = writes[slot][i];
-            modes[slot][kept] = modes[slot][i];
-            radii[slot][kept++] = radii[slot][i];
+            copy(slot, i, kept++);
         }
         boolean needsFlush = kept < counts[slot] || kept + incoming > MAX_REGIONS;
-        if (kept < counts[slot]) {
-            java.util.Arrays.fill(regions[slot], kept, counts[slot], null);
-            java.util.Arrays.fill(writes[slot], kept, counts[slot], null);
-        }
-        counts[slot] = kept;
+        truncate(slot, kept);
         return needsFlush;
     }
 

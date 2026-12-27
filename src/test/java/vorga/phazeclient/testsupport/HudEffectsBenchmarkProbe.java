@@ -42,6 +42,7 @@ public final class HudEffectsBenchmarkProbe {
     private long batchCaptures;
     private long childCaptures;
     private long blurSnapshots;
+    private long kawaseRuns, kawaseFrames, lastKawaseFrame = -1;
     private long guiSubmissions;
     private static final String[] CPU_SECTIONS = {"beginFrame", "renderFrame", "renderHudInternal", "batchBlit", "blurSnapshot", "guiRender"};
     private final long[] cpuStarted = new long[CPU_SECTIONS.length];
@@ -66,9 +67,14 @@ public final class HudEffectsBenchmarkProbe {
         return HudWorkload.isHud(module);
     }
 
-    public void start() { start(null); }
+    private boolean forceLiveFilter;
 
-    public void start(HudFrameExercise exercise) {
+    public static boolean forceLiveFilter() { return active != null && active.forceLiveFilter; }
+
+    public void start() { start(null, false); }
+
+    public void start(HudFrameExercise exercise, boolean forceLiveFilter) {
+        this.forceLiveFilter = forceLiveFilter;
         HudEffectsBenchmarkData.check(frameHookSeen, "Benchmark frame mixin missing; register the test-only mixin config");
         HudEffectsBenchmarkData.check(active == null, "A benchmark probe is already active");
         checkedWidgets = vorga.phazeclient.core.Main.getInstance().getModuleProvider().getModules().stream()
@@ -118,14 +124,17 @@ public final class HudEffectsBenchmarkProbe {
             }
         if (recordingDiagnostics()) {
             probe.diagnosticFrames++;
-            if (probe.exercise != null) probe.exercise.observed(client, now, probe.presentedBatch, probe.presentedBlur);
+            // Motion and transitions use large radii. A new source alone does not prove the filter ran.
+            if (probe.exercise != null) probe.exercise.observed(client, now, probe.presentedBatch,
+                    probe.presentedBlur && probe.lastKawaseFrame == probe.diagnosticFrames - 1,
+                    probe.cpuElapsed[1]); // cumulative CustomHudRenderer.renderFrame time
             if (probe.presentedBatch) probe.batchCapture(now);
             if (probe.presentedBlur) probe.blurPresented(now);
             probe.presentedBatch = probe.presentedBlur = false;
         }
         try {
             probe.frames.frame(now);
-            if (probe.exercise != null && !probe.finished()) probe.exercise.next(client, now);
+            if (probe.exercise != null && !probe.finished()) probe.exercise.next(client, now, probe.cpuElapsed[1]);
         } catch (IllegalArgumentException e) {
             probe.failure = e.getMessage();
         }
@@ -257,6 +266,15 @@ public final class HudEffectsBenchmarkProbe {
         }
     }
 
+    public static void kawaseRun() {
+        if (!recordingDiagnostics()) return;
+        active.kawaseRuns++;
+        if (active.lastKawaseFrame != active.diagnosticFrames) {
+            active.kawaseFrames++;
+            active.lastKawaseFrame = active.diagnosticFrames;
+        }
+    }
+
     private void blurPresented(long now) {
         if (previousBlur != 0 && blurIntervalCount < blurIntervals.length)
             blurIntervals[blurIntervalCount++] = now - previousBlur;
@@ -313,6 +331,8 @@ public final class HudEffectsBenchmarkProbe {
         result.put("guiSubmissionsPerBatchCapture", batchCaptures == 0 ? 0 : guiSubmissions / (double) batchCaptures);
         result.put("hudBlurWorldSnapshots", blurSnapshots);
         result.put("hudBlurWorldSnapshotsPerSecond", blurSnapshots / seconds);
+        result.put("kawaseRuns", kawaseRuns);
+        result.put("kawaseFramesPerSecond", kawaseFrames / seconds);
         result.put("hudBlurWorldSnapshotIntervals", eventIntervals(blurIntervals, blurIntervalCount, blurSnapshots));
         result.put("widgets", observed);
         result.put("observedWidgetCount", visible.size());

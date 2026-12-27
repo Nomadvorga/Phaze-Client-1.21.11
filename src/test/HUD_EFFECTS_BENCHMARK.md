@@ -1,6 +1,6 @@
 # Full-frame HUD effects benchmark
 
-[Engine matrix](#engine-matrix) · [Paired comparison](#paired-comparison) · [Reading a report](#reading-a-report) · [Preserved profiles](#preserved-profiles) · [Porting checks](#porting-checks)
+[Engine matrix](#engine-matrix) · [One panel at a time](#one-panel-at-a-time) · [Paired comparison](#paired-comparison) · [Reading a report](#reading-a-report) · [Preserved profiles](#preserved-profiles) · [Porting checks](#porting-checks)
 
 ## Engine matrix
 
@@ -25,20 +25,38 @@ For a shorter run append `-PhudEffectsWarmupSeconds=4 -PhudEffectsSampleSeconds=
 | `both_x1` | Background and border with blur 12 and rounding 5. |
 | `full`, `large`, `chat` | Shortcuts for `both_x1`, `both_x3` and `chat-both_x1`. |
 | `colors`, `small` | Start from `both_x1`. The first changes the FPS label color on each GameTest poll. The second uses blur slider 2. |
+| `medium`, `max`, `chat-max` | All panels at 1× with fill, border and rounding 5. Use slider 16 in the world, slider 32 in the world or slider 32 in chat, respectively. |
+| `full-live`, `medium-live`, `max-live`, `chat-max-live` | Identical profiles to the selectors without the suffix. A test-only mixin forces a fresh filter on each capture in both timing windows. |
 | `fps_only`, `map_only`, `speed_only`, `doll_only` | Enable one panel in the world at 1× with automatic scheduling. The counter wakes on changes to the game FPS. Map, movement and model target 120 Hz. |
 | `slow_blur` | Use the FPS panel with background blur 12 and no border. The world input and batch target 120 Hz. |
 | `open-off`, `open` | Alternate the world and an empty chat every 250 ms with widgets off or with all panels, blur 12 and rounding 5 at 1×. |
-| `turn` | Sweep the camera ±30° at up to 360°/s with the same all-panel effects, leaving the player in place. |
+| `turn`, `turn-max` | Use slider 12 or 32, respectively. Sweep the camera ±30° at up to 360°/s with the same all-panel effects, leaving the player in place. |
 
-[HudFrameExercise](java/vorga/phazeclient/testsupport/HudFrameExercise.java) runs only in the isolated client. Try `-PhudEngineScenes=open-off,open,turn,open,open-off` with `-PhudEffectsDiagnosticSeconds=15`. The opening and closing timers include the call to `setScreen` at render TAIL and the whole next frame through its TAIL. The diagnostic window records counts, median, nearest-rank p95 and maximum in milliseconds. Each first frame in `open` must present a new batch with new world input. This measures transitions after warm-up. It excludes keyboard delivery, display scanout and cold startup. No OS input is generated.
+[HudFrameExercise](java/vorga/phazeclient/testsupport/HudFrameExercise.java) runs only in the isolated client. Try `-PhudEngineScenes=open-off,open,turn,open,open-off` with `-PhudEffectsDiagnosticSeconds=15`. The opening and closing timers include the call to `setScreen` at render TAIL and the whole next frame through its TAIL. The diagnostic window records counts, median, nearest-rank p95 and maximum in milliseconds. Read `openScreenMs` and `closeScreenMs` for the call itself. `openHudMs` and `closeHudMs` cover the client thread inside `CustomHudRenderer.renderFrame`, including driver waits. The enclosing frame timers include both. Do not add independent medians. For `open`, each first frame must present a new batch with new world input and at least one actual Kawase run. Check `staleTransitions` and `exerciseVerified`. This measures transitions after warm-up. It excludes keyboard delivery, display scanout and cold startup. No OS input is generated.
 
-In `turn`, the driver sets current and previous yaw together for the following frame. Diagnostics compare the player's yaw with the yaw at the most recently presented fresh blur input. The mean is per observed game frame starting at the first fresh sample. The gap measures orientation, not a pixel difference or perceived quality. Check `motionSamples`, `changedBlurAngles`, `meanBlurYawGapDegrees` and `maxBlurYawGapDegrees`. Only these scripted scenes change the reference camera or screen while a window runs. They restore the starting view between windows.
+In `turn` and `turn-max`, the driver sets current and previous yaw together for the following frame. Diagnostics compare the player's yaw with the yaw at the most recent presentation that included new input and a Kawase run. This frame-level check cannot attest to each individual panel. The mean is per observed game frame starting at the first fresh sample. The gap measures orientation, not a pixel difference or perceived quality. Check `motionSamples`, `changedBlurAngles`, `meanBlurYawGapDegrees` and `maxBlurYawGapDegrees`. Only these scripted scenes change the reference camera or screen while a window runs. They restore the starting view between windows.
+
+For an in-process comparison, use `-PhudEngineScenes=max-live,max,max,max-live,medium-live,medium,medium,medium-live,chat-max-live,chat-max,chat-max,chat-max-live`. Alternate the order and check the controls and stalls before interpreting FPS. Inspect `forceLiveFilter` in each case. Count `kawaseRuns` across the entire diagnostic window, including grouped passes and individual misses. `kawaseFramesPerSecond` counts game frames containing at least one such run, regardless of the number of regions or draw calls. A fresh source can still reuse completed regions. A steady 120 Hz composition should approach 100 Hz of filtered frames at sliders 12 and 16, and 60 Hz at 32. Slider 2 samples the source directly and produces zero Kawase runs. Movement, long frames, incomplete coverage and screen changes can increase the fraction of fresh results.
 
 The singleton scenes test scheduling independently of the full workload. For `fps_only`, read `fpsLabelCheckedFrames`, `fpsSourceChanges` and `fpsLabelOnlyOnChange`. A changed source must be visible in the same rendering pass, with a blit on every diagnostic frame and at most one initial composition outside the count of changes. These values compare the label cache with Minecraft before its end-of-frame counter update. They do not compare pixels with another client. Read `batchCapturesPerSecond` and `hudBlurWorldSnapshotsPerSecond` separately from FPS. Timing targets are upper bounds on periodic work under ideal frame pacing. Low or uneven game FPS can prevent reaching them.
 
 The five effect selectors accept all three scales and the optional `chat-` prefix. The fixture resets transforms, sets and reads back HUD scale and effects, enables all rectangular panels and modules in either HUD category, keeps Paper Doll visible and enables the title preview. The engine schedules dynamic scenes at 120 Hz. Controls require active frame hooks and zero panel renders, captures, replays or blur inputs. A failed scale check means the client clamped a requested value. Port the common lower limit before comparing a 0.5× scene to a build with a different limit.
 
 The scene uses a consistent world with seed `47450620261202`, a peaceful creative player at (0.5, 81, 0.5), a platform and a striped wall, clear weather, armor, populated inventory and two status effects. World and client ticks continue. The framebuffer is 1920 × 1080 with GUI scale 2, view distance 2, simulation distance 5, first person, FOV 70, Fancy, clouds and bobbing off, VSync off and the vanilla unlimited setting. The fixture rejects Sodium and Iris. The sandbox, run directory, APPDATA and user.home resolve to the dedicated test directory. Do not substitute a normal launcher profile.
+
+## One panel at a time
+
+Use the development client directly. The scan reads the registered rectangular panels in order, skips world-space Nametag and inserts an empty chat control before each group of up to eight panels and after the last group. The empty chat editor shows previews even for panels that need an event in the world. Each panel runs at 1× with its configurable background and border disabled. Each diagnostic must observe the single requested panel. A preview can be cheaper or more expensive than live data.
+
+```powershell
+$out = Join-Path $env:TEMP 'phaze-hud-measurements'
+.\gradlew.bat runHudEffectsBench -PhudEffectsBenchOnly -PhudEngineScenes=widgets "-PhudEffectsOutputDir=$out"
+.\gradlew.bat runHudEffectsBench -PhudEffectsBenchOnly '-PhudEngineScenes=chat-off,widget-paper_doll,widget-inventory_hud,chat-off' "-PhudEffectsOutputDir=$out"
+```
+
+If any selector is `widgets` or `widget-<module identifier>`, all cases in that invocation default to 2 seconds of warm-up, 7 seconds of frame sampling and 1 second of diagnostics. Scene setup, report writes, control settling and startup take additional time. Explicit duration options still take precedence. Other invocations retain 20/20/5. For each run, compare frame time and p99 with the surrounding controls and verify the achieved refresh rate. Avoid adding isolated panel timings together because the full scene shares captures, blur and draws.
+
+If Fabric stops the benchmark with a network synchronizer assertion, use `-PhudEffectsDisableNetworkSync` for both sides of a comparison. This disables the Fabric test packet barrier for this task only. Client and server tick synchronization remains enabled. Verify `networkSynchronizerDisabled` in each report. A server stall can still distort FPS even in an empty control.
 
 ## Paired comparison
 

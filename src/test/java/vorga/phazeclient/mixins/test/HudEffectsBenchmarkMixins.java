@@ -4,6 +4,7 @@ import net.minecraft.client.MinecraftClient;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import vorga.phazeclient.implement.hud.HudBenchmarkLayout;
@@ -72,10 +73,27 @@ public final class HudEffectsBenchmarkMixins {
 
     @Mixin(value = Blur.class, remap = false)
     public abstract static class WorldSnapshot {
-        @Inject(method = "captureBaseFrameForBlur()V", at = @At("HEAD"))
+        @ModifyVariable(method = "captureBaseFrameForBlur(Z)V", at = @At("HEAD"), argsOnly = true)
+        private boolean phaze$liveFilterControl(boolean allowed) {
+            return allowed && !HudEffectsBenchmarkProbe.forceLiveFilter();
+        }
+
+        private static final String KAWASE_RUN = "Lvorga/phazeclient/api/system/shape/implement/HudKawasePasses;run(Lnet/minecraft/client/gl/Framebuffer;Lnet/minecraft/client/gl/Framebuffer;FLjava/util/List;)V";
+
+        @Inject(method = "prepareHudBlurGroups", at = @At(value = "INVOKE", target = KAWASE_RUN))
+        private void phaze$benchmarkFilter(CallbackInfo ci) {
+            HudEffectsBenchmarkProbe.kawaseRun();
+        }
+
+        @Inject(method = "applyOptimizedHudKawaseBlur", at = @At(value = "INVOKE", target = KAWASE_RUN))
+        private void phaze$benchmarkIndividualFilter(CallbackInfoReturnable<?> cir) {
+            HudEffectsBenchmarkProbe.kawaseRun();
+        }
+
+        @Inject(method = "captureBaseFrameForBlur(Z)V", at = @At("HEAD"))
         private void phaze$benchmarkBlurStart(CallbackInfo ci) { HudEffectsBenchmarkProbe.beginCpuSection(4); }
 
-        @Inject(method = "captureBaseFrameForBlur()V", at = @At("RETURN"))
+        @Inject(method = "captureBaseFrameForBlur(Z)V", at = @At("RETURN"))
         private void phaze$benchmarkBlurEnd(CallbackInfo ci) { HudEffectsBenchmarkProbe.endCpuSection(4); }
 
         @Inject(method = "captureHudInput", at = @At("RETURN"))

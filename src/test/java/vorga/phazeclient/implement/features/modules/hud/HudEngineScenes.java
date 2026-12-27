@@ -32,16 +32,33 @@ final class HudEngineScenes {
         boolean off() { return effect.equals("off"); }
         boolean background() { return !off() && !effect.equals("text"); }
         boolean border() { return only == null && background(); }
-        boolean fpsOnly() { return only == FpsHud.class && radius == 0; }
+        boolean fpsOnly() { return !chat && only == FpsHud.class && radius == 0; }
         HudEffectsBenchmarkProbe probe(long warmup, long sample, int capacity, boolean diagnostics) {
             return new HudEffectsBenchmarkProbe(warmup, sample, capacity, diagnostics, off(), chat, fpsOnly());
         }
     }
 
+    static boolean includesWidgetScan(String raw) {
+        for (String token : raw.split(",", -1)) {
+            if (token.equals("widgets") || token.startsWith("widget-")) return true;
+        }
+        return false;
+    }
+
     static List<String> parse(String raw) {
         var names = new ArrayList<String>();
         for (String token : raw.split(",", -1)) {
-            if (token.equals("compare")) {
+            if (token.equals("widgets")) {
+                // Chat makes event-only panels visible. Nametag belongs to the 3D world pass.
+                int count = 0;
+                for (Module module : Main.getInstance().getModuleProvider().getModules()) {
+                    if (!(module instanceof RectHudModule) || module instanceof NametagHud) continue;
+                    if (count++ % 8 == 0) names.add("chat-off");
+                    names.add("widget-" + module.getIdentifier());
+                }
+                check(count > 0, "Empty HUD registry");
+                names.add("chat-off");
+            } else if (token.equals("compare")) {
                 names.addAll(List.of("off", "both_x1", "off", "both_x1", "off", "both_x1", "off",
                         "chat-off", "chat-both_x1", "chat-off"));
             } else if (token.equals("matrix") || token.equals("editor-matrix")) {
@@ -59,6 +76,13 @@ final class HudEngineScenes {
     }
 
     private static Scene scene(String name) {
+        if (name.equals("full-live") || name.equals("medium-live") || name.equals("max-live") || name.equals("chat-max-live"))
+            return scene(name.substring(0, name.length() - "-live".length()));
+        if (name.startsWith("widget-")) {
+            Module widget = Main.getInstance().getModuleProvider().get(name.substring("widget-".length()));
+            check(widget instanceof RectHudModule && !(widget instanceof NametagHud), "Unknown 2D widget " + name);
+            return new Scene("text", 1, true, 0, 0, widget.getClass().asSubclass(RectHudModule.class));
+        }
         Class<? extends RectHudModule> only = switch (name) {
             case "fps_only", "slow_blur" -> FpsHud.class;
             case "map_only" -> MinimapHud.class;
@@ -71,6 +95,8 @@ final class HudEngineScenes {
             return new Scene(blur ? "blur" : "text", 1, false, blur ? 12 : 0, 0, only);
         }
         if (name.equals("off") || name.equals("chat-off") || name.equals("open-off")) return new Scene("off", 1, name.startsWith("chat"), 0, 0);
+        if (name.equals("medium") || name.equals("max") || name.equals("turn-max") || name.equals("chat-max"))
+            return new Scene("both", 1, name.equals("chat-max"), name.equals("medium") ? 16 : 32, 5);
         if (SINGLE.contains(name)) return new Scene("both", name.equals("large") ? 3 : 1,
                 name.equals("chat"), name.equals("small") ? 2 : 12, 5);
         boolean chat = name.startsWith("chat-");
@@ -88,17 +114,18 @@ final class HudEngineScenes {
             Scene spec = scene(scene);
             boolean off = spec.off(), chat = spec.chat();
             List<String> widgets = context.computeOnClient(client -> configure(client, spec));
-            context.waitTicks(10);
+            if (!scene.startsWith("widget-")) context.waitTicks(10);
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("profileFilename", "engine-" + scene);
             result.put("effect", spec.effect());
             result.put("hudScale", spec.scale());
             result.put("chat", chat);
             if (scene.equals("open") || scene.equals("open-off")) result.put("chatSwitchIntervalMs", 250);
-            if (scene.equals("turn")) result.put("cameraPeakDegreesPerSecond", 360);
+            if (scene.equals("turn") || scene.equals("turn-max")) result.put("cameraPeakDegreesPerSecond", 360);
             result.put("background", spec.background());
             result.put("border", spec.border());
             result.put("blurRadius", spec.radius());
+            result.put("forceLiveFilter", scene.endsWith("-live"));
             result.put("cornerRounding", spec.rounding());
             result.put("additionalEnabledModules", context.computeOnClient(client -> Main.getInstance().getModuleProvider().getModules().stream()
                     .filter(module -> module.isEnabled() && !(module instanceof RectHudModule)).map(Module::getName).toList()));
@@ -132,7 +159,7 @@ final class HudEngineScenes {
                     .stream().allMatch(panel -> widgets.contains(panel.getName()) && !missing.contains(panel.getName()));
             boolean fresh = !spec.fpsOnly() || Boolean.TRUE.equals(detail.get("fpsLabelVerified"));
             boolean exercised = switch (scene) {
-                case "turn", "open", "open-off" -> Boolean.TRUE.equals(detail.get("exerciseVerified"));
+                case "turn", "turn-max", "open", "open-off" -> Boolean.TRUE.equals(detail.get("exerciseVerified"));
                 default -> true;
             };
             boolean valid = (spec.radius() > 0) == blur && required && fresh && exercised;
@@ -143,9 +170,9 @@ final class HudEngineScenes {
             else if (!valid) status = "missing_required_panels";
             result.put("status", status);
             report.flush();
-            System.out.printf(Locale.ROOT, "HUD engine %s %.2f fps, %.3f ms p99, %s/%d panels, %.2f compositions/s, %.2f blur/s, absent %s%n",
+            System.out.printf(Locale.ROOT, "HUD engine %s %.2f fps, %.3f ms p99, %s/%d panels, %.2f compositions/s, %.2f inputs/s, %.2f Kawase frames/s, absent %s%n",
                     scene, result.get("fps"), result.get("p99FrameMs"), detail.get("observedWidgetCount"), widgets.size(),
-                    detail.get("batchCapturesPerSecond"), detail.get("hudBlurWorldSnapshotsPerSecond"), missing);
+                    detail.get("batchCapturesPerSecond"), detail.get("hudBlurWorldSnapshotsPerSecond"), detail.get("kawaseFramesPerSecond"), missing);
             check(exercised, "Transition or camera diagnostics failed, see results.json");
             check(fresh, "FPS label differs from the client's FPS during presentation, see diagnostics");
             check(valid, "Missing required engine workload");
@@ -161,7 +188,7 @@ final class HudEngineScenes {
         boolean chat = scene(scene).chat();
         HudFrameExercise exercise = HudFrameExercise.forScene(scene);
         long start = System.nanoTime();
-        context.runOnClient(client -> probe.start(exercise));
+        context.runOnClient(client -> probe.start(exercise, scene.endsWith("-live")));
         try {
             context.waitFor(client -> {
                 if (exercise == null) HudEffectsBenchmarkClientTest.assertWorld(client, chat);

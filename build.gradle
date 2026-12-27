@@ -467,6 +467,9 @@ loom {
             vmArg '-Dfabric.client.gametest.modid=phaze_preview_tests'
             vmArg '-Dphaze.rules.api=http://127.0.0.1:1'
             vmArg '-Dphaze.hudEffectsBench.enabled=true'
+            if (project.hasProperty('hudEffectsDisableNetworkSync')) {
+                vmArg '-Dfabric.client.gametest.disableNetworkSynchronizer=true'
+            }
             [hudEffectsProfilesDir: 'profilesDir', hudEffectsManifest: 'manifest',
              hudEffectsOutputDir: 'outputDir', hudEffectsVariant: 'variant',
              hudEffectsPair: 'pair', hudEffectsProfiles: 'profiles',

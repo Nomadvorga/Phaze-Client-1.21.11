@@ -60,15 +60,16 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         check(!FabricLoader.getInstance().isModLoaded("sodium") && !FabricLoader.getInstance().isModLoaded("iris"),
                 "Reference benchmark requires Fabric Indigo without Sodium/Iris");
 
-        long warmup = HudEffectsBenchmarkData.durationNanos("warmupSeconds", 20);
-        long sample = HudEffectsBenchmarkData.durationNanos("sampleSeconds", 20);
-        long diagnostic = HudEffectsBenchmarkData.durationNanos("diagnosticSeconds", 5);
+        String scenes = System.getProperty(PREFIX + "engineScenes");
+        boolean widgetScan = scenes != null && HudEngineScenes.includesWidgetScan(scenes);
+        long warmup = HudEffectsBenchmarkData.durationNanos("warmupSeconds", widgetScan ? 2 : 20);
+        long sample = HudEffectsBenchmarkData.durationNanos("sampleSeconds", widgetScan ? 7 : 20);
+        long diagnostic = HudEffectsBenchmarkData.durationNanos("diagnosticSeconds", widgetScan ? 1 : 5);
         int capacity = Integer.parseInt(System.getProperty(PREFIX + "maxFrames", "1000000"));
         check(capacity > 0 && capacity <= 16000000, "maxFrames must be in 1..16000000 (overflow invalidates a case)");
         String variant = label(System.getProperty(PREFIX + "variant", "unspecified"));
         String pair = label(System.getProperty(PREFIX + "pair", "unpaired"));
         String runId = UUID.randomUUID().toString();
-        String scenes = System.getProperty(PREFIX + "engineScenes");
         Path profilesDirectory = scenes == null ? Path.of(required("profilesDir")) : null;
         Path manifest = scenes == null ? Path.of(required("manifest")) : null;
         List<Profile> profiles;

@@ -217,6 +217,28 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                 compare(expectedGroup, read(result), half.textureWidth,
                         HudBlurPlanner.scale(region, width, height, half.textureWidth, half.textureHeight), 1,
                         "disposed plans rebuild with current source pixels");
+            // Change the world abruptly and follow one covered region across two source revisions.
+            Object cache = get(blur, "hudBlurCache");
+            Method advance = method(cache, "advance", long.class, float.class);
+            HudBlurPlanner.Rect coverage = HudBlurPlanner.scale(regions.getFirst(), width, height, half.textureWidth, half.textureHeight);
+            Framebuffer stable = (Framebuffer) prepared.invoke(blur, 24.0F, requested.getFirst());
+            byte[] old = read(stable);
+            poison(input);
+            set(blur, "hudInputRevision", 3L);
+            advance.invoke(cache, 3L, 24.0F);
+            set(blur, "hudGroupsPrepared", false);
+            method("prepareHudBlurGroups").invoke(blur);
+            Framebuffer held = (Framebuffer) prepared.invoke(blur, 24.0F, requested.getFirst());
+            compare(old, read(held), half.textureWidth, coverage, 0, "strong blur holds exactly one covered capture");
+            set(blur, "hudInputRevision", 4L);
+            advance.invoke(cache, 4L, Float.POSITIVE_INFINITY);
+            set(blur, "hudGroupsPrepared", false);
+            method("prepareHudBlurGroups").invoke(blur);
+            Framebuffer fresh = (Framebuffer) prepared.invoke(blur, 24.0F, requested.getFirst());
+            passes.invoke(hudPasses, input, reference, 24.0F, wholeRegions);
+            byte[] changed = read(reference);
+            check(changed[0] != old[0] || changed[1] != old[1], "revised world has a distinct sample");
+            compare(changed, read(fresh), half.textureWidth, coverage, 1, "next capture refreshes the changed world");
             byte[] lattice = new byte[width * height * 4];
             for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
                 int i = (y * width + x) * 4;
