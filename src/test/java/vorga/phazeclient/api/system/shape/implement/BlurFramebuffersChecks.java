@@ -80,7 +80,8 @@ public final class BlurFramebuffersChecks {
         Blur.BlurRegion moved = new Blur.BlurRegion(11, 10, 20, 20);
         check(!cache.hasPrepared(2, 12.0F, moved, 1L), "moving and growing HUD falls back to live preparation");
         Blur.BlurRegion neighbour = new Blur.BlurRegion(31, 6, 5, 5);
-        cache.discardOverlapping(slot, neighbour);
+        check(!cache.discardOverlapping(slot, new Blur.BlurRegion(100, 60, 8, 9), 1), "disjoint writes leave the GUI batch intact");
+        check(cache.discardOverlapping(slot, neighbour, 1), "flush before overwriting a queued blur slot");
         check(!cache.hasPrepared(2, 12.0F, region, 1L), "overlapping half-resolution guard invalidates metadata");
         for (int i = 0; i < 17; i++) {
             Blur.BlurRegion part = new Blur.BlurRegion(i * 2, 0, 20, 20);

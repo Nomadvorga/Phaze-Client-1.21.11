@@ -54,7 +54,11 @@ public final class HudBlurPassPlan {
         for (int i = count - 1; i >= 0; i--)
             quarter.set(i, required(quarter.get(i + 1), quarterWidth, quarterHeight,
                     quarterWidth, quarterHeight, offsets[i], true));
-        List<Pass> built = new ArrayList<>(count + 2);
+        // Only downsample the footprint needed by the first quarter-size filter. The original
+        // full-image bilinear grid is preserved even when either dimension is odd.
+        List<Pass> built = new ArrayList<>(count + 3);
+        built.add(new Pass(width, height, halfWidth, halfHeight, 0.0F, true,
+                required(quarter.get(0), quarterWidth, quarterHeight, halfWidth, halfHeight, radius * 0.14F, true)));
         built.add(new Pass(halfWidth, halfHeight, quarterWidth, quarterHeight, radius * 0.14F, true, quarter.get(0)));
         for (int i = 0; i < count; i++)
             built.add(new Pass(quarterWidth, quarterHeight, quarterWidth, quarterHeight, offsets[i], true, quarter.get(i + 1)));

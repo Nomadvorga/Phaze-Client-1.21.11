@@ -35,6 +35,10 @@ vec3 sampleUp(vec2 uv, vec2 o) {
 }
 
 void main() {
+    if (Offset <= 0.0) {
+        fragColor = vec4(texture(Sampler0, texCoord).rgb, 1.0);
+        return;
+    }
     vec2 o = TexelSize * max(0.0, Offset);
     vec3 color = (Downsample == 1) ? sampleDown(texCoord, o) : sampleUp(texCoord, o);
     fragColor = vec4(color, 1.0);

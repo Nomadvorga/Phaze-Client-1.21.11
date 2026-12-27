@@ -1,11 +1,12 @@
 package vorga.phazeclient.api.system.shape.implement;
 
+import vorga.phazeclient.api.system.hud.HudBlurPlanner;
 import vorga.phazeclient.api.system.shape.implement.Blur.BlurRegion;
 
 /** Bounds the prepared regions by physical GPU slot and source revision. */
 final class HudBlurCache {
     static final int SLOT_COUNT = 4;
-    private static final int MAX_REGIONS = 32;
+    private static final int MAX_REGIONS = HudBlurPlanner.MAX_REQUESTS;
     private final BlurRegion[][] regions = new BlurRegion[SLOT_COUNT][MAX_REGIONS];
     private final BlurRegion[][] writes = new BlurRegion[SLOT_COUNT][MAX_REGIONS];
     private final int[][] modes = new int[SLOT_COUNT][MAX_REGIONS];
@@ -21,9 +22,11 @@ final class HudBlurCache {
     void invalidate() {
         revision = Long.MIN_VALUE;
         selectedPrepared = false;
-        java.util.Arrays.fill(counts, 0);
-        for (BlurRegion[] slot : regions) java.util.Arrays.fill(slot, null);
-        for (BlurRegion[] slot : writes) java.util.Arrays.fill(slot, null);
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            java.util.Arrays.fill(regions[i], 0, counts[i], null);
+            java.util.Arrays.fill(writes[i], 0, counts[i], null);
+            counts[i] = 0;
+        }
     }
 
     private boolean contains(int slot, int mode, float radius, BlurRegion region) {
@@ -70,7 +73,8 @@ final class HudBlurCache {
         return best;
     }
 
-    void discardOverlapping(int slot, BlurRegion write) {
+    /** A queued GUI draw can still be sampling this slot until the next batch flush. */
+    boolean discardOverlapping(int slot, BlurRegion write, int incoming) {
         int kept = 0;
         for (int i = 0; i < counts[slot]; i++) {
             if (write.intersects(writes[slot][i])) continue;
@@ -79,11 +83,13 @@ final class HudBlurCache {
             modes[slot][kept] = modes[slot][i];
             radii[slot][kept++] = radii[slot][i];
         }
+        boolean needsFlush = kept < counts[slot] || kept + incoming > MAX_REGIONS;
         if (kept < counts[slot]) {
             java.util.Arrays.fill(regions[slot], kept, counts[slot], null);
             java.util.Arrays.fill(writes[slot], kept, counts[slot], null);
         }
         counts[slot] = kept;
+        return needsFlush;
     }
 
     void remember(int slot, int mode, float radius, BlurRegion region, BlurRegion write) {

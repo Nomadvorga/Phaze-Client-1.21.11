@@ -15,6 +15,9 @@ flat in float Smoothness;
 flat in float BlurRadius;
 flat in int BlurMode;
 flat in vec2 BlurScreenSize;
+flat in vec4 PanelFill;
+flat in vec4 PanelBorder;
+flat in float BorderThickness;
 const vec4 TintColor = vec4(0.0);
 const float FrameMix = 1.0;
 const int RectMask = 0;
@@ -39,15 +42,28 @@ vec2 screenUV() {
     return gl_FragCoord.xy / BlurScreenSize;
 }
 
-vec3 sampleBlurFine() {
-    vec2 uv = screenUV();
-    vec2 o = vec2(BlurRadius) / vec2(textureSize(Sampler0, 0));
-    vec3 c = texture(Sampler0, uv).rgb * 4.0;
-    c += texture(Sampler0, uv + vec2( o.x,  o.y)).rgb;
-    c += texture(Sampler0, uv + vec2(-o.x,  o.y)).rgb;
-    c += texture(Sampler0, uv + vec2( o.x, -o.y)).rgb;
-    c += texture(Sampler0, uv + vec2(-o.x, -o.y)).rgb;
-    return c / 8.0;
+// At strength 2, four bilinear taps form the separable [1, 2, 1] / 4 kernel.
+// Above 2, broaden it to five texels per axis while preserving each odd texel's
+// weight of 1/4. Alternating lines and checkerboards remain fully attenuated.
+vec3 sampleBlurFine(sampler2D image, vec2 uv, float strength) {
+    vec2 texel = 1.0 / vec2(textureSize(image, 0));
+    if (strength <= 2.0) {
+        vec2 o = texel * (max(strength, 0.0) * 0.25);
+        return 0.25 * (texture(image, uv + o).rgb + texture(image, uv - o).rgb
+                     + texture(image, uv + vec2(o.x, -o.y)).rgb
+                     + texture(image, uv + vec2(-o.x, o.y)).rgb);
+    }
+    float side = 0.25 + min(strength - 2.0, 6.0) / 48.0;
+    float center = 1.0 - 2.0 * side;
+    vec2 o = texel * (2.0 - 0.25 / side);
+    vec3 axial = texture(image, uv + vec2(o.x, 0.0)).rgb
+               + texture(image, uv - vec2(o.x, 0.0)).rgb
+               + texture(image, uv + vec2(0.0, o.y)).rgb
+               + texture(image, uv - vec2(0.0, o.y)).rgb;
+    vec3 diagonal = texture(image, uv + o).rgb + texture(image, uv - o).rgb
+                  + texture(image, uv + vec2(o.x, -o.y)).rgb
+                  + texture(image, uv + vec2(-o.x, o.y)).rgb;
+    return center * center * texture(image, uv).rgb + side * (center * axial + side * diagonal);
 }
 
 vec3 sampleBlurCurrent() {
@@ -215,15 +231,10 @@ vec3 sampleBlurBox() {
 vec3 sampleBlur() {
     if (BlurMode == 5) {
         vec2 uv = screenUV();
-        vec2 o = 1.0 / vec2(textureSize(Sampler1, 0));
-        vec3 fine = texture(Sampler1, uv).rgb * 4.0;
-        fine += texture(Sampler1, uv + vec2( o.x,  o.y)).rgb;
-        fine += texture(Sampler1, uv + vec2(-o.x,  o.y)).rgb;
-        fine += texture(Sampler1, uv + vec2( o.x, -o.y)).rgb;
-        fine += texture(Sampler1, uv + vec2(-o.x, -o.y)).rgb;
-        return mix(fine / 8.0, texture(Sampler0, uv).rgb, smoothstep(8.0, 12.0, BlurRadius));
+        vec3 fine = sampleBlurFine(Sampler1, uv, 8.0);
+        return mix(fine, texture(Sampler0, uv).rgb, smoothstep(8.0, 12.0, BlurRadius));
     }
-    if (BlurMode == 4) return sampleBlurFine();
+    if (BlurMode == 4) return sampleBlurFine(Sampler0, screenUV(), BlurRadius);
     if (BlurMode == 3) {
         return sampleBlurBox();
     }
@@ -237,22 +248,48 @@ vec3 sampleBlur() {
 }
 
 void main() {
-    float alpha = FragColor.a;
+    float coverage = 1.0;
+    float distance = 0.0;
+    float edgeWidth = max(1.0, Smoothness);
     if (RectMask == 0) {
         vec2 halfSize = Size * 0.5;
-        float distance = rdist(halfSize - FragCoord * Size, halfSize, Radius);
-        float edgeWidth = max(1.0, Smoothness);
-        alpha *= 1.0 - smoothstep(-0.5 * edgeWidth, 0.5 * edgeWidth, distance);
+        distance = rdist(halfSize - FragCoord * Size, halfSize, Radius);
+        coverage = 1.0 - smoothstep(-0.5 * edgeWidth, 0.5 * edgeWidth, distance);
     }
 
-    if (alpha == 0.0) {
-        discard;
-    }
+    if (coverage == 0.0) discard;
+#ifdef PHAZE_GUI_SOLID
+    vec4 base = PanelFill;
+#else
     vec3 blurred = sampleBlur();
     if (FrameMix < 0.999) {
         vec2 texCoord = screenUV();
         blurred = mix(texture(Sampler1, texCoord).rgb, blurred, clamp(FrameMix, 0.0, 1.0));
     }
     vec3 tinted = mix(blurred, TintColor.rgb, clamp(TintColor.a, 0.0, 1.0));
-    fragColor = vec4(tinted * FragColor.rgb, alpha);
+    vec4 base = vec4(tinted * FragColor.rgb, FragColor.a);
+#endif
+#ifdef PHAZE_GUI_BLUR
+#ifndef PHAZE_GUI_SOLID
+    if (PanelFill.a > 0.0) {
+        // The sampler and fill share the outer mask. Apply its coverage only once.
+        float weight = base.a * (1.0 - PanelFill.a);
+        base.a = PanelFill.a + weight;
+        base.rgb = (PanelFill.rgb * PanelFill.a + base.rgb * weight) / base.a;
+    }
+#endif
+    if (PanelBorder.a > 0.0 && BorderThickness > 0.0) {
+        // Insetting the signed distance also shrinks the inner corner radius.
+        float inner = 1.0 - smoothstep(-0.5 * edgeWidth, 0.5 * edgeWidth, distance + BorderThickness);
+        float stroke = (coverage - inner) * PanelBorder.a;
+        if (stroke > 0.0) {
+            float weight = (coverage - stroke) * base.a;
+            float alpha = weight + stroke;
+            fragColor = vec4((base.rgb * weight + PanelBorder.rgb * stroke) / alpha, alpha);
+            return;
+        }
+    }
+#endif
+    if (base.a == 0.0) discard;
+    fragColor = vec4(base.rgb, base.a * coverage);
 }

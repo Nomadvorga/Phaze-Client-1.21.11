@@ -43,6 +43,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                     capturedTextAndItems(client);
                     solidBatchOrdering(client);
                     deferredBlurComposite(client);
+                    movingPanelComposition(client);
                     resolvedMenuBlur(client);
                     if (Boolean.getBoolean("phaze.hudBlur.benchmark")) benchmarkSubmissions();
                 }
@@ -62,7 +63,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         SimpleFramebuffer quarterB = framebuffer(width / 4, height / 4);
         SimpleFramebuffer reference = framebuffer(width / 2, height / 2);
         SimpleFramebuffer result = framebuffer(width / 2, height / 2);
-        SimpleFramebuffer fine = framebuffer(width, height);
+        SimpleFramebuffer halfReference = framebuffer(width / 2, height / 2);
         SimpleFramebuffer maskReference = framebuffer(width, height);
         SimpleFramebuffer maskResult = framebuffer(width, height);
         Object targets = field("targets").get(blur);
@@ -72,8 +73,9 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         Class<?> rectType = Class.forName(Blur.class.getName() + "$BlurRegion");
         Constructor<?> rect = rectType.getDeclaredConstructor(int.class, int.class, int.class, int.class);
         rect.setAccessible(true);
-        Method passes = method(hudPasses, "run", Framebuffer.class, float.class, List.class);
-        Method finePass = method("runDualKawasePass", Framebuffer.class, Framebuffer.class,
+        Method passes = method(hudPasses, "run", Framebuffer.class, Framebuffer.class, float.class, List.class);
+        Method downsample = method("blitFramebuffer", Framebuffer.class, Framebuffer.class, FilterMode.class, rectType);
+        Method pass = method("runDualKawasePass", Framebuffer.class, Framebuffer.class,
                 float.class, boolean.class, rectType);
         Object whole = rect.newInstance(0, 0, width, height);
         List<HudBlurPlanner.Rect> wholeRegions = List.of(new HudBlurPlanner.Rect(0, 0, width, height));
@@ -87,13 +89,13 @@ public final class HudBlurClientTest implements FabricClientGameTest {
             for (int revision = 1; revision <= 2; revision++) {
                 pattern(input, revision);
                 set(blur, "hudInputRevision", (long) revision);
-                method("ensureHudHalfInput").invoke(blur);
+                downsample.invoke(null, input, halfReference, FilterMode.LINEAR, null);
                 for (float radius : new float[]{8.01F, 12.0F, 16.0F, 16.01F, 24.0F}) {
                     check(get(hudPasses, "HUD_KAWASE_PIPELINE") != null, "Kawase shader loaded");
-                    referenceKawase(blur, finePass, half, quarterA, quarterB, reference, radius, whole);
+                    referenceKawase(blur, pass, halfReference, quarterA, quarterB, reference, radius, whole);
                     byte[] expected = read(reference);
-                    poison(quarterA); poison(quarterB); poison(result);
-                    passes.invoke(hudPasses, result, radius, regions);
+                    poison(half); poison(quarterA); poison(quarterB); poison(result);
+                    passes.invoke(hudPasses, input, result, radius, regions);
                     byte[] actual = read(result);
                     for (HudBlurPlanner.Rect region : regions) {
                         compare(expected, actual, result.textureWidth,
@@ -102,7 +104,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                      }
                     Object[] cachedPlans = ((Object[]) get(hudPasses, "hudGpuPlans")).clone();
                     poison(result);
-                    passes.invoke(hudPasses, result, radius, regions);
+                    passes.invoke(hudPasses, input, result, radius, regions);
                     Object[] reusedPlans = (Object[]) get(hudPasses, "hudGpuPlans");
                     for (int i = 0; i < cachedPlans.length; i++)
                         check(cachedPlans[i] == reusedPlans[i], "warm blur reuses immutable native buffers");
@@ -116,25 +118,24 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                     byte[] fullExpected = read(maskReference), fullActual = read(maskResult);
                     for (HudBlurPlanner.Rect region : regions) compare(fullExpected, fullActual, width, region, 1, "half-mask UV alignment");
                 }
-                for (float radius : new float[]{0.001F, 0.5F, 2.0F, 4.0F, 8.0F}) {
-                    finePass.invoke(blur, input, fine, radius / 8.0F, true, whole);
-                    mask(fine, maskReference, width, height, 0, 0.0F);
-                    mask(input, maskResult, width, height, 4, radius / 8.0F);
-                    compare(read(maskReference), read(maskResult), width, new HudBlurPlanner.Rect(0, 0, width, height), 1,
-                            "bounded fine filter equals its five-tap reference");
+                byte[] original = read(input);
+                for (float radius : new float[]{0.001F, 0.5F, 2.0F, 2.001F, 4.0F, 8.0F}) {
+                    mask(input, maskResult, width, height, 4, radius);
+                    compare(referenceFine(original, width, height, radius), read(maskResult), width, wholeRegions.getFirst(), 1,
+                            "fine blur matches a two-dimensional CPU convolution at strength " + radius);
                 }
-                passes.invoke(hudPasses, reference, 8.001F, wholeRegions);
-                mask(input, maskReference, width, height, 4, 1.0F);
+                passes.invoke(hudPasses, input, reference, 8.001F, wholeRegions);
+                mask(input, maskReference, width, height, 4, 8.0F);
                 mask(reference, input, maskResult, width, height, 5, 8.001F);
                 compare(read(maskReference), read(maskResult), width, new HudBlurPlanner.Rect(0, 0, width, height), 1,
                         "fine/strong transition starts continuously");
-                passes.invoke(hudPasses, reference, 11.999F, wholeRegions);
+                passes.invoke(hudPasses, input, reference, 11.999F, wholeRegions);
                 mask(reference, maskReference, width, height, 0, 0.0F);
                 mask(reference, input, maskResult, width, height, 5, 11.999F);
                 compare(read(maskReference), read(maskResult), width, new HudBlurPlanner.Rect(0, 0, width, height), 1,
                         "fine/strong transition ends continuously");
-                passes.invoke(hudPasses, reference, 16.0F, wholeRegions);
-                passes.invoke(hudPasses, result, 16.001F, wholeRegions);
+                passes.invoke(hudPasses, input, reference, 16.0F, wholeRegions);
+                passes.invoke(hudPasses, input, result, 16.001F, wholeRegions);
                 compare(read(reference), read(result), half.textureWidth,
                         new HudBlurPlanner.Rect(0, 0, half.textureWidth, half.textureHeight), 1,
                         "additional quarter pass starts continuously");
@@ -155,7 +156,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                         "HUD cache slots are half resolution");
             }
             check(allocated == 1, "same-radius overlapping HUD group shares one slot");
-            referenceKawase(blur, finePass, half, quarterA, quarterB, reference, 24.0F, whole);
+            referenceKawase(blur, pass, halfReference, quarterA, quarterB, reference, 24.0F, whole);
             byte[] expectedGroup = read(reference), actualGroup = read(groupTarget);
             Method prepared = method("applyOptimizedHudKawaseBlur", float.class, rectType);
             for (int i = 0; i < regions.size(); i++) {
@@ -175,16 +176,54 @@ public final class HudBlurClientTest implements FabricClientGameTest {
             check(!owned.isEmpty(), "native plan buffers were allocated");
             method(hudPasses, "clear").invoke(hudPasses);
             for (var buffer : owned) check(buffer.isClosed(), "resize/reload closes every cached vertex/uniform buffer");
-            passes.invoke(hudPasses, result, 24.0F, regions);
+            passes.invoke(hudPasses, input, result, 24.0F, regions);
             for (HudBlurPlanner.Rect region : regions)
                 compare(expectedGroup, read(result), half.textureWidth,
                         HudBlurPlanner.scale(region, width, height, half.textureWidth, half.textureHeight), 1,
                         "disposed plans rebuild with current source pixels");
+            byte[] lattice = new byte[width * height * 4];
+            for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
+                int i = (y * width + x) * 4;
+                lattice[i] = (byte) (255 * (x & 1));
+                lattice[i + 1] = (byte) (255 * (y & 1));
+                lattice[i + 2] = (byte) (255 * ((x + y) & 1));
+                lattice[i + 3] = (byte) 255;
+            }
+            ClientGpu.uploadRgba(input, lattice);
+            for (float radius : new float[]{2.0F, 4.0F, 8.0F}) {
+                mask(input, maskResult, width, height, 4, radius);
+                byte[] actual = read(maskResult);
+                for (int y = 2; y < height - 2; y++) for (int x = 2; x < width - 2; x++) {
+                    for (int c = 0; c < 3; c++) {
+                        int value = actual[(y * width + x) * 4 + c] & 255;
+                        check(Math.abs(value - 127.5F) <= 1.5F, "fine blur removes single-pixel stripes and checkerboards");
+                    }
+                }
+            }
             check(GL11C.glGetError() == GL11C.GL_NO_ERROR, "blur stages leave no GL error");
         } finally {
             blur.cleanup();
-            for (Framebuffer framebuffer : new Framebuffer[]{reference, result, fine, maskReference, maskResult}) framebuffer.delete();
+            for (Framebuffer framebuffer : new Framebuffer[]{reference, result, halfReference, maskReference, maskResult}) framebuffer.delete();
         }
+    }
+
+    private static byte[] referenceFine(byte[] input, int width, int height, float strength) {
+        float outer = Math.max(0, strength - 2.0F) / 48.0F;
+        float inner = Math.min(2.0F, strength) / 8.0F;
+        float[] weights = {outer, inner, 1 - 2 * (outer + inner), inner, outer};
+        byte[] result = new byte[input.length];
+        for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
+            for (int c = 0; c < 4; c++) {
+                float sum = 0.0F;
+                for (int sy = 0; sy < 5; sy++) for (int sx = 0; sx < 5; sx++) {
+                    int ix = Math.clamp(x + sx - 2, 0, width - 1);
+                    int iy = Math.clamp(y + sy - 2, 0, height - 1);
+                    sum += weights[sy] * weights[sx] * (input[(iy * width + ix) * 4 + c] & 255);
+                }
+                result[(y * width + x) * 4 + c] = (byte) Math.round(sum);
+            }
+        }
+        return result;
     }
 
     private static void referenceKawase(Blur blur, Method pass, Framebuffer half, Framebuffer quarterA,
@@ -548,6 +587,69 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         } finally { target.delete(); source.delete(); original.delete(); }
     }
 
+    private void movingPanelComposition(net.minecraft.client.MinecraftClient client) {
+        SimpleFramebuffer target = framebuffer(256, 192), source = framebuffer(256, 192);
+        try {
+            ClientGpu.clear(source, 0xFF202020);
+            float guiScale = client.getWindow().getScaleFactor();
+            for (int scale : new int[]{1, 2, 6}) for (int step = 0; step < 3; step++) {
+                // HUD settings 0.5, 1 and 3 have a two-times conversion to panel pixels.
+                int x = 8 + 4 * step, y = 10 + 3 * step;
+                int fill = step == 1 ? 0x805030E0 : 0x80E03050;
+                byte[] reference = null;
+                for (boolean batched : new boolean[]{false, true}) {
+                    clearRoundedTarget(target);
+                    DrawContext draw = ClientGpu.gameContext(client);
+                    try (GuiProjection.TargetSize ignored = GuiProjection.targetSize(256 / guiScale, 192 / guiScale);
+                         HudCapture capture = HudCapture.begin(target)) {
+                        var pose = draw.getMatrices();
+                        pose.pushMatrix();
+                        try {
+                            pose.scale(1 / guiScale, 1 / guiScale).translate(x, y).scale(scale, scale);
+                            HudBlurBackground.draw(draw, pose, null, 0, 0, 28, 16, -1, new Vector4f(4 * scale),
+                                    28 * scale, 16 * scale, 1, 3, 4, 0.5F, 0.5F, 0.5F / scale, 0.5F / scale,
+                                    source.getColorAttachmentView(), source.getColorAttachmentView(), 256, 192,
+                                    fill, 0xFF40E020, 0.5F);
+                            if (!batched) vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+                            draw.fill(3, 4, 26, 14, 0xFF00FF00);
+                            if (!batched) vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+                            HudBlurBackground.drawSolid(draw, 10, 6, 28, 16, 0x80A0C020, 0xFFD040C0, 0.5F / scale, 4);
+                            if (!batched) vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+                            draw.drawText(client.textRenderer, step == 1 ? "22" : "1", 13, 10, -1, true);
+                            draw.fill(26, 10, 30, 14, 0xFF00FFFF);
+                        } finally { pose.popMatrix(); }
+                        capture.commit();
+                    }
+                    byte[] actual = read(target);
+                    if (reference == null) reference = actual;
+                    else compare(reference, actual, 256, new HudBlurPlanner.Rect(0, 0, 256, 192), 1,
+                            "moving panels retain text and layer order at scale " + scale + " step " + step);
+                    int red = step == 1 ? 56 : 128, blue = step == 1 ? 128 : 56;
+                    panelPixel(actual, x, y, 0, 0, 0, 0, "clear outside rounded corner");
+                    panelPixel(actual, x + 14 * scale, y + 2, red, 40, blue, 255, "tint over opaque blur");
+                    panelPixel(actual, x + 14 * scale, y, (red + 64) / 2, 132, (blue + 32) / 2, 255,
+                            "half-pixel stroke over tint");
+                    panelPixel(actual, x + 4 * scale, y + 5 * scale, 0, 255, 0, 255, "first widget content");
+                    panelPixel(actual, x + 23 * scale, y + 8 * scale, 80, 223, 16, 255, "second tint covers first content");
+                    panelPixel(actual, x + 32 * scale, y + 13 * scale, 80, 96, 16, 128, "solid panel premultiplication");
+                    panelPixel(actual, x + 27 * scale, y + 11 * scale, 0, 255, 255, 255, "second widget content");
+                }
+            }
+            check(GL11C.glGetError() == GL11C.GL_NO_ERROR, "moving panels leave no GL errors");
+            System.out.println("Moving HUD panels passed at 0.5, 1 and 3 with blur, changing tint, border, text and overlap");
+        } finally { target.delete(); source.delete(); }
+    }
+
+    private void panelPixel(byte[] rgba, int x, int y, int r, int g, int b, int a, String message) {
+        int offset = ((191 - y) * 256 + x) * 4;
+        int[] expected = {r, g, b, a};
+        for (int channel = 0; channel < 4; channel++) {
+            int value = rgba[offset + channel] & 255;
+            check(Math.abs(value - expected[channel]) <= 1, message + " at " + x + "," + y
+                    + " channel=" + channel + " expected=" + expected[channel] + " got=" + value);
+        }
+    }
+
     private static void mask(Framebuffer source, Framebuffer target, int width, int height, int mode, float radius) {
         mask(source, source, target, width, height, mode, radius);
     }
@@ -608,6 +710,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
     private void benchmarkSubmissions() throws Exception {
         Blur blur = new Blur();
         SimpleFramebuffer input = framebuffer(1920, 1080), half = framebuffer(960, 540);
+        SimpleFramebuffer halfReference = framebuffer(960, 540);
         SimpleFramebuffer quarterA = framebuffer(480, 270), quarterB = framebuffer(480, 270);
         SimpleFramebuffer halfB = framebuffer(960, 540), oldOutput = framebuffer(1920, 1080), newOutput = framebuffer(960, 540);
         Object targets = field("targets").get(blur);
@@ -622,16 +725,18 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         for (int i = 0; i < 17; i++) nativeRegions.add(new HudBlurPlanner.Rect(60 + i % 5 * 350, 60 + i / 5 * 230, 250, 150));
         Method pass = method("runDualKawasePass", Framebuffer.class, Framebuffer.class, float.class, boolean.class, rectType);
         Method blit = method("blitColorRegion", Framebuffer.class, Framebuffer.class, rectType, FilterMode.class);
-        Method grouped = method(hudPasses, "run", Framebuffer.class, float.class, List.class);
+        Method grouped = method(hudPasses, "run", Framebuffer.class, Framebuffer.class, float.class, List.class);
         int samples = 24, repeats = 8;
         int[] queries = new int[samples * 2];
         double[][] cpu = new double[2][samples], gpu = new double[2][samples];
         try {
-            pattern(input, 1); set(blur, "hudInputRevision", 1L); method("ensureHudHalfInput").invoke(blur);
+            pattern(input, 1);
+            method("blitFramebuffer", Framebuffer.class, Framebuffer.class, FilterMode.class, rectType)
+                    .invoke(null, input, halfReference, FilterMode.LINEAR, null);
             for (int warm = 0; warm < 40; warm++) {
-                submitBaseline(blur, pass, blit, half, quarterA, quarterB, halfB, oldOutput, regions);
+                submitBaseline(blur, pass, blit, halfReference, quarterA, quarterB, halfB, oldOutput, regions);
                 try (Render2DState state = Render2DState.capture()) {
-                    grouped.invoke(hudPasses, newOutput, 24.0F, nativeRegions);
+                    grouped.invoke(hudPasses, input, newOutput, 24.0F, nativeRegions);
                 }
             }
             for (int sample = 0; sample < samples; sample++) {
@@ -641,9 +746,9 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                     GL15C.glBeginQuery(GL33C.GL_TIME_ELAPSED, query);
                     long start = System.nanoTime();
                     for (int repeat = 0; repeat < repeats; repeat++) {
-                        if (variant == 0) submitBaseline(blur, pass, blit, half, quarterA, quarterB, halfB, oldOutput, regions);
+                        if (variant == 0) submitBaseline(blur, pass, blit, halfReference, quarterA, quarterB, halfB, oldOutput, regions);
                         else try (Render2DState state = Render2DState.capture()) {
-                            grouped.invoke(hudPasses, newOutput, 24.0F, nativeRegions);
+                            grouped.invoke(hudPasses, input, newOutput, 24.0F, nativeRegions);
                         }
                     }
                     cpu[variant][sample] = (System.nanoTime() - start) / (double) repeats / 1_000_000;
@@ -655,11 +760,11 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                         / (double) repeats / 1_000_000;
             }
             System.out.printf(Locale.ROOT, "HUD blur synthetic prepass A/B (1920x1080, 17 regions, radius 24, %s): "
-                            + "CPU median %.4f -> %.4f ms; GL elapsed median %.4f -> %.4f ms; filter draws 68 -> 4%n",
+                            + "CPU median %.4f -> %.4f ms; GL elapsed median %.4f -> %.4f ms; total draws 85 -> 5 (new includes source downsample)%n",
                     GL11C.glGetString(GL11C.GL_RENDERER), median(cpu[0]), median(cpu[1]), median(gpu[0]), median(gpu[1]));
         } finally {
             for (int query : queries) if (query != 0) GL15C.glDeleteQueries(query);
-            blur.cleanup(); oldOutput.delete(); newOutput.delete();
+            blur.cleanup(); oldOutput.delete(); newOutput.delete(); halfReference.delete();
         }
     }
 

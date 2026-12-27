@@ -15,7 +15,6 @@ import net.minecraft.util.Identifier;
 import org.lwjgl.system.MemoryStack;
 import vorga.phazeclient.api.system.hud.HudBlurPassPlan;
 import vorga.phazeclient.api.system.hud.HudBlurPlanner;
-import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 
 import java.nio.ByteBuffer;
 import java.util.List;
@@ -48,9 +47,8 @@ final class HudKawasePasses {
         hudPassPlans.clear();
     }
 
-    void run(Framebuffer output, float radius, List<HudBlurPlanner.Rect> regions) {
-        GuiBatch.flush();
-        int index = hudPassPlans.select(targets.input.textureWidth, targets.input.textureHeight, radius, regions);
+    void run(Framebuffer input, Framebuffer output, float radius, List<HudBlurPlanner.Rect> regions) {
+        int index = hudPassPlans.select(input.textureWidth, input.textureHeight, radius, regions);
         HudBlurPassPlan plan = hudPassPlans.get(index);
         CachedHudBlurPlan cached = hudGpuPlans[index];
         if (cached == null || cached.plan != plan) {
@@ -59,14 +57,15 @@ final class HudKawasePasses {
             cached = new CachedHudBlurPlan(plan);
             hudGpuPlans[index] = cached;
         }
-        int passes = plan.passes.size() - 2;
-        runHudKawasePass(targets.hudHalfInput, targets.quarterA, cached.passes[0]);
+        int last = cached.passes.length - 1;
+        runHudKawasePass(input, targets.hudHalfInput, cached.passes[0]);
+        runHudKawasePass(targets.hudHalfInput, targets.quarterA, cached.passes[1]);
         Framebuffer src = targets.quarterA, dst = targets.quarterB;
-        for (int i = 0; i < passes; i++) {
-            runHudKawasePass(src, dst, cached.passes[i + 1]);
+        for (int i = 2; i < last; i++) {
+            runHudKawasePass(src, dst, cached.passes[i]);
             Framebuffer swap = src; src = dst; dst = swap;
         }
-        runHudKawasePass(src, output, cached.passes[passes + 1]);
+        runHudKawasePass(src, output, cached.passes[last]);
     }
 
     private void runHudKawasePass(Framebuffer source, Framebuffer target, CachedHudBlurPass prepared) {

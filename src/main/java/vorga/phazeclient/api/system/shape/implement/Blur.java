@@ -30,9 +30,12 @@ import vorga.phazeclient.api.system.shape.Shape;
 import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.base.util.color.ColorUtil;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
+import vorga.phazeclient.api.system.hud.HudBlurBackground;
 import vorga.phazeclient.api.system.hud.HudBlurPlanner;
 import vorga.phazeclient.api.system.hud.HudBlurResolveKey;
+import vorga.phazeclient.api.system.hud.HudCapture;
 import vorga.phazeclient.api.system.hud.MenuBlurCache;
+import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 
 import net.minecraft.client.gl.UniformType;
@@ -49,8 +52,6 @@ public class Blur implements Shape {
     public static boolean hudImmediateDrawsSuppressed = false;
     private static final float HUD_GAUSSIAN_STRENGTH_MULTIPLIER = 2.5F;
     private static final float HUD_FINE_KAWASE_THRESHOLD = 8.0F;
-
-    private static final int INITIAL_HUD_BLUR_STATES = 64;
 
     private static final RenderPipeline COPY_PIPELINE = RenderPipeline.builder()
             .withLocation(Identifier.of("phaze", "pipeline/blur_copy"))
@@ -126,13 +127,10 @@ public class Blur implements Shape {
 
     private boolean cachedFramePrepared = false;
     private boolean hudBatchMode = false;
-    private boolean forceHudRefresh = true;
     private final NametagBlurState nametags = new NametagBlurState();
-    private long[] hudStateKeys = new long[INITIAL_HUD_BLUR_STATES];
-    private boolean[] hudStateInitialized = new boolean[INITIAL_HUD_BLUR_STATES];
     private boolean hudInputValid = false;
     private long hudInputRevision = 0L;
-    private long hudHalfInputRevision = Long.MIN_VALUE;
+    private boolean useLiveHudSource;
     private final HudBlurCache hudBlurCache = new HudBlurCache();
     private final HudBlurPlanner hudBlurPlanner = new HudBlurPlanner();
     private final HudKawasePasses hudPasses = new HudKawasePasses(targets);
@@ -140,10 +138,8 @@ public class Blur implements Shape {
     private int hudBackgroundFps = 120;
     private final vorga.phazeclient.api.system.hud.HudAnimationRefreshClock hudRefreshClock =
             new vorga.phazeclient.api.system.hud.HudAnimationRefreshClock(120);
-    private boolean stableHudCapturePoint = false;
     private Object lastObservedScreen = null;
     private final Vector3f scratchScale = new Vector3f();
-    private final Vector3f scratchPosition = new Vector3f();
     private final Vector4f scratchRound = new Vector4f();
     private static final Vector4f ZERO_ROUND = new Vector4f();
 
@@ -152,12 +148,13 @@ public class Blur implements Shape {
         if (hudBackgroundFps == clamped) return;
         hudBackgroundFps = clamped;
         hudRefreshClock.setFps(clamped);
-        forceHudRefresh = true;
+        cachedFramePrepared = false;
     }
 
     public int getHudBackgroundFps() { return hudBackgroundFps; }
 
     public void beginCachedFrame() {
+        releaseLiveHudSource();
         MinecraftClient client = MinecraftClient.getInstance();
         observeScreen(client == null ? null : client.currentScreen);
         cachedFramePrepared = false;
@@ -169,36 +166,40 @@ public class Blur implements Shape {
     private void observeScreen(Object screen) {
         if (screen == lastObservedScreen) return;
         lastObservedScreen = screen;
-        forceHudRefresh = true;
         BatchedHudBuffer.INSTANCE.invalidate();
         invalidateSnapshots();
     }
 
     private void invalidateSnapshots() {
         cachedFramePrepared = hudInputValid = hudGroupsPrepared = false;
-        hudHalfInputRevision = Long.MIN_VALUE;
+        useLiveHudSource = false;
         invalidateHudKawaseCache();
         invalidateMenuBlurCache();
         hudBlurPlanner.reset();
     }
 
     public void captureBaseFrameForBlur() {
+        captureBaseFrameForBlur(System.nanoTime());
+    }
+
+    public void captureBaseFrameForBlur(long nowNs) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.getWindow() == null || client.getFramebuffer() == null) {
             return;
         }
 
-        stableHudCapturePoint = true;
-        try {
-            prepareFramebuffers(client, true, false);
-        } finally {
-            stableHudCapturePoint = false;
-        }
+        ensureTargets(client);
+        prepareHudFrame(client, nowNs, true);
     }
 
     public void endCachedFrame() {
+        releaseLiveHudSource();
         hudBatchMode = false;
         hudBlurPlanner.endFrame();
+    }
+
+    private void releaseLiveHudSource() {
+        if (useLiveHudSource) useLiveHudSource = hudInputValid = cachedFramePrepared = false;
     }
 
     public void cleanup() {
@@ -218,15 +219,11 @@ public class Blur implements Shape {
         compositeUbo = dualKawaseUbo = null;
 
         hudBatchMode = false;
-        forceHudRefresh = true;
         nametags.reset();
         hudInputRevision = 0L;
-        stableHudCapturePoint = false;
         invalidateSnapshots();
         hudRefreshClock.reset();
         lastObservedScreen = null;
-        java.util.Arrays.fill(hudStateKeys, 0L);
-        java.util.Arrays.fill(hudStateInitialized, false);
 
         failure = BlurFramebuffers.delete(released, failure);
 
@@ -242,26 +239,9 @@ public class Blur implements Shape {
         if (failure instanceof RuntimeException exception) throw exception;
     }
 
-    public void registerHudBlurState(int slot, long stateKey) {
-        if (slot < 0) {
-            forceHudRefresh = true;
-            return;
-        }
-        if (slot >= hudStateKeys.length) {
-            int capacity = Math.max(slot + 1, hudStateKeys.length * 2);
-            hudStateKeys = java.util.Arrays.copyOf(hudStateKeys, capacity);
-            hudStateInitialized = java.util.Arrays.copyOf(hudStateInitialized, capacity);
-        }
-        if (!hudStateInitialized[slot] || hudStateKeys[slot] != stateKey) {
-            hudStateInitialized[slot] = true;
-            hudStateKeys[slot] = stateKey;
-            forceHudRefresh = true;
-        }
-    }
-
     @Override
     public void render(ShapeProperties shape) {
-        render(shape, false);
+        render(shape, false, false, 0, 0, 0);
     }
 
     public void renderGaussian(ShapeProperties shape) {
@@ -403,7 +383,12 @@ public class Blur implements Shape {
         if (hudImmediateDrawsSuppressed) {
             return;
         }
-        render(shape, true);
+        render(shape, true, false, 0, 0, 0);
+    }
+
+    /** Returns true when the queued blur also owns the fill and border. Otherwise the caller draws both. */
+    public boolean renderCachedPanel(ShapeProperties shape, int fillColor, int borderColor, float borderThickness) {
+        return !hudImmediateDrawsSuppressed && render(shape, true, true, fillColor, borderColor, borderThickness);
     }
 
     public void prepareWorldRectInput() {
@@ -521,34 +506,35 @@ public class Blur implements Shape {
         for (ShapeProperties shape : shapes) {
             if (shape == null) continue;
             if (batchState != null && computeHudGaussianRegion(client, shape, 0.0F) == null) continue;
-            renderPreparedShape(client, shape, true, batchState);
+            renderPreparedShape(client, shape, true, batchState, false, 0, 0, 0);
         }
     }
 
-    private void render(ShapeProperties shape, boolean cacheFrame) {
+    private boolean render(ShapeProperties shape, boolean cacheFrame, boolean panel,
+                           int fillColor, int borderColor, float borderThickness) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.getWindow() == null || client.getFramebuffer() == null) {
-            return;
+            return false;
         }
 
         vorga.phazeclient.api.system.shape.batched.BatchedRectangle.flushIfBatching();
 
         if (!prepareFramebuffers(client, cacheFrame, true)) {
-            return;
+            return false;
         }
 
-        renderPreparedShape(client, shape, cacheFrame, null);
+        return renderPreparedShape(client, shape, cacheFrame, null, panel, fillColor, borderColor, borderThickness);
     }
 
-    private void renderPreparedShape(MinecraftClient client, ShapeProperties shape, boolean useHudCache,
-                                     PreparedBlurState batchState) {
+    private boolean renderPreparedShape(MinecraftClient client, ShapeProperties shape, boolean useHudCache,
+                                        PreparedBlurState batchState, boolean panel,
+                                        int fillColor, int borderColor, float borderThickness) {
         PreparedBlurState preparedState = batchState != null ? batchState : resolvePreparedBlurState(client, shape, useHudCache);
-        if (preparedState == null) return;
+        if (preparedState == null) return false;
 
         float scale = (float) client.getWindow().getScaleFactor();
         float alpha = vorga.phazeclient.api.system.draw.PhazeAlpha.get();
-        Matrix4f matrix4f = GuiMatrix.mat4(shape.getMatrix());
-        Vector3f size = matrix4f.getScale(scratchScale).mul(scale);
+        Vector3f size = GuiMatrix.getScale(shape.getMatrix(), scratchScale).mul(scale);
         Vector4f round = scratchRound.set(shape.getRound()).mul(size.y);
         float softness = Math.max(0.001F, shape.getSoftness());
         float width = shape.getWidth() * size.x;
@@ -559,9 +545,19 @@ public class Blur implements Shape {
         float localPadY = padY / Math.max(0.001F, size.y);
         int color = ColorUtil.multAlpha(shape.getColor().x, alpha);
 
-        if (useHudCache && queueHudComposite(shape, preparedState, color, round, width, height, softness,
-                padX, padY, localPadX, localPadY)) return;
+        var context = GuiBatch.currentContext();
+        if (useHudCache && hudBatchMode && context != null && (panel || HudCapture.isActive())) {
+            Framebuffer target = client.getFramebuffer();
+            HudBlurBackground.draw(context, shape.getMatrix(), context.scissorStack.peekLast(),
+                    shape.getX(), shape.getY(), shape.getWidth(), shape.getHeight(), color, round,
+                    width, height, softness, preparedState.blurRadius(), preparedState.blurMode(),
+                    padX, padY, localPadX, localPadY, preparedState.sourceTexture(), hudSource().getColorAttachmentView(),
+                    target.textureWidth, target.textureHeight, ColorUtil.multAlpha(fillColor, alpha),
+                    ColorUtil.multAlpha(borderColor, alpha), Math.max(0, borderThickness) * size.y);
+            return true;
+        }
 
+        Matrix4f matrix4f = GuiMatrix.mat4(shape.getMatrix());
         BufferBuilder buffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
         drawEngine.quad(
                 matrix4f,
@@ -589,66 +585,39 @@ public class Blur implements Shape {
                 true,
                 padX,
                 padY);
-    }
-
-    private boolean queueHudComposite(ShapeProperties shape, PreparedBlurState preparedState, int color, Vector4f round,
-                                       float width, float height, float softness, float padX, float padY,
-                                       float localPadX, float localPadY) {
-        var context = vorga.phazeclient.api.system.shape.batched.GuiBatch.currentContext();
-        if (!hudBatchMode || !vorga.phazeclient.api.system.hud.HudCapture.isActive() || context == null) return false;
-        var target = MinecraftClient.getInstance().getFramebuffer();
-        vorga.phazeclient.api.system.hud.HudBlurBackground.draw(context, shape.getMatrix(), context.scissorStack.peekLast(),
-                shape.getX(), shape.getY(), shape.getWidth(), shape.getHeight(), color, round,
-                width, height, softness, preparedState.blurRadius(), preparedState.blurMode(),
-                padX, padY, localPadX, localPadY, preparedState.sourceTexture(), targets.input.getColorAttachmentView(),
-                target.textureWidth, target.textureHeight);
-        return true;
+        return false;
     }
 
     private PreparedBlurState resolvePreparedBlurState(MinecraftClient client, ShapeProperties shape, boolean useHudCache) {
-        if (client == null || shape == null || targets.input == null || targets.hudHalfInput == null) {
-            return null;
-        }
-
+        BlurRegion visible = computeHudGaussianRegion(client, shape, 0.0F);
+        if (visible == null) return null;
         Theme theme = Theme.getInstance();
-        int blurMode = theme.getHudBlurMode();
-        float blurRadius = Math.max(0.0F, shape.getQuality()) * theme.getHudBlurRadiusMultiplier();
-        float hudGaussianRadius = blurRadius * HUD_GAUSSIAN_STRENGTH_MULTIPLIER;
-        int effectiveBlurMode = blurMode;
-        float effectiveBlurRadius = blurRadius;
-
-        Framebuffer sourceInput = useHudCache ? targets.input : targets.immediateInput;
-        if (sourceInput == null) return null;
-        GpuTextureView sourceTexture = sourceInput.getColorAttachmentView();
-
-        BlurRegion visibleRegion = computeHudGaussianRegion(client, shape, 0.0f);
-        if (visibleRegion == null) {
-            return null;
+        int mode = theme.getHudBlurMode();
+        float radius = Math.max(0.0F, shape.getQuality()) * theme.getHudBlurRadiusMultiplier();
+        if (useHudCache && mode == 2 && radius > 0 && hudInputValid) {
+            PreparedBlurState prepared = resolveHudFilter(radius, visible);
+            if (prepared != null) return prepared;
         }
+        Framebuffer source = useHudCache ? hudSource() : targets.immediateInput;
+        return source == null ? null : new PreparedBlurState(source.getColorAttachmentView(), mode, radius);
+    }
 
-        if (useHudCache && blurMode == 2 && blurRadius > 0.0f && cacheFrameReadyForHud()) {
-            BlurRegion blurRegion = computeHudGaussianRegion(client, shape, hudGaussianRadius);
-            hudBlurPlanner.remember(Math.min(hudGaussianRadius, 24.0F), plannerRect(blurRegion));
-            if (hudGaussianRadius <= HUD_FINE_KAWASE_THRESHOLD) {
-                return new PreparedBlurState(sourceTexture, 4, hudGaussianRadius / HUD_FINE_KAWASE_THRESHOLD);
-            }
-            prepareHudBlurGroups();
-            Framebuffer prepared = applyOptimizedHudKawaseBlur(hudGaussianRadius, blurRegion);
-            if (prepared != null) {
-                sourceTexture = prepared.getColorAttachmentView();
-                effectiveBlurMode = hudGaussianRadius < 12.0F ? 5 : 0;
-                effectiveBlurRadius = effectiveBlurMode == 5 ? hudGaussianRadius : 0.0F;
-            } else {
-                effectiveBlurMode = 2;
-                effectiveBlurRadius = blurRadius;
-            }
+    private PreparedBlurState resolveHudFilter(float radius, BlurRegion visible) {
+        // The pass plan already expands each source footprint for every tap, including bilinear reads.
+        float strength = Math.min(radius * HUD_GAUSSIAN_STRENGTH_MULTIPLIER, 24.0F);
+        hudBlurPlanner.remember(strength, plannerRect(visible));
+        if (strength <= HUD_FINE_KAWASE_THRESHOLD) {
+            return new PreparedBlurState(hudSource().getColorAttachmentView(), 4, strength);
         }
-
-        return new PreparedBlurState(sourceTexture, effectiveBlurMode, effectiveBlurRadius);
+        prepareHudBlurGroups();
+        Framebuffer prepared = applyOptimizedHudKawaseBlur(strength, visible);
+        if (prepared == null) return null;
+        return new PreparedBlurState(prepared.getColorAttachmentView(), strength < 12.0F ? 5 : 0,
+                strength < 12.0F ? strength : 0.0F);
     }
 
     private PreparedBlurState resolvePreparedBatchBlurState(MinecraftClient client, List<ShapeProperties> shapes) {
-        if (client == null || shapes == null || shapes.isEmpty() || !cacheFrameReadyForHud()) {
+        if (client == null || shapes == null || shapes.isEmpty() || !hudInputValid) {
             return null;
         }
         Theme theme = Theme.getInstance();
@@ -665,10 +634,10 @@ public class Blur implements Shape {
             if (radius <= 0.0f) return null;
             if (sharedRadius < 0.0f) {
                 sharedRadius = radius;
-            } else if (Math.abs(sharedRadius - radius) >= 0.01f) {
+            } else if (sharedRadius != radius) {
                 return null;
             }
-            BlurRegion region = computeHudGaussianRegion(client, shape, radius * HUD_GAUSSIAN_STRENGTH_MULTIPLIER);
+            BlurRegion region = computeHudGaussianRegion(client, shape, 0.0F);
             if (region != null) {
                 union = union == null ? region : unionBlurRegions(union, region);
                 regionArea += (long) region.width * region.height;
@@ -679,25 +648,21 @@ public class Blur implements Shape {
         }
         if ((long) union.width * union.height > regionArea) return null;
 
-        float hudRadius = sharedRadius * HUD_GAUSSIAN_STRENGTH_MULTIPLIER;
-        hudBlurPlanner.remember(Math.min(hudRadius, 24.0F), plannerRect(union));
-        if (hudRadius <= HUD_FINE_KAWASE_THRESHOLD) {
-            return new PreparedBlurState(targets.input.getColorAttachmentView(), 4, hudRadius / HUD_FINE_KAWASE_THRESHOLD);
-        }
-        prepareHudBlurGroups();
-        Framebuffer prepared = applyOptimizedHudKawaseBlur(hudRadius, union);
-        if (prepared == null) {
-            return null;
-        }
-        return new PreparedBlurState(prepared.getColorAttachmentView(), hudRadius < 12.0F ? 5 : 0,
-                hudRadius < 12.0F ? hudRadius : 0.0F);
-    }
-
-    private boolean cacheFrameReadyForHud() {
-        return hudInputValid && targets.hudHalfInput != null;
+        return resolveHudFilter(sharedRadius, union);
     }
 
     private boolean prepareFramebuffers(MinecraftClient client, boolean cacheFrame, boolean refreshNonCachedInput) {
+        ensureTargets(client);
+        if (cacheFrame) {
+            if (useLiveHudSource && !BatchedHudBuffer.INSTANCE.isCaptureActive()) releaseLiveHudSource();
+            if (!cachedFramePrepared || !hudInputValid) prepareHudFrame(client, System.nanoTime(), false);
+        } else if (refreshNonCachedInput) {
+            captureFramebufferInput(client, targets.immediateInput);
+        }
+        return true;
+    }
+
+    private void ensureTargets(MinecraftClient client) {
         int framebufferWidth = Math.max(1, client.getWindow().getFramebufferWidth());
         int framebufferHeight = Math.max(1, client.getWindow().getFramebufferHeight());
         boolean resized = targets.needsResize(framebufferWidth, framebufferHeight);
@@ -712,36 +677,18 @@ public class Blur implements Shape {
             targets.resize(framebufferWidth, framebufferHeight);
         }
 
-        if (cacheFrame) {
-            if (cachedFramePrepared && hudInputValid && !resized && !forceHudRefresh) {
-                return true;
-            }
-            long now = System.nanoTime();
+    }
 
-            HudOptimizer optimizer = HudOptimizer.getInstance();
-            setHudBackgroundFps(optimizer.blurBackgroundFps.getInt());
-            boolean refreshDue = !optimizer.isEnabled() || hudRefreshClock.due(now);
-
-            boolean guiOpen = client.currentScreen != null;
-            boolean needsCapture = !hudInputValid
-                    || resized
-                    || ((!guiOpen || stableHudCapturePoint) && refreshDue);
-            if (needsCapture) {
-                captureHudInput(client);
-                hudRefreshClock.captured(now);
-            }
-            if (forceHudRefresh) {
-                invalidateHudKawaseCache();
-                forceHudRefresh = false;
-            }
-            cachedFramePrepared = true;
-            return true;
+    private void prepareHudFrame(MinecraftClient client, long nowNs, boolean stableCapturePoint) {
+        HudOptimizer optimizer = HudOptimizer.getInstance();
+        setHudBackgroundFps(optimizer.blurBackgroundFps.getInt());
+        if (cachedFramePrepared && hudInputValid) return;
+        if (!hudInputValid || ((client.currentScreen == null || stableCapturePoint)
+                && (!optimizer.isEnabled() || hudRefreshClock.due(nowNs)))) {
+            captureHudInput(client);
+            hudRefreshClock.captured(nowNs);
         }
-
-        if (refreshNonCachedInput) {
-            captureFramebufferInput(client, targets.immediateInput);
-        }
-        return true;
+        cachedFramePrepared = true;
     }
 
     public void captureMenuOverlayFrame() {
@@ -761,19 +708,31 @@ public class Blur implements Shape {
     }
 
     private void captureHudInput(MinecraftClient client) {
-        vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+        GuiBatch.flush();
         hudInputValid = false;
         cachedFramePrepared = false;
-        invalidateHudKawaseCache();
-        hudHalfInputRevision = Long.MIN_VALUE;
         hudGroupsPrepared = false;
-        captureFramebufferInput(client, targets.input);
+        // During a full batched redraw the main attachment is read-only until HudCapture flushes.
+        // A faster HUD or direct rendering still needs an owned snapshot across updates.
+        BatchedHudBuffer batch = BatchedHudBuffer.INSTANCE;
+        Framebuffer main = batch.getRealMainFramebuffer();
+        useLiveHudSource = hudBatchMode && batch.isCaptureActive() && batch.getTargetFps() <= hudBackgroundFps
+                && main != null && main.getColorAttachmentView() != null && !main.getColorAttachmentView().isClosed()
+                && main.textureWidth == targets.input.textureWidth && main.textureHeight == targets.input.textureHeight
+                && client.getFramebuffer() == batch.getActiveCaptureFramebuffer()
+                && main.getColorAttachment() != client.getFramebuffer().getColorAttachment()
+                && RenderSystem.outputColorTextureOverride == client.getFramebuffer().getColorAttachmentView();
+        if (!useLiveHudSource) captureFramebufferInput(client, targets.input);
         hudInputValid = true;
         hudInputRevision++;
     }
 
+    private Framebuffer hudSource() {
+        return useLiveHudSource ? BatchedHudBuffer.INSTANCE.getRealMainFramebuffer() : targets.input;
+    }
+
     private void captureFramebufferInput(MinecraftClient client, Framebuffer target) {
-        Framebuffer framebuffer = vorga.phazeclient.api.system.hud.HudCapture.isActive()
+        Framebuffer framebuffer = HudCapture.isActive()
                 ? BatchedHudBuffer.INSTANCE.getRealMainFramebuffer()
                 : client.getFramebuffer();
         if (framebuffer == null) {
@@ -882,7 +841,7 @@ public class Blur implements Shape {
     }
 
     private Framebuffer applyOptimizedHudKawaseBlur(float blurRadius, BlurRegion region) {
-        if (targets.hudHalfInput == null || targets.quarterA == null || targets.quarterB == null || targets.halfB == null || region == null) {
+        if (targets.hudHalfInput == null || targets.quarterA == null || targets.quarterB == null || region == null) {
             return null;
         }
         float radius = MathHelper.clamp(blurRadius, 0.0f, 24.0f);
@@ -890,9 +849,8 @@ public class Blur implements Shape {
         int index = hudBlurCache.select(2, radius, region, write, hudInputRevision);
         Framebuffer target = targets.acquireHudBlurSlot(index);
         if (hudBlurCache.selectedPrepared()) return target;
-        ensureHudHalfInput();
-        hudBlurCache.discardOverlapping(index, write);
-        hudPasses.run(target, radius, List.of(plannerRect(region)));
+        if (hudBlurCache.discardOverlapping(index, write, 1)) GuiBatch.flush();
+        hudPasses.run(hudSource(), target, radius, List.of(plannerRect(region)));
         hudBlurCache.remember(index, 2, radius, region, write);
         return target;
     }
@@ -916,19 +874,12 @@ public class Blur implements Shape {
             if (allPrepared) continue;
             int index = hudBlurCache.select(2, group.radius(), union, writeUnion, hudInputRevision);
             Framebuffer target = targets.acquireHudBlurSlot(index);
-            ensureHudHalfInput();
-            hudBlurCache.discardOverlapping(index, writeUnion);
-            hudPasses.run(target, group.radius(), group.regions());
+            if (hudBlurCache.discardOverlapping(index, writeUnion, regions.size())) GuiBatch.flush();
+            hudPasses.run(hudSource(), target, group.radius(), group.regions());
             for (BlurRegion region : regions) {
                 hudBlurCache.remember(index, 2, group.radius(), region, hudWriteRegion(region));
             }
         }
-    }
-
-    private void ensureHudHalfInput() {
-        if (hudHalfInputRevision == hudInputRevision) return;
-        blitFramebuffer(targets.input, targets.hudHalfInput, FilterMode.LINEAR, null);
-        hudHalfInputRevision = hudInputRevision;
     }
 
     private BlurRegion hudWriteRegion(BlurRegion region) {
@@ -948,7 +899,7 @@ public class Blur implements Shape {
 
     public void invalidateHudKawaseCachePublic() {
         invalidateHudKawaseCache();
-        forceHudRefresh = true;
+        hudGroupsPrepared = false;
     }
 
     private void invalidateHudKawaseCache() {
@@ -1067,7 +1018,7 @@ public class Blur implements Shape {
                         .writeToBuffer(compositeUbo.slice(), data);
             }
 
-            GpuTextureView previousView = blurMode == 5 ? targets.input.getColorAttachmentView()
+            GpuTextureView previousView = blurMode == 5 ? hudSource().getColorAttachmentView()
                     : previous != null ? previous : blurred;
 
             if (guiSpace) {
@@ -1122,25 +1073,24 @@ public class Blur implements Shape {
         }
 
         float scale = (float) client.getWindow().getScaleFactor();
-        Matrix4f matrix4f = GuiMatrix.mat4(shape.getMatrix());
+        var matrix = shape.getMatrix();
         float softness = Math.max(0.001F, shape.getSoftness());
-        Vector3f pos = matrix4f.transformPosition(
-                shape.getX() - softness / 2.0F,
-                shape.getY() - softness / 2.0F,
-                0.0F,
-                scratchPosition
-        ).mul(scale);
-        Vector3f size = matrix4f.getScale(scratchScale).mul(scale);
-        float width = (shape.getWidth() + softness) * size.x;
-        float height = (shape.getHeight() + softness) * size.y;
+        float cx = shape.getX() + shape.getWidth() * 0.5F;
+        float cy = shape.getY() + shape.getHeight() * 0.5F;
+        float x = (matrix.m00() * cx + matrix.m10() * cy + matrix.m20()) * scale;
+        float y = (matrix.m01() * cx + matrix.m11() * cy + matrix.m21()) * scale;
+        float w = (shape.getWidth() + softness) * scale * 0.5F;
+        float h = (shape.getHeight() + softness) * scale * 0.5F;
+        float extentX = Math.abs(matrix.m00()) * w + Math.abs(matrix.m10()) * h;
+        float extentY = Math.abs(matrix.m01()) * w + Math.abs(matrix.m11()) * h;
         int margin = Math.max(2, MathHelper.ceil(blurRadius) + 2);
 
         int framebufferWidth = Math.max(1, client.getWindow().getFramebufferWidth());
         int framebufferHeight = Math.max(1, client.getWindow().getFramebufferHeight());
-        int left = MathHelper.clamp(MathHelper.floor(pos.x) - margin, 0, framebufferWidth);
-        int top = MathHelper.clamp(MathHelper.floor(pos.y) - margin, 0, framebufferHeight);
-        int right = MathHelper.clamp(MathHelper.ceil(pos.x + width) + margin, 0, framebufferWidth);
-        int bottom = MathHelper.clamp(MathHelper.ceil(pos.y + height) + margin, 0, framebufferHeight);
+        int left = MathHelper.clamp(MathHelper.floor(x - extentX) - margin, 0, framebufferWidth);
+        int top = MathHelper.clamp(MathHelper.floor(y - extentY) - margin, 0, framebufferHeight);
+        int right = MathHelper.clamp(MathHelper.ceil(x + extentX) + margin, 0, framebufferWidth);
+        int bottom = MathHelper.clamp(MathHelper.ceil(y + extentY) + margin, 0, framebufferHeight);
 
         if (right <= left || bottom <= top) {
             return null;

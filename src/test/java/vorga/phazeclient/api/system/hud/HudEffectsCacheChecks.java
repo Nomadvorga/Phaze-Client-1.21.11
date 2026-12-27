@@ -71,6 +71,8 @@ public final class HudEffectsCacheChecks {
         for (int i = passes - 1; i >= 0; i--)
             quarter.set(i, required(quarter.get(i + 1), qw, qh, qw, qh, offsets[i], true));
         List<HudBlurPassPlan.Pass> result = new ArrayList<>();
+        result.add(new HudBlurPassPlan.Pass(w, h, hw, hh, 0.0F, true,
+                required(quarter.get(0), qw, qh, hw, hh, radius * 0.14F, true)));
         result.add(new HudBlurPassPlan.Pass(hw, hh, qw, qh, radius * 0.14F, true, quarter.get(0)));
         for (int i = 0; i < passes; i++) result.add(new HudBlurPassPlan.Pass(qw, qh, qw, qh, offsets[i], true, quarter.get(i + 1)));
         result.add(new HudBlurPassPlan.Pass(qw, qh, hw, hh, radius * 0.10F, false, output));

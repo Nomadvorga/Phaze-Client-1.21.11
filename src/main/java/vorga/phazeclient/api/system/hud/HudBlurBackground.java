@@ -8,6 +8,7 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.ScreenRect;
@@ -20,19 +21,28 @@ import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fc;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryUtil;
+import vorga.phazeclient.api.system.draw.PhazeAlpha;
+import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 
 public final class HudBlurBackground {
-    private static final VertexFormatElement RADII = element(), CONFIG = element(), TARGET = element();
+    private static final VertexFormatElement RADII = element(), CONFIG = element(), TARGET = element(), STYLE = element();
     private static final VertexFormat FORMAT = VertexFormat.builder()
             .add("Position", VertexFormatElement.POSITION).add("Color", VertexFormatElement.COLOR)
             .add("UV0", VertexFormatElement.UV0).add("BlurRadii", RADII)
-            .add("BlurConfig", CONFIG).add("BlurTarget", TARGET).build();
+            .add("BlurConfig", CONFIG).add("BlurTarget", TARGET).add("PanelStyle", STYLE).build();
     private static final RenderPipeline PIPELINE = RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
             .withLocation(Identifier.of("phaze", "pipeline/hud_blur_gui"))
             .withVertexShader(Identifier.of("phaze", "core/hud_blur_gui"))
             .withFragmentShader(Identifier.of("phaze", "core/blur"))
             .withShaderDefine("PHAZE_GUI_BLUR")
             .withSampler("Sampler0").withSampler("Sampler1")
+            .withVertexFormat(FORMAT, VertexFormat.DrawMode.QUADS).withBlend(BlendFunction.TRANSLUCENT)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST).withDepthWrite(false).withCull(false).build();
+    private static final RenderPipeline SOLID = RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+            .withLocation(Identifier.of("phaze", "pipeline/hud_panel_gui"))
+            .withVertexShader(Identifier.of("phaze", "core/hud_blur_gui"))
+            .withFragmentShader(Identifier.of("phaze", "core/blur"))
+            .withShaderDefine("PHAZE_GUI_BLUR").withShaderDefine("PHAZE_GUI_SOLID")
             .withVertexFormat(FORMAT, VertexFormat.DrawMode.QUADS).withBlend(BlendFunction.TRANSLUCENT)
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST).withDepthWrite(false).withCull(false).build();
 
@@ -49,21 +59,48 @@ public final class HudBlurBackground {
                             Vector4f radius, float sizeX, float sizeY, float softness, float blurRadius, int mode,
                             float padX, float padY, float localPadX, float localPadY,
                             GpuTextureView blurred, GpuTextureView original, int targetWidth, int targetHeight) {
+        draw(context, pose, scissor, x, y, width, height, color, radius, sizeX, sizeY, softness, blurRadius,
+                mode, padX, padY, localPadX, localPadY, blurred, original, targetWidth, targetHeight, 0, 0, 0);
+    }
+
+    public static void draw(DrawContext context, Matrix3x2fc pose, ScreenRect scissor,
+                            float x, float y, float width, float height, int color,
+                            Vector4f radius, float sizeX, float sizeY, float softness, float blurRadius, int mode,
+                            float padX, float padY, float localPadX, float localPadY,
+                            GpuTextureView blurred, GpuTextureView original, int targetWidth, int targetHeight,
+                            int fillColor, int borderColor, float borderThickness) {
         var sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
         var textures = TextureSetup.of(blurred, sampler, mode == 5 ? original : blurred, sampler);
-        vorga.phazeclient.api.system.shape.batched.GuiBatch.use(context);
+        GuiBatch.use(context);
         context.state.addSimpleElement(new State(new Matrix3x2f(pose), scissor, textures,
                 x - localPadX, y - localPadY, width + 2 * localPadX, height + 2 * localPadY, color,
                 radius.x, radius.y, radius.z, radius.w, sizeX, sizeY, softness, blurRadius, mode,
-                padX, padY, targetWidth, targetHeight));
+                padX, padY, targetWidth, targetHeight, fillColor, borderColor, borderThickness));
+    }
+
+    /** A single GUI element keeps even a subpixel stroke in the same layer as its fill. */
+    public static void drawSolid(DrawContext context, float x, float y, float width, float height,
+                                 int fill, int border, float thickness, float radius) {
+        Matrix3x2fc pose = context.getMatrices();
+        float guiScale = Math.max(1, MinecraftClient.getInstance().getWindow().getScaleFactor());
+        float sx = guiScale * (float) Math.hypot(pose.m00(), pose.m01());
+        float sy = guiScale * (float) Math.hypot(pose.m10(), pose.m11());
+        if (!(sx > 0 && sy > 0)) return;
+        float px = 0.5f / sx, py = 0.5f / sy;
+        float r = radius * sy;
+        GuiBatch.use(context);
+        context.state.addSimpleElement(new State(new Matrix3x2f(pose), context.scissorStack.peekLast(), TextureSetup.empty(),
+                x - px, y - py, width + 2 * px, height + 2 * py, 0, r, r, r, r, width * sx, height * sy,
+                1, 0, -1, 0.5f, 0.5f, 0, 0, PhazeAlpha.tint(fill), PhazeAlpha.tint(border), thickness * sy));
     }
 
     private record State(Matrix3x2fc pose, ScreenRect scissorArea, TextureSetup textureSetup,
                          float x, float y, float width, float height, int color,
                          float r0, float r1, float r2, float r3, float sizeX, float sizeY,
                          float softness, float blurRadius, int mode, float padX, float padY,
-                         int targetWidth, int targetHeight) implements SimpleGuiElementRenderState {
-        @Override public RenderPipeline pipeline() { return PIPELINE; }
+                         int targetWidth, int targetHeight, int fill, int border,
+                         float thickness) implements SimpleGuiElementRenderState {
+        @Override public RenderPipeline pipeline() { return mode < 0 ? SOLID : PIPELINE; }
         @Override public ScreenRect bounds() {
             int left = (int) Math.floor(x), top = (int) Math.floor(y);
             ScreenRect result = new ScreenRect(left, top, (int) Math.ceil(x + width) - left,
@@ -80,6 +117,9 @@ public final class HudBlurBackground {
             write(vertices.beginElement(RADII), r0, r1, r2, r3);
             write(vertices.beginElement(CONFIG), sizeX, sizeY, softness, blurRadius);
             write(vertices.beginElement(TARGET), targetWidth, targetHeight, padX, padY);
+            // IEEE floats represent every 24-bit RGB value and the two 8-bit alphas exactly.
+            write(vertices.beginElement(STYLE), fill & 0xFFFFFF, border & 0xFFFFFF,
+                    (fill >>> 24) * 256 + (border >>> 24), thickness);
         }
     }
 
