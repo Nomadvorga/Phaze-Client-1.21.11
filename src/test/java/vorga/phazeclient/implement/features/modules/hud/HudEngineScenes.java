@@ -26,9 +26,23 @@ final class HudEngineScenes {
     private static final Set<String> SINGLE = Set.of("off", "full", "chat", "colors", "small", "large");
     private static final List<String> EFFECTS = List.of("text", "background", "blur", "rounded", "both");
     private static final Map<String, Float> SCALES = Map.of("05", .5f, "1", 1f, "3", 3f);
-    private record Scene(String effect, float scale, boolean chat, int radius, int rounding) {
+    private record Scene(String effect, float scale, boolean chat, int radius, int rounding,
+                         Class<? extends RectHudModule> only) {
+        Scene(String effect, float scale, boolean chat, int radius, int rounding) {
+            this(effect, scale, chat, radius, rounding, null);
+        }
         boolean off() { return effect.equals("off"); }
         boolean background() { return !off() && !effect.equals("text"); }
+        boolean border() { return only == null && background(); }
+        boolean fpsOnly() { return only == FpsHud.class && radius == 0; }
+        int configuredHz() { return only == null ? 120 : 30; }
+        int expectedHz() { return off() ? 0 : fpsOnly() ? 30 : 120; }
+        int expectedBlurHz() { return only == null || radius > 0 ? 120 : 0; }
+
+        HudEffectsBenchmarkProbe probe(long warmup, long sample, int capacity, boolean diagnostics) {
+            var cadence = new HudEffectsBenchmarkProbe.Cadence(configuredHz(), configuredHz(), expectedHz(), expectedBlurHz());
+            return new HudEffectsBenchmarkProbe(warmup, sample, capacity, diagnostics, cadence, chat, fpsOnly());
+        }
     }
 
     static List<String> parse(String raw) {
@@ -49,6 +63,17 @@ final class HudEngineScenes {
     }
 
     private static Scene scene(String name) {
+        Class<? extends RectHudModule> only = switch (name) {
+            case "fps_only", "slow_blur" -> FpsHud.class;
+            case "map_only" -> MinimapHud.class;
+            case "doll_only" -> PaperDoll.class;
+            case "speed_only" -> MovementSpeedHud.class;
+            default -> null;
+        };
+        if (only != null) {
+            boolean blur = name.equals("slow_blur");
+            return new Scene(blur ? "blur" : "text", 1, false, blur ? 12 : 0, 0, only);
+        }
         if (name.equals("off") || name.equals("chat-off")) return new Scene("off", 1, name.startsWith("chat"), 0, 0);
         if (SINGLE.contains(name)) return new Scene("both", name.equals("large") ? 3 : 1,
                 name.equals("chat"), name.equals("small") ? 2 : 12, 5);
@@ -74,22 +99,29 @@ final class HudEngineScenes {
             result.put("hudScale", spec.scale());
             result.put("chat", chat);
             result.put("background", spec.background());
-            result.put("border", spec.background());
+            result.put("border", spec.border());
             result.put("blurRadius", spec.radius());
             result.put("cornerRounding", spec.rounding());
             result.put("additionalEnabledModules", context.computeOnClient(client -> Main.getInstance().getModuleProvider().getModules().stream()
                     .filter(module -> module.isEnabled() && !(module instanceof RectHudModule)).map(Module::getName).toList()));
             result.put("loadedEnabledWidgets", widgets);
             result.put("loadedEnabledWidgetCount", widgets.size());
+            if (spec.only() != null) {
+                result.put("contentRefreshHz", spec.configuredHz());
+                result.put("blurBackgroundHz", spec.configuredHz());
+                result.put("expectedBatchRefreshHz", spec.expectedHz());
+                result.put("expectedBlurSourceHz", spec.expectedBlurHz());
+                result.put("refreshOnFpsChangeOnly", spec.fpsOnly());
+            }
             result.put("requestedWarmupSeconds", warmup / 1e9);
             result.put("requestedSampleSeconds", sample / 1e9);
             result.put("requestedDiagnosticSeconds", diagnostics / 1e9);
             result.put("status", "sampling");
             report.add(result);
-            var fps = new HudEffectsBenchmarkProbe(warmup, sample, capacity, false, off ? 0 : 120, 120, chat);
+            var fps = spec.probe(warmup, sample, capacity, false);
             window(context, fps, scene, warmup + sample);
             result.putAll(fps.frames().statistics());
-            var probe = new HudEffectsBenchmarkProbe(0, diagnostics, 0, true, off ? 0 : 120, 120, chat);
+            var probe = spec.probe(0, diagnostics, 0, true);
             window(context, probe, scene, diagnostics);
             var detail = probe.diagnosticResult(widgets, 1920, 1080);
             result.put("diagnostics", detail);
@@ -97,15 +129,20 @@ final class HudEngineScenes {
             // In-world combat indicators and previews only have bounds with matching world data.
             var missing = (List<?>) detail.get("missingOrOffscreenWidgets");
             boolean blur = ((Number) detail.get("hudBlurWorldSnapshots")).longValue() > 0;
-            boolean valid = (spec.radius() > 0) == blur && (off || (!chat || missing.equals(List.of(NametagHud.getInstance().getName())))
+            boolean required = spec.only() != null
+                    ? widgets.size() == 1 && missing.isEmpty() && ((Number) detail.get("observedWidgetCount")).intValue() == 1
+                    : off || (!chat || missing.equals(List.of(NametagHud.getInstance().getName())))
                     && List.of(PaperDoll.getInstance(), InventoryHud.getInstance(), FpsHud.getInstance(), KeystrokesHud.getInstance())
-                    .stream().allMatch(panel -> widgets.contains(panel.getName()) && !missing.contains(panel.getName())));
+                    .stream().allMatch(panel -> widgets.contains(panel.getName()) && !missing.contains(panel.getName()));
+            boolean fresh = !spec.fpsOnly() || Boolean.TRUE.equals(detail.get("fpsLabelVerified"));
+            boolean valid = (spec.radius() > 0) == blur && required && fresh;
             result.put("validForComparison", valid);
-            result.put("status", valid ? "complete" : "missing_required_panels");
+            result.put("status", valid ? "complete" : !fresh ? "stale_fps_label" : "missing_required_panels");
             report.flush();
             System.out.printf(Locale.ROOT, "HUD engine %s %.2f fps, %.3f ms p99, %s/%d panels, %.2f compositions/s, %.2f blur/s, absent %s%n",
                     scene, result.get("fps"), result.get("p99FrameMs"), detail.get("observedWidgetCount"), widgets.size(),
                     detail.get("batchCapturesPerSecond"), detail.get("hudBlurWorldSnapshotsPerSecond"), missing);
+            check(fresh, "FPS label differs from the client's FPS during presentation, see diagnostics");
             check(valid, "Missing required engine workload");
         }
     }
@@ -115,8 +152,8 @@ final class HudEngineScenes {
         client.setScreen(scene.chat() ? new ChatScreen("", false) : null);
         var modules = Main.getInstance().getModuleProvider().getModules();
         HudOptimizer optimizer = HudOptimizer.getInstance();
-        optimizer.refreshRate.setValue(120);
-        optimizer.blurBackgroundFps.setValue(120);
+        optimizer.refreshRate.setValue(scene.configuredHz());
+        optimizer.blurBackgroundFps.setValue(scene.configuredHz());
         for (Module module : modules) {
             if (module instanceof RectHudModule panel) {
                 panel.resetHudTransform();
@@ -126,15 +163,16 @@ final class HudEngineScenes {
                 panel.background.setValue(scene.background());
                 panel.backgroundBlurRadius.setValue(scene.radius());
                 panel.cornerRounding.setValue(scene.rounding());
-                panel.border.setValue(scene.background());
+                panel.border.setValue(scene.border());
                 check(panel.drawsBackground() == scene.background() && panel.backgroundBlurRadius.getValue() == scene.radius()
                         && panel.cornerRounding.getValue() == scene.rounding(), "Effects mismatch " + panel.getName());
                 panel.borderThickness.setValue(1);
                 panel.textColor.setColor(0xFFFFFFFF);
-                panel.setStateSilent(!off);
-                check(panel.isEnabled() == !off, "Widget enable mismatch " + panel.getName());
+                boolean enabled = !off && (scene.only() == null || scene.only().isInstance(panel));
+                panel.setStateSilent(enabled);
+                check(panel.isEnabled() == enabled, "Widget enable mismatch " + panel.getName());
             } else {
-                boolean enabled = module == optimizer || (!off && (module.getCategory() == ModuleCategory.HUD
+                boolean enabled = module == optimizer || (!off && scene.only() == null && (module.getCategory() == ModuleCategory.HUD
                         || module.getSecondaryCategory() == ModuleCategory.HUD));
                 module.setStateSilent(enabled);
                 check(!enabled || module.isEnabled(), "Missing HUD module " + module.getName());

@@ -25,6 +25,10 @@ For a shorter run append `-PhudEffectsWarmupSeconds=4 -PhudEffectsSampleSeconds=
 | `both_x1` | Background and border with blur 12 and rounding 5. |
 | `full`, `large`, `chat` | Shortcuts for `both_x1`, `both_x3` and `chat-both_x1`. |
 | `colors`, `small` | Start from `both_x1`. The first changes the FPS label color on each GameTest poll. The second uses blur slider 2. |
+| `fps_only`, `map_only`, `speed_only`, `doll_only` | Enable one panel in the world at 1× with both rates saved as 30. The counter wakes on changes to the game FPS. Map, movement and model target 120 Hz. |
+| `slow_blur` | Use the FPS panel with background blur 12, no border and both saved rates at 30. The world input and batch target 120 Hz. |
+
+The singleton scenes test scheduling independently of the full workload. For `fps_only`, read `fpsLabelCheckedFrames`, `fpsSourceChanges` and `fpsLabelOnlyOnChange`. A changed source must be visible in the same rendering pass, with a blit on every diagnostic frame and at most one initial composition outside the count of changes. These values compare the label cache with Minecraft before its end-of-frame counter update. They do not compare pixels with another client. Read `batchCapturesPerSecond` and `hudBlurWorldSnapshotsPerSecond` separately from FPS. Timing targets are upper bounds on periodic work under ideal frame pacing. Low or uneven game FPS can prevent reaching them.
 
 The five effect selectors accept all three scales and the optional `chat-` prefix. The fixture resets transforms, sets and reads back HUD scale and effects, enables all rectangular panels and modules in either HUD category, keeps Paper Doll visible and enables the title preview. It sets both optimizer rates to 120. The controls check for zero captures. A failed scale check means the client clamped a requested value. Port the common lower limit before comparing a 0.5× scene to a build with a different limit.
 

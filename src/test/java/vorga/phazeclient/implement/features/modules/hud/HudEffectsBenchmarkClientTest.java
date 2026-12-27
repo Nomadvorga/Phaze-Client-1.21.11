@@ -30,6 +30,7 @@ import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.config.ConfigManager;
 import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
+import vorga.phazeclient.implement.hud.HudBenchmarkLayout;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkData;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkData.Profile;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkProbe;
@@ -297,7 +298,9 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
                                     && setting instanceof vorga.phazeclient.api.feature.module.setting.implement.ValueSetting speed
                                     && speed.getValue() > 0);
                 });
-        result.put("expectedBatchRefreshHz", WIDGETS_OFF ? 0 : liveBackground ? 120 : 10);
+        // Saved frequencies describe the input, not the live rate of a mixed profile.
+        boolean smooth = HudBenchmarkLayout.smoothWorldProfile(Main.getInstance().getModuleProvider().getModules());
+        result.put("expectedBatchRefreshHz", WIDGETS_OFF ? 0 : liveBackground || smooth ? 120 : 10);
         result.put("blurBackgroundHz", 120);
         result.put("hudBackgroundModel", legacyGradients ? "legacy-gradient" : "solid");
         result.put("cornerRadiusMultiplier", legacyGradients ? 1.0 : 0.5);
