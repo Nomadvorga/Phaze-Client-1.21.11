@@ -81,6 +81,7 @@ final class NativeMouseInput implements HudEditorInput {
         glfw.pollEvents();
         beginWait();
         acquisitionOwner = mouse.GetForegroundWindow();
+        if (acquisitionOwner == null) waitTicks = RETRY_TICKS;
         tryFocus(acquisitionOwner);
     }
 
@@ -107,8 +108,19 @@ final class NativeMouseInput implements HudEditorInput {
         }
         // A transition between two HWNDs can briefly report no foreground.
         // Do not lose the owner we displaced or steal a newer user selection.
+        if (acquisitionOwner == null) {
+            if (foreground == null) {
+                // Give a startup transition time to settle. With no known owner,
+                // ask GLFW once and never treat the request itself as focus.
+                if (previousForeground != null || requests != 0 || !requestDue()) return;
+                if (!mouse.IsWindow(targetWindow)) throw new AssertionError("Test HWND closed during focus acquisition");
+                glfw.focusWindow(window);
+                return;
+            }
+            // Any other window selected since the initial poll belongs to the user.
+            acquisitionOwner = targetWindow;
+        }
         if (foreground == null) return;
-        if (acquisitionOwner == null) acquisitionOwner = foreground;
         if (!targetWindow.equals(foreground) && !acquisitionOwner.equals(foreground)) interrupted = true;
         if ((targetWindow.equals(foreground) && glfw.focused(window)) || !requestDue()) return;
         if (!mouse.IsWindow(targetWindow)) throw new AssertionError("Test HWND closed during focus acquisition");

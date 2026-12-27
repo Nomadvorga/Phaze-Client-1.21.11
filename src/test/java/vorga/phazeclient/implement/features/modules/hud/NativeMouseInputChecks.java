@@ -27,6 +27,7 @@ public final class NativeMouseInputChecks {
         lostFocusReleases();
         safeForegroundRestore();
         invalidTargetsAndCursor();
+        initialForegroundMissing();
         foregroundTransitions();
         cleanupFailures();
         nativeApiContract();
@@ -191,6 +192,44 @@ public final class NativeMouseInputChecks {
                         call.name.startsWith("memPut") || call.owner.startsWith("sun/misc/Unsafe")
                                 || call.owner.startsWith("jdk/internal/misc/Unsafe")),
                 "helper never writes private GLFW/native memory");
+    }
+
+    private static void initialForegroundMissing() {
+        Fixture delayed = new Fixture();
+        delayed.windows.foreground = null;
+        delayed.input.requestFocus(WINDOW);
+        for (int i = 0; i < 4; i++) check(!delayed.input.pollFocused(), "startup transition is not confirmed focus");
+        check(delayed.glfw.focusCalls == 0, "wait for a transient null owner before requesting activation");
+        check(!delayed.input.pollFocused() && delayed.glfw.focusCalls == 1, "only request activation after the grace period");
+        check(delayed.input.pollFocused() && delayed.glfw.requestedWindow == WINDOW, "GLFW can deliver focus after ownerless startup");
+        check(!delayed.input.restoreForeground() && delayed.windows.restoreCalls == 0, "no previous owner to restore");
+
+        Fixture denied = new Fixture();
+        denied.windows.foreground = null;
+        denied.glfw.acceptFocus = false;
+        denied.glfw.focus = true;
+        denied.input.requestFocus(WINDOW);
+        for (int i = 0; i < 200; i++) check(!denied.input.pollFocused(), "GLFW alone cannot grant foreground");
+        rejects(() -> denied.input.postButton(GLFW.GLFW_PRESS), "an ownerless wait never permits a native press");
+        check(denied.glfw.focusCalls == 1 && denied.windows.restoreCalls == 0 && denied.windows.posts.isEmpty(),
+                "one startup request, no Win32 activation or click without an owner");
+        denied.windows.foreground = THIRD;
+        for (int i = 0; i < 10; i++) check(!denied.input.pollFocused(), "never reactivate over a newly selected owner");
+        check(denied.glfw.focusCalls == 1 && denied.windows.restoreCalls == 0, "respect new foreground after request");
+
+        Fixture selected = new Fixture();
+        selected.windows.foreground = null;
+        selected.input.requestFocus(WINDOW);
+        selected.windows.foreground = OTHER;
+        for (int i = 0; i < 10; i++) check(!selected.input.pollFocused(), "keep the selection made during the grace period");
+        check(selected.glfw.focusCalls == 0 && selected.windows.restoreCalls == 0, "no activation over a new owner");
+
+        Fixture closed = new Fixture();
+        closed.windows.foreground = null;
+        closed.input.requestFocus(WINDOW);
+        closed.windows.live.remove(TARGET);
+        rejects(() -> { for (int i = 0; i < 5; i++) closed.input.pollFocused(); }, "revalidate the HWND after waiting");
+        check(closed.glfw.focusCalls == 0, "a destroyed window cannot receive the startup request");
     }
 
     private static void foregroundTransitions() {
