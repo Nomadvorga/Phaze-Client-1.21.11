@@ -14,7 +14,7 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
-import net.minecraft.client.gl.SimpleFramebuffer;
+import vorga.phazeclient.api.system.shape.implement.BlurFramebuffers.MenuBlurSlot;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.BuiltBuffer;
 import net.minecraft.client.render.Tessellator;
@@ -31,7 +31,6 @@ import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.base.util.color.ColorUtil;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.api.system.hud.HudBlurPlanner;
-import vorga.phazeclient.api.system.hud.HudBlurPassPlan;
 import vorga.phazeclient.api.system.hud.HudBlurResolveKey;
 import vorga.phazeclient.api.system.hud.MenuBlurCache;
 import vorga.phazeclient.implement.features.modules.client.Theme;
@@ -53,7 +52,7 @@ public class Blur implements Shape {
     private static final float HUD_FINE_KAWASE_THRESHOLD = 8.0F;
 
     private static final long NAMETAG_BLUR_REFRESH_INTERVAL_NS = 16_666_667L;
-    private static final int HUD_BLUR_CACHE_SLOTS = 4;
+    static final int HUD_BLUR_CACHE_SLOTS = 4;
     private static final int INITIAL_HUD_BLUR_STATES = 64;
 
     private static final RenderPipeline COPY_PIPELINE = RenderPipeline.builder()
@@ -83,17 +82,6 @@ public class Blur implements Shape {
             .withColorWrite(true, true)
             .withCull(false)
             .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
-            .build();
-
-    private static final RenderPipeline HUD_KAWASE_PIPELINE = RenderPipeline.builder()
-            .withLocation(Identifier.of("phaze", "pipeline/hud_blur_regions"))
-            .withVertexShader(Identifier.of("phaze", "core/blur_regions"))
-            .withFragmentShader(Identifier.of("phaze", "core/blur_dual_kawase"))
-            .withSampler("Sampler0")
-            .withUniform("DualKawaseConfig", UniformType.UNIFORM_BUFFER)
-            .withoutBlend().withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false).withColorWrite(true, true).withCull(false)
-            .withVertexFormat(VertexFormats.POSITION, VertexFormat.DrawMode.QUADS)
             .build();
 
     private static final RenderPipeline COMPOSITE_PIPELINE = RenderPipeline.builder()
@@ -128,7 +116,7 @@ public class Blur implements Shape {
             .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
             .build();
 
-    private static final int DUAL_KAWASE_UBO_SIZE = 16;
+    static final int DUAL_KAWASE_UBO_SIZE = 16;
     private static final int COMPOSITE_UBO_SIZE = 80;
 
     private GpuBuffer compositeUbo;
@@ -136,18 +124,9 @@ public class Blur implements Shape {
     private GpuBuffer dualKawaseUbo;
 
     private final DrawEngineImpl drawEngine = new DrawEngineImpl();
-    private Framebuffer input;
-    private Framebuffer immediateInput;
-    private Framebuffer menuInput;
-    private Framebuffer hudHalfInput;
-    private Framebuffer nametagInput;
-    private Framebuffer halfA;
-    private Framebuffer halfB;
-    private Framebuffer quarterA;
-    private Framebuffer quarterB;
+    private final BlurFramebuffers targets = new BlurFramebuffers();
     private final MenuBlurCache<BlurRegion> menuBlurCache = new MenuBlurCache<>();
-    private final MenuBlurSlot[] menuBlurSlots = new MenuBlurSlot[MenuBlurCache.CAPACITY];
-    private final Framebuffer[] hudBlurSlots = new Framebuffer[HUD_BLUR_CACHE_SLOTS];
+
     private boolean cachedFramePrepared = false;
     private boolean hudBatchMode = false;
     private boolean forceHudRefresh = true;
@@ -164,14 +143,12 @@ public class Blur implements Shape {
     private boolean worldSpaceFramePrepared = false;
     private boolean nametagBlurWasActive = false;
     private long lastNametagBlurRefreshNs = 0L;
-    private Framebuffer menuOverlayInput;
     private boolean hudInputValid = false;
     private long hudInputRevision = 0L;
     private long hudHalfInputRevision = Long.MIN_VALUE;
     private final HudBlurCache hudBlurCache = new HudBlurCache();
     private final HudBlurPlanner hudBlurPlanner = new HudBlurPlanner();
-    private final HudBlurPassPlan.Cache hudPassPlans = new HudBlurPassPlan.Cache();
-    private final CachedHudBlurPlan[] hudGpuPlans = new CachedHudBlurPlan[HudBlurPassPlan.CACHE_CAPACITY];
+    private final HudKawasePasses hudPasses = new HudKawasePasses(targets);
     private boolean hudGroupsPrepared;
     private int hudBackgroundFps = 120;
     private final vorga.phazeclient.api.system.hud.HudAnimationRefreshClock hudRefreshClock =
@@ -240,24 +217,12 @@ public class Blur implements Shape {
     public void cleanup() {
         RenderSystem.assertOnRenderThread();
         vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
-        java.util.List<Framebuffer> targets = new java.util.ArrayList<>();
-        java.util.Collections.addAll(targets, input, immediateInput, menuInput, hudHalfInput, nametagInput,
-                halfA, halfB, quarterA, quarterB, menuOverlayInput);
-        input = menuInput = hudHalfInput = nametagInput = null;
-        immediateInput = null;
-        halfA = halfB = quarterA = quarterB = menuOverlayInput = null;
-        for (MenuBlurSlot slot : menuBlurSlots) if (slot != null) {
-            targets.add(slot.framebuffer);
-            if (slot.resolved != null) targets.add(slot.resolved);
-        }
-        java.util.Arrays.fill(menuBlurSlots, null);
-        java.util.Collections.addAll(targets, hudBlurSlots);
-        java.util.Arrays.fill(hudBlurSlots, null);
+        List<Framebuffer> released = targets.detach();
+
         List<GpuBuffer> buffers = new ArrayList<>();
         java.util.Collections.addAll(buffers, compositeUbo, dualKawaseUbo);
-        for (CachedHudBlurPlan plan : hudGpuPlans) if (plan != null) plan.collectBuffers(buffers);
-        java.util.Arrays.fill(hudGpuPlans, null);
-        hudPassPlans.clear();
+        hudPasses.detachBuffers(buffers);
+
         compositeUbo = dualKawaseUbo = null;
 
         hudBatchMode = false;
@@ -276,15 +241,8 @@ public class Blur implements Shape {
         java.util.Arrays.fill(hudStateKeys, 0L);
         java.util.Arrays.fill(hudStateInitialized, false);
 
-        Throwable failure = null;
-        for (Framebuffer target : targets) {
-            if (target == null) continue;
-            try { target.delete(); }
-            catch (RuntimeException | Error problem) {
-                if (failure == null) failure = problem;
-                else failure.addSuppressed(problem);
-            }
-        }
+        Throwable failure = BlurFramebuffers.delete(released, null);
+
         for (GpuBuffer buffer : buffers) {
             if (buffer == null) continue;
             try { buffer.close(); }
@@ -342,17 +300,17 @@ public class Blur implements Shape {
         BlurRegion blurRegion = computeHudGaussianRegion(client, shape, blurRadius);
         long now = System.nanoTime();
 
-        boolean useOverlay = overlaySource && menuBlurCache.hasOverlay() && menuOverlayInput != null;
+        boolean useOverlay = overlaySource && menuBlurCache.hasOverlay() && targets.menuOverlayInput != null;
         if (!useOverlay && menuBlurCache.needsCapture(now)) {
-            captureFramebufferInput(client, menuInput);
+            captureFramebufferInput(client, targets.menuInput);
             menuBlurCache.captured(now);
         }
 
         MenuBlurCache.Entry<BlurRegion> entry = menuBlurCache.select(blurRegion, useOverlay, blurRadius);
-        MenuBlurSlot slot = acquireMenuBlurSlot(entry);
+        MenuBlurSlot slot = targets.acquireMenuBlurSlot(entry);
         if (!entry.valid()) {
             slot.resolvedKey = null;
-            Framebuffer source = useOverlay ? menuOverlayInput : menuInput;
+            Framebuffer source = useOverlay ? targets.menuOverlayInput : targets.menuInput;
             if (!applyDualKawaseBlur(source, blurRadius, blurRegion, slot.framebuffer)) return;
             entry.prepared(now);
         }
@@ -419,12 +377,7 @@ public class Blur implements Shape {
         if (source == null || source.isClosed() || target == null || target.isClosed()
                 || target.getWidth(0) != blurred.textureWidth || target.getHeight(0) != blurred.textureHeight
                 || main.textureWidth != blurred.textureWidth || main.textureHeight != blurred.textureHeight) return null;
-        GpuTextureView resolvedTexture = slot.resolved == null ? null : slot.resolved.getColorAttachmentView();
-        if (resolvedTexture == null || resolvedTexture.isClosed() || slot.resolved.textureWidth != blurred.textureWidth
-                || slot.resolved.textureHeight != blurred.textureHeight) {
-            discardMenuResolve(slot);
-            slot.resolved = new SimpleFramebuffer("phaze/blur/menu_resolved", blurred.textureWidth, blurred.textureHeight, false);
-        }
+        slot.ensureResolve();
         float guiWidth = vorga.phazeclient.api.system.draw.GuiProjection.width(
                 (float) client.getWindow().getFramebufferWidth() / Math.max(1, client.getWindow().getScaleFactor()));
         float guiHeight = vorga.phazeclient.api.system.draw.GuiProjection.height(
@@ -457,13 +410,6 @@ public class Blur implements Shape {
         slot.resolvedKey = new HudBlurResolveKey(source, target, slot.entry.sourceRevision(), slot.entry.lastRefreshNs(), radius, mode,
                 x, y, quadWidth, quadHeight, main.textureWidth, main.textureHeight, guiWidth, guiHeight, matrix);
         return slot.resolved.getColorAttachmentView();
-    }
-
-    private static void discardMenuResolve(MenuBlurSlot slot) {
-        slot.resolvedKey = null;
-        Framebuffer resolved = slot.resolved;
-        slot.resolved = null;
-        if (resolved != null) resolved.delete();
     }
 
     public void renderCached(ShapeProperties shape) {
@@ -530,7 +476,7 @@ public class Blur implements Shape {
         drawComposite(
                 buffer.end(),
                 matrix,
-                nametagInput != null ? nametagInput.getColorAttachmentView() : null,
+                targets.nametagInput != null ? targets.nametagInput.getColorAttachmentView() : null,
                 null,
                 width, height,
                 scratchRound.set(0.0F, 0.0F, 0.0F, 0.0F),
@@ -559,7 +505,7 @@ public class Blur implements Shape {
                     || now - lastNametagBlurRefreshNs >= NAMETAG_BLUR_REFRESH_INTERVAL_NS;
             nametagBlurWasActive = true;
             if (refresh) {
-                captureFramebufferInput(client, nametagInput);
+                captureFramebufferInput(client, targets.nametagInput);
                 lastNametagBlurRefreshNs = now;
                 lastWorldCaptureWidth = framebufferWidth;
                 lastWorldCaptureHeight = framebufferHeight;
@@ -681,13 +627,13 @@ public class Blur implements Shape {
         vorga.phazeclient.api.system.hud.HudBlurBackground.draw(context, shape.getMatrix(), context.scissorStack.peekLast(),
                 shape.getX(), shape.getY(), shape.getWidth(), shape.getHeight(), color, round,
                 width, height, softness, preparedState.blurRadius(), preparedState.blurMode(),
-                padX, padY, localPadX, localPadY, preparedState.sourceTexture(), input.getColorAttachmentView(),
+                padX, padY, localPadX, localPadY, preparedState.sourceTexture(), targets.input.getColorAttachmentView(),
                 target.textureWidth, target.textureHeight);
         return true;
     }
 
     private PreparedBlurState resolvePreparedBlurState(MinecraftClient client, ShapeProperties shape, boolean useHudCache) {
-        if (client == null || shape == null || input == null || hudHalfInput == null) {
+        if (client == null || shape == null || targets.input == null || targets.hudHalfInput == null) {
             return null;
         }
 
@@ -698,7 +644,7 @@ public class Blur implements Shape {
         int effectiveBlurMode = blurMode;
         float effectiveBlurRadius = blurRadius;
 
-        Framebuffer sourceInput = useHudCache ? input : immediateInput;
+        Framebuffer sourceInput = useHudCache ? targets.input : targets.immediateInput;
         if (sourceInput == null) return null;
         GpuTextureView sourceTexture = sourceInput.getColorAttachmentView();
 
@@ -763,7 +709,7 @@ public class Blur implements Shape {
         float hudRadius = sharedRadius * HUD_GAUSSIAN_STRENGTH_MULTIPLIER;
         hudBlurPlanner.remember(Math.min(hudRadius, 24.0F), plannerRect(union));
         if (hudRadius <= HUD_FINE_KAWASE_THRESHOLD) {
-            return new PreparedBlurState(input.getColorAttachmentView(), 4, hudRadius / HUD_FINE_KAWASE_THRESHOLD);
+            return new PreparedBlurState(targets.input.getColorAttachmentView(), 4, hudRadius / HUD_FINE_KAWASE_THRESHOLD);
         }
         prepareHudBlurGroups();
         Framebuffer prepared = applyOptimizedHudKawaseBlur(hudRadius, union);
@@ -775,59 +721,23 @@ public class Blur implements Shape {
     }
 
     private boolean cacheFrameReadyForHud() {
-        return hudInputValid && hudHalfInput != null;
+        return hudInputValid && targets.hudHalfInput != null;
     }
 
     private boolean prepareFramebuffers(MinecraftClient client, boolean cacheFrame, boolean refreshNonCachedInput) {
         int framebufferWidth = Math.max(1, client.getWindow().getFramebufferWidth());
         int framebufferHeight = Math.max(1, client.getWindow().getFramebufferHeight());
-        boolean resized = false;
-
-        if (input == null) {
-            input = new SimpleFramebuffer("phaze/blur/input", framebufferWidth, framebufferHeight, false);
-            immediateInput = new SimpleFramebuffer("phaze/blur/immediate_input", framebufferWidth, framebufferHeight, false);
-            menuInput = new SimpleFramebuffer("phaze/blur/menu_input", framebufferWidth, framebufferHeight, false);
-            hudHalfInput = new SimpleFramebuffer("phaze/blur/hud_half_input", Math.max(1, framebufferWidth / 2), Math.max(1, framebufferHeight / 2), false);
-            nametagInput = new SimpleFramebuffer("phaze/blur/nametag_input", framebufferWidth, framebufferHeight, false);
-            halfA = new SimpleFramebuffer("phaze/blur/half_a", Math.max(1, framebufferWidth / 2), Math.max(1, framebufferHeight / 2), false);
-            halfB = new SimpleFramebuffer("phaze/blur/half_b", Math.max(1, framebufferWidth / 2), Math.max(1, framebufferHeight / 2), false);
-            quarterA = new SimpleFramebuffer("phaze/blur/quarter_a", Math.max(1, framebufferWidth / 4), Math.max(1, framebufferHeight / 4), false);
-            quarterB = new SimpleFramebuffer("phaze/blur/quarter_b", Math.max(1, framebufferWidth / 4), Math.max(1, framebufferHeight / 4), false);
-
-            resized = true;
-        } else if (input.textureWidth != framebufferWidth || input.textureHeight != framebufferHeight) {
-            vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
-            clearHudPassPlans();
-            input.resize(framebufferWidth, framebufferHeight);
-            immediateInput.resize(framebufferWidth, framebufferHeight);
-            menuInput.resize(framebufferWidth, framebufferHeight);
-            hudHalfInput.resize(Math.max(1, framebufferWidth / 2), Math.max(1, framebufferHeight / 2));
-            nametagInput.resize(framebufferWidth, framebufferHeight);
-            halfA.resize(Math.max(1, framebufferWidth / 2), Math.max(1, framebufferHeight / 2));
-            halfB.resize(Math.max(1, framebufferWidth / 2), Math.max(1, framebufferHeight / 2));
-            quarterA.resize(Math.max(1, framebufferWidth / 4), Math.max(1, framebufferHeight / 4));
-            quarterB.resize(Math.max(1, framebufferWidth / 4), Math.max(1, framebufferHeight / 4));
-
-            for (MenuBlurSlot slot : menuBlurSlots) {
-                if (slot == null) {
-                    continue;
-                }
-                discardMenuResolve(slot);
-                slot.framebuffer.resize(framebufferWidth, framebufferHeight);
+        boolean resized = targets.needsResize(framebufferWidth, framebufferHeight);
+        if (resized) {
+            if (targets.input != null) {
+                vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+                hudPasses.clear();
             }
-            for (Framebuffer slot : hudBlurSlots) {
-                if (slot != null) slot.resize(hudHalfInput.textureWidth, hudHalfInput.textureHeight);
-            }
+            // Revoke all previous captures even when a driver fails halfway through resizing.
             invalidateSnapshots();
-            resized = true;
-        }
-
-        if (input == null || menuInput == null || hudHalfInput == null || nametagInput == null) {
-            return false;
-        }
-
-        if (halfA == null || halfB == null || quarterA == null || quarterB == null) {
-            return false;
+            worldSpaceFramePrepared = nametagBlurWasActive = false;
+            lastWorldCaptureWidth = lastWorldCaptureHeight = -1;
+            targets.resize(framebufferWidth, framebufferHeight);
         }
 
         if (cacheFrame) {
@@ -857,7 +767,7 @@ public class Blur implements Shape {
         }
 
         if (refreshNonCachedInput) {
-            captureFramebufferInput(client, immediateInput);
+            captureFramebufferInput(client, targets.immediateInput);
         }
         return true;
     }
@@ -874,16 +784,7 @@ public class Blur implements Shape {
             return;
         }
 
-        int width = Math.max(1, client.getWindow().getFramebufferWidth());
-        int height = Math.max(1, client.getWindow().getFramebufferHeight());
-
-        if (menuOverlayInput == null) {
-            menuOverlayInput = new SimpleFramebuffer("phaze/blur/menu_overlay_input", width, height, false);
-        } else if (menuOverlayInput.textureWidth != width || menuOverlayInput.textureHeight != height) {
-            menuOverlayInput.resize(width, height);
-        }
-
-        captureFramebufferInput(client, menuOverlayInput);
+        captureFramebufferInput(client, targets.overlay());
         menuBlurCache.capturedOverlay();
     }
 
@@ -894,7 +795,7 @@ public class Blur implements Shape {
         invalidateHudKawaseCache();
         hudHalfInputRevision = Long.MIN_VALUE;
         hudGroupsPrepared = false;
-        captureFramebufferInput(client, input);
+        captureFramebufferInput(client, targets.input);
         hudInputValid = true;
         hudInputRevision++;
     }
@@ -958,7 +859,7 @@ public class Blur implements Shape {
             BlurRegion region,
             Framebuffer output
     ) {
-        if (sourceInput == null || output == null || halfA == null || halfB == null || quarterA == null || quarterB == null) {
+        if (sourceInput == null || output == null || targets.halfA == null || targets.halfB == null || targets.quarterA == null || targets.quarterB == null) {
             return false;
         }
 
@@ -967,12 +868,12 @@ public class Blur implements Shape {
         float normalized = MathHelper.clamp(quantizedRadius / 8.0f, 0.0f, 1.0f);
         float downOffset1 = quantizedRadius * 0.08f;
         float downOffset2 = quantizedRadius * 0.10f;
-        runDualKawasePass(sourceInput, halfA, downOffset1, true, region);
-        runDualKawasePass(halfA, quarterA, downOffset2, true, region);
+        runDualKawasePass(sourceInput, targets.halfA, downOffset1, true, region);
+        runDualKawasePass(targets.halfA, targets.quarterA, downOffset2, true, region);
 
         int passes = 2;
-        Framebuffer src = quarterA;
-        Framebuffer dst = quarterB;
+        Framebuffer src = targets.quarterA;
+        Framebuffer dst = targets.quarterB;
         for (int i = 0; i < passes; i++) {
             float offset = quantizedRadius * (0.18f + i * (0.02f + normalized * 0.015f));
             runDualKawasePass(src, dst, offset, true, region);
@@ -982,8 +883,8 @@ public class Blur implements Shape {
         }
 
         float upOffset1 = quantizedRadius * 0.09f;
-        runDualKawasePass(src, halfB, upOffset1, false, region);
-        blitColorRegion(halfB, output, region, FilterMode.LINEAR);
+        runDualKawasePass(src, targets.halfB, upOffset1, false, region);
+        blitColorRegion(targets.halfB, output, region, FilterMode.LINEAR);
 
         return true;
     }
@@ -995,12 +896,12 @@ public class Blur implements Shape {
     }
 
     private BlurRegion scaleBlurRegion(BlurRegion region, int targetWidth, int targetHeight) {
-        if (region == null || input == null) {
+        if (region == null || targets.input == null) {
             return new BlurRegion(0, 0, targetWidth, targetHeight);
         }
 
-        float scaleX = targetWidth / (float) input.textureWidth;
-        float scaleY = targetHeight / (float) input.textureHeight;
+        float scaleX = targetWidth / (float) targets.input.textureWidth;
+        float scaleY = targetHeight / (float) targets.input.textureHeight;
         int left = MathHelper.clamp(MathHelper.floor(region.x * scaleX) - 2, 0, targetWidth);
         int bottom = MathHelper.clamp(MathHelper.floor(region.y * scaleY) - 2, 0, targetHeight);
         int right = MathHelper.clamp(MathHelper.ceil((region.x + region.width) * scaleX) + 2, 0, targetWidth);
@@ -1009,17 +910,17 @@ public class Blur implements Shape {
     }
 
     private Framebuffer applyOptimizedHudKawaseBlur(float blurRadius, BlurRegion region) {
-        if (hudHalfInput == null || quarterA == null || quarterB == null || halfB == null || region == null) {
+        if (targets.hudHalfInput == null || targets.quarterA == null || targets.quarterB == null || targets.halfB == null || region == null) {
             return null;
         }
         float radius = MathHelper.clamp(blurRadius, 0.0f, 24.0f);
         BlurRegion write = hudWriteRegion(region);
         int index = hudBlurCache.select(2, radius, region, write, hudInputRevision);
-        Framebuffer target = acquireHudBlurSlot(index);
+        Framebuffer target = targets.acquireHudBlurSlot(index);
         if (hudBlurCache.selectedPrepared) return target;
         ensureHudHalfInput();
         hudBlurCache.discardOverlapping(index, write);
-        runHudKawasePasses(target, radius, List.of(plannerRect(region)));
+        hudPasses.run(target, radius, List.of(plannerRect(region)));
         hudBlurCache.remember(index, 2, radius, region, write);
         return target;
     }
@@ -1042,10 +943,10 @@ public class Blur implements Shape {
             }
             if (allPrepared) continue;
             int index = hudBlurCache.select(2, group.radius(), union, writeUnion, hudInputRevision);
-            Framebuffer target = acquireHudBlurSlot(index);
+            Framebuffer target = targets.acquireHudBlurSlot(index);
             ensureHudHalfInput();
             hudBlurCache.discardOverlapping(index, writeUnion);
-            runHudKawasePasses(target, group.radius(), group.regions());
+            hudPasses.run(target, group.radius(), group.regions());
             for (BlurRegion region : regions) {
                 hudBlurCache.remember(index, 2, group.radius(), region, hudWriteRegion(region));
             }
@@ -1054,15 +955,15 @@ public class Blur implements Shape {
 
     private void ensureHudHalfInput() {
         if (hudHalfInputRevision == hudInputRevision) return;
-        blitFramebuffer(input, hudHalfInput, FilterMode.LINEAR, null);
+        blitFramebuffer(targets.input, targets.hudHalfInput, FilterMode.LINEAR, null);
         hudHalfInputRevision = hudInputRevision;
     }
 
     private BlurRegion hudWriteRegion(BlurRegion region) {
-        HudBlurPlanner.Rect half = HudBlurPlanner.scale(plannerRect(region), input.textureWidth,
-                input.textureHeight, hudHalfInput.textureWidth, hudHalfInput.textureHeight);
-        return blurRegion(HudBlurPlanner.scale(half, hudHalfInput.textureWidth, hudHalfInput.textureHeight,
-                input.textureWidth, input.textureHeight));
+        HudBlurPlanner.Rect half = HudBlurPlanner.scale(plannerRect(region), targets.input.textureWidth,
+                targets.input.textureHeight, targets.hudHalfInput.textureWidth, targets.hudHalfInput.textureHeight);
+        return blurRegion(HudBlurPlanner.scale(half, targets.hudHalfInput.textureWidth, targets.hudHalfInput.textureHeight,
+                targets.input.textureWidth, targets.input.textureHeight));
     }
 
     private static HudBlurPlanner.Rect plannerRect(BlurRegion region) {
@@ -1071,120 +972,6 @@ public class Blur implements Shape {
 
     private static BlurRegion blurRegion(HudBlurPlanner.Rect rect) {
         return new BlurRegion(rect.x(), rect.y(), rect.width(), rect.height());
-    }
-
-    private void runHudKawasePasses(Framebuffer output, float radius, List<HudBlurPlanner.Rect> regions) {
-        vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
-        int index = hudPassPlans.select(input.textureWidth, input.textureHeight, radius, regions);
-        HudBlurPassPlan plan = hudPassPlans.get(index);
-        CachedHudBlurPlan cached = hudGpuPlans[index];
-        if (cached == null || cached.plan != plan) {
-            hudGpuPlans[index] = null;
-            if (cached != null) cached.close();
-            cached = new CachedHudBlurPlan(plan);
-            hudGpuPlans[index] = cached;
-        }
-        int passes = plan.passes.size() - 2;
-        runHudKawasePass(hudHalfInput, quarterA, cached.passes[0]);
-        Framebuffer src = quarterA, dst = quarterB;
-        for (int i = 0; i < passes; i++) {
-            runHudKawasePass(src, dst, cached.passes[i + 1]);
-            Framebuffer swap = src; src = dst; dst = swap;
-        }
-        runHudKawasePass(src, output, cached.passes[passes + 1]);
-    }
-
-    private void runHudKawasePass(Framebuffer source, Framebuffer target, CachedHudBlurPass prepared) {
-        var indices = RenderSystem.getSequentialBuffer(VertexFormat.DrawMode.QUADS);
-        GpuBuffer indexBuffer = indices.getIndexBuffer(prepared.plan.indexCount());
-        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> "phaze/hud sparse blur", target.getColorAttachmentView(), OptionalInt.empty())) {
-            pass.setPipeline(HUD_KAWASE_PIPELINE);
-            RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("DualKawaseConfig", prepared.uniform.slice());
-            pass.bindTexture("Sampler0", source.getColorAttachmentView(),
-                    RenderSystem.getSamplerCache().get(FilterMode.LINEAR));
-            pass.setVertexBuffer(0, prepared.vertices);
-            pass.setIndexBuffer(indexBuffer, indices.getIndexType());
-            pass.drawIndexed(0, 0, prepared.plan.indexCount(), 1);
-        }
-    }
-
-    private void clearHudPassPlans() {
-        hudPassPlans.clear();
-        Throwable failure = null;
-        for (int i = 0; i < hudGpuPlans.length; i++) {
-            CachedHudBlurPlan plan = hudGpuPlans[i];
-            hudGpuPlans[i] = null;
-            if (plan == null) continue;
-            try { plan.close(); }
-            catch (RuntimeException | Error problem) {
-                if (failure == null) failure = problem;
-                else failure.addSuppressed(problem);
-            }
-        }
-        if (failure instanceof Error error) throw error;
-        if (failure instanceof RuntimeException exception) throw exception;
-    }
-
-    private static final class CachedHudBlurPlan implements AutoCloseable {
-        final HudBlurPassPlan plan;
-        final CachedHudBlurPass[] passes;
-        CachedHudBlurPlan(HudBlurPassPlan plan) {
-            this.plan = plan;
-            passes = new CachedHudBlurPass[plan.passes.size()];
-            try {
-                for (int i = 0; i < passes.length; i++) passes[i] = new CachedHudBlurPass(plan.passes.get(i));
-            } catch (RuntimeException | Error failure) {
-                try { close(); } catch (RuntimeException | Error cleanup) { failure.addSuppressed(cleanup); }
-                throw failure;
-            }
-        }
-        void collectBuffers(List<GpuBuffer> buffers) {
-            for (CachedHudBlurPass pass : passes) if (pass != null) {
-                buffers.add(pass.vertices); buffers.add(pass.uniform);
-            }
-        }
-        @Override public void close() {
-            Throwable failure = null;
-            for (CachedHudBlurPass pass : passes) {
-                if (pass == null) continue;
-                for (GpuBuffer buffer : new GpuBuffer[] { pass.vertices, pass.uniform }) {
-                    try { buffer.close(); }
-                    catch (RuntimeException | Error problem) {
-                        if (failure == null) failure = problem;
-                        else failure.addSuppressed(problem);
-                    }
-                }
-            }
-            if (failure instanceof Error error) throw error;
-            if (failure instanceof RuntimeException exception) throw exception;
-        }
-    }
-
-    private static final class CachedHudBlurPass {
-        final HudBlurPassPlan.Pass plan;
-        final GpuBuffer vertices, uniform;
-        CachedHudBlurPass(HudBlurPassPlan.Pass plan) {
-            this.plan = plan;
-            GpuBuffer createdVertices = null;
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                ByteBuffer data = stack.malloc(plan.vertexBytes());
-                for (float value : plan.vertices()) data.putFloat(value);
-                data.flip();
-                createdVertices = RenderSystem.getDevice().createBuffer(() -> "phaze/hud blur geometry", GpuBuffer.USAGE_VERTEX, data);
-                ByteBuffer config = Std140Builder.onStack(stack, DUAL_KAWASE_UBO_SIZE)
-                        .putVec2(1.0F / plan.sourceWidth(), 1.0F / plan.sourceHeight())
-                        .putFloat(plan.offset()).putInt(plan.downsample() ? 1 : 0).get();
-                uniform = RenderSystem.getDevice().createBuffer(() -> "phaze/hud blur config", GpuBuffer.USAGE_UNIFORM, config);
-                vertices = createdVertices;
-            } catch (RuntimeException | Error failure) {
-                if (createdVertices != null) {
-                    try { createdVertices.close(); } catch (RuntimeException | Error cleanup) { failure.addSuppressed(cleanup); }
-                }
-                throw failure;
-            }
-        }
     }
 
     public void invalidateHudKawaseCachePublic() {
@@ -1198,28 +985,7 @@ public class Blur implements Shape {
 
     private void invalidateMenuBlurCache() {
         menuBlurCache.invalidate();
-        for (MenuBlurSlot slot : menuBlurSlots) if (slot != null) slot.resolvedKey = null;
-    }
-
-    private MenuBlurSlot acquireMenuBlurSlot(MenuBlurCache.Entry<BlurRegion> entry) {
-        int index = entry.index();
-        MenuBlurSlot slot = menuBlurSlots[index];
-        if (slot == null) {
-            slot = new MenuBlurSlot(entry, new SimpleFramebuffer("phaze/blur/slot_" + index,
-                    input.textureWidth, input.textureHeight, false));
-            menuBlurSlots[index] = slot;
-        }
-        return slot;
-    }
-
-    private Framebuffer acquireHudBlurSlot(int index) {
-        Framebuffer target = hudBlurSlots[index];
-        if (target == null) {
-            target = new SimpleFramebuffer("phaze/blur/hud_slot_" + index,
-                    hudHalfInput.textureWidth, hudHalfInput.textureHeight, false);
-            hudBlurSlots[index] = target;
-        }
-        return target;
+        targets.invalidateMenuResolves();
     }
 
     private static BlurRegion unionBlurRegions(BlurRegion a, BlurRegion b) {
@@ -1329,7 +1095,7 @@ public class Blur implements Shape {
                         .writeToBuffer(compositeUbo.slice(), data);
             }
 
-            GpuTextureView previousView = blurMode == 5 ? input.getColorAttachmentView()
+            GpuTextureView previousView = blurMode == 5 ? targets.input.getColorAttachmentView()
                     : previous != null ? previous : blurred;
 
             if (guiSpace) {
@@ -1441,7 +1207,7 @@ public class Blur implements Shape {
         return new BlurRegion(left, framebufferHeight - bottom, right - left, bottom - top);
     }
 
-    private record BlurRegion(int x, int y, int width, int height) {
+    record BlurRegion(int x, int y, int width, int height) {
         private boolean contains(BlurRegion other) {
             return other.x >= x && other.y >= y
                     && other.x + other.width <= x + width && other.y + other.height <= y + height;
@@ -1544,18 +1310,6 @@ public class Blur implements Shape {
             modes[slot][kept] = mode;
             radii[slot][kept++] = radius;
             counts[slot] = kept;
-        }
-    }
-
-    private static final class MenuBlurSlot {
-        private final MenuBlurCache.Entry<BlurRegion> entry;
-        private final Framebuffer framebuffer;
-        private Framebuffer resolved;
-        private HudBlurResolveKey resolvedKey;
-
-        private MenuBlurSlot(MenuBlurCache.Entry<BlurRegion> entry, Framebuffer framebuffer) {
-            this.entry = entry;
-            this.framebuffer = framebuffer;
         }
     }
 

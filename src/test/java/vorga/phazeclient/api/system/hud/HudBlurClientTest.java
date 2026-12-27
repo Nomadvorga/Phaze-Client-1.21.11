@@ -65,12 +65,14 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         SimpleFramebuffer fine = framebuffer(width, height);
         SimpleFramebuffer maskReference = framebuffer(width, height);
         SimpleFramebuffer maskResult = framebuffer(width, height);
-        set(blur, "input", input); set(blur, "hudHalfInput", half); set(blur, "halfB", halfB);
-        set(blur, "quarterA", quarterA); set(blur, "quarterB", quarterB);
+        Object targets = field("targets").get(blur);
+        Object hudPasses = field("hudPasses").get(blur);
+        set(targets, "input", input); set(targets, "hudHalfInput", half); set(targets, "halfB", halfB);
+        set(targets, "quarterA", quarterA); set(targets, "quarterB", quarterB);
         Class<?> rectType = Class.forName(Blur.class.getName() + "$BlurRegion");
         Constructor<?> rect = rectType.getDeclaredConstructor(int.class, int.class, int.class, int.class);
         rect.setAccessible(true);
-        Method passes = method("runHudKawasePasses", Framebuffer.class, float.class, List.class);
+        Method passes = method(hudPasses, "run", Framebuffer.class, float.class, List.class);
         Method finePass = method("runDualKawasePass", Framebuffer.class, Framebuffer.class,
                 float.class, boolean.class, rectType);
         Object whole = rect.newInstance(0, 0, width, height);
@@ -87,21 +89,21 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                 set(blur, "hudInputRevision", (long) revision);
                 method("ensureHudHalfInput").invoke(blur);
                 for (float radius : new float[]{8.01F, 12.0F, 16.0F, 16.01F, 24.0F}) {
-                    check(pipeline("HUD_KAWASE_PIPELINE") != null, "Kawase shader loaded");
+                    check(get(hudPasses, "HUD_KAWASE_PIPELINE") != null, "Kawase shader loaded");
                     referenceKawase(blur, finePass, half, quarterA, quarterB, reference, radius, whole);
                     byte[] expected = read(reference);
                     poison(quarterA); poison(quarterB); poison(result);
-                    passes.invoke(blur, result, radius, regions);
+                    passes.invoke(hudPasses, result, radius, regions);
                     byte[] actual = read(result);
                     for (HudBlurPlanner.Rect region : regions) {
                         compare(expected, actual, result.textureWidth,
                                 HudBlurPlanner.scale(region, width, height, result.textureWidth, result.textureHeight), 1,
                                  "grouped blur equals full-image kernel at radius " + radius);
                      }
-                    Object[] cachedPlans = ((Object[]) field("hudGpuPlans").get(blur)).clone();
+                    Object[] cachedPlans = ((Object[]) get(hudPasses, "hudGpuPlans")).clone();
                     poison(result);
-                    passes.invoke(blur, result, radius, regions);
-                    Object[] reusedPlans = (Object[]) field("hudGpuPlans").get(blur);
+                    passes.invoke(hudPasses, result, radius, regions);
+                    Object[] reusedPlans = (Object[]) get(hudPasses, "hudGpuPlans");
                     for (int i = 0; i < cachedPlans.length; i++)
                         check(cachedPlans[i] == reusedPlans[i], "warm blur reuses immutable native buffers");
                     byte[] warm = read(result);
@@ -121,18 +123,18 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                     compare(read(maskReference), read(maskResult), width, new HudBlurPlanner.Rect(0, 0, width, height), 1,
                             "bounded fine filter equals its five-tap reference");
                 }
-                passes.invoke(blur, reference, 8.001F, wholeRegions);
+                passes.invoke(hudPasses, reference, 8.001F, wholeRegions);
                 mask(input, maskReference, width, height, 4, 1.0F);
                 mask(reference, input, maskResult, width, height, 5, 8.001F);
                 compare(read(maskReference), read(maskResult), width, new HudBlurPlanner.Rect(0, 0, width, height), 1,
                         "fine/strong transition starts continuously");
-                passes.invoke(blur, reference, 11.999F, wholeRegions);
+                passes.invoke(hudPasses, reference, 11.999F, wholeRegions);
                 mask(reference, maskReference, width, height, 0, 0.0F);
                 mask(reference, input, maskResult, width, height, 5, 11.999F);
                 compare(read(maskReference), read(maskResult), width, new HudBlurPlanner.Rect(0, 0, width, height), 1,
                         "fine/strong transition ends continuously");
-                passes.invoke(blur, reference, 16.0F, wholeRegions);
-                passes.invoke(blur, result, 16.001F, wholeRegions);
+                passes.invoke(hudPasses, reference, 16.0F, wholeRegions);
+                passes.invoke(hudPasses, result, 16.001F, wholeRegions);
                 compare(read(reference), read(result), half.textureWidth,
                         new HudBlurPlanner.Rect(0, 0, half.textureWidth, half.textureHeight), 1,
                         "additional quarter pass starts continuously");
@@ -143,7 +145,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
             planner.endFrame();
             set(blur, "hudGroupsPrepared", false);
             method("prepareHudBlurGroups").invoke(blur);
-            Framebuffer[] slots = (Framebuffer[]) field("hudBlurSlots").get(blur);
+            Framebuffer[] slots = (Framebuffer[]) get(targets, "hudBlurSlots");
             int allocated = 0;
             Framebuffer groupTarget = null;
             for (Framebuffer framebuffer : slots) if (framebuffer != null) {
@@ -171,9 +173,9 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                     "moving HUD gets a freshly computed fallback, not historical pixels");
             List<com.mojang.blaze3d.buffers.GpuBuffer> owned = cachedBuffers(blur);
             check(!owned.isEmpty(), "native plan buffers were allocated");
-            method("clearHudPassPlans").invoke(blur);
+            method(hudPasses, "clear").invoke(hudPasses);
             for (var buffer : owned) check(buffer.isClosed(), "resize/reload closes every cached vertex/uniform buffer");
-            passes.invoke(blur, result, 24.0F, regions);
+            passes.invoke(hudPasses, result, 24.0F, regions);
             for (HudBlurPlanner.Rect region : regions)
                 compare(expectedGroup, read(result), half.textureWidth,
                         HudBlurPlanner.scale(region, width, height, half.textureWidth, half.textureHeight), 1,
@@ -203,7 +205,8 @@ public final class HudBlurClientTest implements FabricClientGameTest {
 
     private static List<com.mojang.blaze3d.buffers.GpuBuffer> cachedBuffers(Blur blur) throws Exception {
         List<com.mojang.blaze3d.buffers.GpuBuffer> result = new ArrayList<>();
-        for (Object plan : (Object[]) field("hudGpuPlans").get(blur)) if (plan != null) {
+        Object hudPasses = field("hudPasses").get(blur);
+        for (Object plan : (Object[]) get(hudPasses, "hudGpuPlans")) if (plan != null) {
             Field passes = plan.getClass().getDeclaredField("passes"); passes.setAccessible(true);
             for (Object pass : (Object[]) passes.get(plan)) {
                 for (String name : new String[]{"vertices", "uniform"}) {
@@ -219,16 +222,17 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         int width = client.getFramebuffer().textureWidth, height = client.getFramebuffer().textureHeight;
         SimpleFramebuffer reference = framebuffer(width, height), actual = framebuffer(width, height);
         Blur blur = new Blur();
-        set(blur, "input", framebuffer(width, height));
+        Object targets = field("targets").get(blur);
+        set(targets, "input", framebuffer(width, height));
         MenuBlurCache<?> cache = (MenuBlurCache<?>) field("menuBlurCache").get(blur);
         cache.captured(0L);
         MenuBlurCache.Entry<?> entry = cache.select(null, false, 12.0F);
-        Object slot = method("acquireMenuBlurSlot", MenuBlurCache.Entry.class).invoke(blur, entry);
+        Object slot = method(targets, "acquireMenuBlurSlot", MenuBlurCache.Entry.class).invoke(targets, entry);
         Class<?> slotType = slot.getClass();
         Field target = slotType.getDeclaredField("framebuffer"); target.setAccessible(true);
         Framebuffer source = (Framebuffer) target.get(slot);
         int allocated = 0;
-        for (Object candidate : (Object[]) field("menuBlurSlots").get(blur)) if (candidate != null) allocated++;
+        for (Object candidate : (Object[]) get(targets, "menuBlurSlots")) if (candidate != null) allocated++;
         Field key = slotType.getDeclaredField("resolvedKey"); key.setAccessible(true);
         Field resolvedFbo = slotType.getDeclaredField("resolved"); resolvedFbo.setAccessible(true);
         Method resolve = method("resolveMenuBlur", slotType, vorga.phazeclient.api.system.shape.ShapeProperties.class,
@@ -295,6 +299,9 @@ public final class HudBlurClientTest implements FabricClientGameTest {
             blur.cleanup(); reference.delete(); actual.delete();
         }
         check(resolvedView != null && resolvedView.isClosed(), "reload/stop frees resolved menu textures");
+        blur.cleanup();
+        check(get(targets, "input") == null && java.util.Arrays.stream((Object[]) get(targets, "menuBlurSlots"))
+                .allMatch(java.util.Objects::isNull), "repeated cleanup leaves no stale framebuffer references");
         System.out.println("Resolved menu blur checks: independent direct-kernel pixels, exact alpha, live tint, source generations, scissor, mode-5 bypass and cleanup");
     }
 
@@ -603,8 +610,10 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         SimpleFramebuffer input = framebuffer(1920, 1080), half = framebuffer(960, 540);
         SimpleFramebuffer quarterA = framebuffer(480, 270), quarterB = framebuffer(480, 270);
         SimpleFramebuffer halfB = framebuffer(960, 540), oldOutput = framebuffer(1920, 1080), newOutput = framebuffer(960, 540);
-        set(blur, "input", input); set(blur, "hudHalfInput", half);
-        set(blur, "quarterA", quarterA); set(blur, "quarterB", quarterB); set(blur, "halfB", halfB);
+        Object targets = field("targets").get(blur);
+        Object hudPasses = field("hudPasses").get(blur);
+        set(targets, "input", input); set(targets, "hudHalfInput", half);
+        set(targets, "quarterA", quarterA); set(targets, "quarterB", quarterB); set(targets, "halfB", halfB);
         Class<?> rectType = Class.forName(Blur.class.getName() + "$BlurRegion");
         Constructor<?> rect = rectType.getDeclaredConstructor(int.class, int.class, int.class, int.class); rect.setAccessible(true);
         List<Object> regions = new ArrayList<>();
@@ -613,7 +622,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         for (int i = 0; i < 17; i++) nativeRegions.add(new HudBlurPlanner.Rect(60 + i % 5 * 350, 60 + i / 5 * 230, 250, 150));
         Method pass = method("runDualKawasePass", Framebuffer.class, Framebuffer.class, float.class, boolean.class, rectType);
         Method blit = method("blitColorRegion", Framebuffer.class, Framebuffer.class, rectType, FilterMode.class);
-        Method grouped = method("runHudKawasePasses", Framebuffer.class, float.class, List.class);
+        Method grouped = method(hudPasses, "run", Framebuffer.class, float.class, List.class);
         int samples = 24, repeats = 8;
         int[] queries = new int[samples * 2];
         double[][] cpu = new double[2][samples], gpu = new double[2][samples];
@@ -622,7 +631,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
             for (int warm = 0; warm < 40; warm++) {
                 submitBaseline(blur, pass, blit, half, quarterA, quarterB, halfB, oldOutput, regions);
                 try (Render2DState state = Render2DState.capture()) {
-                    grouped.invoke(blur, newOutput, 24.0F, nativeRegions);
+                    grouped.invoke(hudPasses, newOutput, 24.0F, nativeRegions);
                 }
             }
             for (int sample = 0; sample < samples; sample++) {
@@ -634,7 +643,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                     for (int repeat = 0; repeat < repeats; repeat++) {
                         if (variant == 0) submitBaseline(blur, pass, blit, half, quarterA, quarterB, halfB, oldOutput, regions);
                         else try (Render2DState state = Render2DState.capture()) {
-                            grouped.invoke(blur, newOutput, 24.0F, nativeRegions);
+                            grouped.invoke(hudPasses, newOutput, 24.0F, nativeRegions);
                         }
                     }
                     cpu[variant][sample] = (System.nanoTime() - start) / (double) repeats / 1_000_000;
@@ -694,12 +703,6 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         return ClientGpu.readRgba(target);
     }
 
-    private static Object pipeline(String name) throws Exception {
-        Field field = Blur.class.getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(null);
-    }
-
     private void compare(byte[] expected, byte[] actual, int width, HudBlurPlanner.Rect rect, int tolerance, String label) {
         for (int y = rect.y(); y < rect.y() + rect.height(); y++) for (int x = rect.x(); x < rect.x() + rect.width(); x++) {
             for (int channel = 0; channel < 4; channel++) {
@@ -713,7 +716,21 @@ public final class HudBlurClientTest implements FabricClientGameTest {
 
     private void check(boolean condition, String message) { checks++; if (!condition) throw new AssertionError(message); }
     private static Field field(String name) throws Exception { Field field = Blur.class.getDeclaredField(name); field.setAccessible(true); return field; }
-    private static void set(Blur blur, String name, Object value) throws Exception { field(name).set(blur, value); }
+    private static Object get(Object owner, String name) throws Exception {
+        Field field = owner.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(owner);
+    }
+    private static void set(Object owner, String name, Object value) throws Exception {
+        Field field = owner.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(owner, value);
+    }
+    private static Method method(Object owner, String name, Class<?>... parameters) throws Exception {
+        Method method = owner.getClass().getDeclaredMethod(name, parameters);
+        method.setAccessible(true);
+        return method;
+    }
     private static Method method(String name, Class<?>... parameters) throws Exception {
         Method method = Blur.class.getDeclaredMethod(name, parameters); method.setAccessible(true); return method;
     }
