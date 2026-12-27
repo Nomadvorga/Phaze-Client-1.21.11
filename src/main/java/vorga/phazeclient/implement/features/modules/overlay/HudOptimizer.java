@@ -9,21 +9,21 @@ import vorga.phazeclient.api.system.shape.implement.Blur;
 public final class HudOptimizer extends Module {
     private static final HudOptimizer INSTANCE = new HudOptimizer();
     public final SectionSetting generalSection = new SectionSetting("General");
-    public final ValueSetting refreshRate = new ValueSetting("Refresh Rate", "How many times per second the HUD content (text and backgrounds) is regenerated. Lower = more performance, higher = smoother updates.")
+    public final ValueSetting refreshRate = new ValueSetting("Refresh Rate", "Base rate for regular panels. Static labels update on change. Smooth motion targets at least 120 Hz.")
             .range(10, 120)
             .setValue(HudRefreshPolicy.DEFAULT_HZ)
             .onChange(value -> BatchedHudBuffer.INSTANCE.setTargetFps(value.intValue()));
-    public final ValueSetting blurBackgroundFps = new ValueSetting("Blur Background FPS", "How many times per second the world behind blurred HUDs is refreshed.")
+    public final ValueSetting blurBackgroundFps = new ValueSetting("Blur Background FPS", "Rate for the world behind blurred panels. Values below 120 use 120 Hz.")
             .range(10, 360)
             .step(1)
             .setValue(HudRefreshPolicy.DEFAULT_HZ)
-            .onChange(value -> Blur.INSTANCE.setHudBackgroundFps(value.intValue()));
+            .onChange(value -> Blur.INSTANCE.setHudBackgroundFps(HudRefreshPolicy.background(value.intValue())));
     private HudOptimizer() {
         super("hudoptimizer", "HUD Optimizer", ModuleCategory.HUD);
         setup(generalSection, refreshRate, blurBackgroundFps);
         pair(refreshRate, blurBackgroundFps);
         BatchedHudBuffer.INSTANCE.setTargetFps((int) refreshRate.getValue());
-        Blur.INSTANCE.setHudBackgroundFps(blurBackgroundFps.getInt());
+        Blur.INSTANCE.setHudBackgroundFps(HudRefreshPolicy.background(blurBackgroundFps.getInt()));
     }
     public static HudOptimizer getInstance() {
         return INSTANCE;
@@ -34,7 +34,7 @@ public final class HudOptimizer extends Module {
     }
     @Override
     public String getDescription() {
-        return "Batches all 2D HUD elements into a single FBO and refreshes at a throttled rate";
+        return "Refreshes the HUD on demand. Motion and blur target at least 120 Hz. Disable for uncapped rendering.";
     }
     @Override
     public String getIcon() {

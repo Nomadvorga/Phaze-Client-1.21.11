@@ -5,24 +5,12 @@ import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.Direction;
-import vorga.phazeclient.implement.features.modules.hud.DayCounterHud;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
-import vorga.phazeclient.implement.features.modules.hud.SessionTimeHud;
 import vorga.phazeclient.implement.features.modules.hud.SprintHud;
-import vorga.phazeclient.implement.features.modules.hud.TimeHud;
 import vorga.phazeclient.implement.features.modules.input.AutoSprint;
 import java.util.Locale;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 
 final class HudInfoText {
-    private static final DateTimeFormatter CLOCK_24 = DateTimeFormatter.ofPattern("H:mm", Locale.US);
-    private static final DateTimeFormatter CLOCK_24_SECONDS = DateTimeFormatter.ofPattern("H:mm:ss", Locale.US);
-    private static final DateTimeFormatter CLOCK_12 = DateTimeFormatter.ofPattern("h:mm", Locale.US);
-    private static final DateTimeFormatter CLOCK_12_SECONDS = DateTimeFormatter.ofPattern("h:mm:ss", Locale.US);
-    private static final DateTimeFormatter CLOCK_12_AM_PM = DateTimeFormatter.ofPattern("h:mm a", Locale.US);
-    private static final DateTimeFormatter CLOCK_12_SECONDS_AM_PM = DateTimeFormatter.ofPattern("h:mm:ss a", Locale.US);
-
     private HudInfoText() { }
     static String getSprintHudText(MinecraftClient client) {
         SprintHud hud = SprintHud.getInstance();
@@ -46,29 +34,6 @@ final class HudInfoText {
         boolean auto = module.isEnabled() && module.showInSprintHud.isValue();
         if (icons) return auto ? "Auto" : held ? "Held" : "Sprint";
         return hud.displayLabel(hud.sprintingText) + (auto ? " (AutoSprint)" : held ? " (Key Held)" : " (Vanilla)");
-    }
-    static String getDayCounterText(MinecraftClient client) {
-        DayCounterHud module = DayCounterHud.getInstance();
-        if (client.world == null) return module.reverseOrder.isValue() ? "Day: 0" : "0 Days";
-        long ticks = module.useWorldTime.isValue() ? client.world.getTimeOfDay() : client.world.getTime();
-        long days = Math.max(0L, ticks / 24000L) + 1;
-        return module.reverseOrder.isValue() ? "Day: " + days : days + (days == 1 ? " Day" : " Days");
-    }
-    static String getTimeHudText(TimeHud module, MinecraftClient client) {
-        boolean seconds = module.showSeconds.isValue();
-        DateTimeFormatter formatter = module.hour24.isValue() ? (seconds ? CLOCK_24_SECONDS : CLOCK_24)
-                : module.showAmPm.isValue() ? (seconds ? CLOCK_12_SECONDS_AM_PM : CLOCK_12_AM_PM)
-                : (seconds ? CLOCK_12_SECONDS : CLOCK_12);
-        String time = LocalTime.now().format(formatter);
-        if (module.showPhase.isValue() && client != null && client.world != null) {
-            TimeHud.Phase phase = module.phaseForTime(client.world.getTimeOfDay());
-            return time + " " + (module.colorPhase.isValue() ? phase.colorCode + phase.label + "§r" : phase.label);
-        }
-        return time;
-    }
-    static String getSessionText(SessionTimeHud module) {
-        long elapsed = Math.max(0L, System.currentTimeMillis() - module.getSessionStartMs());
-        return SessionTimeHud.formatDuration(elapsed, module.displayOption.getSelected());
     }
     static String wrapTextWithBrackets(String text, RectHudModule module) {
         return module != null && !module.background.isValue() && module.showBrackets.isValue() ? "[" + text + "]" : text;

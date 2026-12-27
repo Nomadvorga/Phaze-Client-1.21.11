@@ -57,12 +57,8 @@ import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.settings.ScaleSnapOverlay;
 
 import java.util.List;
-import java.util.function.Supplier;
 
-import static vorga.phazeclient.implement.hud.HudInfoText.getDayCounterText;
-import static vorga.phazeclient.implement.hud.HudInfoText.getSessionText;
 import static vorga.phazeclient.implement.hud.HudInfoText.getSprintHudText;
-import static vorga.phazeclient.implement.hud.HudInfoText.getTimeHudText;
 import static vorga.phazeclient.implement.hud.HudInfoText.wrapTextWithBrackets;
 import static vorga.phazeclient.implement.hud.HudPaint.renderSolidHudBackground;
 import static vorga.phazeclient.implement.hud.HudTextDraw.getHudTextWidth;
@@ -72,7 +68,7 @@ import static vorga.phazeclient.implement.hud.HudStyle.textPanelY;
 
 public final class CustomHudRenderer {
     private static final WailaRenderer WAILA = new WailaRenderer();
-    private static final long HUD_TEXT_THROTTLE_NS = 50_000_000L;
+    private static final HudLabels LABELS = new HudLabels();
     private static final HudRegistry HUD = new HudRegistry();
     private static final HudEditor EDITOR = new HudEditor(HUD);
     private static HudState isolatedHud;
@@ -106,7 +102,9 @@ public final class CustomHudRenderer {
     private static int lastHudFramebufferHeight = -1;
     private static boolean renderedThisFrame = false;
     private static long lastFrameNanos = -1L;
-    private static boolean panelsAnimating;
+    private static final HudCadence CADENCE = new HudCadence();
+
+    public static void settingsChanged() { CADENCE.settingsChanged(); }
     private static final HudRenderModes PHAZE_HUD_PASS = new HudRenderModes();
 
     private CustomHudRenderer() {}
@@ -248,8 +246,16 @@ public final class CustomHudRenderer {
                 } else {
                     updateCachedHudInteractions(frame);
                     EDITOR.finish(frame);
+                    boolean world = client.currentScreen == null;
+                    boolean smooth = CADENCE.smoothFrame(world, frame.nowNs());
+                    boolean events = CADENCE.eventsOnly(world, blurred, smooth);
+                    BatchedHudBuffer.INSTANCE.setEventDriven(events);
+                    if (CADENCE.changed(client, LABELS, CLICKS, events)) {
+                        BatchedHudBuffer.INSTANCE.invalidate();
+                        if (isolatedHud != null && isolatedHud.owner instanceof FpsHud) PHAZE_EDITED_HUD_BUFFER.invalidate();
+                    }
                     int fps = HudRefreshPolicy.batch(optimizer.refreshRate.getInt(), blurred,
-                            optimizer.blurBackgroundFps.getInt(), panelsAnimating);
+                            optimizer.blurBackgroundFps.getInt(), smooth);
                     BatchedHudBuffer.INSTANCE.setTargetFps(fps);
                     if (BatchedHudBuffer.INSTANCE.shouldRefresh(false, frame.nowNs())) {
                         draw(context);
@@ -326,21 +332,12 @@ public final class CustomHudRenderer {
     private static void renderHudInternal(DrawContext context, MinecraftClient client, HudFrame frame) {
         boolean chatEditing = frame.chatEditing();
         float inverseGuiScale = frame.inverseGuiScale();
-        String fpsText = getCachedHudText(FpsHud.getInstance(), () -> {
-            int fps = client.getCurrentFps();
-            return FpsHud.getInstance().reverseOrder.isValue() ? fps + " FPS" : "FPS: " + fps;
-        });
-        final String fpsTextWrapped = wrapTextWithBrackets(fpsText, FpsHud.getInstance());
-        renderBufferedHud(context, FpsHud.getInstance(), () ->
-                renderRectHud(context, client, FpsHud.getInstance(), fpsTextWrapped, frame));
-        String cpsText = getCachedHudText(CpsHud.getInstance(), () -> {
-            CpsHud cpsHud = CpsHud.getInstance();
-            int left = CLICKS.left(cpsHud.ignoreCancelledClicks.isValue());
-            return cpsHud.formatCounts(left, CLICKS.right());
-        });
-        final String cpsTextWrapped = wrapTextWithBrackets(cpsText, CpsHud.getInstance());
-        renderBufferedHud(context, CpsHud.getInstance(), () ->
-                renderRectHud(context, client, CpsHud.getInstance(), cpsTextWrapped, frame));
+        FpsHud fps = FpsHud.getInstance();
+        renderBufferedHud(context, fps, () ->
+                renderLabel(context, client, fps, LABELS.fps(client.getCurrentFps(), fps.reverseOrder.isValue()), frame));
+        CpsHud cps = CpsHud.getInstance();
+        renderBufferedHud(context, cps, () ->
+                renderLabel(context, client, cps, LABELS.cps(cps, CLICKS), frame));
         ReachHud reach = ReachHud.getInstance();
         renderBufferedHud(context, reach, () -> {
             String reachText = reach.getFormattedReach(chatEditing);
@@ -354,26 +351,24 @@ public final class CustomHudRenderer {
                 ArmorRenderer.draw(context, client, ArmorHud.getInstance(), frame));
         renderBufferedHud(context, InventoryHud.getInstance(), () ->
                 renderInventoryHud(context, client, InventoryHud.getInstance(), frame));
-        String sprintText = getCachedHudText(SprintHud.getInstance(), () -> getSprintHudText(client));
-        final String sprintTextWrapped = wrapTextWithBrackets(sprintText, SprintHud.getInstance());
-        renderBufferedHud(context, SprintHud.getInstance(), () ->
-                renderRectHud(context, client, SprintHud.getInstance(), sprintTextWrapped, frame));
+        SprintHud sprint = SprintHud.getInstance();
+        renderBufferedHud(context, sprint, () ->
+                renderLabel(context, client, sprint, getSprintHudText(client), frame));
         renderBufferedHud(context, CoordinatesHud.getInstance(), () ->
                 CoordinatesRenderer.draw(context, client, CoordinatesHud.getInstance(), frame));
         renderBufferedHud(context, PingHud.getInstance(), () ->
                 renderPingHud(context, client, PingHud.getInstance(), frame));
         renderBufferedHud(context, PotionHud.getInstance(), () ->
                 PotionRenderer.draw(context, client, PotionHud.getInstance(), frame));
-        String dayText = getCachedHudText(DayCounterHud.getInstance(), () -> getDayCounterText(client));
-        final String dayTextWrapped = wrapTextWithBrackets(dayText, DayCounterHud.getInstance());
-        renderBufferedHud(context, DayCounterHud.getInstance(), () ->
-                renderRectHud(context, client, DayCounterHud.getInstance(), dayTextWrapped, frame));
+        DayCounterHud day = DayCounterHud.getInstance();
+        renderBufferedHud(context, day, () ->
+                renderLabel(context, client, day, LABELS.day(client, day), frame));
         TimeHud time = TimeHud.getInstance();
         renderBufferedHud(context, time, () ->
-                renderLabel(context, client, time, getTimeHudText(time, client), frame));
+                renderLabel(context, client, time, LABELS.time(time, client), frame));
         SessionTimeHud session = SessionTimeHud.getInstance();
         renderBufferedHud(context, session, () ->
-                renderLabel(context, client, session, getSessionText(session), frame));
+                renderLabel(context, client, session, LABELS.session(session, System.currentTimeMillis()), frame));
         MemoryHud memory = MemoryHud.getInstance();
         renderBufferedHud(context, memory, () ->
                 renderLabel(context, client, memory, memory.getMemoryText(), frame));
@@ -396,22 +391,9 @@ public final class CustomHudRenderer {
             renderTrapTimerHud(context, client, trapTimer, trapText, frame);
         });
 
-        String speedText = getCachedHudText(MovementSpeedHud.getInstance(), () -> {
-            if (client.player == null) return "0.00 m/s";
-
-            MovementSpeedHud module = MovementSpeedHud.getInstance();
-            double dx = client.player.getX() - client.player.lastX;
-            double dy = module.onlyUseGroundSpeed.isValue() ? 0 : client.player.getY() - client.player.lastY;
-            double dz = client.player.getZ() - client.player.lastZ;
-            double speed = Math.sqrt(dx * dx + dy * dy + dz * dz) * 20.0;
-            if (speed < 0.01) speed = 0.0;
-
-            String value = module.getSpeedText(speed) + " m/s";
-            return module.reverseOrder.isValue() ? "Speed: " + value : value;
-        });
-        final String speedTextWrapped = wrapTextWithBrackets(speedText, MovementSpeedHud.getInstance());
-        renderBufferedHud(context, MovementSpeedHud.getInstance(), () ->
-                renderRectHud(context, client, MovementSpeedHud.getInstance(), speedTextWrapped, frame));
+        MovementSpeedHud speed = MovementSpeedHud.getInstance();
+        renderBufferedHud(context, speed, () ->
+                renderLabel(context, client, speed, speed.getSpeedText(client, frame.nowNs()), frame));
 
         WailaHud waila = WailaHud.getInstance();
         renderBufferedHud(context, waila, () -> WAILA.drawPanel(context, client, waila, frame));
@@ -498,7 +480,7 @@ public final class CustomHudRenderer {
 
     private static boolean prescanBlurStateFlips(boolean editing) {
         boolean blurred = false;
-        panelsAnimating = false;
+        CADENCE.begin();
         for (HudState state : HUD.panels()) {
             RectHudModule module = state.owner;
             boolean visible = module.isEnabled() && !hiddenWhileTyping(module)
@@ -520,7 +502,7 @@ public final class CustomHudRenderer {
                 }
             }
             blurred |= blur;
-            panelsAnimating |= visible && state.animating;
+            if (visible) CADENCE.include(module, state.animating);
         }
         return blurred;
     }
@@ -540,8 +522,9 @@ public final class CustomHudRenderer {
         }
         boolean blur = module.hasActiveBackgroundBlur();
         int fps = HudRefreshPolicy.edited(HudOptimizer.getInstance().refreshRate.getInt(), blur,
-                HudOptimizer.getInstance().blurBackgroundFps.getInt(), state.animating);
-        if (!PHAZE_EDITED_HUD_BUFFER.shouldUpdate(fps, lastFrameNanos)) return;
+                HudOptimizer.getInstance().blurBackgroundFps.getInt(), state.animating || HudCadence.smooth(module));
+        if (!PHAZE_EDITED_HUD_BUFFER.shouldUpdate(fps, lastFrameNanos)
+                && !HudRefreshPolicy.followsBatch(fps, BatchedHudBuffer.INSTANCE.getTargetFps())) return;
 
         draw(context);
         state.valid = false;
@@ -610,22 +593,6 @@ public final class CustomHudRenderer {
         var window = client.getWindow();
         PHAZE_EDITED_HUD_BUFFER.drawCached(editedHudTransform, state.anchorX(), state.y,
                 state.pixelScale((float) window.getScaleFactor()));
-    }
-
-    private static String getCachedHudText(RectHudModule module, Supplier<String> supplier) {
-        HudState state = HUD.state(module);
-        if (!module.isEnabled()) return "";
-        long now = lastFrameNanos;
-        long interval = HUD_TEXT_THROTTLE_NS;
-        if (module instanceof MovementSpeedHud speed && speed.useAverageVelocity.isValue()) {
-            interval = Math.min(interval, 1_000_000_000L / Math.max(1, speed.averagingPeriod.getInt()));
-        }
-        boolean throttledDue = now - state.cachedTextAt >= interval;
-        if (state.cachedText == null || throttledDue) {
-            state.cachedText = supplier.get();
-            state.cachedTextAt = now;
-        }
-        return state.cachedText;
     }
 
     static HudState layout(RectHudModule module, HudFrame frame, float baseWidth, float baseHeight) {

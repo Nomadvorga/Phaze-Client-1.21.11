@@ -811,7 +811,7 @@
   "setting.description.hitbox.fill": "Заполняет грани хитбокса помимо контура",
   "setting.description.hotbar_cooldown": "Показывает оставшийся кд числом над каждым слотом хотбара",
   "setting.description.hud.text_color": "Цвет текста HUD по умолчанию для элементов без собственной динамической окраски",
-  "setting.description.hud_batching": "Объединяет 2D-элементы HUD в один FBO и ограничивает частоту обновления",
+  "setting.description.hud_batching": "Обновляет HUD по мере изменений. Для движения и блюра цель от 120 Гц. Выключите модуль, чтобы снять ограничение.",
   "setting.description.inventory_drag": "Зажмите Shift и протащите мышь по слотам — все будут shift-кликнуты без лишних кликов",
   "setting.description.inventory_hud": "Рендерит 27 слотов инвентаря или последний эндер-сундук на HUD",
   "setting.description.item_counter": "Считает расходники в инвентаре и показывает их сеткой иконок",

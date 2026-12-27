@@ -55,6 +55,9 @@ public class Main implements ModInitializer {
         vorga.phazeclient.api.feature.module.setting.Setting.setGlobalChangeListener(
                 setting -> {
                     configManager.markDirty();
+                    if (moduleProvider.get(setting.getModuleContext()) instanceof vorga.phazeclient.implement.features.modules.hud.RectHudModule) {
+                        vorga.phazeclient.implement.hud.CustomHudRenderer.settingsChanged();
+                    }
                     if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
                         vorga.phazeclient.api.system.logging.FullLogRuntime.settingChanged(setting);
                     }

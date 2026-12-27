@@ -60,6 +60,22 @@ public final class HudEditorCacheChecks {
             check(clock.due(start), "changing the refresh setting resets its schedule");
         }
 
+        for (int display : new int[]{144, 165, 240, 800}) {
+            var composition = new HudAnimationRefreshClock(120);
+            var layer = new HudAnimationRefreshClock(120);
+            int captures = 0, outputs = 0;
+            for (int frame = 0; frame < display; frame++) {
+                long now = frame * 1_000_000_000L / display;
+                if (frame != 1 && !composition.due(now)) continue;
+                composition.captured(now);
+                outputs++;
+                if (layer.due(now) || HudRefreshPolicy.followsBatch(120, 120)) {
+                    layer.captured(now);
+                    captures++;
+                }
+            }
+            check(outputs >= 120 && captures == outputs, "early FPS change cannot desynchronize the editor or blur at " + display);
+        }
         HudAnimationRefreshClock parent = new HudAnimationRefreshClock(120);
         HudAnimationRefreshClock selected = new HudAnimationRefreshClock(30);
         int parentCount = 0, selectedCount = 0;
@@ -68,7 +84,7 @@ public final class HudEditorCacheChecks {
             if (!parent.due(now)) continue;
             parent.captured(now);
             parentCount++;
-            if (selected.due(now)) {
+            if (selected.due(now) || HudRefreshPolicy.followsBatch(30, 120)) {
                 selected.captured(now);
                 selectedCount++;
             }
@@ -84,7 +100,9 @@ public final class HudEditorCacheChecks {
                 check(HudRefreshPolicy.batch(configured, true, blurFps) == Math.max(configured, Math.max(120, blurFps)),
                         "shared blur retains the 120 Hz minimum and any higher configured budget");
                 for (boolean blur : new boolean[]{false, true}) {
-                    int expected = Math.max(configured, blur ? blurFps : 1);
+                    int expected = Math.max(configured, blur ? Math.max(120, blurFps) : 1);
+                    check(HudRefreshPolicy.background(blurFps) == Math.max(120, blurFps),
+                            "the sampled world follows the same minimum as its compositor");
                     check(HudRefreshPolicy.batch(configured, blur, blurFps, true) == Math.max(120, expected),
                             "live animation refreshes at 120 Hz or a higher blur rate");
                     check(HudRefreshPolicy.edited(configured, blur, blurFps, true) == Math.max(120, expected),

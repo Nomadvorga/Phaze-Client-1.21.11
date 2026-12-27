@@ -19,6 +19,14 @@ public final class BatchedHudBuffer {
     private int lastWidth = -1;
     private int lastHeight = -1;
     private boolean dirty = true;
+    private boolean eventDriven;
+
+    /** Static labels in the world publish changes directly. Never suppress resize or recovery. */
+    public void setEventDriven(boolean value) {
+        if (eventDriven == value) return;
+        eventDriven = value;
+        if (!value) refreshClock.reset();
+    }
     private boolean hasContent = false;
     private int targetFps = HudRefreshPolicy.DEFAULT_HZ;
 
@@ -62,7 +70,7 @@ public final class BatchedHudBuffer {
         if (force || dirty || !hasContent || resized) {
             return true;
         }
-        return refreshClock.due(frameNanos);
+        return !eventDriven && refreshClock.due(frameNanos);
     }
 
     public boolean shouldRefresh(boolean force) {
@@ -239,5 +247,6 @@ public final class BatchedHudBuffer {
         refreshClock.reset();
         blitMesh.close();
         hasBlitRegions = false;
+        eventDriven = false;
     }
 }

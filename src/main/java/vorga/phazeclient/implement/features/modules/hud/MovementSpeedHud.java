@@ -1,11 +1,17 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.world.ClientWorld;
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
-import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 
-public final class MovementSpeedHud extends RectHudModule {
+import java.util.Locale;
+
+public final class MovementSpeedHud extends RectHudModule implements ConnectionScoped {
     private static final MovementSpeedHud INSTANCE = new MovementSpeedHud();
 
     public static MovementSpeedHud getInstance() {
@@ -22,9 +28,14 @@ public final class MovementSpeedHud extends RectHudModule {
     public final BooleanSetting useAverageVelocity = new BooleanSetting("Use Average Velocity", "Smooth changes in speed").setValue(false);
     public final ValueSetting averagingPeriod = new ValueSetting("Averaging Period", "Speed samples per second")
             .range(1, 50).setValue(8).visible(useAverageVelocity::isValue);
-    private long lastSample;
-    private double average;
-    private boolean averagedGroundSpeed;
+    private final MovementSpeedFilter filter = new MovementSpeedFilter();
+    private ClientWorld sampledWorld;
+    private ClientPlayerEntity sampledPlayer;
+    private int formattedUnits;
+    private boolean formattedPrefix;
+    private int formattedScale;
+    private String formattedText;
+    private Locale formattedLocale;
 
     private MovementSpeedHud() {
         super("movement_speed_hud", "Movement Speed", 22.0f, 510.0f, 1.0f);
@@ -49,32 +60,61 @@ public final class MovementSpeedHud extends RectHudModule {
         return 21.0F;
     }
 
-    public String getSpeedText(double speed) {
-        double displaySpeed = speed;
-        if (useAverageVelocity.isValue()) {
-            long now = System.nanoTime();
-            if (lastSample == 0 || now - lastSample > 2_000_000_000L || averagedGroundSpeed != onlyUseGroundSpeed.isValue()) {
-                average = speed;
-                lastSample = now;
-                averagedGroundSpeed = onlyUseGroundSpeed.isValue();
-            } else if (now - lastSample >= 1_000_000_000L / Math.max(1, averagingPeriod.getInt())) {
-                average = (average + speed) * 0.5;
-                lastSample = now;
-            }
-            displaySpeed = average;
-        } else {
-            lastSample = 0;
+    public String getSpeedText(MinecraftClient client, long nowNanos) {
+        ClientPlayerEntity player = client.player;
+        if (player == null || client.world == null) {
+            resetConnectionState();
+            return "0.00 m/s";
         }
-        String rounding = roundTo.getSelected();
+        if (sampledPlayer != player || sampledWorld != client.world) {
+            filter.reset();
+            sampledPlayer = player;
+            sampledWorld = client.world;
+        }
+        int rate = useAverageVelocity.isValue() ? Math.max(1, averagingPeriod.getInt()) : 0;
+        double speed = filter.sample(nowNanos, player.age, client.getRenderTickCounter().getTickProgress(false),
+                onlyUseGroundSpeed.isValue(), rate, player.lastX, player.lastY, player.lastZ,
+                player.getX(), player.getY(), player.getZ());
+        return formatSpeed(speed);
+    }
 
-        if (rounding.equals("Nearest")) {
-            return String.format("%.0f", displaySpeed);
-        } else if (rounding.equals("1 Decimal")) {
-            return String.format("%.1f", displaySpeed);
-        } else if (rounding.equals("2 Decimals")) {
-            return String.format("%.2f", displaySpeed);
-        } else {
-            return String.format("%.3f", displaySpeed);
-        }
+    private String formatSpeed(double speed) {
+        int scale = switch (roundTo.getSelected()) {
+            case "Nearest" -> 1;
+            case "1 Decimal" -> 10;
+            case "2 Decimals" -> 100;
+            default -> 1000;
+        };
+        // Compare in m/s so binary multiplication cannot move a decimal tie such as 1.005 down.
+        int units = (int) (speed * scale);
+        if (speed >= (units + 0.5) / scale) units++;
+        boolean prefix = reverseOrder.isValue();
+        Locale locale = Locale.getDefault(Locale.Category.FORMAT);
+        if (units == formattedUnits && prefix == formattedPrefix && scale == formattedScale
+                && locale.equals(formattedLocale)) return formattedText;
+        String format = switch (scale) {
+            case 1 -> "%.0f m/s";
+            case 10 -> "%.1f m/s";
+            case 100 -> "%.2f m/s";
+            default -> "%.3f m/s";
+        };
+        formattedText = String.format(locale, prefix ? "Speed: " + format : format, speed);
+        formattedScale = scale;
+        formattedPrefix = prefix;
+        formattedLocale = locale;
+        formattedUnits = units;
+        return formattedText;
+    }
+
+    @Override
+    public void resetConnectionState() {
+        filter.reset();
+        sampledPlayer = null;
+        sampledWorld = null;
+    }
+
+    @Override
+    public void deactivate() {
+        resetConnectionState();
     }
 }

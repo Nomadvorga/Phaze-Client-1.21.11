@@ -19,8 +19,6 @@ final class HudState {
     private ShapeProperties panelShape;
     int backgroundColor;
     float hover;
-    String cachedText;
-    long cachedTextAt;
 
     HudState(RectHudModule owner, int blurSlot) {
         this.owner = owner;

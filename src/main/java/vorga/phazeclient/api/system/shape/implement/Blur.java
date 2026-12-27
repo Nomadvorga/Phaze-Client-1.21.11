@@ -34,6 +34,7 @@ import vorga.phazeclient.api.system.hud.HudBlurBackground;
 import vorga.phazeclient.api.system.hud.HudBlurPlanner;
 import vorga.phazeclient.api.system.hud.HudBlurResolveKey;
 import vorga.phazeclient.api.system.hud.HudCapture;
+import vorga.phazeclient.api.system.hud.HudRefreshPolicy;
 import vorga.phazeclient.api.system.hud.MenuBlurCache;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.implement.features.modules.client.Theme;
@@ -681,10 +682,15 @@ public class Blur implements Shape {
 
     private void prepareHudFrame(MinecraftClient client, long nowNs, boolean stableCapturePoint) {
         HudOptimizer optimizer = HudOptimizer.getInstance();
-        setHudBackgroundFps(optimizer.blurBackgroundFps.getInt());
+        boolean optimized = optimizer.isEnabled();
+        int configured = optimizer.blurBackgroundFps.getInt();
+        setHudBackgroundFps(optimized ? HudRefreshPolicy.background(configured) : configured);
         if (cachedFramePrepared && hudInputValid) return;
-        if (!hudInputValid || ((client.currentScreen == null || stableCapturePoint)
-                && (!optimizer.isEnabled() || hudRefreshClock.due(nowNs)))) {
+        BatchedHudBuffer batch = BatchedHudBuffer.INSTANCE;
+        boolean followsBatch = stableCapturePoint && batch.isCaptureActive()
+                && HudRefreshPolicy.followsBatch(hudBackgroundFps, batch.getTargetFps());
+        if (!hudInputValid || followsBatch || ((client.currentScreen == null || stableCapturePoint)
+                && (!optimized || hudRefreshClock.due(nowNs)))) {
             captureHudInput(client);
             hudRefreshClock.captured(nowNs);
         }
