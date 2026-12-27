@@ -36,6 +36,7 @@ public final class MessengerConsistencyChecks {
         System.setProperty("phaze.rules.api", "http://127.0.0.1");
         readCoalescing();
         readRecovery();
+        directConversationOwnership();
         privacyWrites();
         groupFailures();
         delayedSnapshot(false);
@@ -80,6 +81,31 @@ public final class MessengerConsistencyChecks {
         } finally {
             service.stop();
         }
+    }
+
+    private static void directConversationOwnership() throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        try {
+            CompletableFuture<String> opened = new CompletableFuture<>();
+            service.openConversation("bob", opened::complete);
+            require(CHAT.equals(get(opened)), "a resolved conversation is returned to the caller");
+            drain(service);
+            require(service.getSelectedConversation() == null && service.getDirectUnread() == 2 && api.reads.isEmpty(),
+                    "a background response cannot select the chat or mark it read");
+            CompletableFuture<String> mismatched = new CompletableFuture<>();
+            service.openConversation("other", mismatched::complete);
+            require(get(mismatched) == null, "a conversation for a different participant is rejected");
+            api.direct = OK;
+            CompletableFuture<String> malformed = new CompletableFuture<>();
+            service.openConversation("bob", malformed::complete);
+            require(get(malformed) == null, "a malformed open response still completes the callback");
+        } finally {
+            service.stop();
+        }
+        CompletableFuture<String> stopped = new CompletableFuture<>();
+        service.openConversation("bob", stopped::complete);
+        require(get(stopped) == null, "an open rejected during shutdown releases its callback");
     }
 
     private static void privacyWrites() throws Exception {
@@ -246,6 +272,7 @@ public final class MessengerConsistencyChecks {
 
     private static final class Api implements MessengerSession.Transport {
         Supplier<HttpResult> snapshot = () -> SHARING;
+        HttpResult direct = new HttpResult(201, "{\"conversationId\":\"" + CHAT + "\"}");
         final Queue<Supplier<HttpResult>> privacy = new ConcurrentLinkedQueue<>();
         final List<String> reads = new ArrayList<>();
         final AtomicInteger creates = new AtomicInteger(), groupReads = new AtomicInteger(), snapshotReads = new AtomicInteger();
@@ -264,6 +291,11 @@ public final class MessengerConsistencyChecks {
                         {"token":"t","user":{"id":"me","username":"Me"}}
                         """);
                 case "POST /api/chat/global/messages" -> new HttpResult(422, "{}");
+                case "POST /api/chat/conversations" -> direct;
+                case "GET /api/chat/conversations" -> new HttpResult(200, """
+                        {"conversations":[{"id":"%s","participant":{"id":"bob","username":"Bob"},
+                         "lastMessage":null,"unreadCount":2}]}
+                        """.formatted(CHAT));
                 case "POST /api/chat/me/privacy" -> privacy.remove().get();
                 case "GET /api/chat/bootstrap?history=none" -> {
                     snapshotReads.incrementAndGet();

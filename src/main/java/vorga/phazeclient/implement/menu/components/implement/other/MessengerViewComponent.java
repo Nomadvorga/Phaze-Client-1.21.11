@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
+import static vorga.phazeclient.implement.menu.components.implement.other.MessageComposer.MENTION_NAME_MAX;
 import static vorga.phazeclient.implement.menu.components.implement.other.MessageComposer.isNameChar;
 import static vorga.phazeclient.implement.menu.components.implement.other.MessengerFeedback.*;
 
@@ -142,7 +143,6 @@ public final class MessengerViewComponent extends AbstractComponent {
     private static final float SWITCH_WIDTH = 18.0F;
     private static final float SWITCH_HEIGHT = 10.0F;
     private static final float LIST_SCROLL_STEP = 24.0F;
-    private static final long CONFIRM_WINDOW_MS = 3_000L;
     private static final int HOVER_MS = 170;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm")
             .withZone(ZoneId.systemDefault());
@@ -163,49 +163,24 @@ public final class MessengerViewComponent extends AbstractComponent {
     private double listScroll;
     private double membersScroll;
     private double friendsScroll;
-    private final Map<Long, WrappedText> wrapCache = new LinkedHashMap<>(64, 0.75F, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, WrappedText> eldest) {
-            return size() > WRAP_CACHE_LIMIT;
-        }
-    };
-    private final Map<String, String> memberKeys = new HashMap<>();
-    private final Map<Long, MessageView> viewCache = new LinkedHashMap<>(64, 0.75F, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, MessageView> eldest) {
-            return size() > WRAP_CACHE_LIMIT;
-        }
-    };
-    private volatile String selectedFriendId;
-    private volatile String selectedProfileId;
-    private volatile String selectedProfileUsername;
-    private volatile String selectedConversationId;
-    private volatile String selectedGroupId;
-    private volatile long conversationRequestGeneration;
-    private volatile String pendingConversationId;
-    private volatile String pendingGroupId;
-    private volatile boolean formPending;
+    private final Map<Long, WrappedText> wrapCache = boundedCache(WRAP_CACHE_LIMIT);
+    private final Map<Long, MessageView> viewCache = boundedCache(WRAP_CACHE_LIMIT);
+    private final Map<String, String> memberKeys = boundedCache(256);
+    private String selectedFriendId;
+    private String selectedProfileId;
+    private String selectedProfileUsername;
+    private String selectedConversationId;
+    private String selectedGroupId;
+    private final MessengerActions actions = new MessengerActions(service::getStatus);
     private volatile ActionMessage actionMessage;
     private volatile ActionMessage inputNotice;
     private boolean attachOpen;
 
-    private record MentionCandidate(String id, String username) {}
     private static final int MENTION_COLOR = 0xFF5AA9FF;
-    private static final int MENTION_MAX = 5;
-    private static final int MENTION_NAME_MAX = 16;
     private static final float MENTION_ROW = 14.0F;
     private static final float MENTION_MENU_WIDTH = 120.0F;
-    private List<MentionCandidate> mentionList = List.of();
-    private int mentionIndex;
-    private int mentionAt = -1;
-    private int mentionDismissedAt = -1;
-    private String mentionInput;
-    private int mentionCursor = -1;
-    private String mentionConversation;
-    private Section mentionSection;
+    private final MessengerMentions mentions = new MessengerMentions(this::collectMentions, service::isSelf);
     private boolean editingNote;
-    private String armedKey;
-    private long armedAt;
     private float listClipTop;
     private float listClipBottom;
     private final Set<String> pickedFriends = new LinkedHashSet<>();
@@ -234,10 +209,19 @@ public final class MessengerViewComponent extends AbstractComponent {
     private static final int STYLE_ACTIVE = 1;
     private static final int STYLE_DESTRUCTIVE = 2;
 
-    private final Map<String, SettingLabel> marqueeLabels = new HashMap<>();
+    private final Map<String, SettingLabel> marqueeLabels = boundedCache(256);
     private final Map<String, Animation> hoverAnimations = new HashMap<>();
-    private final Map<String, Animation> stateAnimations = new HashMap<>();
+    private final Map<String, Animation> stateAnimations = boundedCache(256);
     private final Set<String> renderedHoverKeys = new HashSet<>();
+
+    private static <K, V> Map<K, V> boundedCache(int limit) {
+        return new LinkedHashMap<>(64, 0.75F, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+                return size() > limit;
+            }
+        };
+    }
 
     public MessengerViewComponent() {
         pageAnimation.setDirectionAndFinish(Direction.BACKWARDS);
@@ -277,9 +261,9 @@ public final class MessengerViewComponent extends AbstractComponent {
         composer.reset();
         inputFocused = false;
         draggingSelection = false;
-        pendingConversationId = null;
-        pendingGroupId = null;
-        conversationRequestGeneration++;
+        if (actions.form.pending()) closeForm();
+        actions.detachAll();
+        mentions.reset();
         attachOpen = false;
         finishNoteEdit();
         nameField.setFocused(false);
@@ -310,8 +294,8 @@ public final class MessengerViewComponent extends AbstractComponent {
         return form == Form.NONE && openConversationId() != null;
     }
 
-    private boolean groupPanelVisible() {
-        return section == Section.GROUPS && selectedGroup() != null && selectedProfileId == null;
+    private MessengerService.Group panelGroup() {
+        return section == Section.GROUPS && selectedProfileId == null ? selectedGroup() : null;
     }
 
     private boolean isMe(String userId) {
@@ -370,8 +354,8 @@ public final class MessengerViewComponent extends AbstractComponent {
     private void renderProfile(DrawContext context, float panelX, float panelY, float panelW,
                                int mouseX, int mouseY) {
         drawSurface(context, panelX, panelY, panelW, PROFILE_HEIGHT, MenuStyle.CARD_INNER);
-        String username = service.getCurrentUser() == null
-                ? "Player" : service.getCurrentUser().username();
+        MessengerService.ChatUser user = service.getCurrentUser();
+        String username = user == null ? "Player" : user.username();
         renderAvatar(context, panelX + 6.0F, panelY + 8.0F, 25.0F, null, username);
         float gearX = gearX(panelX, panelW);
         float gearY = panelY + 4.0F;
@@ -883,7 +867,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         nickField.render(context.getMatrices(), contentX, rowY, fieldW, Lang.t("messenger.nick_placeholder"),
                 applyGlobalAlpha(1.0F));
         renderPrimaryButton(context, "requests:add", Lang.t("messenger.add"), contentX + fieldW + GAP, rowY,
-                ADD_BUTTON_WIDTH, MessengerTextField.HEIGHT, !nickField.value().isBlank() && !formPending, mouseX, mouseY);
+                ADD_BUTTON_WIDTH, MessengerTextField.HEIGHT, !nickField.value().isBlank() && !actions.nick.pending(), mouseX, mouseY);
         ActionMessage message = actionMessage;
         if (message != null && System.currentTimeMillis() - message.shownAt() < MESSAGE_VISIBLE_MS) {
             drawText(context, fitSingleLine(message.text(), contentW - 4.0F, 4.8F, "..."), contentX + 2.0F,
@@ -1263,7 +1247,6 @@ public final class MessengerViewComponent extends AbstractComponent {
     private void renderInput(DrawContext context, float contentX, float inputY, float contentW, int mouseX, int mouseY) {
         String input = composer.text();
         int cursor = composer.cursor();
-        updateMentions();
         float inputX = inputBoxX(contentX);
         float boxW = inputBoxWidth(contentX, contentW);
         if (conversationOpen()) {
@@ -1347,81 +1330,41 @@ public final class MessengerViewComponent extends AbstractComponent {
         return new boolean[]{idle && ChatWorld.here() != null, idle && ChatWorld.lastDeath() != null, idle};
     }
 
-    private void updateMentions() {
-        String input = composer.text();
-        int cursor = composer.cursor();
-        String conversation = openConversationId();
-        if (input == mentionInput && cursor == mentionCursor && section == mentionSection
-                && java.util.Objects.equals(conversation, mentionConversation)) return;
-        boolean sameToken = mentionAt >= 0 && input.length() > mentionAt && input.charAt(mentionAt) == '@';
-        mentionInput = input;
-        mentionCursor = cursor;
-        mentionSection = section;
-        mentionConversation = conversation;
-        int previousAt = mentionAt;
-        mentionAt = -1;
-        mentionList = List.of();
-        if (!inputFocused || !canEditInput() || composer.hasSelection() || cursor > input.length()) return;
-        int start = cursor;
-        while (start > 0 && cursor - start < MENTION_NAME_MAX && isNameChar(input.charAt(start - 1))) start--;
-        if (start == 0 || input.charAt(start - 1) != '@') return;
-        int at = start - 1;
-        if (at > 0 && isNameChar(input.charAt(at - 1))) return;
-        if (at == mentionDismissedAt) return;
-        mentionDismissedAt = -1;
-        String prefix = input.substring(start, cursor).toLowerCase(Locale.ROOT);
-        List<MentionCandidate> found = new ArrayList<>();
-        for (MentionCandidate candidate : mentionCandidates()) {
-            if (candidate.username().toLowerCase(Locale.ROOT).startsWith(prefix)) {
-                found.add(candidate);
-                if (found.size() >= MENTION_MAX) break;
-            }
+    private boolean mentionMenuVisible() {
+        String chatId = null;
+        if (open && inputFocused && !attachOpen && form == Form.NONE) {
+            chatId = section == Section.GLOBAL ? MessengerService.GLOBAL_CONVERSATION_ID : openConversationId();
         }
-        if (found.isEmpty()) return;
-        mentionAt = at;
-        mentionList = List.copyOf(found);
-        if (!sameToken || previousAt != at || mentionIndex >= found.size()) mentionIndex = 0;
+        return mentions.update(composer, chatId);
     }
 
-    private List<MentionCandidate> mentionCandidates() {
-        List<MentionCandidate> out = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        java.util.function.BiConsumer<String, String> add = (id, name) -> {
-            if (id == null || name == null || name.isEmpty() || isMe(id)) return;
-            if (seen.add(name.toLowerCase(Locale.ROOT))) out.add(new MentionCandidate(id, name));
-        };
-        MessengerService.Group group = section == Section.GROUPS ? selectedGroup() : null;
-        MessengerService.Conversation direct = section == Section.DIRECT ? selectedConversation() : null;
-        if (group != null) {
-            List<MessengerService.GroupMember> members = new ArrayList<>(group.members());
-            members.sort(java.util.Comparator.comparing((MessengerService.GroupMember member) -> !service.isUserOnline(member.id())));
-            for (MessengerService.GroupMember member : members) add.accept(member.id(), member.username());
-        } else if (direct != null) {
-            add.accept(direct.participantId(), direct.username());
+    private void collectMentions(MessengerMentions menu) {
+        if (section == Section.GROUPS) {
+            MessengerService.Group group = selectedGroup();
+            if (group == null) return;
+            // Stable online-first order without copying and sorting all members for each keystroke.
+            for (int pass = 0; pass < 2; pass++) {
+                for (MessengerService.GroupMember member : group.members()) {
+                    if (service.isUserOnline(member.id()) == (pass == 0) && menu.offer(member.id(), member.username())) return;
+                }
+            }
+        } else if (section == Section.DIRECT) {
+            MessengerService.Conversation direct = selectedConversation();
+            if (direct != null) menu.offer(direct.participantId(), direct.username());
         } else if (section == Section.GLOBAL) {
             List<MessengerService.Message> recent = service.getGlobalMessages();
-            for (int index = recent.size() - 1; index >= 0; index--) {
-                MessengerService.Message message = recent.get(index);
-                add.accept(message.senderId(), message.senderUsername());
+            for (int i = recent.size() - 1; i >= 0; i--) {
+                MessengerService.Message message = recent.get(i);
+                if (menu.offer(message.senderId(), message.senderUsername())) return;
             }
-            for (MessengerService.Friend friend : service.getFriends()) add.accept(friend.id(), friend.username());
+            for (MessengerService.Friend friend : service.getFriends()) {
+                if (menu.offer(friend.id(), friend.username())) return;
+            }
         }
-        return out;
-    }
-
-    private boolean mentionMenuVisible() {
-        return mentionAt >= 0 && !mentionList.isEmpty() && inputFocused && canEditInput();
-    }
-
-    private void applyMention(MentionCandidate candidate) {
-        if (!composer.applyMention(mentionAt, candidate.username())) return;
-        mentionAt = -1;
-        mentionList = List.of();
-        mentionInput = null;
     }
 
     private float[] mentionMenuRect(float contentX, float inputY) {
-        float h = mentionList.size() * MENTION_ROW + 4.0F;
+        float h = mentions.size() * MENTION_ROW + 4.0F;
         return new float[]{inputBoxX(contentX), inputY - 4.0F - h, MENTION_MENU_WIDTH, h};
     }
 
@@ -1430,14 +1373,14 @@ public final class MessengerViewComponent extends AbstractComponent {
         float innerAlpha = ((MenuStyle.CARD_INNER >>> 24) & 0xFF) / 255.0F;
         int solid = 0xFF000000 | (MenuStyle.mix(MenuStyle.PANEL_BG, MenuStyle.CARD_INNER, innerAlpha) & 0x00FFFFFF);
         drawSurface(context, menu[0], menu[1], menu[2], menu[3], solid, MenuStyle.BORDER_LIGHT);
-        for (int index = 0; index < mentionList.size(); index++) {
-            MentionCandidate candidate = mentionList.get(index);
+        for (int index = 0; index < mentions.size(); index++) {
+            MessengerMentions.Candidate candidate = mentions.get(index);
             float rowX = menu[0] + 2.0F;
             float rowY = menu[1] + 2.0F + index * MENTION_ROW;
             float rowW = menu[2] - 4.0F;
             boolean hovered = inside(mouseX, mouseY, rowX, rowY, rowW, MENTION_ROW);
-            if (hovered) mentionIndex = index;
-            float selected = animatedState("mention:" + index, index == mentionIndex);
+            if (hovered) mentions.select(index);
+            float selected = animatedState("mention:" + index, index == mentions.index());
             animatedHover("mention-hover:" + index, hovered);
             if (selected > 0.0F) drawChatCard(context, rowX, rowY, rowW, MENTION_ROW, selected, selected);
             renderAvatar(context, rowX + 3.0F, rowY + (MENTION_ROW - 9.0F) / 2.0F, 9.0F, candidate.id(), candidate.username());
@@ -1453,10 +1396,10 @@ public final class MessengerViewComponent extends AbstractComponent {
         if (!mentionMenuVisible()) return false;
         float[] menu = mentionMenuRect(contentX, inputY);
         if (!inside(mouseX, mouseY, menu[0], menu[1], menu[2], menu[3])) return false;
-        int index = (int) ((mouseY - menu[1] - 2.0F) / MENTION_ROW);
-        if (index >= 0 && index < mentionList.size()) {
+        int index = (int) Math.floor((mouseY - menu[1] - 2.0F) / MENTION_ROW);
+        if (index >= 0 && index < mentions.size()) {
             playButtonClickSound();
-            applyMention(mentionList.get(index));
+            mentions.apply(composer, index);
         }
         return true;
     }
@@ -1559,7 +1502,8 @@ public final class MessengerViewComponent extends AbstractComponent {
             return true;
         }
         String configName = ConfigManager.getInstance().getCurrentConfigName();
-        String author = service.getCurrentUser() == null ? null : service.getCurrentUser().username();
+        MessengerService.ChatUser user = service.getCurrentUser();
+        String author = user == null ? null : user.username();
         String label = input.isBlank() ? (configName == null || configName.isBlank() ? caption : configName) : caption;
         MessageComposer.Pending attempt = composer.beginSend();
         CompletableFuture.supplyAsync(() -> ConfigShareApi.upload(payload, author, null, configName))
@@ -1584,7 +1528,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         form = next;
         listScroll = 0.0D;
         pickedFriends.clear();
-        formPending = false;
+        resetFormActions();
         attachOpen = false;
         inputFocused = false;
         nickField.setFocused(false);
@@ -1600,7 +1544,16 @@ public final class MessengerViewComponent extends AbstractComponent {
         }
     }
 
+    private void resetFormActions() {
+        actions.navigation.detach();
+        actions.form.detach();
+        actions.nick.detach();
+        actions.feedback.detach();
+        actions.disarm();
+    }
+
     private void closeForm() {
+        resetFormActions();
         form = Form.NONE;
         nameField.setFocused(false);
         pickedFriends.clear();
@@ -1654,19 +1607,19 @@ public final class MessengerViewComponent extends AbstractComponent {
                 drawText(context, label, contentX + HEADER_TEXT_INSET, labelY, 5.0F, MenuStyle.TEXT_MUTED, true);
                 renderPickList(context, contentX, formListTop(contentY), contentW, formListBottom(contentY, contentH),
                         mouseX, mouseY);
-                boolean enabled = !formPending && (form == Form.CREATE_GROUP
+                boolean enabled = !actions.form.pending() && (form == Form.CREATE_GROUP
                         ? !nameField.value().isBlank() : !pickedFriends.isEmpty());
                 String button = form == Form.CREATE_GROUP ? Lang.t("messenger.group_create")
                         : Lang.t("messenger.invite") + (pickedFriends.isEmpty() ? "" : " (" + pickedFriends.size() + ")");
-                renderPrimaryButton(context, "form:submit", formPending ? "..." : button, contentX,
+                renderPrimaryButton(context, "form:submit", actions.form.pending() ? "..." : button, contentX,
                         bottom - FORM_BUTTON_HEIGHT, contentW, FORM_BUTTON_HEIGHT, enabled, mouseX, mouseY);
             }
             case RENAME -> {
                 nameField.render(context.getMatrices(), contentX, top, contentW, Lang.t("messenger.group_name"),
                         applyGlobalAlpha(1.0F));
-                renderPrimaryButton(context, "form:submit", formPending ? "..." : Lang.t("messenger.save"), contentX,
+                renderPrimaryButton(context, "form:submit", actions.form.pending() ? "..." : Lang.t("messenger.save"), contentX,
                         top + MessengerTextField.HEIGHT + 6.0F, contentW, FORM_BUTTON_HEIGHT,
-                        !formPending && !nameField.value().isBlank(), mouseX, mouseY);
+                        !actions.form.pending() && !nameField.value().isBlank(), mouseX, mouseY);
             }
             case SETTINGS -> renderSettings(context, contentX, top, contentW, bottom, mouseX, mouseY);
             case NONE -> {
@@ -1777,9 +1730,9 @@ public final class MessengerViewComponent extends AbstractComponent {
     private void toggleSetting(int index) {
         MessengerPrefs prefs = MessengerPrefs.get();
         switch (index) {
-            case 0 -> service.setShareServer(!service.isSharingServer(), success -> {
+            case 0 -> service.setShareServer(!service.isSharingServer(), actions.feedback.begin((success, status) -> {
                 if (!success) showActionError(Lang.t("messenger.error_action"));
-            });
+            }));
             case 1 -> prefs.setToasts(!prefs.toasts());
             case 2 -> {
                 if (prefs.toasts()) prefs.setFriendOnlineToasts(!prefs.friendOnlineToasts());
@@ -1815,59 +1768,54 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private void submitForm() {
-        if (formPending) return;
+        if (actions.form.pending()) return;
         switch (form) {
             case CREATE_GROUP -> {
                 String name = nameField.value().strip();
                 if (name.isEmpty()) return;
-                formPending = true;
-                service.createGroup(name, List.copyOf(pickedFriends), groupId -> {
-                    formPending = false;
-                    if (groupId == null) showActionError(actionErrorFor(service.getStatus()));
-                    else pendingGroupId = groupId;
-                });
+                service.createGroup(name, List.copyOf(pickedFriends), actions.form.begin(this::enterGroup));
             }
             case INVITE -> {
                 MessengerService.Group group = selectedGroup();
                 if (group == null || pickedFriends.isEmpty()) return;
-                formPending = true;
-                List<String> targets = List.copyOf(pickedFriends);
-                int[] left = {targets.size()};
-                boolean[] failed = {false};
-                for (String target : targets) {
-                    service.inviteToGroup(group.id(), target, success -> {
-                        if (!success) failed[0] = true;
-                        if (--left[0] == 0) {
-                            formPending = false;
-                            if (failed[0]) showActionError(actionErrorFor(service.getStatus()));
-                            else pendingCloseForm = true;
-                        }
-                    });
+                var batch = actions.inviteBatch(pickedFriends, (failed, error) -> {
+                    pickedFriends.retainAll(failed);
+                    if (failed.isEmpty()) closeForm();
+                    else showActionError(actionErrorFor(error));
+                });
+                for (String target : pickedFriends) {
+                    service.inviteToGroup(group.id(), target, success -> batch.accept(target, success));
                 }
             }
             case RENAME -> {
                 MessengerService.Group group = selectedGroup();
                 String name = nameField.value().strip();
                 if (group == null || name.isEmpty()) return;
-                formPending = true;
-                service.renameGroup(group.id(), name, success -> {
-                    formPending = false;
-                    if (success) pendingCloseForm = true;
-                    else showActionError(actionErrorFor(service.getStatus()));
-                });
+                service.renameGroup(group.id(), name, actions.form.begin((success, status) -> {
+                    if (success) closeForm();
+                    else showActionError(actionErrorFor(status));
+                }));
             }
             default -> {
             }
         }
     }
 
-    private volatile boolean pendingCloseForm;
-
+    private void enterGroup(String groupId, String status) {
+        if (groupId == null || service.getGroup(groupId) == null) {
+            showActionError(actionErrorFor(status));
+            return;
+        }
+        section = Section.GROUPS;
+        closeForm();
+        openGroup(groupId);
+    }
 
     private void renderDetails(DrawContext context, float panelX, float panelY, float panelW,
                                float panelH, int mouseX, int mouseY) {
-        if (groupPanelVisible()) {
-            renderGroupPanel(context, selectedGroup(), panelX, panelY, panelW, panelH, mouseX, mouseY);
+        MessengerService.Group group = panelGroup();
+        if (group != null) {
+            renderGroupPanel(context, group, panelX, panelY, panelW, panelH, mouseX, mouseY);
             return;
         }
         MessengerService.Friend selected = selectedProfileFriend();
@@ -1952,19 +1900,12 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private String armedLabel(DetailButton button) {
-        return button.key().equals(armedKey) && System.currentTimeMillis() - armedAt < CONFIRM_WINDOW_MS
+        return actions.armed(button.key(), selectedGroupId, selectedProfileId, System.currentTimeMillis())
                 ? Lang.t("messenger.confirm") : button.label();
     }
 
     private boolean confirm(String key) {
-        long now = System.currentTimeMillis();
-        if (key.equals(armedKey) && now - armedAt < CONFIRM_WINDOW_MS) {
-            armedKey = null;
-            return true;
-        }
-        armedKey = key;
-        armedAt = now;
-        return false;
+        return actions.confirm(key, selectedGroupId, selectedProfileId, System.currentTimeMillis());
     }
 
     private List<DetailButton> detailButtons(MessengerService.Friend selected) {
@@ -1974,7 +1915,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         boolean friend = isFriend(id);
         if (blockedUser) {
             buttons.add(new DetailButton("details:message", Lang.t("messenger.unblock"), STYLE_NORMAL,
-                    () -> service.unblockUser(id, this::showActionResult)));
+                    () -> service.unblockUser(id, actions.feedback.begin(this::showActionResult))));
         } else if (!isMe(id)) {
             buttons.add(new DetailButton("details:message", Lang.t("messenger.message"),
                     selectedFriendId != null && selectedFriendId.equals(id) ? STYLE_ACTIVE : STYLE_NORMAL,
@@ -1986,9 +1927,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                     () -> toggleFriend(id)));
             buttons.add(new DetailButton("details:block", Lang.t("messenger.block"), STYLE_NORMAL, () -> {
                 service.blockUser(id);
-                selectedFriendId = null;
-                selectedProfileId = null;
-                selectedProfileUsername = null;
+                clearProfile();
             }));
         }
         MessengerService.ServerInfo server = service.getServer(id);
@@ -2005,19 +1944,16 @@ public final class MessengerViewComponent extends AbstractComponent {
                 if (mine.isOwner()) {
                     boolean admin = target.isAdmin();
                     buttons.add(new DetailButton("details:admin", Lang.t(admin ? "messenger.remove_admin" : "messenger.make_admin"),
-                            STYLE_NORMAL, () -> service.setGroupRole(group.id(), id, admin ? "member" : "admin", this::showActionResult)));
+                            STYLE_NORMAL, () -> service.setGroupRole(group.id(), id, admin ? "member" : "admin", actions.feedback.begin(this::showActionResult))));
                     buttons.add(new DetailButton("details:owner", Lang.t("messenger.make_owner"), STYLE_NORMAL, () -> {
-                        if (confirm("details:owner")) service.setGroupRole(group.id(), id, "owner", this::showActionResult);
+                        if (confirm("details:owner")) service.setGroupRole(group.id(), id, "owner", actions.feedback.begin(this::showActionResult));
                     }));
                 }
                 boolean canKick = !target.isOwner() && (mine.isOwner() || (mine.isAdmin() && !target.isAdmin()));
                 if (canKick) {
                     buttons.add(new DetailButton("details:kick", Lang.t("messenger.kick"), STYLE_DESTRUCTIVE, () -> {
                         if (!confirm("details:kick")) return;
-                        service.kickFromGroup(group.id(), id, success -> {
-                            if (success) pendingProfileReset = true;
-                            else showActionError(actionErrorFor(service.getStatus()));
-                        });
+                        service.kickFromGroup(group.id(), id, actions.profile.begin(this::onProfileRemoved));
                     }));
                 }
             }
@@ -2025,7 +1961,10 @@ public final class MessengerViewComponent extends AbstractComponent {
         return buttons;
     }
 
-    private volatile boolean pendingProfileReset;
+    private void onProfileRemoved(boolean success, String status) {
+        if (success) clearProfile();
+        showActionResult(success, status);
+    }
 
     private static boolean isCurrentServer(String address) {
         String current = ServerUtil.currentEndpoint().worldAddress();
@@ -2033,37 +1972,41 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private void openDirect(String userId) {
+        if (form != Form.NONE) closeForm();
         selectedFriendId = userId;
-        long requestGeneration = ++conversationRequestGeneration;
-        service.openConversation(userId, id -> {
-            if (requestGeneration != conversationRequestGeneration) return;
-            if (id == null) showActionError(actionErrorFor(service.getStatus()));
-            else actionMessage = null;
-            pendingConversationId = id;
-        });
+        actions.profile.detach();
+        service.openConversation(userId, actions.navigation.begin((id, status) -> {
+            if (id == null) {
+                showActionError(actionErrorFor(status));
+                return;
+            }
+            closeForm();
+            actions.group.detach();
+            section = Section.DIRECT;
+            selectedConversationId = id;
+            selectedGroupId = null;
+            inputFocused = false;
+            attachOpen = false;
+            scroll = 0.0D;
+            composer.reset();
+            actionMessage = null;
+            service.selectConversation(id);
+        }));
     }
 
     private void toggleFriend(String userId) {
         if (isFriend(userId)) {
-            service.removeFriend(userId, success -> {
-                if (success) {
-                    selectedFriendId = null;
-                    selectedProfileId = null;
-                    selectedProfileUsername = null;
-                    actionMessage = null;
-                } else {
-                    showActionError(actionErrorFor(service.getStatus()));
-                }
-            });
+            service.removeFriend(userId, actions.profile.begin(this::onProfileRemoved));
         } else if (service.isSelf(userId)) {
             actionMessage = friendRequestFailure(MessengerService.FRIEND_REQUEST_SELF, System.currentTimeMillis());
         } else {
-            service.sendFriendRequest(userId, success -> {
-                long now = System.currentTimeMillis();
-                actionMessage = success ? friendRequestNotice(service.getStatus(), now)
-                        : friendRequestFailure(service.getStatus(), now);
-            });
+            service.sendFriendRequest(userId, actions.profile.begin(this::showFriendResult));
         }
+    }
+
+    private void showFriendResult(boolean success, String status) {
+        long now = System.currentTimeMillis();
+        actionMessage = success ? friendRequestNotice(status, now) : friendRequestFailure(status, now);
     }
 
     private List<DetailButton> groupButtons(MessengerService.Group group) {
@@ -2076,24 +2019,21 @@ public final class MessengerViewComponent extends AbstractComponent {
         }
         buttons.add(new DetailButton("group:leave", Lang.t("messenger.leave_group"), STYLE_DESTRUCTIVE, () -> {
             if (!confirm("group:leave")) return;
-            service.leaveGroup(group.id(), success -> {
-                if (success) pendingCloseGroup = true;
-                else showInputNotice(actionErrorFor(service.getStatus()));
-            });
+            service.leaveGroup(group.id(), actions.group.begin(this::onGroupRemoved));
         }));
         if (mine != null && mine.isOwner()) {
             buttons.add(new DetailButton("group:delete", Lang.t("messenger.delete_group"), STYLE_DESTRUCTIVE, () -> {
                 if (!confirm("group:delete")) return;
-                service.deleteGroup(group.id(), success -> {
-                    if (success) pendingCloseGroup = true;
-                    else showInputNotice(actionErrorFor(service.getStatus()));
-                });
+                service.deleteGroup(group.id(), actions.group.begin(this::onGroupRemoved));
             }));
         }
         return buttons;
     }
 
-    private volatile boolean pendingCloseGroup;
+    private void onGroupRemoved(boolean success, String status) {
+        if (!success) showInputNotice(actionErrorFor(status));
+        // The roster is updated before a successful callback. applyAsyncState closes only a missing group.
+    }
 
     private static float groupButtonsTop(float panelY, float panelH, int buttons) {
         return panelY + panelH - buttons * DETAIL_BUTTON_STEP + (DETAIL_BUTTON_STEP - DETAIL_BUTTON_HEIGHT);
@@ -2229,23 +2169,33 @@ public final class MessengerViewComponent extends AbstractComponent {
         return service.isFriend(userId);
     }
 
+    private void leaveProfile() {
+        finishNoteEdit();
+        actions.profile.detach();
+        actions.feedback.detach();
+        actions.navigation.detach();
+        actions.disarm();
+    }
+
     private void selectProfile(String id, String username) {
         if (MessengerService.isAdmin(id)) return;
-        finishNoteEdit();
+        leaveProfile();
         selectedProfileId = id;
         selectedProfileUsername = username;
         selectedFriendId = id;
     }
 
     private void clearProfile() {
-        finishNoteEdit();
+        leaveProfile();
         selectedProfileId = null;
         selectedProfileUsername = null;
         selectedFriendId = null;
     }
 
     private void openGroup(String groupId) {
+        actions.group.detach();
         clearProfile();
+        selectedConversationId = null;
         selectedGroupId = groupId;
         inputFocused = false;
         composer.reset();
@@ -2258,11 +2208,10 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private void closeConversation() {
-        conversationRequestGeneration++;
+        actions.detachAll();
         selectedConversationId = null;
         selectedGroupId = null;
         clearProfile();
-        pendingConversationId = null;
         composer.reset();
         scroll = 0.0D;
         attachOpen = false;
@@ -2447,10 +2396,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                     MessengerService.GroupInvite invite = invites.get(index);
                     float buttonY = rowY + CARD_AVATAR_INSET;
                     if (inside(mouseX, mouseY, requestAcceptX(contentX, contentW), buttonY, REQUEST_BUTTON_SIZE, REQUEST_BUTTON_SIZE)) {
-                        service.acceptGroupInvite(invite.id(), groupId -> {
-                            if (groupId == null) showActionError(actionErrorFor(service.getStatus()));
-                            else pendingGroupId = groupId;
-                        });
+                        service.acceptGroupInvite(invite.id(), actions.navigation.begin(this::enterGroup));
                     } else if (inside(mouseX, mouseY, requestDeclineX(contentX, contentW), buttonY, REQUEST_BUTTON_SIZE, REQUEST_BUTTON_SIZE)) {
                         service.declineGroupInvite(invite.id(), null);
                     } else {
@@ -2497,17 +2443,13 @@ public final class MessengerViewComponent extends AbstractComponent {
                         service.acceptFriendRequest(request.id());
                     } else if (inside(mouseX, mouseY, requestDeclineX(contentX, contentW), buttonY,
                             REQUEST_BUTTON_SIZE, REQUEST_BUTTON_SIZE)) {
-                        service.declineFriendRequest(request.id(), success -> {
-                            if (!success) showActionError(actionErrorFor(service.getStatus()));
-                        });
+                        service.declineFriendRequest(request.id(), actions.feedback.begin(this::showActionResult));
                     } else {
                         selectProfile(request.requesterId(), request.requesterUsername());
                     }
                 } else if (inside(mouseX, mouseY, requestDeclineX(contentX, contentW), buttonY,
                         REQUEST_BUTTON_SIZE, REQUEST_BUTTON_SIZE)) {
-                    service.cancelFriendRequest(request.id(), success -> {
-                        if (!success) showActionError(actionErrorFor(service.getStatus()));
-                    });
+                    service.cancelFriendRequest(request.id(), actions.feedback.begin(this::showActionResult));
                 } else {
                     selectProfile(request.targetId(), request.targetUsername());
                 }
@@ -2522,7 +2464,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                 float unblockW = unblockWidth(Lang.t("messenger.unblock"));
                 if (inside(mouseX, mouseY, unblockX(contentX, contentW, unblockW),
                         unblockY(listTop - (float) listScroll + index * BLOCKED_ROW_STEP), unblockW, UNBLOCK_HEIGHT)) {
-                    service.unblockUser(blocked.id(), this::showActionResult);
+                    service.unblockUser(blocked.id(), actions.feedback.begin(this::showActionResult));
                 } else {
                     selectProfile(blocked.id(), blocked.username());
                 }
@@ -2540,29 +2482,21 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private void addFriendByNick() {
-        String nick = nickField.value().strip();
-        if (nick.isEmpty() || formPending) return;
-        formPending = true;
-        service.addFriendByUsername(nick, success -> {
-            formPending = false;
-            long now = System.currentTimeMillis();
-            if (success) {
-                actionMessage = friendRequestNotice(service.getStatus(), now);
-                pendingNickClear = true;
-            } else {
-                actionMessage = friendRequestFailure(service.getStatus(), now);
-            }
-        });
+        String draft = nickField.value();
+        String nick = draft.strip();
+        if (nick.isEmpty() || actions.nick.pending()) return;
+        service.addFriendByUsername(nick, actions.nick.begin((success, status) -> {
+            showFriendResult(success, status);
+            if (success && draft.equals(nickField.value())) nickField.setValue("");
+        }));
     }
-
-    private volatile boolean pendingNickClear;
 
     private boolean clickDetails(double mouseX, double mouseY, float panelX, float panelY, float panelW, float panelH) {
         if (!inside(mouseX, mouseY, panelX - PANEL_PAD, panelY - PANEL_PAD, panelW + PANEL_PAD * 2.0F, panelH + PANEL_PAD * 2.0F)) {
             return false;
         }
-        if (groupPanelVisible()) {
-            MessengerService.Group group = selectedGroup();
+        MessengerService.Group group = panelGroup();
+        if (group != null) {
             List<DetailButton> buttons = groupButtons(group);
             float buttonsTop = groupButtonsTop(panelY, panelH, buttons.size());
             for (int index = 0; index < buttons.size(); index++) {
@@ -2612,6 +2546,7 @@ public final class MessengerViewComponent extends AbstractComponent {
             closeForm();
             return;
         }
+        if (actions.form.pending()) return;
         float top = contentY + DIRECT_HEADER_HEIGHT + 6.0F;
         float bottom = contentY + contentH;
         switch (form) {
@@ -2686,7 +2621,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         }
         float rightX = pageX + pageW - RIGHT_WIDTH;
         if (mouseX >= rightX) {
-            if (!groupPanelVisible()) return false;
+            if (panelGroup() == null) return false;
             membersScroll = Math.max(0.0D, membersScroll - amount * MEMBER_STEP);
             return true;
         }
@@ -2726,9 +2661,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                 return true;
             }
             if (mentionMenuVisible()) {
-                mentionDismissedAt = mentionAt;
-                mentionAt = -1;
-                mentionList = List.of();
+                mentions.dismiss();
                 return true;
             }
             if (editingNote) {
@@ -2750,7 +2683,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         }
         if (nameField.focused()) {
             if (enter) submitForm();
-            else nameField.keyPressed(keyCode, modifiers);
+            else if (!actions.form.pending()) nameField.keyPressed(keyCode, modifiers);
             return true;
         }
         if (nickField.focused()) {
@@ -2760,17 +2693,16 @@ public final class MessengerViewComponent extends AbstractComponent {
         }
         if (!inputFocused || !canEditInput()) return false;
         if (mentionMenuVisible()) {
-            int count = mentionList.size();
             if (keyCode == GLFW.GLFW_KEY_UP) {
-                mentionIndex = (mentionIndex - 1 + count) % count;
+                mentions.select(mentions.index() - 1);
                 return true;
             }
             if (keyCode == GLFW.GLFW_KEY_DOWN) {
-                mentionIndex = (mentionIndex + 1) % count;
+                mentions.select(mentions.index() + 1);
                 return true;
             }
             if (keyCode == GLFW.GLFW_KEY_TAB || enter) {
-                applyMention(mentionList.get(Math.min(mentionIndex, count - 1)));
+                mentions.apply(composer, mentions.index());
                 return true;
             }
         }
@@ -2817,7 +2749,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         MessengerTextField field = editingNote ? noteField
                 : nameField.focused() ? nameField : nickField.focused() ? nickField : null;
         if (field != null) {
-            field.charTyped(chr);
+            if (field != nameField || !actions.form.pending()) field.charTyped(chr);
             return true;
         }
         if (!inputFocused || !canEditInput() || composer.pending() || !TextInput.printable(chr)) return false;
@@ -2849,38 +2781,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private void applyAsyncState() {
-        if (pendingConversationId != null) {
-            composer.reset();
-            selectedConversationId = pendingConversationId;
-            pendingConversationId = null;
-            section = Section.DIRECT;
-            selectedGroupId = null;
-            closeForm();
-            service.selectConversation(selectedConversationId);
-        }
-        if (pendingGroupId != null) {
-            String groupId = pendingGroupId;
-            pendingGroupId = null;
-            section = Section.GROUPS;
-            closeForm();
-            openGroup(groupId);
-        }
-        if (pendingCloseForm) {
-            pendingCloseForm = false;
-            closeForm();
-        }
-        if (pendingCloseGroup) {
-            pendingCloseGroup = false;
-            closeConversation();
-        }
-        if (pendingProfileReset) {
-            pendingProfileReset = false;
-            clearProfile();
-        }
-        if (pendingNickClear) {
-            pendingNickClear = false;
-            nickField.setValue("");
-        }
+        actions.drain();
         if (section == Section.GROUPS && selectedGroupId != null && selectedGroup() == null) {
             closeConversation();
             if (form == Form.INVITE || form == Form.RENAME) closeForm();
@@ -2961,9 +2862,9 @@ public final class MessengerViewComponent extends AbstractComponent {
         return notice != null && System.currentTimeMillis() - notice.shownAt() < MESSAGE_VISIBLE_MS ? notice : null;
     }
 
-    private void showActionResult(boolean success) {
+    private void showActionResult(boolean success, String status) {
         if (success) actionMessage = null;
-        else showActionError(actionErrorFor(service.getStatus()));
+        else showActionError(actionErrorFor(status));
     }
 
     private String inputError() {
@@ -3011,7 +2912,6 @@ public final class MessengerViewComponent extends AbstractComponent {
         Animation animation = stateAnimations.computeIfAbsent(key, ignored -> new DecelerateAnimation()
                 .setMs(HOVER_MS).setValue(1).setDirectionAndFinish(on ? Direction.FORWARDS : Direction.BACKWARDS));
         animation.setDirection(on ? Direction.FORWARDS : Direction.BACKWARDS);
-        if (stateAnimations.size() > 256) stateAnimations.clear();
         return animation.getOutputFloat();
     }
 

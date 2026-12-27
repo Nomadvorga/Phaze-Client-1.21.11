@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 /** UI-thread editor. Network callbacks publish a result only to their own send attempt. */
 final class MessageComposer {
     private static final int MAX_INPUT_CODEPOINTS = 255;
+    static final int MENTION_NAME_MAX = 16;
     private static final long SEND_COOLDOWN_MS = 5_000L;
     private String input = "";
     private int cursor;
@@ -90,8 +91,18 @@ final class MessageComposer {
         if (!filtered.isEmpty()) replace(selectionStart(), selectionEnd(), filtered);
     }
 
+    int mentionStart() {
+        if (pending() || hasSelection()) return -1;
+        int start = cursor;
+        while (start > 0 && cursor - start < MENTION_NAME_MAX && isNameChar(input.charAt(start - 1))) start--;
+        int at = start - 1;
+        if (at < 0 || input.charAt(at) != '@' || (at > 0 && isNameChar(input.charAt(at - 1)))) return -1;
+        return at;
+    }
+
     boolean applyMention(int mentionAt, String username) {
-        if (mentionAt < 0 || mentionAt >= input.length() || input.charAt(mentionAt) != '@' || cursor < mentionAt) return false;
+        if (mentionAt < 0 || mentionAt != mentionStart() || username == null || username.isEmpty()) return false;
+        if (!input.regionMatches(true, mentionAt + 1, username, 0, cursor - mentionAt - 1)) return false;
         int end = cursor;
         while (end < input.length() && isNameChar(input.charAt(end))) end++;
         if (end < input.length() && input.charAt(end) == ' ') end++;

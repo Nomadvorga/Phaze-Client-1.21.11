@@ -15,6 +15,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -52,6 +53,8 @@ public final class MessengerChecks {
         System.setProperty("phaze.rules.api", "http://127.0.0.1:" + server.getAddress().getPort());
         try {
             composer();
+            mentions();
+            actionOwnership();
             historyMerge();
             sendFailures();
             friendRequests();
@@ -110,6 +113,107 @@ public final class MessengerChecks {
         editor.beginSend().accept(true);
         check(editor.applyResult(4L) == MessageComposer.Result.SENT && editor.text().isEmpty()
                         && !editor.idle(5_003L) && editor.idle(5_004L), "success clears and starts the five-second cooldown");
+    }
+
+    private static void mentions() {
+        MessageComposer editor = new MessageComposer();
+        AtomicInteger scans = new AtomicInteger();
+        MessengerMentions menu = new MessengerMentions(candidates -> {
+            scans.incrementAndGet();
+            candidates.offer("me", "Self");
+            candidates.offer("one", "Alice");
+            candidates.offer("duplicate", "ALICE");
+            for (String name : List.of("Bob", "Bobby", "Carl", "Dan", "Eva")) {
+                if (candidates.offer(name, name)) break;
+            }
+        }, "me"::equals);
+        editor.replaceSelection("mail@bob");
+        check(!menu.update(editor, "first") && scans.get() == 0, "embedded @ does not scan the roster");
+        editor.reset();
+        editor.replaceSelection("@");
+        check(menu.update(editor, "first") && menu.size() == 5 && menu.get(0).username().equals("Alice")
+                        && menu.get(1).username().equals("Bob") && menu.get(4).username().equals("Dan"),
+                "mention list excludes self, folds duplicates and keeps the first five matches");
+        menu.select(-1);
+        check(menu.update(editor, "first") && scans.get() == 1 && menu.index() == 4,
+                "an unchanged frame preserves the selection without scanning candidates");
+        menu.dismiss();
+        check(!menu.update(editor, "first") && scans.get() == 1, "Escape dismisses the current menu");
+        check(menu.update(editor, "second"), "the same @ offset in another chat is not dismissed");
+        menu.dismiss();
+        editor.reset();
+        editor.replaceSelection("@b");
+        check(menu.update(editor, "second") && menu.size() == 2, "a new mention at the same offset reopens the menu");
+        editor.selectAll();
+        check(!menu.apply(editor, 0) && !menu.update(editor, "second"), "select all hides completions without moving the cursor");
+        editor.moveTo(editor.cursor(), false);
+        check(menu.update(editor, "second") && !menu.update(editor, null) && menu.update(editor, "second"),
+                "unchanged text can regain focus");
+        editor.replaceSelection("obb");
+        check(!menu.apply(editor, 0) && !editor.applyMention(0, "Bob") && editor.text().equals("@bobb"),
+                "a stale completion cannot erase keys typed since the previous frame");
+        check(menu.update(editor, "second") && menu.size() == 1 && menu.apply(editor, 0)
+                        && editor.text().equals("@Bobby "), "completion uses the new prefix");
+        editor.reset();
+        editor.replaceSelection("@bob");
+        editor.beginSend();
+        check(!menu.update(editor, "second") && !editor.applyMention(0, "Bob"), "pending sends reject completions");
+        editor.reset();
+        editor.replaceSelection("@" + "a".repeat(17));
+        check(editor.mentionStart() == -1, "mention scanning stops after sixteen name characters");
+    }
+
+    private static void actionOwnership() {
+        String[] status = {"old"};
+        MessengerActions ui = new MessengerActions(() -> status[0]);
+        check(!ui.confirm("kick", "team", "first", 10L) && !ui.confirm("kick", "team", "second", 12L)
+                        && !ui.confirm("kick", "other", "second", 15L), "confirmation is bound to the group and member");
+        check(ui.confirm("kick", "other", "second", 20L) && !ui.confirm("kick", "other", "second", 21L)
+                        && !ui.confirm("kick", "other", "second", 3_021L), "confirmation expires and can only be consumed once");
+        ui.detachAll();
+        check(!ui.armed("kick", "other", "second", 3_022L), "closing a screen cancels confirmation");
+        StringBuilder events = new StringBuilder();
+        var first = ui.form.<String>begin((id, detail) -> events.append("obsolete"));
+        ui.form.detach();
+        var second = ui.form.<String>begin((id, detail) -> events.append(id).append(detail));
+        first.accept("previous");
+        ui.drain();
+        check(events.isEmpty() && ui.form.pending(), "an old response cannot dismiss the replacement form");
+        second.accept("new");
+        status[0] = "changed";
+        check(events.isEmpty() && ui.form.pending(), "workers only publish to their own attempt");
+        ui.drain();
+        ui.drain();
+        check(events.toString().equals("newold") && !ui.form.pending(), "the UI consumes one result with its original status");
+        events.setLength(0);
+        var oldChat = ui.navigation.<String>begin((id, detail) -> events.append(id));
+        oldChat.accept("old");
+        ui.navigation.<String>begin((id, detail) -> events.append(id)).accept("current");
+        var oldProfile = ui.profile.<Boolean>begin((ok, detail) -> events.append("clear"));
+        ui.profile.detach();
+        oldProfile.accept(true);
+        ui.drain();
+        check(events.toString().equals("current"), "changing profile or conversation also drops already queued results");
+        events.setLength(0);
+        var batch = ui.inviteBatch(Set.of("a", "b", "c"), (retry, error) -> {
+            check(retry.equals(Set.of("b")), "only unsuccessful invitees remain selected");
+            events.append(error);
+        });
+        status[0] = "invite failed";
+        batch.accept("b", false);
+        batch.accept("b", true);
+        batch.accept("a", true);
+        ui.drain();
+        check(ui.form.pending() && events.isEmpty(), "duplicates cannot finish an incomplete invitation batch");
+        status[0] = "Online";
+        batch.accept("c", true);
+        ui.drain();
+        check(!ui.form.pending() && events.toString().equals("invite failed"), "later successes keep the first invitation error");
+        var nick = ui.nick.<Boolean>begin((ok, detail) -> events.append("clear"));
+        ui.detachAll();
+        nick.accept(true);
+        ui.drain();
+        check(!ui.nick.pending() && events.toString().equals("invite failed"), "closing the view detaches old nick callbacks");
     }
 
     private static MessengerService.Message row(long id, String text) {

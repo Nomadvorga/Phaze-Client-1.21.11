@@ -623,26 +623,28 @@ public final class MessengerService {
         });
     }
 
+    /** Resolve the direct conversation. Only its still-visible UI may select it and mark it read. */
     public void openConversation(String participantId, Consumer<String> completion) {
-        if (participantId == null || participantId.isBlank()) return;
-        io.execute(() -> {
-            if (!ensureSessionSync()) {
-                if (completion != null) completion.accept(null);
-                return;
-            }
+        if (participantId == null || participantId.isBlank()) {
+            complete(completion, null);
+            return;
+        }
+        submit("Conversation unavailable", completion, null, () -> {
             JsonObject body = new JsonObject();
             body.addProperty("participantId", participantId);
             HttpResult result = session.request("POST", "/api/chat/conversations", body.toString());
-            if (result.status() == 201 || result.status() == 200) {
-                String conversationId = JsonParser.parseString(result.body()).getAsJsonObject()
-                        .get("conversationId").getAsString();
-                if (findConversation(conversationId) == null) refreshConversations();
-                selectConversation(conversationId);
-                if (completion != null) completion.accept(conversationId);
-            } else {
+            if (result.status() != 201 && result.status() != 200) {
                 setStatus(parseError(result.body(), "Conversation unavailable"));
-                if (completion != null) completion.accept(null);
+                return null;
             }
+            String id = JsonParser.parseString(result.body()).getAsJsonObject().get("conversationId").getAsString();
+            Conversation chat = findConversation(id);
+            if (chat == null && refreshConversations()) chat = findConversation(id);
+            if (chat == null || !participantId.equals(chat.participantId())) {
+                setStatus("Conversation unavailable");
+                return null;
+            }
+            return id;
         });
     }
 
@@ -720,12 +722,11 @@ public final class MessengerService {
     }
 
     public void removeFriend(String userId, Consumer<Boolean> completion) {
-        if (userId == null || userId.isBlank()) return;
-        io.execute(() -> {
-            if (!ensureSessionSync()) {
-                if (completion != null) completion.accept(false);
-                return;
-            }
+        if (userId == null || userId.isBlank()) {
+            complete(completion, false);
+            return;
+        }
+        submit("Remove friend failed", completion, () -> {
             JsonObject body = new JsonObject();
             body.addProperty("targetUserId", userId);
             HttpResult result = session.request("POST", "/api/chat/friends/remove", body.toString());
@@ -733,12 +734,11 @@ public final class MessengerService {
             setStatus(success ? "Friend removed" : parseError(result.body(), "Remove friend failed"));
             if (success) {
                 roster.removeFriend(userId);
-                refreshConversations();
+                refreshStatePart("conversations", this::refreshConversations);
             }
-            if (completion != null) completion.accept(success);
+            return success;
         });
     }
-
 
     public void createGroup(String name, Collection<String> inviteIds, Consumer<String> completion) {
         submit("Group failed", completion, null, () -> {
