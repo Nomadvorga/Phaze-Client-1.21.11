@@ -72,8 +72,11 @@ public final class HudBlurBackground {
         var sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
         var textures = TextureSetup.of(blurred, sampler, mode == 5 ? original : blurred, sampler);
         GuiBatch.use(context);
-        context.state.addSimpleElement(new State(new Matrix3x2f(pose), scissor, textures,
-                x - localPadX, y - localPadY, width + 2 * localPadX, height + 2 * localPadY, color,
+        var snapshot = new Matrix3x2f(pose);
+        float left = x - localPadX, top = y - localPadY;
+        float w = width + 2 * localPadX, h = height + 2 * localPadY;
+        context.state.addSimpleElement(new State(snapshot, scissor, textures,
+                panelBounds(snapshot, scissor, left, top, w, h), left, top, w, h, color,
                 radius.x, radius.y, radius.z, radius.w, sizeX, sizeY, softness, blurRadius, mode,
                 padX, padY, targetWidth, targetHeight, fillColor, borderColor, borderThickness));
     }
@@ -89,24 +92,29 @@ public final class HudBlurBackground {
         float px = 0.5f / sx, py = 0.5f / sy;
         float r = radius * sy;
         GuiBatch.use(context);
-        context.state.addSimpleElement(new State(new Matrix3x2f(pose), context.scissorStack.peekLast(), TextureSetup.empty(),
-                x - px, y - py, width + 2 * px, height + 2 * py, 0, r, r, r, r, width * sx, height * sy,
+        var snapshot = new Matrix3x2f(pose);
+        var scissor = context.scissorStack.peekLast();
+        float left = x - px, top = y - py, w = width + 2 * px, h = height + 2 * py;
+        context.state.addSimpleElement(new State(snapshot, scissor, TextureSetup.empty(),
+                panelBounds(snapshot, scissor, left, top, w, h), left, top, w, h, 0, r, r, r, r, width * sx, height * sy,
                 1, 0, -1, 0.5f, 0.5f, 0, 0, PhazeAlpha.tint(fill), PhazeAlpha.tint(border), thickness * sy));
     }
 
-    private record State(Matrix3x2fc pose, ScreenRect scissorArea, TextureSetup textureSetup,
+    // Layer intersection tests revisit earlier elements, so transform the padded quad only once.
+    private static ScreenRect panelBounds(Matrix3x2fc pose, ScreenRect scissor, float x, float y, float width, float height) {
+        int left = (int) Math.floor(x), top = (int) Math.floor(y);
+        ScreenRect result = new ScreenRect(left, top, (int) Math.ceil(x + width) - left,
+                (int) Math.ceil(y + height) - top).transformEachVertex(pose);
+        return scissor == null ? result : result.intersection(scissor);
+    }
+
+    private record State(Matrix3x2fc pose, ScreenRect scissorArea, TextureSetup textureSetup, ScreenRect bounds,
                          float x, float y, float width, float height, int color,
                          float r0, float r1, float r2, float r3, float sizeX, float sizeY,
                          float softness, float blurRadius, int mode, float padX, float padY,
                          int targetWidth, int targetHeight, int fill, int border,
                          float thickness) implements SimpleGuiElementRenderState {
         @Override public RenderPipeline pipeline() { return mode < 0 ? SOLID : PIPELINE; }
-        @Override public ScreenRect bounds() {
-            int left = (int) Math.floor(x), top = (int) Math.floor(y);
-            ScreenRect result = new ScreenRect(left, top, (int) Math.ceil(x + width) - left,
-                    (int) Math.ceil(y + height) - top).transformEachVertex(pose);
-            return scissorArea == null ? result : result.intersection(scissorArea);
-        }
         @Override public void setupVertices(VertexConsumer consumer) {
             BufferBuilder vertices = (BufferBuilder) consumer;
             vertex(vertices, x, y, 0, 0); vertex(vertices, x, y + height, 0, 1);

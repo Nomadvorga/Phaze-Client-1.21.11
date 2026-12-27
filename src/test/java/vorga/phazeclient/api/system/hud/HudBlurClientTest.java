@@ -9,14 +9,19 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.gl.SimpleFramebuffer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.ScreenRect;
+import net.minecraft.client.gui.render.state.GuiRenderState;
+import net.minecraft.client.gui.render.state.SimpleGuiElementRenderState;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.BuiltBuffer;
 import net.minecraft.client.render.VertexFormats;
+import org.joml.Matrix3x2f;
 import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL33C;
 import vorga.phazeclient.api.system.draw.GuiProjection;
+import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.api.system.shape.implement.Blur;
 import vorga.phazeclient.testsupport.ClientGpu;
 
@@ -507,10 +512,39 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         RenderSystem.setProjectionMatrix(ClientGpu.orthoYDown(256, 192), ProjectionType.ORTHOGRAPHIC);
     }
 
+    private void cachedPanelBounds(net.minecraft.client.MinecraftClient client, GpuTextureView source) {
+        DrawContext previous = GuiBatch.currentContext();
+        DrawContext draw = ClientGpu.context(client);
+        try {
+            var pose = new Matrix3x2f().translate(14, 18).rotate(0.2F).scale(2, 1);
+            var clip = new ScreenRect(16, 12, 70, 62);
+            var expected = new ScreenRect(-1, -1, 22, 11).transformEachVertex(pose).intersection(clip);
+            for (var scissor : List.of(clip, new ScreenRect(100, 100, 5, 5))) {
+                HudBlurBackground.draw(draw, pose, scissor, 0.125F, 0.25F, 19.75F, 8.5F, -1,
+                        new Vector4f(2), 39.5F, 8.5F, 1, 3, 4, 0.5F, 0.5F, 0.25F, 0.5F,
+                        source, source, 256, 192);
+            }
+            pose.identity();
+            HudBlurBackground.drawSolid(draw, 64, 32, 12, 8, -1, -1, 1, 2);
+            draw.getMatrices().translate(100, 100);
+            List<SimpleGuiElementRenderState> panels = new ArrayList<>();
+            draw.state.forEachSimpleElement(panels::add, GuiRenderState.LayerFilter.ALL);
+            check(panels.size() == 2, "fully clipped panel stays out of the GUI queue");
+            check(expected != null && expected.equals(panels.getFirst().bounds()),
+                    "blur bounds include fractional padding before transformation and clipping");
+            check(new ScreenRect(63, 31, 14, 10).equals(panels.getLast().bounds()),
+                    "solid panel bounds include the antialiasing margin");
+            for (var panel : panels) check(panel.bounds() == panel.bounds(), "layer checks reuse the same panel bounds");
+        } finally {
+            GuiBatch.use(previous);
+        }
+    }
+
     private void deferredBlurComposite(net.minecraft.client.MinecraftClient client) {
         SimpleFramebuffer target = framebuffer(256, 192), source = framebuffer(256, 192), original = framebuffer(256, 192);
         try {
             pattern(source, 1); pattern(original, 2);
+            cachedPanelBounds(client, source.getColorAttachmentView());
             float guiScale = client.getWindow().getScaleFactor();
             for (int mode : new int[]{0, 1, 2, 3, 4, 5}) for (float strength : new float[]{0.5F, 10}) {
                 byte[] reference = null;
