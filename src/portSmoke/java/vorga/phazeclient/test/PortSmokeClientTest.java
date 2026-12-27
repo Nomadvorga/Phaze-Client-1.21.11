@@ -4,6 +4,8 @@ import com.google.gson.JsonParser;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.gui.Click;
+import net.minecraft.client.input.MouseInput;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.features.modules.client.Theme;
@@ -39,6 +41,7 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             context.waitTicks(5);
             System.out.println("Port smoke scaled GUI screenshot: " + context.takeScreenshot("port-menu-scale-" + scale));
         }
+        verifyMenuDrag(context);
         verifyMenuResize(context);
         context.runOnClient(client -> {
             MenuScreen.INSTANCE.closeModuleDetail();
@@ -122,6 +125,51 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             context.runOnClient(PortGpuCaptureChecks::verify);
         }
         System.out.println("Phaze 1.21.11 port smoke PASSED (not a visual equivalence or FPS benchmark)");
+    }
+
+    private static void verifyMenuDrag(ClientGameTestContext context) {
+        var menu = MenuScreen.INSTANCE;
+        var settings = vorga.phazeclient.implement.menu.MenuUiSettings.getInstance();
+        float previousZoom = settings.getGuiScale();
+        int previousX = menu.getCustomX(), previousY = menu.getCustomY();
+        context.getInput().resizeWindow(1920, 1080);
+        try {
+            for (float zoom : new float[]{.9F, 1F, 1.5F}) {
+                context.runOnClient(client -> {
+                    menu.setCustomX(-1);
+                    menu.setCustomY(-1);
+                    settings.setGuiScale(zoom);
+                });
+                context.waitTicks(5);
+                context.runOnClient(client -> {
+                    double scale = menu.getOverlayRenderScale();
+                    int x = menu.x, y = menu.y;
+                    double mx = scale * (x + menu.width * .5);
+                    double my = scale * (y + menu.height * .5 + (3 - menu.height * .5) * zoom);
+                    var left = new MouseInput(0, 0);
+                    var move = new Click(mx + 17 * scale, my - 12 * scale, left);
+                    menu.mouseClicked(new Click(mx, my, left), false);
+                    try {
+                        menu.mouseDragged(new Click(mx + 60 * scale, my, new MouseInput(1, 0)), 60 * scale, 0);
+                        if (menu.x != x || menu.y != y) throw new AssertionError("Secondary drag moved menu");
+                        menu.mouseDragged(move, 17 * scale, -12 * scale);
+                        if (menu.x != x + 17 || menu.y != y - 12)
+                            throw new AssertionError("Header drag drift at " + zoom + ", delta=" + (menu.x - x) + "," + (menu.y - y));
+                    } finally {
+                        menu.mouseReleased(move);
+                    }
+                });
+            }
+            System.out.println("Menu drag passed at 90%, 100% and 150% zoom");
+        } finally {
+            context.runOnClient(client -> {
+                settings.setGuiScale(previousZoom);
+                menu.setCustomX(previousX);
+                menu.setCustomY(previousY);
+            });
+            context.getInput().resizeWindow(1280, 720);
+            context.waitTicks(5);
+        }
     }
 
     private static void verifyMenuResize(ClientGameTestContext context) {

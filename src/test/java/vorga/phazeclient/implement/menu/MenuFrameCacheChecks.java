@@ -22,12 +22,35 @@ public final class MenuFrameCacheChecks {
     private static int checks;
 
     public static void main(String[] args) throws Exception {
+        dragCoordinates();
         refreshPolicy();
         invalidationsAreNeverAcknowledgedByFailedOrStaleCaptures();
         liveIslandRestoresAllClipSpaces(false);
         liveIslandRestoresAllClipSpaces(true);
         nativeIntegrationContracts();
         System.out.println("Menu frame cache checks passed: " + checks);
+    }
+
+    private static void dragCoordinates() {
+        MenuDrag drag = new MenuDrag();
+        for (float zoom : new float[]{0.9f, 1f, 1.5f}) {
+            for (float scale : new float[]{.75f, 1f, 1.25f, 2f}) {
+                double startX = 223.125 * scale, startY = 201.75 * scale;
+                drag.begin(150, 160, startX, startY, scale);
+                check(drag.x(startX, scale, 400, 1000, zoom) == 150, "no initial rounding jump");
+                int single = drag.x(startX + 41 * scale, scale, 400, 1000, zoom);
+                check(single == 191, "cursor keeps up with zoomed header");
+                for (int i = 1; i <= 41; i++) {
+                    check(drag.x(startX + i * scale, scale, 400, 1000, zoom) == 150 + i, "independent of event count");
+                    check(drag.y(startY - i * scale, scale, 200, 800, zoom) == 160 - i, "independent Y axis");
+                }
+                check(drag.x(startX + 147 * scale, scale, 400, 1000, zoom) == 300, "snap at radius");
+                check(drag.x(startX + 146 * scale, scale, 400, 1000, zoom) == 296, "outside radius");
+                int inset = zoom > 1 ? 100 : 0;
+                check(drag.x(-10000, scale, 400, 1000, zoom) == inset, "clamp left");
+                check(drag.x(10000, scale, 400, 1000, zoom) == 600 - inset, "clamp right");
+            }
+        }
     }
 
     private static void refreshPolicy() {

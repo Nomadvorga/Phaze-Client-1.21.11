@@ -52,7 +52,10 @@ public final class GuiInteractionChecks {
             check(menu.methods.stream().anyMatch(method -> method.name.equals(signature[0])
                             && method.desc.equals(signature[1])), "menu uses the 1.21.11 event API: " + signature[0]);
         }
-        MethodNode guides = method(menu, "renderCenterGuides");
+        ClassNode drag = readClass("vorga/phazeclient/implement/menu/MenuDrag");
+        check(calls(method(menu, "render")).stream().anyMatch(call -> call.owner.equals(drag.name)
+                        && call.name.equals("renderGuides")), "the screen renders drag guides in its own pass");
+        MethodNode guides = method(drag, "renderGuides");
         check(calls(guides).stream().anyMatch(call -> call.owner.equals("net/minecraft/client/gui/DrawContext")
                         && call.name.equals("createNewRootLayer")), "center guides use GUI layer ordering, not a removed z matrix");
         check(calls(guides).stream().noneMatch(call -> call.owner.equals("com/mojang/blaze3d/systems/RenderSystem")

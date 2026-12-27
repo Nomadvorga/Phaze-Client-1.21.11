@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu;
 
+import vorga.phazeclient.core.Main;
+import vorga.phazeclient.api.feature.module.Module;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import vorga.phazeclient.base.util.render.GuiMatrix;
@@ -52,6 +54,40 @@ public final class UiMsdfIconAtlas {
     private static boolean globalFailed;
 
     private UiMsdfIconAtlas() {
+    }
+
+    static void prewarmMenu() {
+        registerTexture("phaze:textures/menu/options_settings.png");
+        registerTexture("textures/settings.png");
+        registerTexture("textures/cross.png");
+        registerTexture("textures/trash.png");
+        registerTexture("textures/back_arrow.png");
+        registerTexture("textures/search.png");
+        registerTexture("textures/edit.png");
+        registerTexture("textures/share.png");
+        registerTexture("textures/file.png");
+        registerTexture("textures/file_import.png");
+        registerTexture("textures/size.png");
+        registerTexture("textures/cloud.png");
+        registerTexture("textures/clock.png");
+        registerTexture("textures/reset.png");
+        registerTexture("phaze:textures/cosmetics/category_all.png");
+        registerTexture("phaze:textures/cosmetics/category_wings.png");
+        registerTexture("phaze:textures/cosmetics/category_capes.png");
+        registerTexture("phaze:textures/cosmetics/category_hats.png");
+        registerTexture("phaze:textures/cosmetics/category_pets.png");
+
+        Main main = Main.getInstance();
+        if (main != null && main.getModuleProvider() != null) {
+            for (Module module : main.getModuleProvider().getModules()) {
+                String texture = module.getIcon() != null
+                        ? "phaze:textures/modules/" + module.getIcon()
+                        : "phaze:textures/modules/hand.png";
+                registerTexture(texture);
+            }
+        }
+
+        warmup();
     }
 
     public static synchronized void warmup() {

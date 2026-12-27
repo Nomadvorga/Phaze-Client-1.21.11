@@ -3,17 +3,13 @@ package vorga.phazeclient.implement.menu;
 import lombok.Getter;
 import lombok.Setter;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
-import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
-import vorga.phazeclient.api.system.animation.implement.DecelerateAnimation;
 import vorga.phazeclient.api.system.animation.implement.LinearAnimation;
 import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.api.system.shape.implement.Blur;
 import vorga.phazeclient.base.QuickImports;
 import vorga.phazeclient.base.util.math.MathUtil;
-import vorga.phazeclient.base.util.color.ColorUtil;
-import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.components.AbstractComponent;
 import vorga.phazeclient.implement.menu.components.implement.other.BackgroundComponent;
@@ -34,8 +30,6 @@ import net.minecraft.client.util.Window;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 import static vorga.phazeclient.api.system.animation.Direction.BACKWARDS;
@@ -59,12 +53,13 @@ public class MenuScreen extends Screen implements QuickImports {
     private static final int HEADER_DRAG_HEIGHT = 34;
 
     public static MenuScreen INSTANCE = new MenuScreen();
-    private final List<AbstractComponent> components = new ArrayList<>();
     private final BackgroundComponent backgroundComponent = new BackgroundComponent();
     private final SearchComponent searchComponent = new SearchComponent();
     private final CategoryContainerComponent categoryContainerComponent = new CategoryContainerComponent();
     private final ModuleDescriptionComponent moduleDescriptionComponent = new ModuleDescriptionComponent();
     private final ModuleDetailComponent moduleDetailComponent = new ModuleDetailComponent();
+    private final List<AbstractComponent> components = List.of(backgroundComponent, searchComponent,
+            categoryContainerComponent, moduleDescriptionComponent, moduleDetailComponent);
     private final vorga.phazeclient.implement.menu.components.implement.other.ConfigsViewComponent configsView =
             new vorga.phazeclient.implement.menu.components.implement.other.ConfigsViewComponent();
     private final vorga.phazeclient.implement.menu.components.implement.other.CosmeticsViewComponent cosmeticsView =
@@ -82,8 +77,8 @@ public class MenuScreen extends Screen implements QuickImports {
     public int x, y, width, height;
 
     private boolean menuDragging = false;
-    private int dragOffsetX = 0;
-    private int dragOffsetY = 0;
+    @Getter(lombok.AccessLevel.NONE)
+    private final MenuDrag drag = new MenuDrag();
     private int customX = -1;
     private int customY = -1;
     private double overlayScaleFactor = PREFERRED_OVERLAY_SCALE;
@@ -93,9 +88,6 @@ public class MenuScreen extends Screen implements QuickImports {
     @Getter
     private boolean startupWarmup;
 
-    private final Animation horizontalGuideAnimation = new DecelerateAnimation().setMs(150).setValue(1);
-    private final Animation verticalGuideAnimation = new DecelerateAnimation().setMs(150).setValue(1);
-
     public MenuScreen() {
         super(Text.of("MenuScreen"));
         initialize();
@@ -104,7 +96,7 @@ public class MenuScreen extends Screen implements QuickImports {
     public static void preload() {
         INSTANCE.updateOverlayMetrics();
         INSTANCE.categoryContainerComponent.ensureCategoryComponentsInitialized();
-        INSTANCE.prewarmUiIconAtlas();
+        UiMsdfIconAtlas.prewarmMenu();
     }
 
     public void prewarmCategory(DrawContext context, ModuleCategory warmCategory) {
@@ -126,19 +118,10 @@ public class MenuScreen extends Screen implements QuickImports {
 
     public void initialize() {
         animation.setDirection(FORWARDS);
-        horizontalGuideAnimation.setDirectionAndFinish(BACKWARDS);
-        verticalGuideAnimation.setDirectionAndFinish(BACKWARDS);
+        drag.resetGuides();
         categoryContainerComponent.ensureCategoryComponentsInitialized();
 
         backgroundComponent.setSearchComponent(searchComponent);
-
-        components.addAll(Arrays.asList(
-                backgroundComponent,
-                searchComponent,
-                categoryContainerComponent,
-                moduleDescriptionComponent,
-                moduleDetailComponent
-        ));
     }
 
     @Override
@@ -234,7 +217,7 @@ public class MenuScreen extends Screen implements QuickImports {
         } finally {
             context.getMatrices().popMatrix();
         }
-        renderCenterGuides(context);
+        drag.renderGuides(context, menuDragging, x, y, width, height, getOverlayViewportWidth(), getOverlayViewportHeight());
     }
 
     private long frameCacheKey(int mouseX, int mouseY, float guiScale, float scaleAnimation, float alphaAnimation) {
@@ -298,37 +281,6 @@ public class MenuScreen extends Screen implements QuickImports {
                 .build());
     }
 
-    private void renderCenterGuides(DrawContext context) {
-        Window currentWindow = MinecraftClient.getInstance().getWindow();
-        int windowWidth = currentWindow != null ? currentWindow.getScaledWidth() : getOverlayViewportWidth();
-        int windowHeight = currentWindow != null ? currentWindow.getScaledHeight() : getOverlayViewportHeight();
-        int radius = 3;
-
-        boolean nearHorizontalCenter = false;
-        boolean nearVerticalCenter = false;
-
-        if (menuDragging) {
-            nearHorizontalCenter = Math.abs(x - (getOverlayViewportWidth() - width) / 2.0F) <= radius;
-            nearVerticalCenter = Math.abs(y - (getOverlayViewportHeight() - height) / 2.0F) <= radius;
-        }
-
-        horizontalGuideAnimation.setDirection(nearHorizontalCenter ? FORWARDS : BACKWARDS);
-        verticalGuideAnimation.setDirection(nearVerticalCenter ? FORWARDS : BACKWARDS);
-
-        float horizontalAlpha = horizontalGuideAnimation.getOutputFloat() * 0.5F;
-        float verticalAlpha = verticalGuideAnimation.getOutputFloat() * 0.5F;
-
-        if (horizontalAlpha <= 0.0F && verticalAlpha <= 0.0F) return;
-        context.createNewRootLayer();
-        if (horizontalAlpha > 0.0F) {
-            drawGuideLine(context, windowWidth / 2, 0, 1, windowHeight, horizontalAlpha);
-        }
-
-        if (verticalAlpha > 0.0F) {
-            drawGuideLine(context, 0, windowHeight / 2, windowWidth, 1, verticalAlpha);
-        }
-    }
-
     protected void renderDarkening(DrawContext context) {
     }
 
@@ -339,16 +291,12 @@ public class MenuScreen extends Screen implements QuickImports {
     protected void applyBlur(DrawContext context) {
     }
 
-    private void drawGuideLine(DrawContext context, float x, float y, float width, float height, float alpha) {
-        context.fill((int) Math.floor(x), (int) Math.floor(y), (int) Math.ceil(x + width), (int) Math.ceil(y + height), ColorUtil.getText(alpha));
-    }
-
     public void openGui() {
         invalidateFrame();
         updateOverlayMetrics();
         animation.setDirection(Direction.FORWARDS);
         categoryContainerComponent.ensureCategoryComponentsInitialized();
-        prewarmUiIconAtlas();
+        UiMsdfIconAtlas.prewarmMenu();
         closeModuleDetail();
 
         closeConfigsView();
@@ -366,40 +314,6 @@ public class MenuScreen extends Screen implements QuickImports {
             }
         }
         animation.reset();
-    }
-
-    private void prewarmUiIconAtlas() {
-        UiMsdfIconAtlas.registerTexture("phaze:textures/menu/options_settings.png");
-        UiMsdfIconAtlas.registerTexture("textures/settings.png");
-        UiMsdfIconAtlas.registerTexture("textures/cross.png");
-        UiMsdfIconAtlas.registerTexture("textures/trash.png");
-        UiMsdfIconAtlas.registerTexture("textures/back_arrow.png");
-        UiMsdfIconAtlas.registerTexture("textures/search.png");
-        UiMsdfIconAtlas.registerTexture("textures/edit.png");
-        UiMsdfIconAtlas.registerTexture("textures/share.png");
-        UiMsdfIconAtlas.registerTexture("textures/file.png");
-        UiMsdfIconAtlas.registerTexture("textures/file_import.png");
-        UiMsdfIconAtlas.registerTexture("textures/size.png");
-        UiMsdfIconAtlas.registerTexture("textures/cloud.png");
-        UiMsdfIconAtlas.registerTexture("textures/clock.png");
-        UiMsdfIconAtlas.registerTexture("textures/reset.png");
-        UiMsdfIconAtlas.registerTexture("phaze:textures/cosmetics/category_all.png");
-        UiMsdfIconAtlas.registerTexture("phaze:textures/cosmetics/category_wings.png");
-        UiMsdfIconAtlas.registerTexture("phaze:textures/cosmetics/category_capes.png");
-        UiMsdfIconAtlas.registerTexture("phaze:textures/cosmetics/category_hats.png");
-        UiMsdfIconAtlas.registerTexture("phaze:textures/cosmetics/category_pets.png");
-
-        Main main = Main.getInstance();
-        if (main != null && main.getModuleProvider() != null) {
-            for (Module module : main.getModuleProvider().getModules()) {
-                String texture = module.getIcon() != null
-                        ? "phaze:textures/modules/" + module.getIcon()
-                        : "phaze:textures/modules/hand.png";
-                UiMsdfIconAtlas.registerTexture(texture);
-            }
-        }
-
-        UiMsdfIconAtlas.warmup();
     }
 
     public void openModuleDetail(vorga.phazeclient.api.feature.module.Module module) {
@@ -610,64 +524,42 @@ public class MenuScreen extends Screen implements QuickImports {
         }
 
         if (shouldStartMenuDrag(overlayMouseX, overlayMouseY, button, insideMenu)) {
-            startMenuDrag(mouseX, mouseY);
+            drag.begin(x, y, mouseX, mouseY, overlayRenderScale);
+            menuDragging = true;
             return true;
         }
 
         if (configsView.isActive()) {
             configsView.position(x, y).size(width, height);
-            if (configsView.mouseClicked(overlayMouseX, overlayMouseY, button)) {
-                return true;
-            }
-
-            if (backgroundComponent.mouseClicked(overlayMouseX, overlayMouseY, button)) {
-                return true;
-            }
+            configsView.mouseClicked(overlayMouseX, overlayMouseY, button);
             return true;
         }
 
         if (cosmeticsView.isOpen()) {
             cosmeticsView.position(x, y).size(width, height);
-            if (cosmeticsView.mouseClicked(overlayMouseX, overlayMouseY, button)) return true;
-            backgroundComponent.mouseClicked(overlayMouseX, overlayMouseY, button);
+            cosmeticsView.mouseClicked(overlayMouseX, overlayMouseY, button);
             return true;
         }
 
         if (messengerView.isOpen()) {
             messengerView.position(x, y).size(width, height);
-            if (messengerView.mouseClicked(overlayMouseX, overlayMouseY, button)) {
-                return true;
-            }
-            if (backgroundComponent.mouseClicked(overlayMouseX, overlayMouseY, button)) {
-                return true;
-            }
+            messengerView.mouseClicked(overlayMouseX, overlayMouseY, button);
             return true;
         }
 
         if (moduleDetailComponent.isOpen()) {
-            boolean windowHandled = clickInsideWindow && windowManager.mouseClicked(overlayMouseX, overlayMouseY, button);
-            boolean detailHandled = false;
-            boolean backgroundHandled = false;
-
-            if (!windowHandled) {
-                detailHandled = moduleDetailComponent.mouseClicked(overlayMouseX, overlayMouseY, button);
-                if (!detailHandled) {
-                    backgroundHandled = backgroundComponent.mouseClicked(overlayMouseX, overlayMouseY, button);
-                }
+            if (!clickInsideWindow || !windowManager.mouseClicked(overlayMouseX, overlayMouseY, button)) {
+                moduleDetailComponent.mouseClicked(overlayMouseX, overlayMouseY, button);
             }
-
             SelectComponent.handleGlobalClick(overlayMouseX, overlayMouseY);
             MultiSelectComponent.handleGlobalClick(overlayMouseX, overlayMouseY);
 
-            if (detailHandled || backgroundHandled || windowHandled) {
-                return true;
-            }
             return true;
         }
 
         if (!clickInsideWindow || !windowManager.mouseClicked(overlayMouseX, overlayMouseY, button)) {
             for (AbstractComponent component : components) {
-                if (component.mouseClicked(overlayMouseX, overlayMouseY, button)) {
+                if (component != backgroundComponent && component.mouseClicked(overlayMouseX, overlayMouseY, button)) {
                     return true;
                 }
             }
@@ -689,6 +581,10 @@ public class MenuScreen extends Screen implements QuickImports {
         }
         if (button == 0) {
             vorga.phazeclient.api.system.cursor.CursorManager.endDrag();
+            if (menuDragging) {
+                menuDragging = false;
+                return true;
+            }
         }
         updateOverlayMetrics();
         double overlayMouseX = toMenuCoordinateX(mouseX);
@@ -704,11 +600,6 @@ public class MenuScreen extends Screen implements QuickImports {
             }
             return true;
         }
-        if (menuDragging && button == 0) {
-            menuDragging = false;
-            return true;
-        }
-
         if (moduleDetailComponent.isOpen()) {
             windowManager.mouseReleased(overlayMouseX, overlayMouseY, button);
             moduleDetailComponent.mouseReleased(overlayMouseX, overlayMouseY, button);
@@ -756,23 +647,10 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
         if (menuDragging) {
-            float mouseDragX = (float) (overlayMouseX + dragOffsetX);
-            float mouseDragY = (float) (overlayMouseY + dragOffsetY);
-
-            int windowWidth = getOverlayViewportWidth();
-            int windowHeight = getOverlayViewportHeight();
-            customX = (int) Math.max(0, Math.min(mouseDragX, windowWidth - width));
-            customY = (int) Math.max(0, Math.min(mouseDragY, windowHeight - height));
-
-            int radius = 3;
-            if (Math.abs(mouseDragX - (windowWidth - width) / 2.0f) <= radius) {
-                customX = (windowWidth - width) / 2;
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                x = customX = drag.x(mouseX, overlayRenderScale, width, getOverlayViewportWidth(), (float) guiScale);
+                y = customY = drag.y(mouseY, overlayRenderScale, height, getOverlayViewportHeight(), (float) guiScale);
             }
-
-            if (Math.abs(mouseDragY - (windowHeight - height) / 2.0f) <= radius) {
-                customY = (windowHeight - height) / 2;
-            }
-
             return true;
         }
 
@@ -973,6 +851,8 @@ public class MenuScreen extends Screen implements QuickImports {
 
     @Override
     public void removed() {
+        menuDragging = false;
+        drag.resetGuides();
         closeCosmeticsView();
         frameCache.release();
         super.removed();
@@ -1022,18 +902,13 @@ public class MenuScreen extends Screen implements QuickImports {
         overlayViewportWidth = Math.max(1, (int) Math.floor(framebufferWidth / overlayScaleFactor));
         overlayViewportHeight = Math.max(1, (int) Math.floor(framebufferHeight / overlayScaleFactor));
         if (customX != -1 && customY != -1) {
-            x = customX = fitMenu(customX, width, overlayViewportWidth, zoom);
-            y = customY = fitMenu(customY, height, overlayViewportHeight, zoom);
+            x = customX = MenuDrag.fit(customX, width, overlayViewportWidth, zoom);
+            y = customY = MenuDrag.fit(customY, height, overlayViewportHeight, zoom);
         } else {
             x = (overlayViewportWidth - width) / 2;
             y = (overlayViewportHeight - height) / 2;
         }
         windowManager.getWindows().forEach(window -> window.fitToViewport());
-    }
-
-    private static int fitMenu(int position, int size, int viewport, float zoom) {
-        int inset = Math.max(0, (int) Math.ceil(size * (zoom - 1) / 2));
-        return Math.max(inset, Math.min(position, viewport - size - inset));
     }
 
     public int getOverlayViewportWidth() {
@@ -1062,7 +937,7 @@ public class MenuScreen extends Screen implements QuickImports {
     }
 
     public float toOverlayCoordinate(double value) {
-        return overlayRenderScale == 0.0F ? (float) value : (float) (value / overlayRenderScale);
+        return (float) MenuDrag.overlay(value, overlayRenderScale);
     }
 
     private double toMenuCoordinateX(double value) {
@@ -1077,67 +952,15 @@ public class MenuScreen extends Screen implements QuickImports {
                 / MenuUiSettings.getInstance().getGuiScale();
     }
 
-    private void startMenuDrag(double mouseX, double mouseY) {
-        menuDragging = true;
-        dragOffsetX = (int) (x - toMenuCoordinateX(mouseX));
-        dragOffsetY = (int) (y - toMenuCoordinateY(mouseY));
-    }
-
-    private boolean shouldStartMenuDrag(double overlayMouseX, double overlayMouseY, int button, boolean insideMenu) {
-
-        if (configShareModal.isOpen() || configsView.isPopupOpen()) {
+    private boolean shouldStartMenuDrag(double mx, double my, int button, boolean insideMenu) {
+        if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !insideMenu || configShareModal.isOpen()
+                || configsView.isPopupOpen() || windowManager.isMouseOverAnyWindow(mx, my)
+                || backgroundComponent.isInteractiveHover(mx, my)) {
             return false;
         }
-        if (button != 0 || !insideMenu) {
-            return false;
-        }
-        if (cosmeticsView.isOpen() && overlayMouseY >= y + HEADER_DRAG_HEIGHT) {
-            return false;
-        }
-        if ((messengerView.isOpen() || configsView.isActive())
-                && overlayMouseY >= y + HEADER_DRAG_HEIGHT) {
-            return false;
-        }
-
-        boolean inHeaderDragZone = MathUtil.isHovered(
-                overlayMouseX,
-                overlayMouseY,
-                x,
-                y,
-                width,
-                HEADER_DRAG_HEIGHT
-        );
-        if (inHeaderDragZone) {
-            return !backgroundComponent.isInteractiveHover(overlayMouseX, overlayMouseY)
-                    && !windowManager.isMouseOverAnyWindow(overlayMouseX, overlayMouseY);
-        }
-
-        return !isPointerOverInteractiveElement(overlayMouseX, overlayMouseY);
-    }
-
-    private boolean isPointerOverInteractiveElement(double overlayMouseX, double overlayMouseY) {
-        if (windowManager.isMouseOverAnyWindow(overlayMouseX, overlayMouseY)) {
-            return true;
-        }
-
-        if (backgroundComponent.isInteractiveHover(overlayMouseX, overlayMouseY)) {
-            return true;
-        }
-
-        if (moduleDetailComponent.isOpen()) {
-            return moduleDetailComponent.isInteractiveHover(overlayMouseX, overlayMouseY);
-        }
-
-        if ((messengerView.isOpen() || configsView.isActive())
-                && MathUtil.isHovered(overlayMouseX, overlayMouseY, x, y + HEADER_DRAG_HEIGHT,
-                width, height - HEADER_DRAG_HEIGHT)) {
-            return true;
-        }
-
-        if (searchComponent.isHover(overlayMouseX, overlayMouseY)) {
-            return true;
-        }
-
-        return categoryContainerComponent.isInteractiveHover(overlayMouseX, overlayMouseY);
+        if (my < y + HEADER_DRAG_HEIGHT) return true;
+        if (cosmeticsView.isOpen() || messengerView.isOpen() || configsView.isActive()) return false;
+        if (moduleDetailComponent.isOpen()) return !moduleDetailComponent.isInteractiveHover(mx, my);
+        return !searchComponent.isHover(mx, my) && !categoryContainerComponent.isInteractiveHover(mx, my);
     }
 }
