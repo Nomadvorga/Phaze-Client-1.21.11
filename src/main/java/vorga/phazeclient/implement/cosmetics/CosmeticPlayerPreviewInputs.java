@@ -14,10 +14,16 @@ public final class CosmeticPlayerPreviewInputs {
     private static final PlayerModelPart[] PARTS = PlayerModelPart.values();
     private final ItemStack[] equipment = new ItemStack[SLOTS.length];
     private long equipmentRevision;
+    private final CosmeticPreviewOutfit outfit = new CosmeticPreviewOutfit();
 
     public CosmeticPlayerPreviewInputs() { Arrays.fill(equipment, ItemStack.EMPTY); }
 
-    public Content content(ClientPlayerEntity player, String selection, float yaw, Object asset) {
+    public void clear() {
+        Arrays.fill(equipment, ItemStack.EMPTY);
+        outfit.clear();
+    }
+
+    public Content content(ClientPlayerEntity player, String selection, float yaw, boolean hideEquipped) {
         boolean changed = false;
         for (int i = 0; i < SLOTS.length; i++) {
             ItemStack stack = player.getEquippedStack(SLOTS[i]);
@@ -30,6 +36,7 @@ public final class CosmeticPlayerPreviewInputs {
         int parts = 0;
         for (PlayerModelPart part : PARTS) if (player.isModelPartVisible(part)) parts |= part.getBitFlag();
         CosmeticsState cosmetics = CosmeticsState.getInstance();
+        Object asset = CosmeticsRenderer.previewOutfit(outfit, selection, hideEquipped);
         return new Content(player, player.getEntityWorld(), player.getSkin(), selection, yaw, asset,
                 CosmeticPreviewResources.revision(), equipmentRevision, parts, player.getMainArm(), player.getPose(),
                 player.getScale(), player.isSpectator(), player.isInvisible(), player.isInSneakingPose(),

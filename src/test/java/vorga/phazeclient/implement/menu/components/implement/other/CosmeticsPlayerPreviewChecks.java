@@ -14,6 +14,8 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import vorga.phazeclient.base.util.Lang;
+import vorga.phazeclient.implement.cosmetics.CosmeticsState;
 
 import java.io.InputStream;
 import java.lang.reflect.Method;
@@ -29,8 +31,39 @@ public final class CosmeticsPlayerPreviewChecks {
         transformedPlayerStaysInItsPanel();
         parentClipDoesNotMoveOrResizeThePlayer();
         fittingRoomControlsStayClear();
+        visibleRowsMatchFullCatalog();
+        catalogQueriesReuseImmutableSnapshots();
 
         System.out.println("Cosmetics player preview checks passed: " + checks);
+    }
+
+    private static void catalogQueriesReuseImmutableSnapshots() {
+        var index = new CosmeticCatalogIndex();
+        var yellow = new CosmeticsState.CosmeticEntry("yellow_wing", null, "");
+        var blue = new CosmeticsState.CosmeticEntry("blue_wing", null, "");
+        var catalog = List.of(yellow, blue);
+        String previous = Lang.getActive();
+        try {
+            Lang.setActive(Lang.EN);
+            index.refresh(catalog, Lang.getActive());
+            var all = index.items("ALL", "", false);
+            check(all.getFirst().id().equals(blue.name()) && index.count("ALL") == 2
+                    && index.count("WINGS") == 2 && index.count("HATS") == 0, "catalog order and counts");
+            index.refresh(catalog, Lang.getActive());
+            check(index.items("ALL", "", false) == all, "unmodified render and input reuse the same list");
+            check(index.items("WINGS", " BLUE_W ", false).size() == 1
+                    && index.items("WINGS", "BLUE W", false).size() == 1
+                    && index.items("HATS", "", false).isEmpty(), "search matches ID, label and category");
+            check(index.items("ALL", "", true).equals(all.reversed()), "descending order reverses ties too");
+            Lang.setActive(Lang.RU);
+            index.refresh(catalog, Lang.getActive());
+            check(index.items("ALL", "", false) != all, "language changes invalidate localized items");
+            index.refresh(List.of(yellow), Lang.getActive());
+            check(index.count("WINGS") == 1 && index.items("ALL", "", false).size() == 1,
+                    "catalog replacement invalidates visible items and counts");
+        } finally {
+            Lang.setActive(previous);
+        }
     }
 
     private static void transformedPlayerStaysInItsPanel() {
@@ -123,6 +156,26 @@ public final class CosmeticsPlayerPreviewChecks {
         return state;
     }
 
+    private static void visibleRowsMatchFullCatalog() {
+        var layout = CosmeticLayout.compute(41, 29, 460, 228, 14);
+        var viewport = layout.catalog();
+        for (int count : new int[]{0, 1, 2, 15, 239}) {
+            double max = layout.catalogMaxScroll(count);
+            for (int step = 0; step <= 100; step++) {
+                double scroll = -max * step / 100;
+                int first = layout.firstCard(scroll), limit = layout.cardLimit(scroll, count);
+                check(first >= 0 && first <= limit && limit <= count && limit - first <= 6,
+                        "the catalog visits at most three rows at standard menu height");
+                for (int i = 0; i < count; i++) {
+                    var card = layout.cardRect(i, scroll);
+                    if (card.bottom() >= viewport.y() && card.y() <= viewport.bottom()) {
+                        check(i >= first && i < limit, "include partially visible rows and the final unpaired card");
+                    }
+                }
+            }
+        }
+    }
+
     private static void fittingRoomControlsStayClear() throws Exception {
         var view = new CosmeticsViewComponent();
         Method layout = CosmeticsViewComponent.class.getDeclaredMethod("layout");
@@ -130,6 +183,16 @@ public final class CosmeticsPlayerPreviewChecks {
         for (float height : new float[]{198, 212, 228, 320}) {
             view.position(41, 29).size(460, height);
             Object geometry = layout.invoke(view);
+            check(geometry == layout.invoke(view), "stable menu bounds reuse immutable geometry");
+            var bounds = (CosmeticLayout.Layout) geometry;
+            var item = bounds.itemRail();
+            check(item.revealed(item.centerX(), item.centerY(), 1, 1)
+                            && !item.revealed(item.centerX(), item.centerY(), .25F, 1),
+                    "hidden item cells do not receive clicks while opening horizontally");
+            var material = bounds.materialRail();
+            check(material.revealed(material.centerX(), material.centerY(), 1, 1)
+                            && !material.revealed(material.centerX(), material.centerY(), 1, .25F),
+                    "hidden materials do not receive clicks while opening vertically");
             Object panel = property(geometry, "previewPanel"), player = property(geometry, "playerViewport");
             Object name = property(geometry, "name"), action = property(geometry, "action");
             check(number(player, "height") > 0 && number(geometry, "previewScale") > 0,

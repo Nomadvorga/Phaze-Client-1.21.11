@@ -24,6 +24,10 @@ final class CosmeticModelCache<T> {
     private final Map<String, Installed<T>> installed = new HashMap<>();
     private final Set<String> failed = new HashSet<>();
     private final Consumer<T> release;
+    private long generation;
+
+    /** Every change to resident models, including cold uploads that retire nothing. */
+    long generation() { return generation; }
 
     CosmeticModelCache(Consumer<T> release) { this.release = release; }
 
@@ -44,6 +48,7 @@ final class CosmeticModelCache<T> {
     boolean install(Version version, T model) {
         String id = version.entry.name();
         var old = installed.put(id, new Installed<>(version, model));
+        generation++;
         failed.remove(id);
         if (old == null) return false;
         release.accept(old.model);
@@ -54,6 +59,7 @@ final class CosmeticModelCache<T> {
         failed.clear();
         return installed.entrySet().removeIf(entry -> {
             if (present.test(entry.getKey())) return false;
+            generation++;
             release.accept(entry.getValue().model);
             return true;
         });

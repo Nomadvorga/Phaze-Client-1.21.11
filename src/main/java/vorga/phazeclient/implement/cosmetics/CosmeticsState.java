@@ -47,6 +47,7 @@ public final class CosmeticsState {
     private String selectedHat = NONE;
     private final java.util.EnumMap<CosmeticType, String> limbSelections = new java.util.EnumMap<>(CosmeticType.class);
     private final java.util.EnumSet<CosmeticType> equippedLimbs = java.util.EnumSet.noneOf(CosmeticType.class);
+    private java.util.Map<CosmeticType, String> outfit;
     private boolean wingEquipped = true;
     private boolean capeEquipped;
     private boolean hatEquipped;
@@ -85,6 +86,7 @@ public final class CosmeticsState {
             setSelectedHat(entry.name());
         } else {
             if (entry.name().equals(limbSelections.put(entry.type(), entry.name()))) return;
+            outfit = null;
             save();
             if (equippedLimbs.contains(entry.type())) CosmeticsSyncService.getInstance().publishLocalState();
         }
@@ -101,6 +103,7 @@ public final class CosmeticsState {
         if (selectedHat.equalsIgnoreCase(canonical)) return;
         selectedHat = canonical;
         if (NONE.equalsIgnoreCase(selectedHat)) hatEquipped = false;
+        outfit = null;
         save();
         CosmeticsSyncService.getInstance().publishLocalState();
     }
@@ -108,6 +111,7 @@ public final class CosmeticsState {
     private void setSelectedWing(String selected) {
         if (selectedWing.equalsIgnoreCase(selected)) return;
         selectedWing = selected;
+        outfit = null;
         save();
         CosmeticsSyncService.getInstance().publishLocalState();
     }
@@ -137,6 +141,19 @@ public final class CosmeticsState {
         if (type == CosmeticType.WING) return isWingEquipped() ? selectedWing : null;
         if (type == CosmeticType.HAT) return isHatEquipped() ? selectedHat : null;
         return equippedLimbs.contains(type) ? limbSelections.get(type) : null;
+    }
+
+    /** Stable identity until a selection changes, including when writing settings fails. */
+    synchronized java.util.Map<CosmeticType, String> outfit() {
+        if (outfit == null) {
+            var copy = new java.util.EnumMap<CosmeticType, String>(CosmeticType.class);
+            for (CosmeticType slot : CosmeticType.values()) {
+                String id = equippedSelection(slot);
+                if (id != null) copy.put(slot, id);
+            }
+            outfit = java.util.Map.copyOf(copy);
+        }
+        return outfit;
     }
 
     public synchronized String getSelectedPet() {
@@ -184,6 +201,7 @@ public final class CosmeticsState {
             if (equipped) equippedLimbs.add(entry.type());
             else equippedLimbs.remove(entry.type());
         }
+        outfit = null;
         save();
         CosmeticsSyncService.getInstance().publishLocalState();
     }

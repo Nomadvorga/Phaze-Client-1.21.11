@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public final class CosmeticModelCacheChecks {
     private static int checks;
@@ -13,6 +14,7 @@ public final class CosmeticModelCacheChecks {
         try {
             replacementAndRemoval(file);
             decodedResources(file);
+            visibleOutfitChanges(file);
         } finally {
             Files.deleteIfExists(file);
         }
@@ -44,6 +46,37 @@ public final class CosmeticModelCacheChecks {
         check(cache.refresh(id -> false) && cache.get("wings") == null, "removed model disappears on refresh");
         cache.clear();
         check(released.equals(List.of("old", "new")), "full reset cannot release a removed model twice");
+    }
+
+    private static void visibleOutfitChanges(Path file) throws Exception {
+        var selected = new CosmeticsState.CosmeticEntry("selected", file, "");
+        var other = new CosmeticsState.CosmeticEntry("other", file, "");
+        var hat = new CosmeticsState.CosmeticEntry("hat", file, "", CosmeticsState.CosmeticType.HAT,
+                CosmeticsCatalog.Category.HATS, "", 0);
+        var cache = new CosmeticModelCache<Object>(ignored -> { });
+        var preview = new CosmeticPreviewOutfit();
+        var equipped = Map.of(CosmeticsState.CosmeticType.WING, other.name(),
+                CosmeticsState.CosmeticType.HAT, hat.name());
+        var first = preview.key(cache, selected, equipped);
+        var frame = new CosmeticPreviewFrame();
+        frame.captured(first, "paused", 100);
+        cache.install(CosmeticModelCache.Version.read(other), new Object());
+        check(preview.key(cache, selected, equipped) == first, "the selected model masks its equipped slot");
+        cache.install(CosmeticModelCache.Version.read(selected), new Object());
+        var uploaded = preview.key(cache, selected, equipped);
+        check(frame.needsCapture(uploaded, "paused", 101), "a cold upload appears even during a paused animation");
+        cache.install(CosmeticModelCache.Version.read(hat), new Object());
+        var dressed = preview.key(cache, selected, equipped);
+        check(!dressed.equals(uploaded), "a visible equipped slot can load independently");
+        var hidden = preview.key(cache, selected, Map.of());
+        check(!hidden.equals(dressed), "hiding equipped items changes the outfit");
+        cache.install(CosmeticModelCache.Version.read(hat), new Object());
+        check(preview.key(cache, selected, Map.of()) == hidden, "hidden replacement does not invalidate preview");
+        cache.refresh(ignored -> false);
+        check(!preview.key(cache, selected, Map.of()).equals(hidden), "retired assets leave the preview");
+        preview.clear();
+        check(preview.key(cache, null, Map.of()).equals(List.of()), "closing releases the outfit snapshot");
+        frame.close();
     }
 
     private static void decodedResources(Path file) throws Exception {
