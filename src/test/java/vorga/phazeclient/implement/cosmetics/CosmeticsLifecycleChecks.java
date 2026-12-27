@@ -23,7 +23,48 @@ public final class CosmeticsLifecycleChecks {
     public static void main(String[] args) throws Exception {
         wiringAndRetirement();
         decodedOwnership();
+        physicalTrailAtlas();
+        companionClock();
         System.out.println("Cosmetics lifecycle checks passed: " + checks);
+    }
+
+    private static void companionClock() {
+        CompanionClock clock = new CompanionClock();
+        check(clock.advance(0, false) == 0 && clock.advance(250_000_000L, false) == .1,
+                "first frame snaps, interpolation is bounded even from a zero epoch");
+        check(clock.seconds() == .25, "trails age by the real running interval");
+        check(clock.advance(300_000_000L, true) == 0 && clock.advance(10_000_000_000L, false) == 0
+                && clock.seconds() == .25, "paused time cannot age companions on resume");
+        check(clock.advance(10_050_000_000L, false) == .05, "resume starts a new interval");
+        clock.reset();
+        check(clock.advance(20_000_000_000L, false) == 0 && clock.seconds() == 0,
+                "world or owner changes reset age and previous timestamp");
+    }
+
+    private static void physicalTrailAtlas() {
+        try (var first = new NativeImage(2, 1, false); var last = new NativeImage(1, 2, false)) {
+            first.fillRect(0, 0, 2, 1, 0xff123456);
+            last.fillRect(0, 0, 1, 2, 0xffabcdef);
+            var textures = List.of(new BlockbenchWingModel.Texture(0, "first", 16, 16, first, false, true),
+                    new BlockbenchWingModel.Texture(1, "last", 8, 8, last, true, true));
+            float[] quad = new float[BlockbenchGeometry.BAKED_QUAD_STRIDE];
+            quad[3] = quad[4] = 1.0F;
+            var batch = new BlockbenchWingModel.GeometryBatch(List.of(), 0, quad);
+            var atlas = BlockbenchGeometry.trailAtlas(textures, List.of(List.of(batch), List.of(batch)));
+            try (var image = atlas.texture().image) {
+                check(image.getWidth() == 3 && image.getHeight() == 2, "trail atlas uses physical PNG dimensions");
+                check(image.getColorArgb(1, 0) == 0xff123456 && image.getColorArgb(2, 1) == 0xffabcdef
+                        && image.getColorArgb(1, 1) == 0, "physical texture endpoints and transparent padding");
+                float[] left = atlas.batches().getFirst().vertices();
+                float[] right = atlas.batches().getLast().vertices();
+                check(left[3] == 2f / 3f && left[4] == 0.5f && right[3] == 1 && right[4] == 1
+                        && right[8] == 2f / 3f, "normalized UVs mapped to physical atlas rectangles");
+                check(quad[3] == 1 && quad[4] == 1 && quad[8] == 0 && atlas.batches().getLast().emissive(),
+                        "atlas leaves input untouched and retains emissive layers");
+            }
+        }
+        check(new BlockbenchGeometry.Transform("id", "Head_ATTACHMENT", 0, 0, 0, 0, 0, 0, 0).attachment(),
+                "mixed-case mount names match the lowercase marker lookup");
     }
 
     private static void wiringAndRetirement() throws Exception {

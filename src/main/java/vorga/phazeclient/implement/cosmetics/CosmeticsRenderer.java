@@ -1,21 +1,15 @@
 package vorga.phazeclient.implement.cosmetics;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.model.TexturedModelData;
-import net.minecraft.client.model.Dilation;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.DefaultSkinHelper;
 import net.minecraft.client.util.BufferAllocator;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
@@ -24,11 +18,9 @@ import net.minecraft.item.ItemStack;
 import org.joml.Matrix3x2f;
 import vorga.phazeclient.mixins.DrawContextStateAccessor;
 import net.minecraft.util.Arm;
-import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
-import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,6 +38,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.LongAdder;
 
+import vorga.phazeclient.implement.cosmetics.CosmeticTrail.TrailStamp;
+import vorga.phazeclient.implement.cosmetics.CosmeticTrail.TrailMotion;
+
+import static vorga.phazeclient.implement.cosmetics.PetMotion.PET_SIDE;
+import static vorga.phazeclient.implement.cosmetics.PetMotion.PET_BEHIND;
+import static vorga.phazeclient.implement.cosmetics.PetMotion.hoverHeight;
+import static vorga.phazeclient.implement.cosmetics.CosmeticTrail.TRAIL_BEHIND;
+
 public final class CosmeticsRenderer {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeCosmetics");
     private static final CosmeticModelCache<BlockbenchWingModel> MODELS = new CosmeticModelCache<>(BlockbenchWingModel::close);
@@ -53,9 +53,6 @@ public final class CosmeticsRenderer {
     private static final double REMOTE_CUTOFF_DISTANCE_SQ = 64.0D * 64.0D;
     private static final float WING_IDLE_AMPLITUDE = 5.5F;
     private static final double ANIMATION_LOD_NEAR_DISTANCE_SQ = 16.0D * 16.0D;
-    private static final float PET_SIDE = .85F, PET_BEHIND = .45F;
-    private static final double PET_RADIUS = Math.hypot(PET_SIDE, PET_BEHIND);
-    private static final float TRAIL_BEHIND = .18F;
     private static final CosmeticsWorldBatch WORLD = new CosmeticsWorldBatch();
     private static final CosmeticsWorldBatch trailBuffers = new CosmeticsWorldBatch(true);
 
@@ -63,39 +60,6 @@ public final class CosmeticsRenderer {
         return worldFrameActive && !vorga.phazeclient.api.system.render.IrisCompat.isShadowPass() ? WORLD : null;
     }
 
-    private enum TrailMotion {
-        BUBBLE(.70F, 1.05, .28, .10, .21, .88),
-        RIBBON(.85F, .56, .21, .048, 0, 0),
-        RISE(.84F, .96, .39, .14, .13, .62),
-        FALL(.84F, .82, .37, .12, .12, -.43),
-        FLASH(.86F, .42, .28, .07, .04, .05),
-        STEP(.90F, 1.15, .48, .13, 0, 0);
-
-        final float scale;
-        final double lifetime, spacing, interval, spread, lift;
-
-        TrailMotion(float scale, double lifetime, double spacing, double interval, double spread, double lift) {
-            this.scale = scale;
-            this.lifetime = lifetime;
-            this.spacing = spacing;
-            this.interval = interval;
-            this.spread = spread;
-            this.lift = lift;
-        }
-
-        float height() { return this == STEP ? .015F : .68F; }
-
-        static TrailMotion of(CosmeticsState.CosmeticEntry entry) {
-            return switch (entry.name()) {
-                case "iridescent_soap_bubbles_trail" -> BUBBLE;
-                case "easter_eggs_and_confetti_trail", "rose_petals_and_pink_ribbon_trail", "rainbow_prism_ribbon_trail" -> RIBBON;
-                case "digital_matrix_code_trail", "clover_and_gold_coin_trail", "red_firecrackers_and_sparks_trail" -> FALL;
-                case "electric_cyan_lightning_trail", "pixel_glitch_squares_trail" -> FLASH;
-                case "glowing_arcane_runes_trail" -> STEP;
-                default -> RISE;
-            };
-        }
-    }
     private static final net.minecraft.util.math.BlockPos.Mutable TRAIL_LIGHT_POS = new net.minecraft.util.math.BlockPos.Mutable();
     private static final it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<PlayerRenderContext> PLAYER_CONTEXTS =
             new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>();
@@ -206,6 +170,7 @@ public final class CosmeticsRenderer {
         PLAYER_CONTEXTS.clear();
         contextWorld = null;
         companionWorld = null;
+        COMPANION_CLOCK.reset();
         LOCAL_PET.reset();
         LOCAL_TRAIL.reset();
         worldFrameActive = false;
@@ -260,7 +225,7 @@ public final class CosmeticsRenderer {
     private static final class PlayerRenderContext {
         private PlayerEntity player;
         private PetMotion pet;
-        private TrailState trail;
+        private CosmeticTrail trail;
         private long frame;
         private double distanceSq;
         private boolean allowed;
@@ -408,7 +373,7 @@ public final class CosmeticsRenderer {
         }
     }
 
-    private static float wingCenterY(CosmeticsState.CosmeticEntry entry) {
+    static float wingCenterY(CosmeticsState.CosmeticEntry entry) {
         return "abyssal_jellyfish_wings".equals(entry.name()) ? 0.48F : 0.20F;
     }
 
@@ -506,124 +471,12 @@ public final class CosmeticsRenderer {
     private static net.minecraft.client.world.ClientWorld companionWorld;
     private static java.util.UUID companionOwner;
     private static final PetMotion LOCAL_PET = new PetMotion();
-    private static final TrailState LOCAL_TRAIL = new TrailState();
-    private static long companionFrame;
-    private static double companionTime;
-    private static final class TrailState {
-        CosmeticsState.CosmeticEntry active;
-        Vec3d lastPosition;
-        boolean leftStep;
-        final java.util.ArrayDeque<TrailStamp> stamps = new java.util.ArrayDeque<>();
-
-        void reset() {
-            active = null;
-            lastPosition = null;
-            stamps.clear();
-            leftStep = false;
-        }
-    }
+    private static final CosmeticTrail LOCAL_TRAIL = new CosmeticTrail();
+    private static final CompanionClock COMPANION_CLOCK = new CompanionClock();
     private static final ArrayList<TrailStamp> VISIBLE_TRAIL_STAMPS = new ArrayList<>(32);
     private static final Comparator<TrailStamp> TRAIL_DEPTH_ORDER = (a, b) -> Double.compare(b.depth, a.depth);
-    private static final class TrailStamp {
-        final Vec3d position;
-        final float yaw;
-        final double born;
-        final int variant;
-        double dy, depth;
-        float fade, scale;
-        CosmeticsState.CosmeticEntry entry;
-        BlockbenchWingModel model;
 
-        TrailStamp(Vec3d position, float yaw, double born, int variant) {
-            this.position = position;
-            this.yaw = yaw;
-            this.born = born;
-            this.variant = variant;
-        }
-    }
-
-    private static final class PetMotion {
-        private Vec3d position;
-        private Vec3d lastCenter;
-        private CosmeticsState.CosmeticEntry active;
-        private float yaw, walkWeight;
-        private int groundTick;
-        private double groundY;
-        private long lastFrame;
-
-        void reset() {
-            position = null;
-            lastCenter = null;
-            active = null;
-            walkWeight = 0;
-        }
-
-        void update(PlayerEntity owner, CosmeticsState.CosmeticEntry pet, float tickDelta, double dt) {
-            yaw = net.minecraft.util.math.MathHelper.lerpAngleDegrees(tickDelta, owner.lastBodyYaw, owner.bodyYaw);
-            double radians = Math.toRadians(yaw);
-            float hover = hoverHeight(pet);
-            Vec3d center = owner.getLerpedPos(tickDelta);
-            Vec3d target = center.add(Math.cos(radians) * PET_SIDE + Math.sin(radians) * PET_BEHIND, .03 + hover,
-                    Math.sin(radians) * PET_SIDE - Math.cos(radians) * PET_BEHIND);
-            boolean snap = active != pet || lastFrame + 1 < worldFrame || lastCenter == null || lastCenter.squaredDistanceTo(center) > 64;
-            active = pet;
-            lastFrame = worldFrame;
-            if (!snap && dt <= 0) return;
-            double ease = snap ? 1 : 1 - Math.exp(-dt * (3 + CosmeticsState.getInstance().getPetFollowIntensity() * 9));
-            Vec3d next = snap ? target : follow(center, target, ease, dt);
-            lastCenter = center;
-            if (hover == 0 && owner.isOnGround()) {
-                if (snap || groundTick != owner.age) {
-                    Vec3d probe = new Vec3d(next.x, target.y, next.z);
-                    var ground = owner.getEntityWorld().raycast(new net.minecraft.world.RaycastContext(probe.add(0, 1, 0), probe.add(0, -2, 0),
-                            net.minecraft.world.RaycastContext.ShapeType.COLLIDER, net.minecraft.world.RaycastContext.FluidHandling.NONE, owner));
-                    groundY = ground.getType() == net.minecraft.util.hit.HitResult.Type.BLOCK ? ground.getPos().y + .025 : Double.NaN;
-                    groundTick = owner.age;
-                }
-                if (Double.isFinite(groundY)) next = new Vec3d(next.x, snap ? groundY : position.y + (groundY - position.y) * ease, next.z);
-            } else groundTick = -1;
-            if (snap) {
-                position = next;
-                walkWeight = 0;
-                return;
-            }
-            var previous = position;
-            position = next;
-            var motion = position.subtract(previous);
-            double speed = motion.horizontalLength() / dt;
-            walkWeight += (float) ((Math.clamp((speed - .11) / 1.6, 0, 1) - walkWeight) * (1 - Math.exp(-dt * 13)));
-            if (walkWeight < .001F) walkWeight = 0;
-        }
-
-        private Vec3d follow(Vec3d center, Vec3d target, double ease, double dt) {
-            double x = position.x - lastCenter.x, z = position.z - lastCenter.z;
-            double tx = target.x - center.x, tz = target.z - center.z;
-            double dot = x * tx + z * tz;
-            double angle = Math.atan2(x * tz - z * tx, dot);
-            double limit = Math.PI * dt / .36;
-            double step = Math.clamp(angle * ease, -limit, limit);
-            double desiredRadius = PET_RADIUS + (1.05 - PET_RADIUS) * Math.min(1, Math.abs(angle));
-            double radius = Math.hypot(x, z) * (1 - ease) + desiredRadius * ease;
-            double bearing = Math.atan2(tz, tx) - angle + step;
-            double y = position.y + (center.y - lastCenter.y);
-            return new Vec3d(center.x + Math.cos(bearing) * radius, y + (target.y - y) * ease, center.z + Math.sin(bearing) * radius);
-        }
-    }
-
-    private static float hoverHeight(CosmeticsState.CosmeticEntry entry) {
-        return switch (entry.name()) {
-            case "glass_snowglobe_pet" -> .65F;
-            case "hot_cocoa_mug_charm", "coconut_drink_charm" -> .75F;
-            case "tropical_toucan_bird_pet" -> 1.15F;
-            case "tiny_fluffy_cloud_dragon_pet" -> .95F;
-            case "blooming_cactus_pot_pet" -> .40F;
-            case "pumpkin_spice_cup_pet" -> .60F;
-            case "sheet_ghost_with_lantern_pet" -> .55F;
-            default -> 0;
-        };
-    }
-
-    private static void previewWorldAttachment(MatrixStack matrices, CosmeticsState.CosmeticEntry entry,
+    static void previewWorldAttachment(MatrixStack matrices, CosmeticsState.CosmeticEntry entry,
                                                BlockbenchWingModel model) {
         if (entry.type() == CosmeticsState.CosmeticType.PET) {
             model.transformToAttachment(matrices, PET_SIDE, 1.47F - hoverHeight(entry), PET_BEHIND, 1, true, 0);
@@ -643,14 +496,12 @@ public final class CosmeticsRenderer {
         var player = client.player;
         if (companionWorld != client.world || !player.getUuid().equals(companionOwner)) {
             companionWorld = client.world; companionOwner = player.getUuid();
-            LOCAL_PET.reset(); LOCAL_TRAIL.reset(); companionFrame = 0;
+            LOCAL_PET.reset(); LOCAL_TRAIL.reset(); COMPANION_CLOCK.reset();
         }
         if (PREVIEW.get() != null) return;
-        long now = System.nanoTime();
-        double elapsed = companionFrame == 0 || client.isPaused() ? 0 : (now - companionFrame) / 1_000_000_000.0;
-        double dt = Math.min(.1, elapsed);
-        companionFrame = now;
-        double time = companionTime += elapsed;
+        boolean paused = client.isPaused();
+        double dt = COMPANION_CLOCK.advance(System.nanoTime(), paused);
+        double time = COMPANION_CLOCK.seconds();
         for (PlayerRenderContext context : PLAYER_CONTEXTS.values()) {
             PlayerEntity owner = context.player;
             if (context.frame != worldFrame || !context.allowed || owner == player || owner.isSpectator() || owner.isInvisibleTo(player)) {
@@ -661,8 +512,8 @@ public final class CosmeticsRenderer {
                     ? resolve(cosmeticSelection(owner, false, CosmeticsState.CosmeticType.TRAIL)) : null;
             if (trail == null) context.trail = null;
             else {
-                if (context.trail == null) context.trail = new TrailState();
-                updateTrail(context.trail, owner, trail, tickDelta, time, client.isPaused());
+                if (context.trail == null) context.trail = new CosmeticTrail();
+                context.trail.update(owner, trail, tickDelta, time, paused, false, cameraX, cameraY, cameraZ);
             }
             var remote = resolve(cosmeticSelection(owner, false, CosmeticsState.CosmeticType.PET));
             if (remote == null || remote.type() != CosmeticsState.CosmeticType.PET) {
@@ -671,7 +522,7 @@ public final class CosmeticsRenderer {
             }
             if (context.pet == null) context.pet = new PetMotion();
             PetMotion motion = context.pet;
-            motion.update(owner, remote, tickDelta, dt);
+            motion.update(owner, remote, tickDelta, dt, worldFrame);
             renderWorldSelection(matrices, consumers, camera, remote, motion.position, motion.yaw, 1, motion.walkWeight,
                     effectiveAnimationTime(context.distanceSq, time), CosmeticsLod.detailThreshold(context.distanceSq));
         }
@@ -684,54 +535,10 @@ public final class CosmeticsRenderer {
         CosmeticsState.CosmeticEntry pet = hidePet ? null : resolve(settings.equippedSelection(CosmeticsState.CosmeticType.PET));
         CosmeticsState.CosmeticEntry trail = resolve(settings.equippedSelection(CosmeticsState.CosmeticType.TRAIL));
         if (pet != null) {
-            LOCAL_PET.update(player, pet, tickDelta, dt);
+            LOCAL_PET.update(player, pet, tickDelta, dt, worldFrame);
             renderWorldSelection(matrices, consumers, camera, pet, LOCAL_PET.position, LOCAL_PET.yaw, 1, LOCAL_PET.walkWeight, time, 0);
         } else LOCAL_PET.reset();
-        updateTrail(LOCAL_TRAIL, player, trail, tickDelta, time, client.isPaused());
-    }
-
-    private static void updateTrail(TrailState trailState, PlayerEntity player, CosmeticsState.CosmeticEntry trail,
-                                    float tickDelta, double time, boolean paused) {
-        if (trailState.active != trail) {
-            trailState.reset();
-            trailState.active = trail;
-        }
-        if (trail == null) return;
-        var pos = player.getLerpedPos(tickDelta);
-        float yaw = player.getYaw(tickDelta);
-        TrailMotion motion = TrailMotion.of(trail);
-        boolean footsteps = motion == TrailMotion.STEP;
-        if (trailState.lastPosition == null || trailState.lastPosition.squaredDistanceTo(pos) > 64) {
-            trailState.stamps.clear(); trailState.lastPosition = pos;
-        }
-        double interval = motion.interval;
-        if (motion.spread > 0 && !footsteps && player != MinecraftClient.getInstance().player) {
-            double distance = pos.squaredDistanceTo(cameraX, cameraY, cameraZ);
-            if (distance > 24 * 24) interval *= 3;
-            else if (distance > 14 * 14) interval *= 2;
-        }
-        if (!paused && (!footsteps || player.isOnGround())
-                && trailState.lastPosition.squaredDistanceTo(pos) >= motion.spacing * motion.spacing
-                && (trailState.stamps.isEmpty() || time - trailState.stamps.getLast().born >= interval)) {
-            double dx = pos.x - trailState.lastPosition.x, dz = pos.z - trailState.lastPosition.z;
-            if (dx * dx + dz * dz > .0025) yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-            double heading = Math.toRadians(yaw);
-            var random = java.util.concurrent.ThreadLocalRandom.current();
-            double side = motion.spread == 0 ? 0 : random.nextDouble(-motion.spread, motion.spread);
-            double height = motion.height();
-            if (footsteps) {
-                trailState.leftStep = !trailState.leftStep;
-                side = trailState.leftStep ? -.12 : .12;
-            } else {
-                if (player.isInSneakingPose()) height -= .1;
-                if (motion.spread > 0) height += random.nextDouble(-.07, .07);
-            }
-            double sin = Math.sin(heading), cos = Math.cos(heading);
-            trailState.stamps.addLast(new TrailStamp(pos.add(sin * TRAIL_BEHIND + cos * side, height,
-                    -cos * TRAIL_BEHIND + sin * side), yaw, time, random.nextInt()));
-            trailState.lastPosition = pos;
-        }
-        while (!trailState.stamps.isEmpty() && trailState.stamps.getFirst().born <= time - motion.lifetime) trailState.stamps.removeFirst();
+        LOCAL_TRAIL.update(player, trail, tickDelta, time, paused, true, cameraX, cameraY, cameraZ);
     }
 
     public static void drawTrails(WorldRenderContext context) {
@@ -751,7 +558,7 @@ public final class CosmeticsRenderer {
             VISIBLE_TRAIL_STAMPS.sort(TRAIL_DEPTH_ORDER);
             for (TrailStamp stamp : VISIBLE_TRAIL_STAMPS) {
                 renderWorldModel(context.matrices(), trailBuffers, client.gameRenderer.getCamera(), stamp.entry, stamp.model,
-                        stamp.position, stamp.dy, stamp.yaw, stamp.scale, 0, companionTime + stamp.born * .53,
+                        stamp.position, stamp.dy, stamp.yaw, stamp.scale, 0, COMPANION_CLOCK.seconds() + stamp.born * .53,
                         0, stamp.variant, stamp.fade);
             }
             CosmeticsGpuRenderer.draw(true);
@@ -761,29 +568,13 @@ public final class CosmeticsRenderer {
         }
     }
 
-    private static void collectTrail(TrailState trailState) {
-        var trail = trailState.active;
-        if (trail == null || trailState.stamps.isEmpty()) return;
+    private static void collectTrail(CosmeticTrail owner) {
+        var trail = owner.visibleEntry();
+        if (trail == null) return;
         BlockbenchWingModel cosmetic = model(trail);
-        if (cosmetic == null) return;
-
-        TrailMotion motion = TrailMotion.of(trail);
-        double time = companionTime;
-        Vec3d cameraPosition = MinecraftClient.getInstance().gameRenderer.getCamera().getCameraPos();
-        for (TrailStamp stamp : trailState.stamps) {
-            float age = (float) ((time - stamp.born) / motion.lifetime);
-            float fade = 1 - age * age * (3 - 2 * age);
-            double dy = motion.lift * (motion == TrailMotion.FALL ? age * age : age);
-            float scale = motion.scale * (motion.spread == 0 ? 1 : .62F + .38F * fade);
-            if (!visibleWorld(stamp.position.x, stamp.position.y + dy, stamp.position.z,
-                    cosmetic.cullingRadius(scale))) continue;
-            stamp.depth = cameraPosition.squaredDistanceTo(stamp.position.x, stamp.position.y + dy, stamp.position.z);
-            stamp.scale = scale;
-            stamp.fade = fade;
-            stamp.dy = dy;
-            stamp.entry = trail;
-            stamp.model = cosmetic;
-            VISIBLE_TRAIL_STAMPS.add(stamp);
+        if (cosmetic != null) {
+            owner.collect(cosmetic, COMPANION_CLOCK.seconds(),
+                    MinecraftClient.getInstance().gameRenderer.getCamera().getCameraPos(), VISIBLE_TRAIL_STAMPS);
         }
     }
 
@@ -877,7 +668,7 @@ public final class CosmeticsRenderer {
         }
     }
 
-    private static void renderAttachedLimb(MatrixStack matrices, VertexConsumerProvider consumers, int light,
+    static void renderAttachedLimb(MatrixStack matrices, VertexConsumerProvider consumers, int light,
                                            BlockbenchWingModel cosmetic, net.minecraft.client.model.ModelPart part,
                                            String marker, boolean slim) {
         matrices.push();
@@ -1021,189 +812,14 @@ public final class CosmeticsRenderer {
         return CosmeticGuiElementRenderer.hasCachedThumbnail(selection);
     }
 
-    private static PlayerEntityModel catalogMannequin;
-    private static PlayerEntityRenderState catalogMannequinState;
-    private static boolean catalogPreview;
-
     static boolean renderCatalogMannequin(String selection, MatrixStack matrices,
                                          VertexConsumerProvider consumers, float width, float height,
                                          double animationSeconds) {
         CosmeticsState.CosmeticEntry entry = resolve(selection);
         BlockbenchWingModel cosmetic = entry == null ? null : modelIfReady(entry);
         if (cosmetic == null) return false;
-        if (catalogMannequin == null) {
-            catalogMannequin = new PlayerEntityModel(TexturedModelData.of(
-                    PlayerEntityModel.getTexturedModelData(Dilation.NONE, false), 64, 64)
-                    .createModel(), false);
-            catalogMannequinState = new PlayerEntityRenderState();
-        }
-        PlayerEntityModel mannequin = catalogMannequin;
-        float idleTime = (float) animationSeconds + (entry.name().hashCode() & 1023) * 0.013F;
-        catalogMannequinState.age = idleTime * 20.0F;
-        catalogMannequinState.relativeHeadYaw = (float) Math.sin(idleTime * 0.7F) * 2.0F;
-        catalogMannequinState.pitch = (float) Math.sin(idleTime * 0.9F);
-        mannequin.setAngles(catalogMannequinState);
-        mannequin.rightArm.visible = mannequin.leftArm.visible = true;
-        mannequin.rightLeg.visible = mannequin.leftLeg.visible = true;
-        mannequin.rightPants.visible = mannequin.leftPants.visible = true;
-        mannequin.rightArm.roll = .065F;
-        mannequin.leftArm.roll = -.065F;
-        mannequin.rightArm.yaw = mannequin.leftArm.yaw = 0;
-        mannequin.rightLeg.roll = mannequin.leftLeg.roll = 0;
-        switch (entry.type()) {
-            case GLOVES, HAND_EFFECT -> {
-                mannequin.rightArm.pitch = -.45F;
-                mannequin.rightArm.yaw = -.18F;
-                mannequin.rightArm.roll = .14F;
-                mannequin.leftArm.pitch = -.22F;
-                mannequin.leftArm.yaw = .10F;
-                mannequin.leftArm.roll = -.14F;
-            }
-            case JACKET -> {
-                mannequin.rightArm.pitch = mannequin.leftArm.pitch = -.10F;
-                mannequin.rightArm.roll = .08F;
-                mannequin.leftArm.roll = -.08F;
-            }
-            case BOOTS -> {
-                mannequin.rightLeg.pitch = -.16F;
-                mannequin.leftLeg.pitch = .14F;
-            }
-            default -> {
-                mannequin.rightArm.pitch -= .08F;
-                mannequin.leftArm.pitch -= .08F;
-            }
-        }
-        CatalogFraming framing = catalogFraming(entry, cosmetic);
-        float tilt = -framing.tiltX;
-        float yaw = 180.0F - framing.yaw;
-        Matrix4f rotation = new Matrix4f().scale(1, 1, -1).rotateX((float) Math.toRadians(tilt))
-                .rotateY((float) Math.toRadians(yaw));
-        float minX = Float.POSITIVE_INFINITY, maxX = Float.NEGATIVE_INFINITY;
-        float minY = Float.POSITIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
-        Vector3f corner = new Vector3f();
-        for (int i = 0; i < 8; i++) {
-            rotation.transformPosition((i & 1) == 0 ? framing.minX : framing.maxX,
-                    (i & 2) == 0 ? framing.minY : framing.maxY,
-                    (i & 4) == 0 ? framing.minZ : framing.maxZ, corner);
-            minX = Math.min(minX, corner.x); maxX = Math.max(maxX, corner.x);
-            minY = Math.min(minY, corner.y); maxY = Math.max(maxY, corner.y);
-        }
-        float scale = Math.min(width * framing.fill / (maxX - minX),
-                height * framing.fill / (maxY - minY));
-        boolean previousCatalogPreview = catalogPreview;
-        catalogPreview = true;
-        matrices.push();
-        try {
-            matrices.scale(scale, scale, -scale);
-            matrices.translate(-(minX + maxX) * .5F, -(minY + maxY) * .5F, 0);
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(tilt));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yaw));
-            mannequin.render(matrices, consumers.getBuffer(mannequin.getLayer(
-                    DefaultSkinHelper.getSteve().body().texturePath())), 0x00F000F0, OverlayTexture.DEFAULT_UV, -1);
-            cosmetic.animate("idle", animationSeconds);
-            renderCatalogCosmeticOnMannequin(matrices, consumers, mannequin, entry, cosmetic,
-                    framing.targetY, framing.targetZ);
-        } finally {
-            catalogPreview = previousCatalogPreview;
-            matrices.pop();
-        }
-        return true;
+        return CosmeticMannequin.render(entry, cosmetic, matrices, consumers, width, height, animationSeconds);
     }
-
-    private static void renderCatalogCosmeticOnMannequin(MatrixStack matrices, VertexConsumerProvider consumers,
-                                                         PlayerEntityModel mannequin,
-                                                         CosmeticsState.CosmeticEntry entry,
-                                                         BlockbenchWingModel cosmetic,
-                                                         float targetY, float targetZ) {
-        switch (entry.type()) {
-            case HAT, HALO -> {
-                matrices.push();
-                try {
-                    mannequin.head.applyTransform(matrices);
-                    cosmetic.transformToAttachment(matrices, 0, -.5F, 0, 1, true, 0);
-                    cosmetic.renderCatalog(matrices, consumers, 0x00F000F0, matrices.peek());
-                } finally { matrices.pop(); }
-            }
-            case WING, TAIL, BACK, NECK, AURA -> {
-                matrices.push();
-                try {
-                    mannequin.body.applyTransform(matrices);
-                    cosmetic.transformToAttachment(matrices, 0, targetY, targetZ, 1, true, 0);
-                    cosmetic.renderCatalog(matrices, consumers, 0x00F000F0, matrices.peek());
-                } finally { matrices.pop(); }
-            }
-            case JACKET -> {
-                matrices.push();
-                try {
-                    mannequin.body.applyTransform(matrices);
-                    cosmetic.renderBodyAttachment("body_attachment", matrices, consumers, 0x00F000F0);
-                } finally { matrices.pop(); }
-                renderAttachedLimb(matrices, consumers, 0x00F000F0, cosmetic, mannequin.rightArm, "right_arm_attachment", false);
-                renderAttachedLimb(matrices, consumers, 0x00F000F0, cosmetic, mannequin.leftArm, "left_arm_attachment", false);
-            }
-            case GLOVES, HAND_EFFECT -> {
-                renderAttachedLimb(matrices, consumers, 0x00F000F0, cosmetic, mannequin.rightArm, "right_arm_attachment", false);
-                renderAttachedLimb(matrices, consumers, 0x00F000F0, cosmetic, mannequin.leftArm, "left_arm_attachment", false);
-            }
-            case BOOTS -> {
-                renderAttachedLimb(matrices, consumers, 0x00F000F0, cosmetic, mannequin.rightLeg, "right_leg_attachment", false);
-                renderAttachedLimb(matrices, consumers, 0x00F000F0, cosmetic, mannequin.leftLeg, "left_leg_attachment", false);
-            }
-            case PET, TRAIL -> {
-                matrices.push();
-                try {
-                    previewWorldAttachment(matrices, entry, cosmetic);
-                    cosmetic.renderCatalog(matrices, consumers, 0x00F000F0, matrices.peek());
-                } finally { matrices.pop(); }
-            }
-        }
-    }
-
-    private static CatalogFraming catalogFraming(CosmeticsState.CosmeticEntry entry, BlockbenchWingModel cosmetic) {
-        return switch (entry.type()) {
-            case WING -> {
-                float y = cosmetic.attachmentYForVisualCenter(wingCenterY(entry));
-                float z = .14F + entry.attachmentDepthAdjustment();
-                yield unionWithBounds(cosmetic.attachedBounds(y, z), -.50F, .50F, -.50F, 1.50F, -.30F, .30F,
-                        -8, 0, .96F, y, z);
-            }
-            case HAT, HALO -> unionWithBounds(cosmetic.attachedBounds(-.5F, 0), -.50F, .50F, -.50F, .80F, -.30F, .30F,
-                    -8, 150, .96F, -.5F, 0);
-            case GLOVES -> new CatalogFraming(-.56F, .48F, -.08F, .86F, -.48F, .28F, -10, 148, .92F, 0, 0);
-            case HAND_EFFECT -> new CatalogFraming(-.64F, .58F, -.14F, .96F, -.56F, .34F, -10, 148, .90F, 0, 0);
-            case BOOTS -> new CatalogFraming(-.42F, .42F, .52F, 1.72F, -.44F, .34F, -10, 146, .92F, 0, 0);
-            case JACKET -> new CatalogFraming(-.58F, .58F, -.44F, 1.18F, -.36F, .36F, -9, 156, .92F, 0, 0);
-            case TAIL -> unionWithBounds(cosmetic.attachedBounds(.65F, .15F), -.42F, .42F, .14F, 1.28F, -.24F, .30F,
-                    -10, 32, .88F, .65F, .15F);
-            case NECK -> "shoulder_owl_pet".equalsIgnoreCase(entry.name())
-                    ? unionWithBounds(cosmetic.attachedBounds(0, 0), -.45F, .38F, -.55F, .45F, -.30F, .28F, -8, 158, .90F, 0, 0)
-                    : unionWithBounds(cosmetic.attachedBounds(0, 0), -.45F, .45F, -.48F, .85F, -.32F, .30F, -9, 154, .92F, 0, 0);
-            case AURA -> unionWithBounds(cosmetic.attachedBounds(0, 0), -.50F, .50F, -.50F, 1.50F, -.30F, .30F,
-                    -10, 152, .92F, 0, 0);
-            case BACK -> unionWithBounds(cosmetic.attachedBounds(.22F, .15F), -.50F, .50F, -.40F, 1.40F, -.30F, .30F,
-                    -8, 22, .92F, .22F, .15F);
-            case PET -> unionWithBounds(cosmetic.attachedBounds(PET_SIDE, 1.47F - hoverHeight(entry), PET_BEHIND, 1),
-                    -.50F, .50F, -.50F, 1.50F, -.30F, .30F, -8, 152, .92F, 1.47F - hoverHeight(entry), PET_BEHIND);
-            case TRAIL -> {
-                TrailMotion motion = TrailMotion.of(entry);
-                float y = 1.5F - motion.height();
-                yield unionWithBounds(cosmetic.attachedBounds(0, y, TRAIL_BEHIND, motion.scale),
-                        -.50F, .50F, -.50F, 1.50F, -.30F, .30F, -8, 35, .92F, y, TRAIL_BEHIND);
-            }
-        };
-    }
-
-    private static CatalogFraming unionWithBounds(BlockbenchWingModel.Bounds attached,
-                                                 float minX, float maxX, float minY, float maxY,
-                                                 float minZ, float maxZ, float tiltX, float yaw,
-                                                 float fill, float targetY, float targetZ) {
-        return new CatalogFraming(Math.min(minX, attached.minX()), Math.max(maxX, attached.maxX()),
-                Math.min(minY, attached.minY()), Math.max(maxY, attached.maxY()),
-                Math.min(minZ, attached.minZ()), Math.max(maxZ, attached.maxZ()), tiltX, yaw, fill, targetY, targetZ);
-    }
-
-    private record CatalogFraming(float minX, float maxX, float minY, float maxY, float minZ, float maxZ,
-                                  float tiltX, float yaw, float fill, float targetY, float targetZ) { }
 
     public static VertexConsumerProvider.Immediate previewVertexConsumers() {
         return PREVIEW_VERTEX_CONSUMERS.get().consumers;
@@ -1219,7 +835,6 @@ public final class CosmeticsRenderer {
         private final VertexConsumerProvider.Immediate consumers = VertexConsumerProvider.immediate(allocator);
     }
 
-
     private static final ThreadLocal<PreviewVertexConsumers> PREVIEW_VERTEX_CONSUMERS = ThreadLocal.withInitial(PreviewVertexConsumers::new);
     public static boolean renderCatalogModel(DrawContext context, String selection, float x, float y, float width, float height, float alpha) {
         return renderCatalogModel(context, selection, x, y, width, height, alpha,
@@ -1229,6 +844,10 @@ public final class CosmeticsRenderer {
         var entry = resolve(selection);
         return entry == null ? null : modelIfReady(entry);
     }
+    static Object previewOutfit(CosmeticPreviewOutfit outfit, String selection, boolean hideEquipped) {
+        return outfit.key(MODELS, resolve(selection), hideEquipped ? Map.of() : CosmeticsState.getInstance().outfit());
+    }
+
     static Object previewAssetKey(String selection) { return thumbnailModel(selection); }
     private static long assetRevision;
     public static long previewAssetRevision() { return assetRevision; }
@@ -1250,7 +869,7 @@ public final class CosmeticsRenderer {
 
     static double previewSeconds(long now) { return now * 1.0e-9; }
     public static boolean isRenderingPreview() {
-        return catalogPreview || PREVIEW.get() != null;
+        return CosmeticMannequin.isRendering() || PREVIEW.get() != null;
     }
 
     private static void recordRenderCost(String selection, long started) {
@@ -1376,7 +995,7 @@ public final class CosmeticsRenderer {
             try {
                 if (cached != null && Files.getLastModifiedTime(file).toMillis() == cached.stamp) return null;
                 return new PreparedCape(new CosmeticCape(file));
-            } catch (Throwable error) {
+            } catch (java.io.IOException | RuntimeException error) {
                 LOG.error("Failed to prepare cape {}", file, error);
                 return null;
             }
@@ -1408,11 +1027,12 @@ public final class CosmeticsRenderer {
                     cape.upload(client);
                     CosmeticCape old = CAPES.put(cape.file, cape);
                     installed = true;
+                    assetRevision++;
                     if (old != null) old.close();
                 }
                 installed = true;
                 uploaded++;
-            } catch (Throwable error) {
+            } catch (java.io.IOException | RuntimeException error) {
                 if (!installed && asset instanceof PreparedModel prepared) MODELS.fail(prepared.id);
                 LOG.error("Failed to upload prewarmed cosmetic {}", asset, error);
             } finally {
