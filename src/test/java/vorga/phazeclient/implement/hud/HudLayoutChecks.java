@@ -3,10 +3,13 @@ package vorga.phazeclient.implement.hud;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.ScreenRect;
+import net.minecraft.client.gui.render.state.TextGuiElementRenderState;
 import net.minecraft.client.resource.language.TranslationStorage;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.StringVisitable;
 import net.minecraft.util.Language;
+import org.joml.Matrix3x2f;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.implement.features.modules.hud.*;
 import vorga.phazeclient.implement.features.modules.hud.HealthIndicator;
@@ -103,6 +106,19 @@ public final class HudLayoutChecks {
                 "font invalidation reaches per-widget label caches");
     }
 
+    private static void layoutReuse(TextRenderer renderer, HudLabel label) {
+        for (int change = 0; change <= 8; change++) {
+            var original = new TextGuiElementRenderState(renderer, label, new Matrix3x2f(), 1, 2, -1, 0,
+                    true, false, new ScreenRect(0, 0, 10, 10));
+            var cached = label.layout(original);
+            var next = new TextGuiElementRenderState(change == 1 ? new TextRenderer(null) : renderer, label,
+                    change == 2 ? new Matrix3x2f().scale(3) : new Matrix3x2f(), change == 3 ? 2 : 1,
+                    change == 4 ? 0 : 2, change == 5 ? 0xFFFF0000 : -1, change == 6 ? -1 : 0,
+                    change != 7, false, change == 8 ? null : new ScreenRect(0, 0, 10, 10));
+            check(label.layout(next) == (change == 0 ? cached : next), "HUD layout change " + change);
+        }
+    }
+
     private static void orderedLabels() {
         Language saved = Language.getInstance();
         try {
@@ -115,6 +131,7 @@ public final class HudLayoutChecks {
             OrderedText first = HudTextDraw.orderedText(renderer, label);
             check(first != null && first == HudTextDraw.orderedText(renderer, new String(label)),
                     "equal HUD labels reuse vanilla ordering by content");
+            layoutReuse(renderer, (HudLabel) first);
             check(first != HudTextDraw.orderedText(renderer, "FPS 121 ↑ Скорость"), "changed value gets new text");
             for (String special : new String[]{null, "", "§kFPS", "§KFPS", "§aFPS", "x\ny", "a\u202Eb", "\uE000", "\uD800",
                     "x".repeat(HudTextDraw.MAX_CACHED_LENGTH + 1)}) {

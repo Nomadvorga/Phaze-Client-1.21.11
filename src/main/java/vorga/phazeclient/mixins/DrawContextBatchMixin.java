@@ -1,12 +1,15 @@
 package vorga.phazeclient.mixins;
 
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.render.state.TextGuiElementRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.api.system.shape.batched.BatchedRectangle;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
+import vorga.phazeclient.implement.hud.HudLabel;
 
 @Mixin(DrawContext.class)
 public abstract class DrawContextBatchMixin {
@@ -15,6 +18,14 @@ public abstract class DrawContextBatchMixin {
             at = @At("HEAD"), require = 1)
     private void phaze$beforeOrderedLabel(CallbackInfo ci) {
         phaze$enqueueDraw();
+    }
+
+    // Optional optimization. Keep the vanilla call, layer, batching hooks and foreign labels intact.
+    @ModifyArg(method = "drawText(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/text/OrderedText;IIIZ)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/state/GuiRenderState;addText(Lnet/minecraft/client/gui/render/state/TextGuiElementRenderState;)V"),
+            index = 0, require = 0)
+    private TextGuiElementRenderState phaze$reuseHudLabel(TextGuiElementRenderState state) {
+        return state.orderedText instanceof HudLabel label ? label.layout(state) : state;
     }
 
     @Inject(method = {"fill", "fillGradient", "drawGuiTexture", "drawTexture", "drawItem", "addEntity", "addPlayerSkin"},

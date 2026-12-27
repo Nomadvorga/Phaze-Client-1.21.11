@@ -3,12 +3,14 @@ package vorga.phazeclient.implement.hud;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.render.state.TextGuiElementRenderState;
 import vorga.phazeclient.api.system.draw.GuiProjection;
 import vorga.phazeclient.api.system.hud.HudCapture;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.api.system.shape.batched.GuiDrawStats;
 import vorga.phazeclient.testsupport.ClientGpu;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 
 public final class HudTextDrawClientProbe {
@@ -18,6 +20,7 @@ public final class HudTextDrawClientProbe {
         int scale = client.getWindow().getScaleFactor();
         var target = ClientGpu.framebuffer("hud-ordered-labels", 128 * scale, 80 * scale, true);
         byte[] reference = null;
+        TextGuiElementRenderState firstLayout = null;
         HudTextDraw.invalidateWidths();
         try (GuiProjection.TargetSize ignored = GuiProjection.targetSize(128, 80)) {
             for (int pass = 0; pass < 3; pass++) {
@@ -26,6 +29,16 @@ public final class HudTextDrawClientProbe {
                 var context = ClientGpu.gameContext(client);
                 try (HudCapture capture = HudCapture.begin(target)) {
                     scene(context, client, pass > 0);
+                    if (pass > 0) {
+                        var label = HudTextDraw.orderedText(client.textRenderer, "Скорость 121");
+                        var matches = new ArrayList<TextGuiElementRenderState>();
+                        context.state.forEachTextElement(state -> {
+                            if (state.orderedText == label) matches.add(state);
+                        });
+                        if (matches.size() != 1 || pass == 2 && matches.getFirst() != firstLayout)
+                            throw new AssertionError("Unchanged HUD label missed prepared layout reuse");
+                        firstLayout = matches.getFirst();
+                    }
                     capture.commit();
                 }
                 byte[] pixels = ClientGpu.readRgba(target);

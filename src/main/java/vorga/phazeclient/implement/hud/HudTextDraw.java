@@ -23,6 +23,7 @@ public final class HudTextDraw {
     private static final Map<String, OrderedText> ORDERED_TEXT = cache(ORDERED_TEXT_CACHE_MAX);
     private static Language cachedLanguage;
     private static TextRenderer cachedRenderer;
+    private static boolean cachedUnicode, cachedJapanese;
     private static long widthRevision;
 
     private static <T> Map<String, T> cache(int limit) {
@@ -43,10 +44,17 @@ public final class HudTextDraw {
 
     private static Language syncResources(TextRenderer renderer) {
         Language language = Language.getInstance();
-        if (language != cachedLanguage || renderer != cachedRenderer) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        var options = client == null ? null : client.options;
+        boolean unicode = options != null && options.getForceUnicodeFont().getValue();
+        boolean japanese = options != null && options.getJapaneseGlyphVariants().getValue();
+        if (language != cachedLanguage || renderer != cachedRenderer
+                || unicode != cachedUnicode || japanese != cachedJapanese) {
             if (cachedLanguage != null) invalidateWidths();
             cachedLanguage = language;
             cachedRenderer = renderer;
+            cachedUnicode = unicode;
+            cachedJapanese = japanese;
         }
         return language;
     }
@@ -74,7 +82,7 @@ public final class HudTextDraw {
         return width * (textSize / HUD_TEXT_SIZE);
     }
 
-    // Match drawText(String)'s conversion. Vanilla still prepares fresh glyphs, bounds and clipping for each draw.
+    // Preserve vanilla ordering. Only plain labels are eligible for layout reuse in DrawContextBatchMixin.
     static OrderedText orderedText(TextRenderer renderer, String text) {
         Language language = syncResources(renderer);
         if (language.getClass() != TranslationStorage.class || renderer.getClass() != TextRenderer.class
@@ -82,7 +90,7 @@ public final class HudTextDraw {
         OrderedText cached = ORDERED_TEXT.get(text);
         if (cached != null) return cached;
         if (!plainLabel(text)) return null;
-        OrderedText ordered = language.reorder(StringVisitable.plain(text));
+        OrderedText ordered = new HudLabel(language.reorder(StringVisitable.plain(text)));
         ORDERED_TEXT.put(text, ordered);
         return ordered;
     }
