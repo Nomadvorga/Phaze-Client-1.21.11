@@ -62,7 +62,12 @@ public class Main implements ModInitializer {
         );
 
         vorga.phazeclient.api.feature.module.setting.Setting.setGlobalChangeListener(
-                setting -> configManager.markDirty()
+                setting -> {
+                    configManager.markDirty();
+                    if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
+                        vorga.phazeclient.api.system.logging.FullLogRuntime.settingChanged(setting);
+                    }
+                }
         );
         vorga.phazeclient.api.feature.module.Module.setGlobalStateChangeListener(
                 module -> configManager.requestAutoSave()

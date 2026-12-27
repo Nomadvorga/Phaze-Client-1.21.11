@@ -1,18 +1,17 @@
 package vorga.phazeclient.api.feature.module.setting.implement;
 
 import lombok.Getter;
-import lombok.Setter;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-@Getter
-@Setter
 public class MultiColorSetting extends Setting {
     private final List<ColorSetting> colors;
-    private int selectedColorIndex = 0;
+    @Getter
+    private int selectedColorIndex;
+    private Integer defaultSelectedColorIndex;
 
     public MultiColorSetting(String name, String description) {
         super(name, description);
@@ -20,6 +19,8 @@ public class MultiColorSetting extends Setting {
     }
 
     public MultiColorSetting colors(String... colorNames) {
+        if (getModuleContext() != null) throw new IllegalStateException("Palette already registered");
+        selectedColorIndex = 0;
         colors.clear();
         for (int i = 0; i < colorNames.length; i++) {
             colors.add(new ColorSetting(colorNames[i], "Color " + (i + 1) + " for " + getName()));
@@ -69,12 +70,37 @@ public class MultiColorSetting extends Setting {
         return colors.size();
     }
 
+    public List<ColorSetting> getColors() {
+        return List.copyOf(colors);
+    }
+
     public List<ColorSetting> getAllColors() {
         return new ArrayList<>(colors);
     }
 
+    public void validateIndex(int index) {
+        if (index < 0 || index >= Math.max(1, colors.size())) throw new IllegalArgumentException("Invalid palette index");
+    }
+
+    public void setSelectedColorIndex(int index) {
+        validateIndex(index);
+        if (index == selectedColorIndex) return;
+        selectedColorIndex = index;
+        notifyChange();
+    }
+
+    @Override
+    public void captureDefault() {
+        if (defaultSelectedColorIndex == null) defaultSelectedColorIndex = selectedColorIndex;
+        for (ColorSetting color : colors) {
+            color.setModuleContext(getModuleContext());
+            color.captureDefault();
+        }
+    }
+
     @Override
     public boolean isModified() {
+        if (defaultSelectedColorIndex != null && selectedColorIndex != defaultSelectedColorIndex) return true;
         for (ColorSetting color : colors) {
             if (color.isModified()) {
                 return true;
@@ -85,6 +111,7 @@ public class MultiColorSetting extends Setting {
 
     @Override
     public void reset() {
+        if (defaultSelectedColorIndex != null) setSelectedColorIndex(defaultSelectedColorIndex);
         for (ColorSetting color : colors) {
             color.reset();
         }

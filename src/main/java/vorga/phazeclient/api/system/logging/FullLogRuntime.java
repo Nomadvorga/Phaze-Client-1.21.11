@@ -82,7 +82,7 @@ public final class FullLogRuntime {
         if (!FullLog.isEnabled()) return;
         String value = settingValue(setting);
         String previous = SETTING_VALUES.put(setting, value);
-        FullLog.event("SETTING", "setting:" + setting.getModuleContext() + '/' + setting.getRawName(), "module=" + setting.getModuleContext() + " name=" + setting.getRawName()
+        FullLog.event("SETTING", "setting:" + setting.getModuleContext() + '/' + setting.getConfigId(), "module=" + setting.getModuleContext() + " name=" + setting.getConfigId()
                 + " old=" + previous + " new=" + value);
     }
 

@@ -110,6 +110,10 @@ public class ColorSetting extends Setting {
         notifyColorChange();
     }
     @Override
+    public void captureDefault() {
+        if (defaultColor == null) defaultColor = getColor();
+    }
+    @Override
     public boolean isModified() {
         if (defaultColor == null) {
             return false;

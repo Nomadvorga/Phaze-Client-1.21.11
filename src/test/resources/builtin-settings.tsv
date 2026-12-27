@@ -1,0 +1,1644 @@
+animations/F5 Animation Speed	ValueSetting
+animations/F5 Interpolation	SelectSetting
+animations/Hotbar Rollover	BooleanSetting
+animations/Hotbar Slide	BooleanSetting
+animations/Hotbar Slide Speed	ValueSetting
+animations/Left Slide Interpolation	SelectSetting
+animations/List Lines Per Scroll	ValueSetting
+animations/List Scroll Speed	ValueSetting
+animations/List Smooth Scroll	BooleanSetting
+animations/Message Animation	BooleanSetting
+animations/Message Animation Speed	ValueSetting
+animations/Message Animation Type	SelectSetting
+animations/Smooth F5	BooleanSetting
+animations/Smooth Input Field	BooleanSetting
+animations/Tab Animation	SelectSetting
+animations/Tab Animation Speed	ValueSetting
+animations/Tab Close Interpolation	SelectSetting
+animations/Tab Fade	BooleanSetting
+animations/Tab Open Interpolation	SelectSetting
+animations/Tab Slide	BooleanSetting
+armor_hud/11 to 25	ColorSetting
+armor_hud/26 to 40	ColorSetting
+armor_hud/41 to 60	ColorSetting
+armor_hud/61 to 80	ColorSetting
+armor_hud/Above 80	ColorSetting
+armor_hud/Armor Durability	BooleanSetting
+armor_hud/Armor Toughness	BooleanSetting
+armor_hud/Background	BooleanSetting
+armor_hud/Background Blur Radius	ValueSetting
+armor_hud/Background Opacity	ValueSetting
+armor_hud/Background Preset	SelectSetting
+armor_hud/Border	BooleanSetting
+armor_hud/Border Color	ColorSetting
+armor_hud/Border Thickness	ValueSetting
+armor_hud/Color Brightness	ValueSetting
+armor_hud/Color By Durability	BooleanSetting
+armor_hud/Corner Rounding	ValueSetting
+armor_hud/Custom Background Color	ColorSetting
+armor_hud/Durability Mode	SelectSetting
+armor_hud/Hide Unbreakable	BooleanSetting
+armor_hud/Horizontal	BooleanSetting
+armor_hud/Item Count	BooleanSetting
+armor_hud/Item Durability	BooleanSetting
+armor_hud/Item Names	BooleanSetting
+armor_hud/Item Overlay	BooleanSetting
+armor_hud/Label Position	SelectSetting
+armor_hud/Main Hand	BooleanSetting
+armor_hud/Off Hand	BooleanSetting
+armor_hud/Protection	BooleanSetting
+armor_hud/Show Maximum	BooleanSetting
+armor_hud/Show While Typing	BooleanSetting
+armor_hud/Text Color	ColorSetting
+armor_hud/Text Shadow	BooleanSetting
+armor_hud/Thresholds	SelectSetting
+armor_hud/Up to 10	ColorSetting
+armor_notifier/Number of Repetitions	ValueSetting
+armor_notifier/Repeat	BooleanSetting
+armor_notifier/Repeat Delay	ValueSetting
+armor_notifier/Show in Chat	BooleanSetting
+armor_notifier/Threshold (%)	ValueSetting
+aspect_ratio/Aspect Factor	ValueSetting
+aspect_ratio/Aspect Preset	SelectSetting
+aspect_ratio/Use Preset	BooleanSetting
+auc_helper/Bind	BindSetting
+audio_subtitles_hud/Background	BooleanSetting
+audio_subtitles_hud/Background Blur Radius	ValueSetting
+audio_subtitles_hud/Background Opacity	ValueSetting
+audio_subtitles_hud/Background Preset	SelectSetting
+audio_subtitles_hud/Border	BooleanSetting
+audio_subtitles_hud/Border Color	ColorSetting
+audio_subtitles_hud/Border Thickness	ValueSetting
+audio_subtitles_hud/Color Brightness	ValueSetting
+audio_subtitles_hud/Corner Rounding	ValueSetting
+audio_subtitles_hud/Custom Background Color	ColorSetting
+audio_subtitles_hud/Text Color	ColorSetting
+audio_subtitles_hud/Text Shadow	BooleanSetting
+auto_gg/Delay (ms)	ValueSetting
+auto_gg/Message	SelectSetting
+auto_respawn/command_enabled	BooleanSetting
+auto_respawn/command_text	TextSetting
+auto_sprint/Show in sprint hud	BooleanSetting
+autoswap/Keybind	BindSetting
+autoswap/Swap Type	SelectSetting
+better_f3/Align to Max RAM	BooleanSetting
+better_f3/Alignment	SelectSetting
+better_f3/Always Show	BooleanSetting
+better_f3/Auto Align	BooleanSetting
+better_f3/Background	BooleanSetting
+better_f3/Background Color	ColorSetting
+better_f3/Block Properties	BooleanSetting
+better_f3/Block Tags	BooleanSetting
+better_f3/Charts	MultiSelectSetting
+better_f3/Client Brand	BooleanSetting
+better_f3/Color Coding	BooleanSetting
+better_f3/Compact Mode	BooleanSetting
+better_f3/Custom Section 1	GroupSetting
+better_f3/Custom Section 1/Alignment	SelectSetting
+better_f3/Custom Section 1/Always Show	BooleanSetting
+better_f3/Custom Section 1/Anchor	SelectSetting
+better_f3/Custom Section 1/Background	BooleanSetting
+better_f3/Custom Section 1/Background Color	ColorSetting
+better_f3/Custom Section 1/Elements	MultiSelectSetting
+better_f3/Custom Section 1/Label Color	ColorSetting
+better_f3/Custom Section 1/Override Display Options	BooleanSetting
+better_f3/Custom Section 1/Text Shadow	BooleanSetting
+better_f3/Custom Section 1/Value Color	ColorSetting
+better_f3/Custom Section 1/X Offset	ValueSetting
+better_f3/Custom Section 1/Y Offset	ValueSetting
+better_f3/Custom Section 2	GroupSetting
+better_f3/Custom Section 2/Alignment	SelectSetting
+better_f3/Custom Section 2/Always Show	BooleanSetting
+better_f3/Custom Section 2/Anchor	SelectSetting
+better_f3/Custom Section 2/Background	BooleanSetting
+better_f3/Custom Section 2/Background Color	ColorSetting
+better_f3/Custom Section 2/Elements	MultiSelectSetting
+better_f3/Custom Section 2/Label Color	ColorSetting
+better_f3/Custom Section 2/Override Display Options	BooleanSetting
+better_f3/Custom Section 2/Text Shadow	BooleanSetting
+better_f3/Custom Section 2/Value Color	ColorSetting
+better_f3/Custom Section 2/X Offset	ValueSetting
+better_f3/Custom Section 2/Y Offset	ValueSetting
+better_f3/Empty Fluid	BooleanSetting
+better_f3/Enter Duration	ValueSetting
+better_f3/Exit Duration	ValueSetting
+better_f3/Fluid Properties	BooleanSetting
+better_f3/Fluid Tags	BooleanSetting
+better_f3/Game Info	GroupSetting
+better_f3/Game Info/Alignment	SelectSetting
+better_f3/Game Info/Always Show	BooleanSetting
+better_f3/Game Info/Anchor	SelectSetting
+better_f3/Game Info/Background	BooleanSetting
+better_f3/Game Info/Background Color	ColorSetting
+better_f3/Game Info/Custom Elements	BooleanSetting
+better_f3/Game Info/Elements	MultiSelectSetting
+better_f3/Game Info/Label Color	ColorSetting
+better_f3/Game Info/Override Display Options	BooleanSetting
+better_f3/Game Info/Text Shadow	BooleanSetting
+better_f3/Game Info/Value Color	ColorSetting
+better_f3/Game Info/X Offset	ValueSetting
+better_f3/Game Info/Y Offset	ValueSetting
+better_f3/Game Label Color	ColorSetting
+better_f3/Label Color	ColorSetting
+better_f3/Mood	BooleanSetting
+better_f3/Only Movers in F3	BooleanSetting
+better_f3/Performance Charts	GroupSetting
+better_f3/Performance Charts/Always Show	BooleanSetting
+better_f3/Performance Charts/Anchor	SelectSetting
+better_f3/Performance Charts/Background	BooleanSetting
+better_f3/Performance Charts/Background Color	ColorSetting
+better_f3/Performance Charts/Label Color	ColorSetting
+better_f3/Performance Charts/Override Display Options	BooleanSetting
+better_f3/Performance Charts/Text Shadow	BooleanSetting
+better_f3/Performance Charts/Value Color	ColorSetting
+better_f3/Performance Charts/X Offset	ValueSetting
+better_f3/Performance Charts/Y Offset	ValueSetting
+better_f3/Player Info	GroupSetting
+better_f3/Player Info/Alignment	SelectSetting
+better_f3/Player Info/Always Show	BooleanSetting
+better_f3/Player Info/Anchor	SelectSetting
+better_f3/Player Info/Background	BooleanSetting
+better_f3/Player Info/Background Color	ColorSetting
+better_f3/Player Info/Custom Elements	BooleanSetting
+better_f3/Player Info/Elements	MultiSelectSetting
+better_f3/Player Info/Label Color	ColorSetting
+better_f3/Player Info/Override Display Options	BooleanSetting
+better_f3/Player Info/Text Shadow	BooleanSetting
+better_f3/Player Info/Value Color	ColorSetting
+better_f3/Player Info/X Offset	ValueSetting
+better_f3/Player Info/Y Offset	ValueSetting
+better_f3/Player Label Color	ColorSetting
+better_f3/Region File	BooleanSetting
+better_f3/Sections	MultiSelectSetting
+better_f3/Simulation Distance	BooleanSetting
+better_f3/System Label Color	ColorSetting
+better_f3/System Specs	GroupSetting
+better_f3/System Specs/Alignment	SelectSetting
+better_f3/System Specs/Always Show	BooleanSetting
+better_f3/System Specs/Anchor	SelectSetting
+better_f3/System Specs/Background	BooleanSetting
+better_f3/System Specs/Background Color	ColorSetting
+better_f3/System Specs/Custom Elements	BooleanSetting
+better_f3/System Specs/Elements	MultiSelectSetting
+better_f3/System Specs/Label Color	ColorSetting
+better_f3/System Specs/Override Display Options	BooleanSetting
+better_f3/System Specs/Text Shadow	BooleanSetting
+better_f3/System Specs/Value Color	ColorSetting
+better_f3/System Specs/X Offset	ValueSetting
+better_f3/System Specs/Y Offset	ValueSetting
+better_f3/Target Info	GroupSetting
+better_f3/Target Info/Alignment	SelectSetting
+better_f3/Target Info/Always Show	BooleanSetting
+better_f3/Target Info/Anchor	SelectSetting
+better_f3/Target Info/Background	BooleanSetting
+better_f3/Target Info/Background Color	ColorSetting
+better_f3/Target Info/Custom Elements	BooleanSetting
+better_f3/Target Info/Elements	MultiSelectSetting
+better_f3/Target Info/Label Color	ColorSetting
+better_f3/Target Info/Override Display Options	BooleanSetting
+better_f3/Target Info/Text Shadow	BooleanSetting
+better_f3/Target Info/Value Color	ColorSetting
+better_f3/Target Info/X Offset	ValueSetting
+better_f3/Target Info/Y Offset	ValueSetting
+better_f3/Target Label Color	ColorSetting
+better_f3/Text Color	ColorSetting
+better_f3/Text Shadow	BooleanSetting
+better_f3/World Info	GroupSetting
+better_f3/World Info/Alignment	SelectSetting
+better_f3/World Info/Always Show	BooleanSetting
+better_f3/World Info/Anchor	SelectSetting
+better_f3/World Info/Background	BooleanSetting
+better_f3/World Info/Background Color	ColorSetting
+better_f3/World Info/Custom Elements	BooleanSetting
+better_f3/World Info/Elements	MultiSelectSetting
+better_f3/World Info/Label Color	ColorSetting
+better_f3/World Info/Override Display Options	BooleanSetting
+better_f3/World Info/Text Shadow	BooleanSetting
+better_f3/World Info/Value Color	ColorSetting
+better_f3/World Info/X Offset	ValueSetting
+better_f3/World Info/Y Offset	ValueSetting
+better_f3/World Label Color	ColorSetting
+better_f3/World Name	BooleanSetting
+binds/Bind 1 Key	BindSetting
+binds/Bind 1 Message	TextSetting
+binds/Bind 2 Key	BindSetting
+binds/Bind 2 Message	TextSetting
+binds/Bind 3 Key	BindSetting
+binds/Bind 3 Message	TextSetting
+binds/Bind 4 Key	BindSetting
+binds/Bind 4 Message	TextSetting
+binds/Bind 5 Key	BindSetting
+binds/Bind 5 Message	TextSetting
+binds/Bind 6 Key	BindSetting
+binds/Bind 6 Message	TextSetting
+binds/Bind 7 Key	BindSetting
+binds/Bind 7 Message	TextSetting
+binds/Bind 8 Key	BindSetting
+binds/Bind 8 Message	TextSetting
+block_overlay/Fill Color	ColorSetting
+block_overlay/Outline Color	ColorSetting
+block_overlay/Style	SelectSetting
+bossbar_tweaker/Fill Color	ColorSetting
+bossbar_tweaker/Mode	SelectSetting
+bossbar_tweaker/Rainbow Speed	ValueSetting
+bossbar_tweaker/Render Health	BooleanSetting
+bossbar_tweaker/Render Text	BooleanSetting
+bossbar_tweaker/Text Color	ColorSetting
+bossbar_tweaker/Text Shadow	BooleanSetting
+bossbar_tweaker/Use Minecraft GUI Scale	BooleanSetting
+changehand/Bind	BindSetting
+changehand/Main Scale	ValueSetting
+changehand/Main X	ValueSetting
+changehand/Main Y	ValueSetting
+changehand/Main Z	ValueSetting
+changehand/No Hand Sway	BooleanSetting
+changehand/Off Scale	ValueSetting
+changehand/Off X	ValueSetting
+changehand/Off Y	ValueSetting
+changehand/Off Z	ValueSetting
+changehand/Upon Impact	BooleanSetting
+chat_helper/12-Hour Clock	BooleanSetting
+chat_helper/Anti Caps	BooleanSetting
+chat_helper/Block Filtered Messages	BooleanSetting
+chat_helper/Bold Name	BooleanSetting
+chat_helper/Brackets Color	ColorSetting
+chat_helper/Chat Background Opacity	ValueSetting
+chat_helper/Chat Ping Sound	BooleanSetting
+chat_helper/Chat Shadow	BooleanSetting
+chat_helper/Chat Timestamps	BooleanSetting
+chat_helper/Chat Visibility	BindSetting
+chat_helper/Collapse Repeats	BooleanSetting
+chat_helper/Copy Chat	BooleanSetting
+chat_helper/Copy Message JSON	BindSetting
+chat_helper/Copy Message Key	BindSetting
+chat_helper/Custom Words	TextSetting
+chat_helper/Disable Chat	BooleanSetting
+chat_helper/Exact Match	BooleanSetting
+chat_helper/History Limit	ValueSetting
+chat_helper/Ignore Blank Lines	BooleanSetting
+chat_helper/Ignore Separators	BooleanSetting
+chat_helper/Input Field Opacity	ValueSetting
+chat_helper/Italic Name	BooleanSetting
+chat_helper/Keep Chat Open	BooleanSetting
+chat_helper/Long Singleplayer Chat	BooleanSetting
+chat_helper/Longer Chat History	BooleanSetting
+chat_helper/Name Color	ColorSetting
+chat_helper/Obfuscate Name	BooleanSetting
+chat_helper/Profanity Filter	SelectSetting
+chat_helper/Recolor Name	BooleanSetting
+chat_helper/Right Click to Copy	BooleanSetting
+chat_helper/Screencopy	BooleanSetting
+chat_helper/Show AM~1PM	BooleanSetting
+chat_helper/Show Brackets	BooleanSetting
+chat_helper/Show Seconds	BooleanSetting
+chat_helper/Smooth Chat	BooleanSetting
+chat_helper/Smooth Chat Speed	ValueSetting
+chat_helper/Stack Window	ValueSetting
+chat_helper/Strike Name	BooleanSetting
+chat_helper/Tall Chat	BooleanSetting
+chat_helper/Text Color	ColorSetting
+chat_helper/Time-Based Stacking	BooleanSetting
+chat_helper/Timestamp Bold	BooleanSetting
+chat_helper/Timestamp Color	ColorSetting
+chat_helper/Timestamp Italics	BooleanSetting
+chat_helper/Underline Name	BooleanSetting
+chat_helper/Unlimited Chat	BooleanSetting
+chunk_animator/Animation Type	SelectSetting
+chunk_animator/Distance	ValueSetting
+chunk_animator/Duration	ValueSetting
+chunk_animator/Easing	SelectSetting
+chunk_animator/Side	SelectSetting
+chunk_borders/Grid	BooleanSetting
+chunk_borders/Grid Color	ColorSetting
+chunk_borders/Grid Size	ValueSetting
+chunk_borders/Inner Chunk Corner Color	ColorSetting
+chunk_borders/Inner Corners	BooleanSetting
+chunk_borders/Outer Chunk Corner Color	ColorSetting
+chunk_borders/Outer Corners	BooleanSetting
+chunk_borders/grid_thickness	ValueSetting
+chunk_borders/inner_thickness	ValueSetting
+chunk_borders/outer_thickness	ValueSetting
+color_correction/Brightness	ValueSetting
+color_correction/Contrast	ValueSetting
+color_correction/Gamma	ValueSetting
+color_correction/Hue	ValueSetting
+color_correction/Saturation	ValueSetting
+color_correction/Temperature	ValueSetting
+color_correction/Vibrance	ValueSetting
+combo_counter_hud/Background	BooleanSetting
+combo_counter_hud/Background Blur Radius	ValueSetting
+combo_counter_hud/Background Opacity	ValueSetting
+combo_counter_hud/Background Preset	SelectSetting
+combo_counter_hud/Border	BooleanSetting
+combo_counter_hud/Border Color	ColorSetting
+combo_counter_hud/Border Thickness	ValueSetting
+combo_counter_hud/Bracket Color	ColorSetting
+combo_counter_hud/Color Brightness	ValueSetting
+combo_counter_hud/Corner Rounding	ValueSetting
+combo_counter_hud/Custom Background Color	ColorSetting
+combo_counter_hud/Fixed Height	BooleanSetting
+combo_counter_hud/Fixed Width	BooleanSetting
+combo_counter_hud/Panel Height	ValueSetting
+combo_counter_hud/Panel Width	ValueSetting
+combo_counter_hud/Reverse Order	BooleanSetting
+combo_counter_hud/Show Brackets	BooleanSetting
+combo_counter_hud/Text Color	ColorSetting
+combo_counter_hud/Text Shadow	BooleanSetting
+consumable/Arrow Counter	GroupSetting
+consumable/Arrow Counter/Background	BooleanSetting
+consumable/Arrow Counter/Background Color	ColorSetting
+consumable/Arrow Counter/Border	BooleanSetting
+consumable/Arrow Counter/Border Color	ColorSetting
+consumable/Arrow Counter/Border Thickness	ValueSetting
+consumable/Arrow Counter/Item Icon	BooleanSetting
+consumable/Arrow Counter/Offset X	ValueSetting
+consumable/Arrow Counter/Offset Y	ValueSetting
+consumable/Arrow Counter/Text Color	ColorSetting
+consumable/Arrow Counter/Text Side	SelectSetting
+consumable/Background	BooleanSetting
+consumable/Background Blur Radius	ValueSetting
+consumable/Background Opacity	ValueSetting
+consumable/Background Preset	SelectSetting
+consumable/Border	BooleanSetting
+consumable/Border Color	ColorSetting
+consumable/Border Thickness	ValueSetting
+consumable/Bracket Color	ColorSetting
+consumable/Chorus Fruit Counter	GroupSetting
+consumable/Chorus Fruit Counter/Background	BooleanSetting
+consumable/Chorus Fruit Counter/Background Color	ColorSetting
+consumable/Chorus Fruit Counter/Border	BooleanSetting
+consumable/Chorus Fruit Counter/Border Color	ColorSetting
+consumable/Chorus Fruit Counter/Border Thickness	ValueSetting
+consumable/Chorus Fruit Counter/Item Icon	BooleanSetting
+consumable/Chorus Fruit Counter/Offset X	ValueSetting
+consumable/Chorus Fruit Counter/Offset Y	ValueSetting
+consumable/Chorus Fruit Counter/Text Color	ColorSetting
+consumable/Chorus Fruit Counter/Text Side	SelectSetting
+consumable/Color Brightness	ValueSetting
+consumable/Corner Rounding	ValueSetting
+consumable/Custom Background Color	ColorSetting
+consumable/Egg Counter	GroupSetting
+consumable/Egg Counter/Background	BooleanSetting
+consumable/Egg Counter/Background Color	ColorSetting
+consumable/Egg Counter/Border	BooleanSetting
+consumable/Egg Counter/Border Color	ColorSetting
+consumable/Egg Counter/Border Thickness	ValueSetting
+consumable/Egg Counter/Item Icon	BooleanSetting
+consumable/Egg Counter/Offset X	ValueSetting
+consumable/Egg Counter/Offset Y	ValueSetting
+consumable/Egg Counter/Text Color	ColorSetting
+consumable/Egg Counter/Text Side	SelectSetting
+consumable/Enchanted Golden Apple Counter	GroupSetting
+consumable/Enchanted Golden Apple Counter/Background	BooleanSetting
+consumable/Enchanted Golden Apple Counter/Background Color	ColorSetting
+consumable/Enchanted Golden Apple Counter/Border	BooleanSetting
+consumable/Enchanted Golden Apple Counter/Border Color	ColorSetting
+consumable/Enchanted Golden Apple Counter/Border Thickness	ValueSetting
+consumable/Enchanted Golden Apple Counter/Item Icon	BooleanSetting
+consumable/Enchanted Golden Apple Counter/Offset X	ValueSetting
+consumable/Enchanted Golden Apple Counter/Offset Y	ValueSetting
+consumable/Enchanted Golden Apple Counter/Text Color	ColorSetting
+consumable/Enchanted Golden Apple Counter/Text Side	SelectSetting
+consumable/Ender Pearl Counter	GroupSetting
+consumable/Ender Pearl Counter/Background	BooleanSetting
+consumable/Ender Pearl Counter/Background Color	ColorSetting
+consumable/Ender Pearl Counter/Border	BooleanSetting
+consumable/Ender Pearl Counter/Border Color	ColorSetting
+consumable/Ender Pearl Counter/Border Thickness	ValueSetting
+consumable/Ender Pearl Counter/Item Icon	BooleanSetting
+consumable/Ender Pearl Counter/Offset X	ValueSetting
+consumable/Ender Pearl Counter/Offset Y	ValueSetting
+consumable/Ender Pearl Counter/Text Color	ColorSetting
+consumable/Ender Pearl Counter/Text Side	SelectSetting
+consumable/Experience Bottle Counter	GroupSetting
+consumable/Experience Bottle Counter/Background	BooleanSetting
+consumable/Experience Bottle Counter/Background Color	ColorSetting
+consumable/Experience Bottle Counter/Border	BooleanSetting
+consumable/Experience Bottle Counter/Border Color	ColorSetting
+consumable/Experience Bottle Counter/Border Thickness	ValueSetting
+consumable/Experience Bottle Counter/Item Icon	BooleanSetting
+consumable/Experience Bottle Counter/Offset X	ValueSetting
+consumable/Experience Bottle Counter/Offset Y	ValueSetting
+consumable/Experience Bottle Counter/Text Color	ColorSetting
+consumable/Experience Bottle Counter/Text Side	SelectSetting
+consumable/Extra Items	TextSetting
+consumable/Extra Items Counter	GroupSetting
+consumable/Extra Items Counter/Background	BooleanSetting
+consumable/Extra Items Counter/Background Color	ColorSetting
+consumable/Extra Items Counter/Border	BooleanSetting
+consumable/Extra Items Counter/Border Color	ColorSetting
+consumable/Extra Items Counter/Border Thickness	ValueSetting
+consumable/Extra Items Counter/Item Icon	BooleanSetting
+consumable/Extra Items Counter/Offset X	ValueSetting
+consumable/Extra Items Counter/Offset Y	ValueSetting
+consumable/Extra Items Counter/Text Color	ColorSetting
+consumable/Extra Items Counter/Text Side	SelectSetting
+consumable/Firework Rocket Counter	GroupSetting
+consumable/Firework Rocket Counter/Background	BooleanSetting
+consumable/Firework Rocket Counter/Background Color	ColorSetting
+consumable/Firework Rocket Counter/Border	BooleanSetting
+consumable/Firework Rocket Counter/Border Color	ColorSetting
+consumable/Firework Rocket Counter/Border Thickness	ValueSetting
+consumable/Firework Rocket Counter/Item Icon	BooleanSetting
+consumable/Firework Rocket Counter/Offset X	ValueSetting
+consumable/Firework Rocket Counter/Offset Y	ValueSetting
+consumable/Firework Rocket Counter/Text Color	ColorSetting
+consumable/Firework Rocket Counter/Text Side	SelectSetting
+consumable/Golden Apple Counter	GroupSetting
+consumable/Golden Apple Counter/Background	BooleanSetting
+consumable/Golden Apple Counter/Background Color	ColorSetting
+consumable/Golden Apple Counter/Border	BooleanSetting
+consumable/Golden Apple Counter/Border Color	ColorSetting
+consumable/Golden Apple Counter/Border Thickness	ValueSetting
+consumable/Golden Apple Counter/Item Icon	BooleanSetting
+consumable/Golden Apple Counter/Offset X	ValueSetting
+consumable/Golden Apple Counter/Offset Y	ValueSetting
+consumable/Golden Apple Counter/Text Color	ColorSetting
+consumable/Golden Apple Counter/Text Side	SelectSetting
+consumable/Grouped	BooleanSetting
+consumable/Item Icon	BooleanSetting
+consumable/Item Types	MultiSelectSetting
+consumable/Layout	SelectSetting
+consumable/Show Brackets	BooleanSetting
+consumable/Show Count	BooleanSetting
+consumable/Show Zero	BooleanSetting
+consumable/Snowball Counter	GroupSetting
+consumable/Snowball Counter/Background	BooleanSetting
+consumable/Snowball Counter/Background Color	ColorSetting
+consumable/Snowball Counter/Border	BooleanSetting
+consumable/Snowball Counter/Border Color	ColorSetting
+consumable/Snowball Counter/Border Thickness	ValueSetting
+consumable/Snowball Counter/Item Icon	BooleanSetting
+consumable/Snowball Counter/Offset X	ValueSetting
+consumable/Snowball Counter/Offset Y	ValueSetting
+consumable/Snowball Counter/Text Color	ColorSetting
+consumable/Snowball Counter/Text Side	SelectSetting
+consumable/Spectral Arrow Counter	GroupSetting
+consumable/Spectral Arrow Counter/Background	BooleanSetting
+consumable/Spectral Arrow Counter/Background Color	ColorSetting
+consumable/Spectral Arrow Counter/Border	BooleanSetting
+consumable/Spectral Arrow Counter/Border Color	ColorSetting
+consumable/Spectral Arrow Counter/Border Thickness	ValueSetting
+consumable/Spectral Arrow Counter/Item Icon	BooleanSetting
+consumable/Spectral Arrow Counter/Offset X	ValueSetting
+consumable/Spectral Arrow Counter/Offset Y	ValueSetting
+consumable/Spectral Arrow Counter/Text Color	ColorSetting
+consumable/Spectral Arrow Counter/Text Side	SelectSetting
+consumable/Text Color	ColorSetting
+consumable/Text Shadow	BooleanSetting
+consumable/Text Side	SelectSetting
+consumable/Tipped Arrow Counter	GroupSetting
+consumable/Tipped Arrow Counter/Background	BooleanSetting
+consumable/Tipped Arrow Counter/Background Color	ColorSetting
+consumable/Tipped Arrow Counter/Border	BooleanSetting
+consumable/Tipped Arrow Counter/Border Color	ColorSetting
+consumable/Tipped Arrow Counter/Border Thickness	ValueSetting
+consumable/Tipped Arrow Counter/Item Icon	BooleanSetting
+consumable/Tipped Arrow Counter/Offset X	ValueSetting
+consumable/Tipped Arrow Counter/Offset Y	ValueSetting
+consumable/Tipped Arrow Counter/Text Color	ColorSetting
+consumable/Tipped Arrow Counter/Text Side	SelectSetting
+consumable/Totem Counter	GroupSetting
+consumable/Totem Counter/Background	BooleanSetting
+consumable/Totem Counter/Background Color	ColorSetting
+consumable/Totem Counter/Border	BooleanSetting
+consumable/Totem Counter/Border Color	ColorSetting
+consumable/Totem Counter/Border Thickness	ValueSetting
+consumable/Totem Counter/Item Icon	BooleanSetting
+consumable/Totem Counter/Offset X	ValueSetting
+consumable/Totem Counter/Offset Y	ValueSetting
+consumable/Totem Counter/Text Color	ColorSetting
+consumable/Totem Counter/Text Side	SelectSetting
+consumable/Wind Charge Counter	GroupSetting
+consumable/Wind Charge Counter/Background	BooleanSetting
+consumable/Wind Charge Counter/Background Color	ColorSetting
+consumable/Wind Charge Counter/Border	BooleanSetting
+consumable/Wind Charge Counter/Border Color	ColorSetting
+consumable/Wind Charge Counter/Border Thickness	ValueSetting
+consumable/Wind Charge Counter/Item Icon	BooleanSetting
+consumable/Wind Charge Counter/Offset X	ValueSetting
+consumable/Wind Charge Counter/Offset Y	ValueSetting
+consumable/Wind Charge Counter/Text Color	ColorSetting
+consumable/Wind Charge Counter/Text Side	SelectSetting
+cooldowns/Circle End Color	ColorSetting
+cooldowns/Circle Start Color	ColorSetting
+cooldowns/Color By Cooldown	BooleanSetting
+cooldowns/Cooldown List	BooleanSetting
+cooldowns/Edge Color	ColorSetting
+cooldowns/Hotbar Numbers	BooleanSetting
+cooldowns/Mode	SelectSetting
+cooldowns/Show Decimals	BooleanSetting
+cooldowns/Text Color	ColorSetting
+cooldowns/Text Position	SelectSetting
+cooldowns/Text Shadow	BooleanSetting
+coordinates_hud/Background	BooleanSetting
+coordinates_hud/Background Blur Radius	ValueSetting
+coordinates_hud/Background Opacity	ValueSetting
+coordinates_hud/Background Preset	SelectSetting
+coordinates_hud/Biome Label Color	ColorSetting
+coordinates_hud/Biome Left Inset	ValueSetting
+coordinates_hud/Biome Top Inset	ValueSetting
+coordinates_hud/Biome Value Color	ColorSetting
+coordinates_hud/Border	BooleanSetting
+coordinates_hud/Border Color	ColorSetting
+coordinates_hud/Border Thickness	ValueSetting
+coordinates_hud/Bracket Color	ColorSetting
+coordinates_hud/C Label Color	ColorSetting
+coordinates_hud/C Left Inset	ValueSetting
+coordinates_hud/C Top Inset	ValueSetting
+coordinates_hud/C Value Color	ColorSetting
+coordinates_hud/Color Brightness	ValueSetting
+coordinates_hud/Coordinate Label Color	ColorSetting
+coordinates_hud/Copy Coordinates	BindSetting
+coordinates_hud/Corner Rounding	ValueSetting
+coordinates_hud/Custom Background Color	ColorSetting
+coordinates_hud/Decimal Coordinates	BooleanSetting
+coordinates_hud/Display Items	MultiSelectSetting
+coordinates_hud/Edit Row	SelectSetting
+coordinates_hud/Facing Left Inset	ValueSetting
+coordinates_hud/Facing Top Inset	ValueSetting
+coordinates_hud/Facing Value Color	ColorSetting
+coordinates_hud/Horizontal	BooleanSetting
+coordinates_hud/Individual Row Colors	BooleanSetting
+coordinates_hud/Move Rows Individually	BooleanSetting
+coordinates_hud/Preset Biome Color	BooleanSetting
+coordinates_hud/Show Brackets	BooleanSetting
+coordinates_hud/Show Labels	MultiSelectSetting
+coordinates_hud/Show While Typing	BooleanSetting
+coordinates_hud/Text Color	ColorSetting
+coordinates_hud/Text Shadow	BooleanSetting
+coordinates_hud/X Label Color	ColorSetting
+coordinates_hud/X Left Inset	ValueSetting
+coordinates_hud/X Sign Color	ColorSetting
+coordinates_hud/X Top Inset	ValueSetting
+coordinates_hud/X Value Color	ColorSetting
+coordinates_hud/Y Label Color	ColorSetting
+coordinates_hud/Y Left Inset	ValueSetting
+coordinates_hud/Y Top Inset	ValueSetting
+coordinates_hud/Y Value Color	ColorSetting
+coordinates_hud/Z Label Color	ColorSetting
+coordinates_hud/Z Left Inset	ValueSetting
+coordinates_hud/Z Sign Color	ColorSetting
+coordinates_hud/Z Top Inset	ValueSetting
+coordinates_hud/Z Value Color	ColorSetting
+cps_hud/Background	BooleanSetting
+cps_hud/Background Blur Radius	ValueSetting
+cps_hud/Background Opacity	ValueSetting
+cps_hud/Background Preset	SelectSetting
+cps_hud/Border	BooleanSetting
+cps_hud/Border Color	ColorSetting
+cps_hud/Border Thickness	ValueSetting
+cps_hud/Bracket Color	ColorSetting
+cps_hud/Color Brightness	ValueSetting
+cps_hud/Corner Rounding	ValueSetting
+cps_hud/Custom Background Color	ColorSetting
+cps_hud/Fixed Height	BooleanSetting
+cps_hud/Fixed Width	BooleanSetting
+cps_hud/Ignore Cancelled Clicks	BooleanSetting
+cps_hud/Line Color	ColorSetting
+cps_hud/Panel Height	ValueSetting
+cps_hud/Panel Width	ValueSetting
+cps_hud/Reverse Order	BooleanSetting
+cps_hud/Right Click CPS	BooleanSetting
+cps_hud/Show Brackets	BooleanSetting
+cps_hud/Show CPS Text	BooleanSetting
+cps_hud/Text Color	ColorSetting
+cps_hud/Text Shadow	BooleanSetting
+crosshair/Show In Third Person	BooleanSetting
+custom_fog/Affect Sky Fog	BooleanSetting
+custom_fog/Color Mode	SelectSetting
+custom_fog/Density	ValueSetting
+custom_fog/Distance	ValueSetting
+custom_fog/Fog Color	ColorSetting
+day_counter_hud/Background	BooleanSetting
+day_counter_hud/Background Blur Radius	ValueSetting
+day_counter_hud/Background Opacity	ValueSetting
+day_counter_hud/Background Preset	SelectSetting
+day_counter_hud/Border	BooleanSetting
+day_counter_hud/Border Color	ColorSetting
+day_counter_hud/Border Thickness	ValueSetting
+day_counter_hud/Bracket Color	ColorSetting
+day_counter_hud/Color Brightness	ValueSetting
+day_counter_hud/Corner Rounding	ValueSetting
+day_counter_hud/Custom Background Color	ColorSetting
+day_counter_hud/Fixed Height	BooleanSetting
+day_counter_hud/Panel Height	ValueSetting
+day_counter_hud/Reverse Order	BooleanSetting
+day_counter_hud/Show Brackets	BooleanSetting
+day_counter_hud/Text Color	ColorSetting
+day_counter_hud/Text Shadow	BooleanSetting
+day_counter_hud/Use World Time	BooleanSetting
+death_coords/Color Message	BooleanSetting
+death_coords/Format	SelectSetting
+death_coords/Output Mode	SelectSetting
+death_coords/Play Sound	BooleanSetting
+death_coords/Prefix	TextSetting
+direction_hud/Background	BooleanSetting
+direction_hud/Background Blur Radius	ValueSetting
+direction_hud/Background Opacity	ValueSetting
+direction_hud/Background Preset	SelectSetting
+direction_hud/Bold Directions	BooleanSetting
+direction_hud/Border	BooleanSetting
+direction_hud/Border Color	ColorSetting
+direction_hud/Border Thickness	ValueSetting
+direction_hud/Color Brightness	ValueSetting
+direction_hud/Corner Rounding	ValueSetting
+direction_hud/Custom Background Color	ColorSetting
+direction_hud/External Markers	SelectSetting
+direction_hud/HUD Style	SelectSetting
+direction_hud/Marker Color	ColorSetting
+direction_hud/Show External Markers	BooleanSetting
+direction_hud/Show Intermediate	BooleanSetting
+direction_hud/Show Marker	BooleanSetting
+direction_hud/Show Marker Value	BooleanSetting
+direction_hud/Show Teammates	BooleanSetting
+direction_hud/Show Waypoints	BooleanSetting
+direction_hud/Show With Tab	BooleanSetting
+direction_hud/Smoothness	ValueSetting
+direction_hud/Teammates	SelectSetting
+direction_hud/Text Color	ColorSetting
+direction_hud/Text Shadow	BooleanSetting
+direction_hud/Waypoints	SelectSetting
+direction_hud/Width	ValueSetting
+discord_rpc/Details	TextSetting
+discord_rpc/Elapsed Time	SelectSetting
+discord_rpc/Menu Details	TextSetting
+discord_rpc/Menu State	TextSetting
+discord_rpc/Show Coordinates	BooleanSetting
+discord_rpc/Show Server Name	BooleanSetting
+discord_rpc/Show World Name	BooleanSetting
+discord_rpc/Singleplayer Details	TextSetting
+discord_rpc/Singleplayer State	TextSetting
+discord_rpc/State	TextSetting
+elytrautility/Keybind	BindSetting
+fake_fps/Max FPS	ValueSetting
+fake_fps/Min FPS	ValueSetting
+fast_exp/Delay	ValueSetting
+fast_swap/Ball Lightning Key	BindSetting
+fast_swap/Chorus Key	BindSetting
+fast_swap/Disorientation Key	BindSetting
+fast_swap/Enderpearl Key	BindSetting
+fast_swap/Explosive Thing Key	BindSetting
+fast_swap/Explosive Trapka Key	BindSetting
+fast_swap/Healing Potion Key	BindSetting
+fast_swap/Magnetic Sphere Key	BindSetting
+fast_swap/Plate Key	BindSetting
+fast_swap/Revealing Dust Key	BindSetting
+fast_swap/Slime Lump Key	BindSetting
+fast_swap/Snow Lump Key	BindSetting
+fast_swap/Spider Fate Key	BindSetting
+fast_swap/Star Stun Key	BindSetting
+fast_swap/Stun Key	BindSetting
+fast_swap/Trapka Key	BindSetting
+fast_swap/Turtle Grip Key	BindSetting
+fps_hud/Background	BooleanSetting
+fps_hud/Background Blur Radius	ValueSetting
+fps_hud/Background Opacity	ValueSetting
+fps_hud/Background Preset	SelectSetting
+fps_hud/Border	BooleanSetting
+fps_hud/Border Color	ColorSetting
+fps_hud/Border Thickness	ValueSetting
+fps_hud/Bracket Color	ColorSetting
+fps_hud/Color Brightness	ValueSetting
+fps_hud/Corner Rounding	ValueSetting
+fps_hud/Custom Background Color	ColorSetting
+fps_hud/Fixed Height	BooleanSetting
+fps_hud/Fixed Width	BooleanSetting
+fps_hud/Panel Height	ValueSetting
+fps_hud/Panel Width	ValueSetting
+fps_hud/Reverse Order	BooleanSetting
+fps_hud/Show Brackets	BooleanSetting
+fps_hud/Text Color	ColorSetting
+fps_hud/Text Shadow	BooleanSetting
+freelook/Hold	BooleanSetting
+freelook/Keybind	BindSetting
+ft_helper/Circle Glow	BooleanSetting
+ft_helper/Circle Thickness	ValueSetting
+ft_helper/Disorientation Name	TextSetting
+ft_helper/Divine Aura Name	TextSetting
+ft_helper/Dragon Trap Name	TextSetting
+ft_helper/Enabled Abilities	MultiSelectSetting
+ft_helper/Fire Vortex Name	TextSetting
+ft_helper/Freeze Snowball Name	TextSetting
+ft_helper/Glow Strength	ValueSetting
+ft_helper/Plate Name	TextSetting
+ft_helper/Revealing Dust Name	TextSetting
+ft_helper/Trapka Name	TextSetting
+ft_helper/box_color_preset	SelectSetting
+ft_helper/box_theme_color	BooleanSetting
+ft_helper/circle_color_preset	SelectSetting
+ft_helper/circle_theme_color	BooleanSetting
+full_bright/Brightness	ValueSetting
+glint_colorizer/Color	ColorSetting
+glint_colorizer/Mode	SelectSetting
+glint_colorizer/Speed	ValueSetting
+healing_helper/Enchanted Gapple Cooldown	ValueSetting
+healing_helper/Gapple Saturation	ValueSetting
+healing_helper/Healing Potion HP	ValueSetting
+health_indicator/Background	BooleanSetting
+health_indicator/Background Blur Radius	ValueSetting
+health_indicator/Background Opacity	ValueSetting
+health_indicator/Background Preset	SelectSetting
+health_indicator/Border	BooleanSetting
+health_indicator/Border Color	ColorSetting
+health_indicator/Border Thickness	ValueSetting
+health_indicator/Bracket Color	ColorSetting
+health_indicator/Color Brightness	ValueSetting
+health_indicator/Color By HP	BooleanSetting
+health_indicator/Corner Rounding	ValueSetting
+health_indicator/Custom Background Color	ColorSetting
+health_indicator/Fixed Height	BooleanSetting
+health_indicator/Fixed Width	BooleanSetting
+health_indicator/HP Prefix	BooleanSetting
+health_indicator/Panel Height	ValueSetting
+health_indicator/Panel Width	ValueSetting
+health_indicator/Show Brackets	BooleanSetting
+health_indicator/Target Delay	ValueSetting
+health_indicator/Text Color	ColorSetting
+health_indicator/Text Shadow	BooleanSetting
+hit_range/Circle Segments	ValueSetting
+hit_range/Color	ColorSetting
+hit_range/Color When In Range	BooleanSetting
+hit_range/Height	ValueSetting
+hit_range/In Range Color	ColorSetting
+hit_range/Max Render Distance	ValueSetting
+hit_range/Max Search Distance	ValueSetting
+hit_range/Nearest Only	BooleanSetting
+hit_range/Outline Opacity	ValueSetting
+hit_range/Radius	ValueSetting
+hit_range/Random Colors	BooleanSetting
+hit_range/Render Mode	SelectSetting
+hit_range/Show Self	BooleanSetting
+hit_range/Thickness	ValueSetting
+hitboxcustomizer/Change Color When Looking on Entity	BooleanSetting
+hitboxcustomizer/Fill	BooleanSetting
+hitboxcustomizer/Hitbox Color	ColorSetting
+hitboxcustomizer/Opacity	ValueSetting
+hitboxcustomizer/Outline Thickness	ValueSetting
+hitboxcustomizer/Reach Color	ColorSetting
+hitboxcustomizer/Show Eye Line	BooleanSetting
+hitcolor/Custom Hit Color	BooleanSetting
+hitcolor/Hit Color	ColorSetting
+hitcolor/Show Damage In Armor	BooleanSetting
+holyworld_helper/Color Preset	SelectSetting
+holyworld_helper/Enabled Abilities	MultiSelectSetting
+holyworld_helper/Explosive Trap Name	TextSetting
+holyworld_helper/Fill Opacity	ValueSetting
+holyworld_helper/Jake's Lamp Name	TextSetting
+holyworld_helper/Stun Name	TextSetting
+holyworld_helper/Theme Color	BooleanSetting
+holyworld_helper/Trap Name	TextSetting
+horse_stats_hud/Health Color	ColorSetting
+horse_stats_hud/Jump Color	ColorSetting
+horse_stats_hud/Speed Color	ColorSetting
+horse_stats_hud/Text Color	ColorSetting
+hudoptimizer/Blur Background FPS	ValueSetting
+hudoptimizer/Refresh Rate	ValueSetting
+inventory_hud/Background	BooleanSetting
+inventory_hud/Background Blur Radius	ValueSetting
+inventory_hud/Background Opacity	ValueSetting
+inventory_hud/Background Preset	SelectSetting
+inventory_hud/Border	BooleanSetting
+inventory_hud/Border Color	ColorSetting
+inventory_hud/Border Thickness	ValueSetting
+inventory_hud/Bracket Color	ColorSetting
+inventory_hud/Color Brightness	ValueSetting
+inventory_hud/Compact Grid	BooleanSetting
+inventory_hud/Custom Background Color	ColorSetting
+inventory_hud/Grid Color	ColorSetting
+inventory_hud/Item Counts	BooleanSetting
+inventory_hud/Show Brackets	BooleanSetting
+inventory_hud/Show Empty	BooleanSetting
+inventory_hud/Slot Grid	BooleanSetting
+inventory_hud/Text Color	ColorSetting
+inventory_hud/Text Shadow	BooleanSetting
+inventory_hud/Tint Panel	BooleanSetting
+item_highlighter/Chorus Fruit	ItemPickerSetting
+item_highlighter/Custom Item 1	ItemPickerSetting
+item_highlighter/Custom Item 2	ItemPickerSetting
+item_highlighter/Custom Item 3	ItemPickerSetting
+item_highlighter/Custom Item 4	ItemPickerSetting
+item_highlighter/Custom Item 5	ItemPickerSetting
+item_highlighter/Custom Item 6	ItemPickerSetting
+item_highlighter/Custom Item 7	ItemPickerSetting
+item_highlighter/Custom Item 8	ItemPickerSetting
+item_highlighter/Disorientation	ItemPickerSetting
+item_highlighter/Enchanted Golden Apple	ItemPickerSetting
+item_highlighter/Ender Pearl	ItemPickerSetting
+item_highlighter/Experience Bottle	ItemPickerSetting
+item_highlighter/Explosive Trapka	ItemPickerSetting
+item_highlighter/Freeze Snowball	ItemPickerSetting
+item_highlighter/Golden Apple	ItemPickerSetting
+item_highlighter/Jack O'Lantern	ItemPickerSetting
+item_highlighter/Opacity	ValueSetting
+item_highlighter/Plate	ItemPickerSetting
+item_highlighter/Revealing Dust	ItemPickerSetting
+item_highlighter/Stun	ItemPickerSetting
+item_highlighter/Totem of Undying	ItemPickerSetting
+item_highlighter/Trapka	ItemPickerSetting
+item_highlighter/Trapka 2	ItemPickerSetting
+item_physics/Rotation Speed	ValueSetting
+item_pickup_logger/Only Rare	BooleanSetting
+item_scroller/Delay (ms)	ValueSetting
+item_tracker_hud/Background	BooleanSetting
+item_tracker_hud/Background Blur Radius	ValueSetting
+item_tracker_hud/Background Opacity	ValueSetting
+item_tracker_hud/Background Preset	SelectSetting
+item_tracker_hud/Border	BooleanSetting
+item_tracker_hud/Border Color	ColorSetting
+item_tracker_hud/Border Thickness	ValueSetting
+item_tracker_hud/Color Brightness	ValueSetting
+item_tracker_hud/Corner Rounding	ValueSetting
+item_tracker_hud/Custom Background Color	ColorSetting
+item_tracker_hud/Gain Color	ColorSetting
+item_tracker_hud/Ignore Slots	TextSetting
+item_tracker_hud/Item Blacklist	TextSetting
+item_tracker_hud/Loss Color	ColorSetting
+item_tracker_hud/Popup Duration	ValueSetting
+item_tracker_hud/Text Color	ColorSetting
+item_tracker_hud/Text Shadow	BooleanSetting
+keystrokes_hud/Animate	BooleanSetting
+keystrokes_hud/Animate Color	BooleanSetting
+keystrokes_hud/Animation	SelectSetting
+keystrokes_hud/Animation Center Color	ColorSetting
+keystrokes_hud/Animation End Color	ColorSetting
+keystrokes_hud/Animation Start Color	ColorSetting
+keystrokes_hud/Animation Type	SelectSetting
+keystrokes_hud/Background	BooleanSetting
+keystrokes_hud/Background Blur Radius	ValueSetting
+keystrokes_hud/Background Opacity	ValueSetting
+keystrokes_hud/Background Preset	SelectSetting
+keystrokes_hud/Border	BooleanSetting
+keystrokes_hud/Border Color	ColorSetting
+keystrokes_hud/Border Thickness	ValueSetting
+keystrokes_hud/Box Size	ValueSetting
+keystrokes_hud/Color Brightness	ValueSetting
+keystrokes_hud/Corner Rounding	ValueSetting
+keystrokes_hud/Custom Background Color	ColorSetting
+keystrokes_hud/Duration	ValueSetting
+keystrokes_hud/Inner Border	BooleanSetting
+keystrokes_hud/Left CPS	BooleanSetting
+keystrokes_hud/Mouse Buttons	BooleanSetting
+keystrokes_hud/Movement	BooleanSetting
+keystrokes_hud/Pressed Background Color	ColorSetting
+keystrokes_hud/Pressed Text Color	ColorSetting
+keystrokes_hud/Right CPS	BooleanSetting
+keystrokes_hud/Spacebar	BooleanSetting
+keystrokes_hud/Spacebar Thickness	ValueSetting
+keystrokes_hud/Text Color	ColorSetting
+keystrokes_hud/Text Shadow	BooleanSetting
+keystrokes_hud/Timer Type	SelectSetting
+keystrokes_hud/Timing Function	SelectSetting
+keystrokes_hud/Use Arrows	BooleanSetting
+kill_sounds/Pitch	ValueSetting
+kill_sounds/Players Only	BooleanSetting
+kill_sounds/Sound	SelectSetting
+kill_sounds/Volume	ValueSetting
+lockslot/Locked Slots	MultiSelectSetting
+low_health_warning/Color	ColorSetting
+low_health_warning/Heartbeat Sound	BooleanSetting
+low_health_warning/Pulse Speed	ValueSetting
+low_health_warning/Sound Volume	ValueSetting
+low_health_warning/Threshold (HP)	ValueSetting
+mace_indicator/Opacity	ValueSetting
+markers_hud/Animate Marker	BooleanSetting
+markers_hud/Background	BooleanSetting
+markers_hud/Background Opacity	ValueSetting
+markers_hud/Background Preset	SelectSetting
+markers_hud/Chat Notify	BooleanSetting
+markers_hud/Clear Markers	BindSetting
+markers_hud/Color Brightness	ValueSetting
+markers_hud/Compact Mode	BooleanSetting
+markers_hud/Custom Background Color	ColorSetting
+markers_hud/Danger Color	ColorSetting
+markers_hud/Description Display	SelectSetting
+markers_hud/Ding Volume	ValueSetting
+markers_hud/Info Color	ColorSetting
+markers_hud/Interest Color	ColorSetting
+markers_hud/Marker Color	ColorSetting
+markers_hud/Middle Click Remove	BooleanSetting
+markers_hud/Owner Display	SelectSetting
+markers_hud/Owner Suffix	TextSetting
+markers_hud/Place Marker	BindSetting
+markers_hud/Show Coordinates	SelectSetting
+markers_hud/Show Description	SelectSetting
+markers_hud/Show Distance	SelectSetting
+markers_hud/Show Owner	SelectSetting
+markers_hud/Show Timer	BooleanSetting
+markers_hud/Text Color	ColorSetting
+markers_hud/Text Shadow	BooleanSetting
+markers_hud/Visible Duration	ValueSetting
+memory_hud/Background	BooleanSetting
+memory_hud/Background Blur Radius	ValueSetting
+memory_hud/Background Opacity	ValueSetting
+memory_hud/Background Preset	SelectSetting
+memory_hud/Border	BooleanSetting
+memory_hud/Border Color	ColorSetting
+memory_hud/Border Thickness	ValueSetting
+memory_hud/Bracket Color	ColorSetting
+memory_hud/Color Based On Usage	BooleanSetting
+memory_hud/Color Brightness	ValueSetting
+memory_hud/Corner Rounding	ValueSetting
+memory_hud/Custom Background Color	ColorSetting
+memory_hud/Display Mode	SelectSetting
+memory_hud/Fixed Height	BooleanSetting
+memory_hud/High Usage Color	ColorSetting
+memory_hud/Low Usage Color	ColorSetting
+memory_hud/Medium Usage Color	ColorSetting
+memory_hud/Panel Height	ValueSetting
+memory_hud/Reverse Order	BooleanSetting
+memory_hud/Show Brackets	BooleanSetting
+memory_hud/Text Color	ColorSetting
+memory_hud/Text Shadow	BooleanSetting
+mention_highlight/Bold	BooleanSetting
+mention_highlight/Extra Triggers	TextSetting
+mention_highlight/Highlight Color	ColorSetting
+mention_highlight/Match Your Username	BooleanSetting
+mention_highlight/Pitch	ValueSetting
+mention_highlight/Play Sound	BooleanSetting
+mention_highlight/Recolor Match	BooleanSetting
+mention_highlight/Underline	BooleanSetting
+mention_highlight/Volume	ValueSetting
+minimap_hud/24-Hour Time	BooleanSetting
+minimap_hud/Border	BooleanSetting
+minimap_hud/Border Color	ColorSetting
+minimap_hud/Border Thickness	ValueSetting
+minimap_hud/Compass	BooleanSetting
+minimap_hud/Compass Color	ColorSetting
+minimap_hud/Compass Shadow	BooleanSetting
+minimap_hud/Entity Marker	SelectSetting
+minimap_hud/Entity Marker Opacity	ValueSetting
+minimap_hud/Entity Marker Radius	ValueSetting
+minimap_hud/Entity Marker Shadow	BooleanSetting
+minimap_hud/Fit Text To Width	BooleanSetting
+minimap_hud/Full View	BindSetting
+minimap_hud/Map Height	ValueSetting
+minimap_hud/Map Shape	SelectSetting
+minimap_hud/Map Width	ValueSetting
+minimap_hud/Map Zoom	ValueSetting
+minimap_hud/Player Marker	SelectSetting
+minimap_hud/Player Marker Color	ColorSetting
+minimap_hud/Player Marker Radius	ValueSetting
+minimap_hud/Preset Biome Color	BooleanSetting
+minimap_hud/Rotate With Player	BooleanSetting
+minimap_hud/Show AM~1PM	BooleanSetting
+minimap_hud/Show Biome	BooleanSetting
+minimap_hud/Show Clock	BooleanSetting
+minimap_hud/Show Coordinates	BooleanSetting
+minimap_hud/Show Distant Waypoints	BooleanSetting
+minimap_hud/Text Color	ColorSetting
+minimap_hud/Text Shadow	BooleanSetting
+motion_blur/Hand Depth Threshold	ValueSetting
+motion_blur/Quality	ValueSetting
+motion_blur/Refresh Rate Scaling	BooleanSetting
+motion_blur/Strength	ValueSetting
+mouseclicker/Click Delay	ValueSetting
+mouseclicker/Hand	SelectSetting
+movement_speed_hud/Averaging Period	ValueSetting
+movement_speed_hud/Background	BooleanSetting
+movement_speed_hud/Background Blur Radius	ValueSetting
+movement_speed_hud/Background Opacity	ValueSetting
+movement_speed_hud/Background Preset	SelectSetting
+movement_speed_hud/Border	BooleanSetting
+movement_speed_hud/Border Color	ColorSetting
+movement_speed_hud/Border Thickness	ValueSetting
+movement_speed_hud/Bracket Color	ColorSetting
+movement_speed_hud/Color Brightness	ValueSetting
+movement_speed_hud/Corner Rounding	ValueSetting
+movement_speed_hud/Custom Background Color	ColorSetting
+movement_speed_hud/Fixed Height	BooleanSetting
+movement_speed_hud/Fixed Width	BooleanSetting
+movement_speed_hud/Only Use Ground Speed	BooleanSetting
+movement_speed_hud/Panel Height	ValueSetting
+movement_speed_hud/Panel Width	ValueSetting
+movement_speed_hud/Reverse Order	BooleanSetting
+movement_speed_hud/Round To	SelectSetting
+movement_speed_hud/Show Brackets	BooleanSetting
+movement_speed_hud/Text Color	ColorSetting
+movement_speed_hud/Text Shadow	BooleanSetting
+movement_speed_hud/Use Average Velocity	BooleanSetting
+nametag_hud/Background	BooleanSetting
+nametag_hud/Background Blur Radius	ValueSetting
+nametag_hud/Background Opacity	ValueSetting
+nametag_hud/Background Preset	SelectSetting
+nametag_hud/Color Brightness	ValueSetting
+nametag_hud/Custom Background Color	ColorSetting
+nametag_hud/Hide in F1	BooleanSetting
+nametag_hud/Nametag Text Shadow	BooleanSetting
+nametag_hud/Own Nametag Color	ColorSetting
+nametag_hud/Replace Own Name Color	BooleanSetting
+nametag_hud/Text Color	ColorSetting
+nametag_hud/Third Person Nametag	BooleanSetting
+nametag_hud/Toggle Message	BooleanSetting
+nametag_hud/Toggle Nametags	BindSetting
+nametag_hud/Toggle Player Nametags	BindSetting
+nick_hider/Replacement	TextSetting
+no_fluid/Mode	SelectSetting
+no_render/Fire	BooleanSetting
+no_render/Glowing	BooleanSetting
+no_render/Lower Shield	BooleanSetting
+no_render/Particle Types	MultiSelectSetting
+no_render/Particles	BooleanSetting
+oldanimations/1.7 Bow	BooleanSetting
+oldanimations/1.7 Rod	BooleanSetting
+oldanimations/1.7 Sneak	BooleanSetting
+oldanimations/1.7 Swing	BooleanSetting
+oldanimations/No Re-Equip	BooleanSetting
+oldanimations/Swing Speed	ValueSetting
+oldanimations/Sword Blocking	BooleanSetting
+pack_display_hud/Background	BooleanSetting
+pack_display_hud/Background Blur Radius	ValueSetting
+pack_display_hud/Background Opacity	ValueSetting
+pack_display_hud/Background Preset	SelectSetting
+pack_display_hud/Border	BooleanSetting
+pack_display_hud/Border Color	ColorSetting
+pack_display_hud/Border Thickness	ValueSetting
+pack_display_hud/Bracket Color	ColorSetting
+pack_display_hud/Center Title	BooleanSetting
+pack_display_hud/Color Brightness	ValueSetting
+pack_display_hud/Corner Rounding	ValueSetting
+pack_display_hud/Custom Background Color	ColorSetting
+pack_display_hud/Description Color	ColorSetting
+pack_display_hud/Description Color Mode	SelectSetting
+pack_display_hud/Keep Formatting	MultiSelectSetting
+pack_display_hud/Shader Pack	BooleanSetting
+pack_display_hud/Shader Prefix	BooleanSetting
+pack_display_hud/Show Brackets	BooleanSetting
+pack_display_hud/Show If No Shaders	BooleanSetting
+pack_display_hud/Show Pack Extension	BooleanSetting
+pack_display_hud/Text Color	ColorSetting
+pack_display_hud/Text Shadow	BooleanSetting
+pack_display_hud/Title Color Mode	SelectSetting
+pack_display_hud/Высота пака	ValueSetting
+pack_display_hud/Игнорировать серверный пак	BooleanSetting
+pack_display_hud/Показывать иконку пака	BooleanSetting
+pack_display_hud/Показывать описание	BooleanSetting
+pack_display_hud/Порядок паков	SelectSetting
+pack_organizer/Pack Previews	BooleanSetting
+pack_organizer/Search Bar	BooleanSetting
+paper_doll/Auto Hide	BooleanSetting
+paper_doll/Background	BooleanSetting
+paper_doll/Background Blur Radius	ValueSetting
+paper_doll/Background Opacity	ValueSetting
+paper_doll/Background Preset	SelectSetting
+paper_doll/Color Brightness	ValueSetting
+paper_doll/Corner Rounding	ValueSetting
+paper_doll/Custom Background Color	ColorSetting
+paper_doll/Doll Head Locked	SelectSetting
+paper_doll/Hide During F3	BooleanSetting
+paper_doll/Hide During Screens	BooleanSetting
+paper_doll/Hide In F5	BooleanSetting
+paper_doll/Lock Elytra Rotation	BooleanSetting
+paper_doll/Lock Spinning Rotation	BooleanSetting
+paper_doll/Looking Sides	ValueSetting
+paper_doll/Looking Up~1Down	ValueSetting
+paper_doll/Show Brackets	BooleanSetting
+paper_doll/Text Shadow	BooleanSetting
+pickaxe_notifier/Durability Threshold	ValueSetting
+pickaxe_notifier/Play Sound	BooleanSetting
+ping_hud/Average Samples	ValueSetting
+ping_hud/Background	BooleanSetting
+ping_hud/Background Blur Radius	ValueSetting
+ping_hud/Background Opacity	ValueSetting
+ping_hud/Background Preset	SelectSetting
+ping_hud/Border	BooleanSetting
+ping_hud/Border Color	ColorSetting
+ping_hud/Border Thickness	ValueSetting
+ping_hud/Bracket Color	ColorSetting
+ping_hud/Color Brightness	ValueSetting
+ping_hud/Corner Rounding	ValueSetting
+ping_hud/Custom Background Color	ColorSetting
+ping_hud/Dynamic Icon Color	BooleanSetting
+ping_hud/Dynamic Ping Color	BooleanSetting
+ping_hud/Extreme Ping Color	ColorSetting
+ping_hud/Fixed Height	BooleanSetting
+ping_hud/High Ping Color	ColorSetting
+ping_hud/Icon Background Color	ColorSetting
+ping_hud/Icon Color	ColorSetting
+ping_hud/Icon Shadow	BooleanSetting
+ping_hud/Large Spike	ValueSetting
+ping_hud/Large Spike Color	ColorSetting
+ping_hud/Low Ping Color	ColorSetting
+ping_hud/Medium Ping Color	ColorSetting
+ping_hud/Medium Spike	ValueSetting
+ping_hud/Medium Spike Color	ColorSetting
+ping_hud/Nametag Ping	BooleanSetting
+ping_hud/Override Ping Text Color	BooleanSetting
+ping_hud/Panel Height	ValueSetting
+ping_hud/Ping Above	BooleanSetting
+ping_hud/Ping Mode	SelectSetting
+ping_hud/Ping Number Color	ColorSetting
+ping_hud/Ping Prefix	TextSetting
+ping_hud/Ping Spike Detection	BooleanSetting
+ping_hud/Prefix Color	ColorSetting
+ping_hud/Reverse Order	BooleanSetting
+ping_hud/Show Brackets	BooleanSetting
+ping_hud/Show Ping Prefix	BooleanSetting
+ping_hud/Show ms	BooleanSetting
+ping_hud/Signal Bars	BooleanSetting
+ping_hud/Text Color	ColorSetting
+ping_hud/Text Shadow	BooleanSetting
+ping_hud/Update Interval	ValueSetting
+potion_hud/Background	BooleanSetting
+potion_hud/Background Blur Radius	ValueSetting
+potion_hud/Background Opacity	ValueSetting
+potion_hud/Background Preset	SelectSetting
+potion_hud/Blink Duration	ValueSetting
+potion_hud/Border	BooleanSetting
+potion_hud/Border Color	ColorSetting
+potion_hud/Border Thickness	ValueSetting
+potion_hud/Color Brightness	ValueSetting
+potion_hud/Color By Type	BooleanSetting
+potion_hud/Corner Rounding	ValueSetting
+potion_hud/Custom Background Color	ColorSetting
+potion_hud/Duration Color	ColorSetting
+potion_hud/Exclude Permanent	BooleanSetting
+potion_hud/Excluded Effects	MultiSelectSetting
+potion_hud/Flash On Expiry	BooleanSetting
+potion_hud/Formatted Durations	BooleanSetting
+potion_hud/Hide Vanilla Icons	BooleanSetting
+potion_hud/Horizontal Grid	BooleanSetting
+potion_hud/Minimal Mode	BooleanSetting
+potion_hud/Reversed Text	BooleanSetting
+potion_hud/Show In Inventory	BooleanSetting
+potion_hud/Show Names	BooleanSetting
+potion_hud/Show While Typing	BooleanSetting
+potion_hud/Text Color	ColorSetting
+potion_hud/Text Shadow	BooleanSetting
+potion_hud/Uppercase Names	BooleanSetting
+potion_hud/Use Effect Colors	BooleanSetting
+predictions/Circle Thickness	ValueSetting
+predictions/Color Preset	SelectSetting
+predictions/Entity Color Preset	SelectSetting
+predictions/Entity Hit Color	BooleanSetting
+predictions/Entity Theme Color	BooleanSetting
+predictions/Fade Distance	ValueSetting
+predictions/Glow	BooleanSetting
+predictions/Glow Pulsate	BooleanSetting
+predictions/Glow Strength	ValueSetting
+predictions/Line Width	ValueSetting
+predictions/Marker Size	ValueSetting
+predictions/Marker Style	SelectSetting
+predictions/Predict Held	BooleanSetting
+predictions/Pulsate Speed	ValueSetting
+predictions/Show Marker	BooleanSetting
+predictions/Smooth Fade	BooleanSetting
+predictions/Sphere Opacity	ValueSetting
+predictions/Sphere Y Offset	ValueSetting
+predictions/Theme Color	BooleanSetting
+pvp_health_hud/Alignment	SelectSetting
+pvp_health_hud/Auto Align	BooleanSetting
+pvp_health_hud/Background	BooleanSetting
+pvp_health_hud/Background Blur Radius	ValueSetting
+pvp_health_hud/Background Opacity	ValueSetting
+pvp_health_hud/Background Preset	SelectSetting
+pvp_health_hud/Bold Title	BooleanSetting
+pvp_health_hud/Border	BooleanSetting
+pvp_health_hud/Border Color	ColorSetting
+pvp_health_hud/Border Thickness	ValueSetting
+pvp_health_hud/Color Brightness	ValueSetting
+pvp_health_hud/Corner Rounding	ValueSetting
+pvp_health_hud/Custom Background Color	ColorSetting
+pvp_health_hud/Display Icon	BooleanSetting
+pvp_health_hud/Gapples Used	BooleanSetting
+pvp_health_hud/Heading Color	ColorSetting
+pvp_health_hud/Lost Health	BooleanSetting
+pvp_health_hud/Minimize Stats	BooleanSetting
+pvp_health_hud/Number Color	ColorSetting
+pvp_health_hud/Potions Used	BooleanSetting
+pvp_health_hud/Recovered Health	BooleanSetting
+pvp_health_hud/Reset on World Change	BooleanSetting
+pvp_health_hud/Show Time Period	BooleanSetting
+pvp_health_hud/Text Color	ColorSetting
+pvp_health_hud/Text Shadow	BooleanSetting
+pvp_health_hud/Time Period	SelectSetting
+pvp_melee_hud/Alignment	SelectSetting
+pvp_melee_hud/Auto Align	BooleanSetting
+pvp_melee_hud/Background	BooleanSetting
+pvp_melee_hud/Background Blur Radius	ValueSetting
+pvp_melee_hud/Background Opacity	ValueSetting
+pvp_melee_hud/Background Preset	SelectSetting
+pvp_melee_hud/Bold Title	BooleanSetting
+pvp_melee_hud/Border	BooleanSetting
+pvp_melee_hud/Border Color	ColorSetting
+pvp_melee_hud/Border Thickness	ValueSetting
+pvp_melee_hud/Color Brightness	ValueSetting
+pvp_melee_hud/Corner Rounding	ValueSetting
+pvp_melee_hud/Custom Background Color	ColorSetting
+pvp_melee_hud/Display Icon	BooleanSetting
+pvp_melee_hud/Heading Color	ColorSetting
+pvp_melee_hud/Hit Accuracy	BooleanSetting
+pvp_melee_hud/Hits Taken	BooleanSetting
+pvp_melee_hud/Longest Combo	BooleanSetting
+pvp_melee_hud/Minimize Stats	BooleanSetting
+pvp_melee_hud/Number Color	ColorSetting
+pvp_melee_hud/Reset on World Change	BooleanSetting
+pvp_melee_hud/Show Time Period	BooleanSetting
+pvp_melee_hud/Text Color	ColorSetting
+pvp_melee_hud/Text Shadow	BooleanSetting
+pvp_melee_hud/Time Period	SelectSetting
+pvp_melee_hud/W-Tap Accuracy	BooleanSetting
+pvp_projectile_hud/Alignment	SelectSetting
+pvp_projectile_hud/Auto Align	BooleanSetting
+pvp_projectile_hud/Background	BooleanSetting
+pvp_projectile_hud/Background Blur Radius	ValueSetting
+pvp_projectile_hud/Background Opacity	ValueSetting
+pvp_projectile_hud/Background Preset	SelectSetting
+pvp_projectile_hud/Bold Title	BooleanSetting
+pvp_projectile_hud/Border	BooleanSetting
+pvp_projectile_hud/Border Color	ColorSetting
+pvp_projectile_hud/Border Thickness	ValueSetting
+pvp_projectile_hud/Bow Accuracy	BooleanSetting
+pvp_projectile_hud/Color Brightness	ValueSetting
+pvp_projectile_hud/Corner Rounding	ValueSetting
+pvp_projectile_hud/Custom Background Color	ColorSetting
+pvp_projectile_hud/Display Icon	BooleanSetting
+pvp_projectile_hud/Divider Color	ColorSetting
+pvp_projectile_hud/Eggs ~1 Snowballs	BooleanSetting
+pvp_projectile_hud/Heading Color	ColorSetting
+pvp_projectile_hud/Minimize Stats	BooleanSetting
+pvp_projectile_hud/Number Color	ColorSetting
+pvp_projectile_hud/Pearls Used	BooleanSetting
+pvp_projectile_hud/Reset on World Change	BooleanSetting
+pvp_projectile_hud/Rod Accuracy	BooleanSetting
+pvp_projectile_hud/Show Time Period	BooleanSetting
+pvp_projectile_hud/Text Color	ColorSetting
+pvp_projectile_hud/Text Shadow	BooleanSetting
+pvp_projectile_hud/Time Period	SelectSetting
+reach_hud/Background	BooleanSetting
+reach_hud/Background Blur Radius	ValueSetting
+reach_hud/Background Opacity	ValueSetting
+reach_hud/Background Preset	SelectSetting
+reach_hud/Border	BooleanSetting
+reach_hud/Border Color	ColorSetting
+reach_hud/Border Thickness	ValueSetting
+reach_hud/Bracket Color	ColorSetting
+reach_hud/Color Brightness	ValueSetting
+reach_hud/Corner Rounding	ValueSetting
+reach_hud/Custom Background Color	ColorSetting
+reach_hud/Fixed Height	BooleanSetting
+reach_hud/Fixed Width	BooleanSetting
+reach_hud/Hide Zero	BooleanSetting
+reach_hud/Highlight Attackable Players	BooleanSetting
+reach_hud/Highlight Color	ColorSetting
+reach_hud/Panel Height	ValueSetting
+reach_hud/Panel Width	ValueSetting
+reach_hud/Reverse Order	BooleanSetting
+reach_hud/Show Brackets	BooleanSetting
+reach_hud/Text Color	ColorSetting
+reach_hud/Text Shadow	BooleanSetting
+saturation/Background	BooleanSetting
+saturation/Background Blur Radius	ValueSetting
+saturation/Background Opacity	ValueSetting
+saturation/Background Preset	SelectSetting
+saturation/Border	BooleanSetting
+saturation/Border Color	ColorSetting
+saturation/Border Thickness	ValueSetting
+saturation/Color Brightness	ValueSetting
+saturation/Corner Rounding	ValueSetting
+saturation/Custom Background Color	ColorSetting
+saturation/Fixed Height	BooleanSetting
+saturation/Fixed Width	BooleanSetting
+saturation/Food Tooltip	BooleanSetting
+saturation/Held Item Hunger	BooleanSetting
+saturation/Held Item Saturation	BooleanSetting
+saturation/Panel Height	ValueSetting
+saturation/Panel Width	ValueSetting
+saturation/Saturation Number	BooleanSetting
+saturation/Saturation Overlay	BooleanSetting
+saturation/Style	SelectSetting
+saturation/Text Color	ColorSetting
+saturation/Text Shadow	BooleanSetting
+scoreboard_hud/Background	BooleanSetting
+scoreboard_hud/Background Blur Radius	ValueSetting
+scoreboard_hud/Background Opacity	ValueSetting
+scoreboard_hud/Background Preset	SelectSetting
+scoreboard_hud/Border	BooleanSetting
+scoreboard_hud/Border Color	ColorSetting
+scoreboard_hud/Border Thickness	ValueSetting
+scoreboard_hud/Color Brightness	ValueSetting
+scoreboard_hud/Custom Background Color	ColorSetting
+scoreboard_hud/Header Color	ColorSetting
+scoreboard_hud/Hide Scoreboard	BooleanSetting
+scoreboard_hud/Show Numbers	BooleanSetting
+scoreboard_hud/Show Title	BooleanSetting
+scoreboard_hud/Show Zeros	BooleanSetting
+scoreboard_hud/Text Color	ColorSetting
+scoreboard_hud/Text Shadow	BooleanSetting
+server_address_hud/Background	BooleanSetting
+server_address_hud/Background Blur Radius	ValueSetting
+server_address_hud/Background Opacity	ValueSetting
+server_address_hud/Background Preset	SelectSetting
+server_address_hud/Border	BooleanSetting
+server_address_hud/Border Color	ColorSetting
+server_address_hud/Border Thickness	ValueSetting
+server_address_hud/Bracket Color	ColorSetting
+server_address_hud/Color Brightness	ValueSetting
+server_address_hud/Corner Rounding	ValueSetting
+server_address_hud/Custom Background Color	ColorSetting
+server_address_hud/Display Server Icon	BooleanSetting
+server_address_hud/Fixed Height	BooleanSetting
+server_address_hud/Panel Height	ValueSetting
+server_address_hud/Show Brackets	BooleanSetting
+server_address_hud/Text Color	ColorSetting
+server_address_hud/Text Shadow	BooleanSetting
+session_time_hud/Background	BooleanSetting
+session_time_hud/Background Blur Radius	ValueSetting
+session_time_hud/Background Opacity	ValueSetting
+session_time_hud/Background Preset	SelectSetting
+session_time_hud/Border	BooleanSetting
+session_time_hud/Border Color	ColorSetting
+session_time_hud/Border Thickness	ValueSetting
+session_time_hud/Bracket Color	ColorSetting
+session_time_hud/Color Brightness	ValueSetting
+session_time_hud/Corner Rounding	ValueSetting
+session_time_hud/Custom Background Color	ColorSetting
+session_time_hud/Display Option	SelectSetting
+session_time_hud/Fixed Height	BooleanSetting
+session_time_hud/Fixed Width	BooleanSetting
+session_time_hud/Panel Height	ValueSetting
+session_time_hud/Panel Width	ValueSetting
+session_time_hud/Show Brackets	BooleanSetting
+session_time_hud/Text Color	ColorSetting
+session_time_hud/Text Shadow	BooleanSetting
+shifttap/Sneak Duration	ValueSetting
+shulker_preview/Always Show	BooleanSetting
+shulker_preview/Color By Shulker	BooleanSetting
+shulker_preview/Show Bind	BindSetting
+shulker_preview/Text Color	ColorSetting
+shulker_preview/Text Shadow	BooleanSetting
+sky_customizer/Base Color	ColorSetting
+sky_customizer/Intensity	ValueSetting
+sky_customizer/Mode	SelectSetting
+sky_customizer/Night Color	ColorSetting
+sky_customizer/Sunrise~1Sunset Boost	ValueSetting
+smooth_camera/Smoothness	ValueSetting
+sprint_hud/Background	BooleanSetting
+sprint_hud/Background Blur Radius	ValueSetting
+sprint_hud/Background Opacity	ValueSetting
+sprint_hud/Background Preset	SelectSetting
+sprint_hud/Border	BooleanSetting
+sprint_hud/Border Color	ColorSetting
+sprint_hud/Border Thickness	ValueSetting
+sprint_hud/Bracket Color	ColorSetting
+sprint_hud/Color Brightness	ValueSetting
+sprint_hud/Corner Rounding	ValueSetting
+sprint_hud/Custom Background Color	ColorSetting
+sprint_hud/Descending Text	BooleanSetting
+sprint_hud/Fixed Height	BooleanSetting
+sprint_hud/Fixed Width	BooleanSetting
+sprint_hud/Flying Text	TextSetting
+sprint_hud/Icon Mode	BooleanSetting
+sprint_hud/Panel Height	ValueSetting
+sprint_hud/Panel Width	ValueSetting
+sprint_hud/Show Brackets	BooleanSetting
+sprint_hud/Show Riding Text	BooleanSetting
+sprint_hud/Sneaking Text	TextSetting
+sprint_hud/Sprinting Text	TextSetting
+sprint_hud/Text Color	ColorSetting
+sprint_hud/Text Shadow	BooleanSetting
+streamer_mode/Hide Coordinates	BooleanSetting
+streamer_mode/Hide Passwords	BooleanSetting
+tab_hud/Add Shadow for Name	BooleanSetting
+tab_hud/Background Color	ColorSetting
+tab_hud/Badges on Right	BooleanSetting
+tab_hud/Disable Footer	BooleanSetting
+tab_hud/Disable Header	BooleanSetting
+tab_hud/Display Ping as Number	BooleanSetting
+tab_hud/Display Player Head	BooleanSetting
+tab_hud/Dynamic Ping Number	BooleanSetting
+tab_hud/Extremely High Ping Color (> 250)	ColorSetting
+tab_hud/Footer Color	ColorSetting
+tab_hud/Header Color	ColorSetting
+tab_hud/Hide NPCs	BooleanSetting
+tab_hud/Hide Ping	BooleanSetting
+tab_hud/Hide Ping If Over 500	BooleanSetting
+tab_hud/High Ping Color (> 120)	ColorSetting
+tab_hud/Highlight Own Name On Tab	BooleanSetting
+tab_hud/Low Ping Color (< 65)	ColorSetting
+tab_hud/Medium Ping Color (> 65)	ColorSetting
+tab_hud/Move Self To Top	BooleanSetting
+tab_hud/Ping Number Color	ColorSetting
+tab_hud/Ping Number Shadow	BooleanSetting
+tab_hud/Row Color	ColorSetting
+tab_hud/Tab Key	BindSetting
+tab_hud/Tab Name Color	ColorSetting
+tab_hud/Text Color	ColorSetting
+tab_hud/Toggle Tab	BooleanSetting
+tab_hud/Use Ping Color For Row	BooleanSetting
+team_view_hud/Background	BooleanSetting
+team_view_hud/Background Blur Radius	ValueSetting
+team_view_hud/Background Opacity	ValueSetting
+team_view_hud/Background Preset	SelectSetting
+team_view_hud/Border	BooleanSetting
+team_view_hud/Border Color	ColorSetting
+team_view_hud/Border Thickness	ValueSetting
+team_view_hud/Color Brightness	ValueSetting
+team_view_hud/Corner Rounding	ValueSetting
+team_view_hud/Custom Background Color	ColorSetting
+team_view_hud/Header Color	ColorSetting
+team_view_hud/Include Spectators	BooleanSetting
+team_view_hud/Include Yourself	BooleanSetting
+team_view_hud/Ping Color	ColorSetting
+team_view_hud/Player Limit	ValueSetting
+team_view_hud/Show Header	BooleanSetting
+team_view_hud/Show Ping	BooleanSetting
+team_view_hud/Text Color	ColorSetting
+team_view_hud/Text Shadow	BooleanSetting
+team_view_hud/Use Team Color	BooleanSetting
+themes/Blur Radius	ValueSetting
+themes/Custom Loading Screen	BooleanSetting
+themes/Full Logs	BooleanSetting
+themes/GUI Scale	ValueSetting
+themes/Hide Accessories	BooleanSetting
+themes/Hide All Other Cosmetics	BooleanSetting
+themes/Hide Auras	BooleanSetting
+themes/Hide Back Pieces	BooleanSetting
+themes/Hide Boots	BooleanSetting
+themes/Hide Gloves	BooleanSetting
+themes/Hide Halos	BooleanSetting
+themes/Hide Hand Effects	BooleanSetting
+themes/Hide Hats	BooleanSetting
+themes/Hide Jackets	BooleanSetting
+themes/Hide My Pets in First Person	BooleanSetting
+themes/Hide Pets	BooleanSetting
+themes/Hide Tails	BooleanSetting
+themes/Hide Trails	BooleanSetting
+themes/Hide Wings	BooleanSetting
+themes/Language	SelectSetting
+themes/Theme	SelectSetting
+three_d_skins/3D Hat	BooleanSetting
+three_d_skins/3D Jacket	BooleanSetting
+three_d_skins/3D Pants	BooleanSetting
+three_d_skins/3D Sleeves	BooleanSetting
+three_d_skins/Max Distance	ValueSetting
+three_d_skins/Show Others	BooleanSetting
+three_d_skins/Voxel Depth	ValueSetting
+time_changer/Time	ValueSetting
+time_hud/24 Hour Format	BooleanSetting
+time_hud/Background	BooleanSetting
+time_hud/Background Blur Radius	ValueSetting
+time_hud/Background Opacity	ValueSetting
+time_hud/Background Preset	SelectSetting
+time_hud/Border	BooleanSetting
+time_hud/Border Color	ColorSetting
+time_hud/Border Thickness	ValueSetting
+time_hud/Bracket Color	ColorSetting
+time_hud/Color Brightness	ValueSetting
+time_hud/Color Phase	BooleanSetting
+time_hud/Corner Rounding	ValueSetting
+time_hud/Custom Background Color	ColorSetting
+time_hud/Fixed Height	BooleanSetting
+time_hud/Fixed Width	BooleanSetting
+time_hud/Panel Height	ValueSetting
+time_hud/Panel Width	ValueSetting
+time_hud/Show AM~1PM	BooleanSetting
+time_hud/Show Brackets	BooleanSetting
+time_hud/Show Day Phase	BooleanSetting
+time_hud/Show Seconds	BooleanSetting
+time_hud/Text Color	ColorSetting
+time_hud/Text Shadow	BooleanSetting
+titles_hud/Keep Title Centered	BooleanSetting
+titles_hud/Preview Subtitle	TextSetting
+titles_hud/Preview Title	TextSetting
+titles_hud/Show Subtitle	BooleanSetting
+titles_hud/Show Title	BooleanSetting
+titles_hud/Show in HUD Editor	BooleanSetting
+titles_hud/Subtitle Color	ColorSetting
+titles_hud/Text Color	ColorSetting
+titles_hud/Text Shadow	BooleanSetting
+titles_hud/Use Minecraft GUI Scale	BooleanSetting
+tnt_countdown/Color	ColorSetting
+tnt_countdown/Dynamic Color	BooleanSetting
+tnt_countdown/Scale	ValueSetting
+tnt_countdown/Show Text	BooleanSetting
+tnt_countdown/Text Background	BooleanSetting
+tnt_countdown/Time Format	SelectSetting
+totem_counter_hud/Background	BooleanSetting
+totem_counter_hud/Background Blur Radius	ValueSetting
+totem_counter_hud/Background Opacity	ValueSetting
+totem_counter_hud/Background Preset	SelectSetting
+totem_counter_hud/Border	BooleanSetting
+totem_counter_hud/Border Color	ColorSetting
+totem_counter_hud/Border Thickness	ValueSetting
+totem_counter_hud/Bracket Color	ColorSetting
+totem_counter_hud/Color Brightness	ValueSetting
+totem_counter_hud/Corner Rounding	ValueSetting
+totem_counter_hud/Count Color	BooleanSetting
+totem_counter_hud/Custom Background Color	ColorSetting
+totem_counter_hud/Fixed Height	BooleanSetting
+totem_counter_hud/Fixed Width	BooleanSetting
+totem_counter_hud/Flip	BooleanSetting
+totem_counter_hud/Icon Mode	BooleanSetting
+totem_counter_hud/Panel Height	ValueSetting
+totem_counter_hud/Panel Width	ValueSetting
+totem_counter_hud/Prefix Color	ColorSetting
+totem_counter_hud/Render First	BooleanSetting
+totem_counter_hud/Reset Counters Keybind	BindSetting
+totem_counter_hud/Separate Nametag	BooleanSetting
+totem_counter_hud/Show Brackets	BooleanSetting
+totem_counter_hud/Show For Self	BooleanSetting
+totem_counter_hud/Show In Tab	BooleanSetting
+totem_counter_hud/Show On Nametags	BooleanSetting
+totem_counter_hud/Show Prefix	BooleanSetting
+totem_counter_hud/Text Color	ColorSetting
+totem_counter_hud/Text Shadow	BooleanSetting
+totem_counter_hud/Totem HUD Type	SelectSetting
+totem_tracker/Chat Notify	BooleanSetting
+totem_tracker/Nametag Suffix	BooleanSetting
+totem_tracker/Radius	ValueSetting
+totem_tracker/Reset Cooldown	ValueSetting
+tps_hud/Background	BooleanSetting
+tps_hud/Background Blur Radius	ValueSetting
+tps_hud/Background Opacity	ValueSetting
+tps_hud/Background Preset	SelectSetting
+tps_hud/Border	BooleanSetting
+tps_hud/Border Color	ColorSetting
+tps_hud/Border Thickness	ValueSetting
+tps_hud/Bracket Color	ColorSetting
+tps_hud/Color Brightness	ValueSetting
+tps_hud/Color By TPS	BooleanSetting
+tps_hud/Corner Rounding	ValueSetting
+tps_hud/Custom Background Color	ColorSetting
+tps_hud/Fixed Height	BooleanSetting
+tps_hud/Fixed Width	BooleanSetting
+tps_hud/Panel Height	ValueSetting
+tps_hud/Panel Width	ValueSetting
+tps_hud/Show Brackets	BooleanSetting
+tps_hud/Text Color	ColorSetting
+tps_hud/Text Shadow	BooleanSetting
+translator/Apify Actor	TextSetting
+translator/Apify Token	TextSetting
+translator/Min Length	ValueSetting
+translator/Provider	SelectSetting
+translator/Source Language	SelectSetting
+translator/Target Language	SelectSetting
+translator/Translation Options	MultiSelectSetting
+trap_timer/Background	BooleanSetting
+trap_timer/Background Blur Radius	ValueSetting
+trap_timer/Background Opacity	ValueSetting
+trap_timer/Background Preset	SelectSetting
+trap_timer/Border	BooleanSetting
+trap_timer/Border Color	ColorSetting
+trap_timer/Border Thickness	ValueSetting
+trap_timer/Bracket Color	ColorSetting
+trap_timer/Color Brightness	ValueSetting
+trap_timer/Corner Rounding	ValueSetting
+trap_timer/Custom Background Color	ColorSetting
+trap_timer/Fixed Height	BooleanSetting
+trap_timer/Fixed Width	BooleanSetting
+trap_timer/Panel Height	ValueSetting
+trap_timer/Panel Width	ValueSetting
+trap_timer/Show Brackets	BooleanSetting
+trap_timer/Text Color	ColorSetting
+trap_timer/Text Shadow	BooleanSetting
+trap_timer/Trap Name	TextSetting
+trap_timer/Trap Type	SelectSetting
+waila_hud/Background	BooleanSetting
+waila_hud/Background Blur Radius	ValueSetting
+waila_hud/Background Opacity	ValueSetting
+waila_hud/Background Preset	SelectSetting
+waila_hud/Border	BooleanSetting
+waila_hud/Border Color	ColorSetting
+waila_hud/Border Thickness	ValueSetting
+waila_hud/Break Time Color	ColorSetting
+waila_hud/Color Brightness	ValueSetting
+waila_hud/Coordinates Color	ColorSetting
+waila_hud/Corner Rounding	ValueSetting
+waila_hud/Custom Background Color	ColorSetting
+waila_hud/Horizontal Padding	ValueSetting
+waila_hud/Info Items	MultiSelectSetting
+waila_hud/Light Level Color	ColorSetting
+waila_hud/Show Companions	BooleanSetting
+waila_hud/Show Cosmetics	BooleanSetting
+waila_hud/Show Light Level	BooleanSetting
+waila_hud/Text Color	ColorSetting
+waila_hud/Text Shadow	BooleanSetting
+waila_hud/Tool Color	ColorSetting
+waila_hud/Vertical Padding	ValueSetting
+wave_capes/Gravity	ValueSetting
+wave_capes/Height Drag	ValueSetting
+wave_capes/Strafe Drag	ValueSetting
+wave_capes/Wind Ripple	BooleanSetting
+waypoints/Chat Waypoints	BooleanSetting
+waypoints/Death Color	ColorSetting
+waypoints/Death Waypoint	BooleanSetting
+waypoints/Max Distance	ValueSetting
+weather_changer/Rain Density	ValueSetting
+weather_changer/Snow Density	ValueSetting
+weather_changer/Thunder Strength	ValueSetting
+weather_changer/Weather Type	SelectSetting
+zoom/Cinematic Camera	BooleanSetting
+zoom/Default Zoom	ValueSetting
+zoom/Enable Limits	BooleanSetting
+zoom/Hold	BooleanSetting
+zoom/Keybind	BindSetting
+zoom/Max Zoom	ValueSetting
+zoom/Resume Zoom	BooleanSetting
+zoom/Scroll Multiplier	ValueSetting
+zoom/Scroll Sensitivity	ValueSetting
+zoom/Show Current Zoom	BooleanSetting
+zoom/Zoom In Duration	ValueSetting
+zoom/Zoom In Interpolation	SelectSetting
+zoom/Zoom Out Duration	ValueSetting
+zoom/Zoom Out Interpolation	SelectSetting

@@ -65,7 +65,7 @@ public final class FullLogGui {
             for (Field field : FIELDS.get(target.getClass())) {
                 Object value = field.get(target);
                 if (value instanceof Module module) value = module.getIdentifier();
-                else if (value instanceof Setting setting) value = setting.getModuleContext() + "/" + setting.getRawName();
+                else if (value instanceof Setting setting) value = setting.getModuleContext() + "/" + setting.getConfigId();
                 else if (value != null && !(value instanceof Number) && !(value instanceof Boolean)
                         && !(value instanceof Enum<?>) && !(value instanceof CharSequence)) continue;
                 result.append(' ').append(field.getName()).append('=').append(value);

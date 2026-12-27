@@ -4,16 +4,14 @@ import lombok.Getter;
 import lombok.Setter;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 @Getter
 @Setter
 public class MultiSelectSetting extends Setting {
-    private List<String> list, selected = new ArrayList<>();
+    private List<String> list, selected = List.of();
     private List<String> defaultSelected;
 
     public MultiSelectSetting(String name, String description) {
@@ -26,12 +24,22 @@ public class MultiSelectSetting extends Setting {
     }
 
     public MultiSelectSetting selected(String... settings) {
-        if (defaultSelected == null) {
-            defaultSelected = new ArrayList<>(Arrays.asList(settings));
-        }
-        selected = new ArrayList<>(Arrays.asList(settings));
-        notifyChange();
+        List<String> values = List.of(settings);
+        if (defaultSelected == null) defaultSelected = values;
+        setSelected(values);
         return this;
+    }
+
+    public void setSelected(List<String> values) {
+        List<String> next = values == null ? List.of() : List.copyOf(values);
+        if (next.equals(selected)) return;
+        selected = next;
+        notifyChange();
+    }
+
+    @Override
+    public void captureDefault() {
+        if (defaultSelected == null) defaultSelected = selected;
     }
 
     public MultiSelectSetting visible(Supplier<Boolean> visible) {
@@ -53,24 +61,12 @@ public class MultiSelectSetting extends Setting {
 
     @Override
     public boolean isModified() {
-        if (defaultSelected == null) {
-            return false;
-        }
-        if (selected == null) {
-            return defaultSelected != null;
-        }
-        if (selected.size() != defaultSelected.size()) {
-            return true;
-        }
-        return !selected.containsAll(defaultSelected) || !defaultSelected.containsAll(selected);
+        return defaultSelected != null && (selected.size() != defaultSelected.size()
+                || !selected.containsAll(defaultSelected) || !defaultSelected.containsAll(selected));
     }
 
     @Override
     public void reset() {
-        if (defaultSelected != null) {
-
-            selected = new ArrayList<>(defaultSelected);
-            notifyChange();
-        }
+        if (defaultSelected != null) setSelected(defaultSelected);
     }
 }

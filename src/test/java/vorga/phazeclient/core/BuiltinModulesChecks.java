@@ -1,5 +1,6 @@
 package vorga.phazeclient.core;
 
+import com.google.gson.JsonObject;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.Bootstrap;
 import net.minecraft.SharedConstants;
@@ -17,6 +18,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.TreeSet;
 
 public final class BuiltinModulesChecks {
     public static void main(String[] args) throws Exception {
@@ -33,20 +35,57 @@ public final class BuiltinModulesChecks {
             BuiltinModules.registerAll(registry);
             BuiltinModules.registerAll(registry);
             var names = new HashSet<String>();
+            var schema = new TreeSet<String>();
             for (Module module : registry.getModules()) {
                 if (module != registry.get(module.getClass()) || module != registry.get(module.getIdentifier())
                         || !names.add(module.getName())) throw new AssertionError(module.getIdentifier());
                 var document = SettingSerializer.writeFlat(module);
                 SettingSerializer.CURRENT.prepareFlat(module, document);
+                collectKeys(schema, module.getName(), module.settings(), document);
                 verifyControls(module.settings());
                 for (var setting : module.settings()) verifyDefault(module, setting);
             }
             if (names.size() != 109) throw new AssertionError("Unexpected module count " + names.size());
+            verifyKeys(schema);
             resetAfterFirstEdit();
+            selectionChanges();
             System.out.println("Builtin registry, setting defaults and serialization passed for " + names.size() + " modules");
         } finally {
             gameDir.set(loader, previous);
         }
+    }
+
+    private static void collectKeys(TreeSet<String> schema, String parent, List<Setting> settings, JsonObject document) {
+        for (Setting setting : settings) {
+            if (!setting.isSaveToConfig() || setting instanceof ButtonSetting) continue;
+            String key = setting.getConfigId();
+            // JSON Pointer escaping keeps a literal '/' distinct from a group boundary.
+            String path = parent + "/" + key.replace("~", "~0").replace("/", "~1");
+            Class<?> type = setting.getClass();
+            // Palette and animation settings have anonymous UI overrides. Persist the wire type.
+            while (type.getSuperclass() != Setting.class) type = type.getSuperclass();
+            if (!document.has(key) || !schema.add(path + "\t" + type.getSimpleName())) {
+                throw new AssertionError("Missing or duplicate persisted setting " + path);
+            }
+            if (setting instanceof GroupSetting group) {
+                collectKeys(schema, path, group.getSubSettings(), document.getAsJsonObject(key));
+            }
+        }
+    }
+
+    private static void verifyKeys(TreeSet<String> schema) throws Exception {
+        Path actual = Path.of("build", "builtin-settings.tsv");
+        Files.write(actual, schema);
+        var expected = new TreeSet<>(Files.readAllLines(Path.of("src/test/resources/builtin-settings.tsv")));
+        if (!expected.equals(schema)) {
+            var removed = new TreeSet<>(expected);
+            removed.removeAll(schema);
+            var added = new TreeSet<>(schema);
+            added.removeAll(expected);
+            throw new AssertionError("Persisted setting schema changed. Keep configId on label changes. "
+                    + "Review migrations before updating the fixture from " + actual + ". Removed: " + removed + ", added: " + added);
+        }
+        System.out.println("Verified persisted setting paths and types: " + schema.size());
     }
 
     private static void verifyControls(List<Setting> settings) {
@@ -77,6 +116,34 @@ public final class BuiltinModulesChecks {
             default -> false;
         };
         if (missing) throw new AssertionError("Missing default in " + module.getIdentifier() + "/" + setting.getConfigId());
+    }
+
+    private static void selectionChanges() {
+        var choices = new MultiSelectSetting("Options", "").value("A", "B");
+        var palette = new MultiColorSetting("Palette", "").colors("First", "Second");
+        palette.setSelectedColorIndex(1);
+        new Module("fixture", ModuleCategory.OTHER).setup(choices, palette);
+        int original = palette.getColor1().getColor();
+        var changes = new ArrayList<Setting>();
+        Setting.setGlobalChangeListener(changes::add);
+        try {
+            var selected = new ArrayList<>(List.of("B"));
+            choices.setSelected(selected);
+            selected.clear();
+            choices.setSelected(List.of("B"));
+            palette.setSelectedColorIndex(0);
+            if (!changes.equals(List.of(choices, palette)) || !choices.isSelected("B") || !choices.isModified()
+                    || !palette.isModified()) throw new AssertionError("One dirty notification per selection change");
+            palette.getColor1().setColor(0x12345678);
+            choices.reset();
+            palette.reset();
+            if (choices.isModified() || palette.isModified() || !choices.getSelected().isEmpty()
+                    || palette.getSelectedColorIndex() != 1 || palette.getColor1().getColor() != original) {
+                throw new AssertionError("Selection and color defaults must be restored");
+            }
+        } finally {
+            Setting.setGlobalChangeListener(null);
+        }
     }
 
     private static void resetAfterFirstEdit() {
