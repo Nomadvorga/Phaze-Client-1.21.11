@@ -105,7 +105,7 @@ public final class AnimationsCursorScopeChecks {
         check(calls(method(readClass(MENU + "MenuScreen"), "mouseReleased")).stream()
                         .anyMatch(call -> call.owner.equals(CURSOR) && call.name.equals("endDrag")),
                 "custom menu releases drag pins locally without a global Mouse mixin");
-        ClassNode mainMenu = readClass(MENU + "MainMenuScreen");
+        ClassNode mainMenu = readClass(MENU + "MainMenuThemes");
         check(calls(method(mainMenu, "renderThemeSelectorModal")).stream()
                         .anyMatch(call -> call.owner.equals(CURSOR) && call.name.equals("requestBeam")),
                 "custom main-menu theme search submits its I-beam through the scoped manager");

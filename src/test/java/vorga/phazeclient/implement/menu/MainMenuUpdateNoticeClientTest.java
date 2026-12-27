@@ -167,20 +167,36 @@ public final class MainMenuUpdateNoticeClientTest implements FabricClientGameTes
                 client.setScreen(menu);
                 check(!notice(menu).isOpen(), "Escape also suppresses the notice until restart");
                 var selector = (ButtonWidget) field(menu, "themeSelectorButton");
+                var vanilla = (ButtonWidget) field(menu, "vanillaMainMenuButton");
+                var themes = (MainMenuThemes) field(menu, "themes");
+                check(selector.getX() >= 0 && selector.getX() + selector.getWidth() < vanilla.getX()
+                                && vanilla.getX() + vanilla.getWidth() <= (int) field(menu, "overlayViewportWidth")
+                                && selector.getY() == vanilla.getY() && selector.getY() >= 0,
+                        "top buttons are aligned and in bounds before the first render");
                 var enter = new KeyInput(GLFW.GLFW_KEY_ENTER, 0, 0);
                 selector.onPress(enter);
-                check((boolean) field(menu, "themeSelectorOpen"), "the theme selector opens");
+                check(themes.isOpen(), "the theme selector opens");
+                themes.click(-1, -1, 0);
+                check(themes.isOpen(), "a click before the first selector frame is ignored");
+                client.gameRenderer.render(net.minecraft.client.render.RenderTickCounter.ZERO, true);
+                var layout = (ThemeLayout.ThemeSelectorLayout) field(themes, "selectorFrame");
+                themes.click(layout.settingsCenterX, layout.actionCenterY, 0);
+                check(!themes.isSearchFocused(), "clicking the painted gear opens theme settings");
+                themes.click(-1, -1, 0);
+                check(!themes.isSearchFocused(), "a click before the first settings frame is ignored");
+                menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_ESCAPE, 0, 0));
+                check(themes.isOpen() && themes.isSearchFocused(), "Escape returns to theme search");
                 menu.setFocused(selector);
-                check(menu.keyPressed(enter) && menu.keyReleased(enter) && (boolean) field(menu, "themeSelectorOpen"),
+                check(menu.keyPressed(enter) && menu.keyReleased(enter) && themes.isOpen(),
                         "Enter cannot activate the covered theme button");
                 check(menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_TAB, 0, 0)) && menu.getFocused() == selector,
                         "Tab cannot move focus to another hidden button");
                 menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_ESCAPE, 0, 0));
-                check(!(boolean) field(menu, "themeSelectorOpen") && client.currentScreen == menu,
+                check(!themes.isOpen() && client.currentScreen == menu,
                         "Escape closes the theme selector without leaving the main menu");
                 selector.onPress(enter);
                 client.setScreen(new Screen(Text.empty()) {});
-                check(!(boolean) field(menu, "themeSelectorOpen") && !(boolean) field(menu, "themeSelectorSearchFocused"),
+                check(!themes.isOpen() && !themes.isSearchFocused(),
                         "removing the screen releases the theme selector and search focus");
             });
         } finally {
