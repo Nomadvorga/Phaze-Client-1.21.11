@@ -26,8 +26,12 @@ public class TextSetting extends Setting {
     private int max = Integer.MAX_VALUE;
     private Consumer<String> onChangeCallback;
 
-    public TextSetting(String name, String description) {
-        super(name, description);
+    public TextSetting(String configId, String description) {
+        this(configId, configId, description);
+    }
+
+    public TextSetting(String configId, String label, String description) {
+        super(configId, label, description);
     }
 
     public TextSetting visible(Supplier<Boolean> visible) {

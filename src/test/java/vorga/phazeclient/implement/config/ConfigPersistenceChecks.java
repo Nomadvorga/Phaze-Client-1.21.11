@@ -163,7 +163,10 @@ public final class ConfigPersistenceChecks {
 
     private static void legacyNameSettings(Path root) throws Exception {
         OfflineModule module = new OfflineModule();
-        TextSetting text = FTHelper.getInstance().snezhokZamorozkaName;
+        // The real control must stay owned by its singleton throughout this test.
+        TextSetting builtin = FTHelper.getInstance().snezhokZamorozkaName;
+        TextSetting text = new TextSetting(builtin.getConfigId(), builtin.getRawName(), builtin.getRawDescription())
+                .setText(builtin.getDefaultText()).setLegacyDefault(builtin.getLegacyDefault());
         for (Module helper : List.of(FTHelper.getInstance(), HolyWorldHelper.getInstance())) {
             var names = helper.settings().stream().filter(TextSetting.class::isInstance).map(TextSetting.class::cast).toList();
             check(names.size() == (helper instanceof FTHelper ? 8 : 4) && names.stream().allMatch(name ->
@@ -266,21 +269,81 @@ public final class ConfigPersistenceChecks {
         SettingSerializer.LEGACY.prepare(respawn, legacy).run();
         check(respawn.commandToggle.isValue() && respawn.commandText.getText().equals("/home base"),
                 "legacy boolean affects only the toggle");
+        legacy.addProperty("Theme Color", false);
+        legacy.addProperty("Color Preset", "Black");
+        legacy.addProperty("circle_theme_color", true);
+        legacy.addProperty("box_color_preset", "Blue");
+        JsonObject original = legacy.deepCopy();
+        SettingSerializer.LEGACY.prepare(helper, legacy).run();
+        check(helper.circleUseThemeColor.isValue() && !helper.boxUseThemeColor.isValue()
+                        && helper.circleColorPreset.isSelected("Black") && helper.boxColorPreset.isSelected("Blue"),
+                "legacy FT keys populate missing fields while explicit per-shape IDs win");
+        check(original.equals(legacy), "migration leaves the input reusable");
+        legacy.addProperty("Theme Color", "true");
+        SettingSerializer.LEGACY.prepare(helper, legacy).run();
+        check(!helper.boxUseThemeColor.isValue(), "legacy FT aliases accept only actual boolean primitives");
         for (Module module : modules) module.settings().forEach(Setting::reset);
 
         OfflineModule source = new OfflineModule();
-        TextSetting before = new TextSetting("Original label", "").setText(raw);
-        before.configId("same_id");
-        source.setup(new GroupSetting("Group", "").settings(before));
+        TextSetting before = new TextSetting("same_id", "Original label", "").setText(raw);
+        source.setup(new GroupSetting("Group", "Old group", "").settings(before));
         OfflineModule destination = new OfflineModule();
-        TextSetting after = new TextSetting("Different label", "");
-        after.configId("same_id");
-        destination.setup(new GroupSetting("Group", "").settings(after));
+        TextSetting after = new TextSetting("same_id", "Different label", "").setText("initial");
+        destination.setup(new GroupSetting("Group", "New group", "").settings(after));
         JsonObject clipboard = SettingSerializer.writeFlat(source);
         SettingSerializer.CURRENT.prepareFlat(destination, clipboard).run();
         check(raw.equals(after.getText()), "a nested flat setting survives label changes and a clipboard round trip");
+        check(destination.get("Group") == destination.get("New group") && destination.get("Group") != null,
+                "lookup by immutable ID coexists with the historical label lookup");
+        JsonObject labelOnly = new JsonObject();
+        JsonObject nested = new JsonObject();
+        nested.addProperty("Different label", "unrelated field");
+        labelOnly.add("Group", nested);
+        SettingSerializer.LEGACY.prepare(destination, labelOnly).run();
+        check(raw.equals(after.getText()), "a renamed UI label never becomes a migration rule by accident");
+
+        Module renamed = new Module("auto_respawn", ModuleCategory.OTHER);
+        var renamedCommand = new TextSetting("command_text", "Changed caption", "").setText("initial");
+        renamed.setup(renamedCommand);
+        legacy.addProperty("Command", "++spawn%%hub");
+        SettingSerializer.CURRENT.prepare(renamed, legacy).run();
+        check(renamedCommand.getText().equals("initial"), "legacy collisions are ignored in current files");
+        SettingSerializer.LEGACY.prepare(renamed, legacy).run();
+        check(renamedCommand.getText().equals("/spawn hub"), "old Command is independent of the current UI label");
+        OfflineModule unrelated = new OfflineModule();
+        var unrelatedControl = new TextSetting("command_text", "Command", "").setText("initial");
+        unrelated.setup(unrelatedControl);
+        SettingSerializer.LEGACY.prepare(unrelated, legacy).run();
+        check(unrelatedControl.getText().equals("initial"), "aliases cannot leak to another module sharing the label and ID");
+
+        Module animations = new Module("animations", ModuleCategory.OTHER);
+        var movement = new BooleanSetting("Message Animation", "Enabled", "");
+        var speed = new ValueSetting("Message Animation Speed", "Speed", "").setValue(2F);
+        animations.setup(movement, speed);
+        JsonObject oldNames = new JsonObject();
+        oldNames.addProperty("Chat Smooth Scroll", true);
+        oldNames.addProperty("Chat Scroll Speed", 9);
+        for (SettingSerializer format : SettingSerializer.values()) {
+            format.prepare(animations, oldNames).run();
+            check(movement.isValue() && speed.getValue() == 9F, "historical chat aliases in " + format);
+            movement.reset();
+            speed.reset();
+        }
+
         OfflineModule duplicate = new OfflineModule();
-        duplicate.setup(new BooleanSetting("Collision", ""), new TextSetting("Collision", ""));
+        var repeated = new TextSetting("Collision", "");
+        var flag = new BooleanSetting("Collision", "");
+        try {
+            duplicate.setup(flag, repeated);
+            throw new AssertionError("duplicate IDs must fail registration");
+        } catch (IllegalStateException expected) {
+            check(expected.getMessage().contains("Collision") && duplicate.settings().isEmpty()
+                    && flag.getModuleContext() == null && repeated.getModuleContext() == null,
+                    "a duplicate is rejected before any registration or default capture");
+        }
+        repeated.setSaveToConfig(false);
+        duplicate.setup(flag, repeated);
+        repeated.setSaveToConfig(true);
         try {
             SettingSerializer.writeFlat(duplicate);
             throw new AssertionError("duplicate IDs must fail serialization");

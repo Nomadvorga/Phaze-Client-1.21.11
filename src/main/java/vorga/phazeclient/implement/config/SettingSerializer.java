@@ -14,7 +14,6 @@ import vorga.phazeclient.implement.features.modules.feedback.LowHealthWarning;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 import static vorga.phazeclient.implement.config.ConfigScalars.*;
 
@@ -24,10 +23,6 @@ public enum SettingSerializer {
 
     private static final String VERSION_KEY = "settingsVersion";
     private static final int VERSION = 2;
-    private static final Map<String, String> ALIASES = Map.of(
-            "Message Animation", "Chat Smooth Scroll",
-            "Message Animation Speed", "Chat Scroll Speed"
-    );
 
     public static void markCurrent(JsonObject document) {
         document.addProperty(VERSION_KEY, VERSION);
@@ -122,6 +117,7 @@ public enum SettingSerializer {
         if (module instanceof Theme theme) theme.migrateCosmeticVisibility(source);
         if (module instanceof RectHudModule) source = HudBackgroundSettings.migrate(source);
         if (module instanceof LowHealthWarning) source = LowHealthWarning.migrateLegacySettings(source);
+        source = SettingAliases.migrate(module.getIdentifier(), source, this == LEGACY);
         List<Runnable> changes = new ArrayList<>();
         for (Setting setting : module.settings()) prepareSetting(setting, source, changes);
         return () -> changes.forEach(Runnable::run);
@@ -131,15 +127,6 @@ public enum SettingSerializer {
         if (!persisted(setting)) return;
         String key = setting.getConfigId();
         JsonElement value = source.get(key);
-        if (value == null && this == LEGACY && !key.equals(setting.getRawName())) {
-            value = source.get(setting.getRawName());
-            // Older Auto Respawn files contain only the last writer under Command.
-            if (value != null && value.isJsonPrimitive()) {
-                if (setting instanceof BooleanSetting && !value.getAsJsonPrimitive().isBoolean()) return;
-                if (setting instanceof TextSetting && !value.getAsJsonPrimitive().isString()) return;
-            }
-        }
-        if (value == null && ALIASES.containsKey(key)) value = source.get(ALIASES.get(key));
         if (value == null || value.isJsonNull()) return;
         try {
             decode(setting, value, changes);

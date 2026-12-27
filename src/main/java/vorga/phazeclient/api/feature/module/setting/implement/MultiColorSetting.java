@@ -13,8 +13,12 @@ public class MultiColorSetting extends Setting {
     private int selectedColorIndex;
     private Integer defaultSelectedColorIndex;
 
-    public MultiColorSetting(String name, String description) {
-        super(name, description);
+    public MultiColorSetting(String configId, String description) {
+        this(configId, configId, description);
+    }
+
+    public MultiColorSetting(String configId, String label, String description) {
+        super(configId, label, description);
         this.colors = new ArrayList<>();
     }
 

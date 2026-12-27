@@ -27,8 +27,12 @@ public class ColorSetting extends Setting {
     private Consumer<Integer> onChangeCallback;
     private boolean noAlpha = false;
     private boolean popupRow = true;
-    public ColorSetting(String name, String description) {
-        super(name, description);
+    public ColorSetting(String configId, String description) {
+        this(configId, configId, description);
+    }
+
+    public ColorSetting(String configId, String label, String description) {
+        super(configId, label, description);
         this.presets = DEFAULT_PRESETS;
     }
     public ColorSetting value(int value) {

@@ -14,9 +14,9 @@ public final class AutoRespawn extends Module {
     private static final AutoRespawn INSTANCE = new AutoRespawn();
 
     public final SectionSetting generalSection = new SectionSetting("General");
-    public final BooleanSetting commandToggle = new BooleanSetting("Command", "Send a command after the auto-respawn completes")
+    public final BooleanSetting commandToggle = new BooleanSetting("command_enabled", "Command", "Send a command after the auto-respawn completes")
             .setValue(false);
-    public final TextSetting commandText = new TextSetting("Command", "Command to send after respawn (leading slash optional)")
+    public final TextSetting commandText = new TextSetting("command_text", "Command", "Command to send after respawn (leading slash optional)")
             .setText("home")
             .visible(commandToggle::isValue);
 
@@ -26,8 +26,6 @@ public final class AutoRespawn extends Module {
 
     private AutoRespawn() {
         super("auto_respawn", "Auto Respawn", ModuleCategory.UTILITIES);
-        commandToggle.configId("command_enabled");
-        commandText.configId("command_text");
         commandToggle.setFullWidth(true);
         commandText.setFullWidth(true);
         setup(generalSection, commandToggle, commandText);

@@ -5,7 +5,6 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
-import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.SettingRepository;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
@@ -16,7 +15,6 @@ import vorga.phazeclient.base.util.RemoteRulesService;
 import vorga.phazeclient.base.util.ServerUtil;
 import net.minecraft.client.MinecraftClient;
 import org.lwjgl.glfw.GLFW;
-import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
 
 import java.util.function.Consumer;
 
@@ -53,6 +51,7 @@ public class Module extends SettingRepository implements QuickImports {
     }
 
     public Module(String name, String visibleName, ModuleCategory category, boolean showEnable, boolean canBind) {
+        super(extractModuleContext(name));
         this.name = name;
         this.visibleName = visibleName;
         this.category = category;
@@ -204,33 +203,12 @@ public class Module extends SettingRepository implements QuickImports {
     public void deactivate() {
     }
 
-    @Override
-    public final void setup(Setting... settings) {
-        String moduleContext = extractModuleContext(name);
-
-        for (Setting setting : settings) {
-            setModuleContextRecursive(setting, moduleContext);
-        }
-        super.setup(settings);
-    }
-
-    private String extractModuleContext(String moduleName) {
+    private static String extractModuleContext(String moduleName) {
         if (moduleName != null && moduleName.startsWith("module.") && moduleName.endsWith(".name")) {
             String withoutPrefix = moduleName.substring(7);
             return withoutPrefix.substring(0, withoutPrefix.length() - 5);
         }
         return moduleName;
-    }
-
-    private void setModuleContextRecursive(Setting setting, String moduleName) {
-        setting.setModuleContext(moduleName);
-        setting.captureDefault();
-
-        if (setting instanceof GroupSetting group) {
-            for (Setting subSetting : group.getSubSettings()) {
-                setModuleContextRecursive(subSetting, moduleName);
-            }
-        }
     }
 
     public String getVisibleName() {
@@ -271,7 +249,7 @@ public class Module extends SettingRepository implements QuickImports {
     }
 
     public String getIdentifier() {
-        return extractModuleContext(name);
+        return settingOwner();
     }
 
     public boolean isServerAllowed() {

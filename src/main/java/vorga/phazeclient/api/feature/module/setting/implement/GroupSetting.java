@@ -21,11 +21,19 @@ public class GroupSetting extends Setting {
     private boolean colorPickerStyleWindow = false;
     private float popupWidth = 148.0F;
     private float popupMaxHeight = 190.0F;
-    public GroupSetting(String name, String description) {
-        super(name, description);
+    public GroupSetting(String configId, String description) {
+        this(configId, configId, description);
     }
-    public GroupSetting(String name, String description, boolean checkbox) {
-        super(name, description);
+
+    public GroupSetting(String configId, String label, String description) {
+        super(configId, label, description);
+    }
+    public GroupSetting(String configId, String description, boolean checkbox) {
+        this(configId, configId, description, checkbox);
+    }
+
+    public GroupSetting(String configId, String label, String description, boolean checkbox) {
+        this(configId, label, description);
         this.checkbox = checkbox;
     }
     public GroupSetting settings(Setting... setting) {

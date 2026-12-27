@@ -61,8 +61,12 @@ public class ItemPickerSetting extends Setting {
     private String rowLabel = "";
     private int[] colorPresets = DEFAULT_COLOR_PRESETS.clone();
 
-    public ItemPickerSetting(String name, String description, int defaultColor) {
-        super(name, description);
+    public ItemPickerSetting(String configId, String description, int defaultColor) {
+        this(configId, configId, description, defaultColor);
+    }
+
+    public ItemPickerSetting(String configId, String label, String description, int defaultColor) {
+        super(configId, label, description);
         this.highlightColor = defaultColor;
         this.defaultHighlightColor = defaultColor;
     }

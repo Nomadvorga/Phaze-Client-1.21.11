@@ -16,8 +16,12 @@ public class ValueSetting extends Setting {
     private float snapTarget;
     private float snapRadius;
     private Consumer<Float> onChangeCallback;
-    public ValueSetting(String name, String description) {
-        super(name, description);
+    public ValueSetting(String configId, String description) {
+        this(configId, configId, description);
+    }
+
+    public ValueSetting(String configId, String label, String description) {
+        super(configId, label, description);
     }
     public ValueSetting range(float min, float max) {
         this.min = min;

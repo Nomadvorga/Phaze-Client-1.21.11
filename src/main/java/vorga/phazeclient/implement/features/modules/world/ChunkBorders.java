@@ -20,7 +20,7 @@ public class ChunkBorders extends Module {
 
     public final ValueSetting gridSize = new ValueSetting("Grid Size", "Size of grid cells in blocks (1x1 to 5x5)")
             .range(1.0f, 5.0f).step(1.0f).setValue(1.0f);
-    public final ValueSetting gridThickness = new ValueSetting("Line Thickness", "Thickness of chunk grid lines")
+    public final ValueSetting gridThickness = new ValueSetting("grid_thickness", "Line Thickness", "Thickness of chunk grid lines")
             .range(1.0f, 5.0f).step(1.0f).setValue(1.0f);
     public final ColorSetting gridColor = new ColorSetting("Grid Color", "Color of the chunk grid lines")
             .value(0xFFFFFF00);
@@ -28,7 +28,7 @@ public class ChunkBorders extends Module {
     public final SectionSetting gridGroup = new SectionSetting("Grid");
     public final BooleanSetting gridEnabled = new BooleanSetting("Grid", "Enable chunk grid lines").setValue(true);
 
-    public final ValueSetting innerThickness = new ValueSetting("Line Thickness", "Thickness of inner chunk corner lines")
+    public final ValueSetting innerThickness = new ValueSetting("inner_thickness", "Line Thickness", "Thickness of inner chunk corner lines")
             .range(1.0f, 5.0f).step(1.0f).setValue(1.0f);
     public final ColorSetting innerColor = new ColorSetting("Inner Chunk Corner Color", "Color of inner chunk corners and sub-chunk frames")
             .value(0xFF0000FF);
@@ -36,7 +36,7 @@ public class ChunkBorders extends Module {
     public final SectionSetting innerCornersGroup = new SectionSetting("Inner Corners");
     public final BooleanSetting innerEnabled = new BooleanSetting("Inner Corners", "Enable inner chunk corners").setValue(true);
 
-    public final ValueSetting outerThickness = new ValueSetting("Line Thickness", "Thickness of outer chunk corner lines")
+    public final ValueSetting outerThickness = new ValueSetting("outer_thickness", "Line Thickness", "Thickness of outer chunk corner lines")
             .range(1.0f, 5.0f).step(1.0f).setValue(5.0f);
     public final ColorSetting outerColor = new ColorSetting("Outer Chunk Corner Color", "Color of outer neighboring chunk corners")
             .value(0xFFFF0000);
@@ -46,9 +46,6 @@ public class ChunkBorders extends Module {
 
     private ChunkBorders() {
         super("chunk_borders", "Toggle Chunk Borders", ModuleCategory.OTHER);
-        gridThickness.configId("grid_thickness");
-        innerThickness.configId("inner_thickness");
-        outerThickness.configId("outer_thickness");
         innerColor.setFullWidth(true);
         outerColor.setFullWidth(true);
         setup(

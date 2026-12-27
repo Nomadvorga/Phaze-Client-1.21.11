@@ -19,8 +19,12 @@ public class BooleanSetting extends Setting {
     private int type = 1;
     private Consumer<Boolean> onChangeCallback;
 
-    public BooleanSetting(String name, String description) {
-        super(name, description);
+    public BooleanSetting(String configId, String description) {
+        this(configId, configId, description);
+    }
+
+    public BooleanSetting(String configId, String label, String description) {
+        super(configId, label, description);
     }
 
     public BooleanSetting visible(Supplier<Boolean> visible) {

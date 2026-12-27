@@ -14,8 +14,12 @@ public class MultiSelectSetting extends Setting {
     private List<String> list, selected = List.of();
     private List<String> defaultSelected;
 
-    public MultiSelectSetting(String name, String description) {
-        super(name, description);
+    public MultiSelectSetting(String configId, String description) {
+        this(configId, configId, description);
+    }
+
+    public MultiSelectSetting(String configId, String label, String description) {
+        super(configId, label, description);
     }
 
     public MultiSelectSetting value(String... settings) {

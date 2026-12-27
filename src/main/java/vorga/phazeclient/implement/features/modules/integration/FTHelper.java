@@ -70,21 +70,21 @@ public final class FTHelper extends Module {
             .visible(() -> circleGlow.isValue());
     public final SectionSetting circleColorSection = new SectionSetting("Circle Color");
     public final BooleanSetting circleUseThemeColor = new BooleanSetting(
-            "Theme Color",
+            "circle_theme_color", "Theme Color",
             "Use the active Theme accent for circle outlines and glow"
     ).setValue(true);
     public final SelectSetting circleColorPreset = new SelectSetting(
-            "Color Preset",
+            "circle_color_preset", "Color Preset",
             "Fixed color preset for circles (when Theme Color is off)"
     ).value(MenuPalettes.presetNames("Black")).selected("Blue")
             .visible(() -> !circleUseThemeColor.isValue());
     public final SectionSetting boxColorSection = new SectionSetting("Box Color");
     public final BooleanSetting boxUseThemeColor = new BooleanSetting(
-            "Theme Color",
+            "box_theme_color", "Theme Color",
             "Use the active Theme accent for box outlines and fill"
     ).setValue(true);
     public final SelectSetting boxColorPreset = new SelectSetting(
-            "Color Preset",
+            "box_color_preset", "Color Preset",
             "Fixed color preset for boxes (when Theme Color is off)"
     ).value(MenuPalettes.presetNames("Black")).selected("Blue")
             .visible(() -> !boxUseThemeColor.isValue());
@@ -130,10 +130,6 @@ public final class FTHelper extends Module {
     }
     private FTHelper() {
         super("ft_helper", "FT Helper", ModuleCategory.UTILITIES);
-        circleUseThemeColor.configId("circle_theme_color");
-        circleColorPreset.configId("circle_color_preset");
-        boxUseThemeColor.configId("box_theme_color");
-        boxColorPreset.configId("box_color_preset");
         enabledAbilities.setFullWidth(true);
         circleThickness.setFullWidth(true);
         circleGlow.setFullWidth(true);

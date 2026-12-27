@@ -1,27 +1,76 @@
 package vorga.phazeclient.api.feature.module.setting;
 
-import lombok.AccessLevel;
-import lombok.experimental.FieldDefaults;
+import vorga.phazeclient.api.feature.module.setting.implement.ButtonSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
 import vorga.phazeclient.base.trait.Setupable;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
-@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class SettingRepository implements Setupable {
-    List<Setting> settings = new ArrayList<>();
-    List<Setting> view = Collections.unmodifiableList(settings);
+    private final List<Setting> settings = new ArrayList<>();
+    private final List<Setting> view = Collections.unmodifiableList(settings);
+    private final SettingLayout layout = new SettingLayout();
+    private final String moduleId;
 
-    SettingLayout layout = new SettingLayout();
+    public SettingRepository() {
+        this(null);
+    }
+
+    protected SettingRepository(String moduleId) {
+        this.moduleId = moduleId;
+    }
+
+    protected final String settingOwner() {
+        return moduleId;
+    }
 
     public final SettingLayout settingLayout() {
         return layout;
     }
 
     @Override
-    public void setup(Setting... setting) {
-        Collections.addAll(settings, setting);
+    public final void setup(Setting... additions) {
+        if (moduleId != null) {
+            // Validate the whole batch before capturing a default or sealing any group.
+            Set<String> ids = new HashSet<>();
+            for (Setting setting : settings) reserveId(ids, setting);
+            Set<GroupSetting> parents = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Setting setting : additions) validate(setting, ids, parents);
+            for (Setting setting : additions) bind(setting);
+        }
+        Collections.addAll(settings, additions);
+    }
+
+    private void validate(Setting setting, Set<String> siblings, Set<GroupSetting> parents) {
+        if (setting.getModuleContext() != null && !moduleId.equals(setting.getModuleContext())) {
+            throw new IllegalStateException("Setting already bound to " + setting.getModuleContext() + "/" + setting.getConfigId());
+        }
+        reserveId(siblings, setting);
+        if (setting instanceof GroupSetting group) {
+            if (!parents.add(group)) throw new IllegalStateException("Cyclic setting group: " + group.getConfigId());
+            Set<String> children = new HashSet<>();
+            for (Setting child : group.getSubSettings()) validate(child, children, parents);
+            parents.remove(group);
+        }
+    }
+
+    private void reserveId(Set<String> ids, Setting setting) {
+        if (setting.isSaveToConfig() && !(setting instanceof ButtonSetting) && !ids.add(setting.getConfigId())) {
+            throw new IllegalStateException("Duplicate setting ID in " + moduleId + ": " + setting.getConfigId());
+        }
+    }
+
+    private void bind(Setting setting) {
+        setting.setModuleContext(moduleId);
+        setting.captureDefault();
+        if (setting instanceof GroupSetting group) {
+            for (Setting child : group.getSubSettings()) bind(child);
+        }
     }
 
     /** Subclasses may refine the inherited controls while constructing a module. */
@@ -40,10 +89,14 @@ public class SettingRepository implements Setupable {
     }
 
     public Setting get(String name) {
-        return settings.stream()
-                .filter(setting -> setting.getNameKey().equalsIgnoreCase(name))
-                .findFirst()
-                .orElse(null);
+        for (Setting setting : settings) {
+            if (setting.getConfigId().equals(name)) return setting;
+        }
+        // Preserve older lookups by English label, including non-persisted section titles.
+        for (Setting setting : settings) {
+            if (setting.getNameKey().equalsIgnoreCase(name)) return setting;
+        }
+        return null;
     }
 
     public final List<Setting> settings() {

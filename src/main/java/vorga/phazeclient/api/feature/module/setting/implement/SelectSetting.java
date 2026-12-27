@@ -16,8 +16,12 @@ public class SelectSetting extends Setting {
     private Consumer<String> onChangeCallback;
     private String defaultSelected;
 
-    public SelectSetting(String name, String description) {
-        super(name, description);
+    public SelectSetting(String configId, String description) {
+        this(configId, configId, description);
+    }
+
+    public SelectSetting(String configId, String label, String description) {
+        super(configId, label, description);
     }
 
     public SelectSetting value(String... values) {
