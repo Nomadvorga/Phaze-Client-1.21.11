@@ -72,15 +72,16 @@ public final class FullLoggingClientTest implements FabricClientGameTest {
             MenuScreen.INSTANCE.openGui();
             MenuScreen.INSTANCE.openModuleDetail(settings);
         });
-        context.waitTicks(5);
+        BooleanSetting cosmetics = Theme.getInstance().hideAllOtherCosmetics;
+        revealToggle(context, cosmetics);
         context.runOnClient(client -> {
-            CheckboxComponent component = (CheckboxComponent) MenuScreen.INSTANCE.getModuleDetailComponent()
-                    .getSettingComponents().stream()
-                    .filter(row -> row.getSetting() == Theme.getInstance().hideAllOtherCosmetics).findFirst().orElseThrow();
+            CheckboxComponent component = checkbox(cosmetics);
+            boolean before = cosmetics.isValue();
             double x = component.x + component.width - 20;
             double y = component.y + component.height / 2;
             check(component.mouseClicked(x, y, 0), "Rendered Phaze toggle handles click");
             component.mouseReleased(x, y, 0);
+            check(cosmetics.isValue() != before, "Click toggled the intended cosmetics setting");
             FpsHud.getInstance().setHudX(88.0F);
             FpsHud.getInstance().setHudY(99.0F);
             FullLog.error("SMOKE_EXPECTED_ERROR", new IllegalStateException("full-log-test-stack"));
@@ -134,6 +135,30 @@ public final class FullLoggingClientTest implements FabricClientGameTest {
         idleToggles(context);
     }
 
+    private static CheckboxComponent checkbox(BooleanSetting setting) {
+        return (CheckboxComponent) MenuScreen.INSTANCE.getModuleDetailComponent().getSettingComponents().stream()
+                .filter(row -> row.getSetting() == setting).findFirst().orElseThrow();
+    }
+
+    // Layout assigns bounds to off-screen rows too. Scroll the freshly opened panel until the
+    // actual switch is in its interactive viewport, regardless of the current GUI scale.
+    private static void revealToggle(ClientGameTestContext context, BooleanSetting setting) {
+        context.waitFor(client -> client.currentScreen == MenuScreen.INSTANCE && checkbox(setting).width > 0);
+        context.runOnClient(client -> {
+            var panel = MenuScreen.INSTANCE.getModuleDetailComponent();
+            var row = checkbox(setting);
+            double centerX = panel.contentX() + panel.contentWidth() / 2;
+            double centerY = panel.contentY() + panel.contentHeight() / 2;
+            double distance = row.y + row.height / 2 - centerY;
+            if (distance > 0) panel.mouseScrolled(centerX, centerY, -distance / 20.0);
+        });
+        context.waitFor(client -> {
+            var row = checkbox(setting);
+            return MenuScreen.INSTANCE.getModuleDetailComponent()
+                    .isInteractiveHover(row.x + row.width - 20, row.y + row.height / 2);
+        });
+    }
+
     private static void idleToggles(ClientGameTestContext context) {
         long[] worst = {0};
         for (int cycle = 0; cycle < 3; cycle++) {
@@ -142,16 +167,10 @@ public final class FullLoggingClientTest implements FabricClientGameTest {
                 MenuScreen.INSTANCE.openGui();
                 MenuScreen.INSTANCE.openModuleDetail(Theme.getInstance());
             });
-            context.waitTicks(5);
-            context.runOnClient(client -> {
-                var details = MenuScreen.INSTANCE.getModuleDetailComponent();
-                var first = details.getSettingComponents().getFirst();
-                details.mouseScrolled(first.x + first.width / 2, first.y + first.height / 2, -100);
-            });
+            revealToggle(context, fullLogs());
             context.waitTicks(50);
             context.runOnClient(client -> {
-                CheckboxComponent component = (CheckboxComponent) MenuScreen.INSTANCE.getModuleDetailComponent().getSettingComponents().stream()
-                        .filter(row -> row.getSetting() == fullLogs()).findFirst().orElseThrow();
+                CheckboxComponent component = checkbox(fullLogs());
                 double x = component.x + component.width - 20;
                 double y = component.y + component.height / 2;
                 long started = System.nanoTime();
