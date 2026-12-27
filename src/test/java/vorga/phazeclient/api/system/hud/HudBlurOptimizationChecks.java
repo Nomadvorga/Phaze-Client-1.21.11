@@ -12,6 +12,7 @@ public final class HudBlurOptimizationChecks {
         history();
         samplingCoverage();
         cache();
+        menuCache();
         roundedContours();
         System.out.println("HUD blur optimization checks passed: " + checks);
     }
@@ -101,6 +102,46 @@ public final class HudBlurOptimizationChecks {
                 }
             }
         }
+    }
+
+    private static void menuCache() {
+        MenuBlurCache<HudBlurPlanner.Rect> cache = new MenuBlurCache<>();
+        check(cache.needsCapture(-1L), "a new target needs pixels regardless of the nanoTime origin");
+        cache.captured(-1L);
+        check(!cache.needsCapture(16_666_665L) && cache.needsCapture(16_666_666L), "base input refresh interval");
+        HudBlurPlanner.Rect first = new HudBlurPlanner.Rect(10, 100, 20, 20);
+        HudBlurPlanner.Rect collision = new HudBlurPlanner.Rect(12, 38, 20, 20);
+        HudBlurPlanner.Rect shifted = new HudBlurPlanner.Rect(11, 100, 20, 20);
+        var a = cache.select(first, false, 12);
+        check(!a.valid() && !cache.select(first, false, 12).valid(), "incomplete filter pass must retry");
+        a.prepared(1L);
+        check(cache.select(new HudBlurPlanner.Rect(10, 100, 20, 20), false, 12.01F) == a && a.valid(),
+                "exact bounds and sub-tolerance radius reuse the result");
+        var b = cache.select(collision, false, 12);
+        check(b != a && !b.valid(), "regions colliding in the old 31-based hash must draw separately");
+        b.prepared(2L);
+        var c = cache.select(shifted, false, 12);
+        check(c != a && c != b && !c.valid(), "single pixel shifts retain exact physical bounds");
+        c.prepared(3L);
+        cache.capturedOverlay();
+        var overlay = cache.select(first, true, 12);
+        check(overlay != a && !overlay.valid(), "overlay and base revisions cannot alias");
+        overlay.prepared(4L);
+        check(cache.select(first, false, 12) == a && a.valid(), "touching a base entry preserves it");
+        var whole = cache.select(null, false, 12);
+        check(whole == b && !whole.valid(), "full cache evicts the least recently used result");
+        whole.prepared(5L);
+        check(cache.select(null, false, 12) == whole && whole.valid(), "full-frame requests can hit");
+        cache.captured(6L);
+        check(cache.select(first, true, 12) == overlay && overlay.valid(), "base refresh leaves overlay results intact");
+        check(cache.select(first, false, 12) == a && !a.valid(), "new base revision must refilter");
+        a.prepared(7L);
+        check(!cache.select(first, false, 13).valid(), "new radius invalidates a matching region");
+        cache.invalidate();
+        check(cache.needsCapture(8L) && !cache.hasOverlay() && !overlay.valid() && !whole.valid(),
+                "resize or screen switch inside the capture interval revokes both sources");
+        cache.captured(9L);
+        check(!cache.select(first, false, 12).valid(), "post-resize pixels need a new filter pass");
     }
 
     private static void cache() throws Exception {
