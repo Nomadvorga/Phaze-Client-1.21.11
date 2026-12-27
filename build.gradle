@@ -646,7 +646,7 @@ def excludedJnaPlatforms = [
 tasks.withType(Jar).configureEach {
     exclude 'assets/pulsecosmetics/**', 'assets/phazecosmetics/**'
     exclude 'vorga/phazeclient/implement/cosmetics/bridge/**'
-    exclude 'vorga/phazeclient/implement/features/modules/other/ShinyPots*.class'
+    exclude 'vorga/phazeclient/implement/features/modules/**/ShinyPots*.class'
     exclude 'vorga/phazeclient/mixins/ItemMixin*.class', 'vorga/phazeclient/mixins/ItemStackMixin*.class'
 }
 
@@ -707,6 +707,18 @@ tasks.register('verifyReleaseArtifact') {
                     || metadata.depends.minecraft != "~${project.minecraft_version}") {
                 throw new GradleException('Release metadata is incomplete or does not match this port.')
             }
+            def entrypoints = [preLaunch: ['vorga.phazeclient.api.system.logging.FullLogBootstrap'],
+                               main: ['vorga.phazeclient.core.Main'], client: ['vorga.phazeclient.core.client.ClientMain']]
+            if (metadata.entrypoints != entrypoints || metadata.accessWidener != 'phaze.accesswidener'
+                    || metadata.mixins != ['phaze.mixins.json']) {
+                throw new GradleException('Unexpected Fabric entry points, access widener or mixin configuration in release.')
+            }
+            def requireClass = { String binaryName ->
+                def path = binaryName.replace('.', '/') + '.class'
+                def entry = archive.getEntry(path)
+                if (entry == null || entry.size <= 0) throw new GradleException("Missing release class: "+binaryName)
+            }
+            entrypoints.values().flatten().each(requireClass)
             def icon = javax.imageio.ImageIO.read(new ByteArrayInputStream(readEntry('assets/phaze/phaze.png')))
             if (icon == null || icon.width != 256 || icon.height != 256) {
                 throw new GradleException('Release icon must be 256x256.')
@@ -741,16 +753,29 @@ tasks.register('verifyReleaseArtifact') {
                 }
             }
             def mixins = new groovy.json.JsonSlurper().parse(readEntry('phaze.mixins.json'))
-            if (((mixins.mixins ?: []) + (mixins.client ?: []) + (mixins.server ?: [])).any {
+            def registered = (mixins.mixins ?: []) + (mixins.client ?: []) + (mixins.server ?: [])
+            if (mixins.plugin != 'vorga.phazeclient.mixins.PhazeMixinPlugin' || mixins.package != 'vorga.phazeclient.mixins'
+                    || registered.isEmpty() || registered.toSet().size() != registered.size()) {
+                throw new GradleException('Missing mixin plugin, invalid package, empty or duplicate mixin registrations.')
+            }
+            requireClass(mixins.plugin)
+            registered.each { requireClass(mixins.package + '.' + it) }
+            logger.lifecycle("Fabric bootstrap verified with 3 entry points, plugin and " + registered.size() + " mixins.")
+            if (registered.any {
                     it in ['ItemMixin', 'ItemStackMixin'] }) {
                 throw new GradleException('Release still registers a Shiny Pots mixin.')
             }
+            def releasePaths = new HashSet<String>()
             archive.entries().each { entry ->
                 def name = entry.name
+                if (!releasePaths.add(name)) throw new GradleException("Duplicate release path: " + name)
                 if (name ==~ /(?i).+\.(java|jfr|hprof|log|ps1|gradle|key)/
                         || name.startsWith('Phaze/') || name.contains('/src/test/')
                         || (name.startsWith('vorga/phazeclient/') && name ==~ /.*(?:ClientTest|Checks|Probe)\$?.*\.class/)
-                        || name ==~ /vorga\/phazeclient\/implement\/features\/modules\/other\/ShinyPots[^\/]*\.class/
+                        || name.startsWith('vorga/phazeclient/implement/features/modules/other/')
+                        || name.startsWith('vorga/phazeclient/test/')
+                        || name.startsWith('vorga/phazeclient/benchmark/')
+                        || (name.startsWith('vorga/phazeclient/implement/features/modules/') && name.tokenize('/').last().startsWith('ShinyPots'))
                         || name ==~ /vorga\/phazeclient\/mixins\/Item(?:Stack)?Mixin[^\/]*\.class/
                         || name.startsWith('assets/pulsecosmetics/') || name.startsWith('assets/phazecosmetics/')
                          || name.startsWith('vorga/phazeclient/implement/cosmetics/bridge/')

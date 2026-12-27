@@ -35,7 +35,6 @@ jobs:
         run: .\gradlew.bat clean build --no-daemon --stacktrace "-Dorg.gradle.java.home=$env:JAVA_HOME"
 
       - name: Analyze jar contents
-        if: always()
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,7 +45,7 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
 
           $jars = @(Get-ChildItem build/libs -Filter *.jar -ErrorAction SilentlyContinue)
-          if ($jars.Count -eq 0) { Write-Host 'no jars to analyze'; exit 0 }
+          if ($jars.Count -eq 0) { throw 'The build produced no JARs.' }
 
           $out = New-Object System.Collections.Generic.List[string]
           $out.Add('### Jar content breakdown (CI build)')
@@ -62,7 +61,7 @@ jobs:
           $properties = ConvertFrom-StringData (Get-Content -LiteralPath gradle.properties -Raw)
           $release = "$($properties.archives_base_name)-v$($properties.mod_version).jar"
           $main = $jars | Where-Object { $_.Name -eq $release } | Select-Object -First 1
-          if (-not $main) { Write-Host "no release jar to analyze ($release)"; exit 0 }
+          if (-not $main) { throw "Missing release JAR ($release)" }
           $zip = [System.IO.Compression.ZipFile]::OpenRead($main.FullName)
           $groups = @{}
           $largest = New-Object System.Collections.Generic.List[object]
