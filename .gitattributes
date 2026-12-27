@@ -1,2 +1,14 @@
+# Keep release resources and generateStartupFingerprint inputs identical on fresh Windows and Unix checkouts.
+/build.gradle text eol=lf
+/gradle.properties text eol=lf
+/LICENSE text eol=lf
+/THIRD_PARTY_LICENSES.md text eol=lf
+/src/main/java/** text eol=lf
+/src/main/resources/** text=auto eol=lf
+/src/main/resources/**/*.dll binary
+/src/main/resources/**/*.ogg binary
+/src/main/resources/**/*.otf binary
+/src/main/resources/**/*.png binary
+
 # The module manifest is signed over the exact UTF-8 bytes emitted by scripts/module-manifest.mjs.
 /src/main/resources/phaze/module-manifest.json text eol=lf
