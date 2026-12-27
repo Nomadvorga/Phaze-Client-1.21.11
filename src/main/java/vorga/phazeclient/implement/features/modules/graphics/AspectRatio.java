@@ -69,13 +69,12 @@ public final class AspectRatio extends Module {
         try {
             float width = Float.parseFloat(matcher.group(1));
             float height = Float.parseFloat(matcher.group(2));
-            if (width > 0.0F && height > 0.0F) {
-                float ratio = width / height;
-                return Float.isFinite(ratio) && ratio > 0 ? ratio : FALLBACK_RATIO;
-            }
-        } catch (NumberFormatException ignored) {
+            if (width <= 0.0F || height <= 0.0F) return FALLBACK_RATIO;
+            float ratio = width / height;
+            return Float.isFinite(ratio) && ratio > 0 ? ratio : FALLBACK_RATIO;
+        } catch (NumberFormatException invalid) {
+            return FALLBACK_RATIO;
         }
-        return FALLBACK_RATIO;
     }
     @Override
     public String getDescription() {

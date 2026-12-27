@@ -21,9 +21,18 @@ public final class WaypointEditorChecks {
     public static void main(String[] args) throws Exception {
         ClassNode editor = read(EDITOR);
         fadePresentation(editor);
+        coordinates();
         dimensionSelector(editor);
         resources();
         System.out.println("Waypoint editor checks passed: " + checks);
+    }
+
+    private static void coordinates() {
+        check(Double.valueOf(-10.0).equals(WaypointEditorModal.parseCoordinate(" -10,0 ", 10)),
+                "localized decimal input includes the boundary");
+        for (String raw : List.of("", "-", "1,2,3", "NaN", "Infinity", "-10.01", "10.1")) {
+            check(WaypointEditorModal.parseCoordinate(raw, 10) == null, "malformed or out-of-range coordinate rejected");
+        }
     }
 
     private static void fadePresentation(ClassNode editor) {

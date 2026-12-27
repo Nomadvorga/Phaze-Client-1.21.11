@@ -920,14 +920,18 @@ public class WaypointEditorModal extends AbstractComponent {
     }
 
     private static Double parse(MessengerTextField field, double limit) {
-        String raw = field.value().trim().replace(',', '.');
+        Double value = parseCoordinate(field.value(), limit);
+        field.setInvalid(value == null);
+        return value;
+    }
+
+    static Double parseCoordinate(String raw, double limit) {
         try {
-            double value = Double.parseDouble(raw);
-            if (Double.isFinite(value) && Math.abs(value) <= limit) return value;
-        } catch (NumberFormatException ignored) {
+            double value = Double.parseDouble(raw.trim().replace(',', '.'));
+            return Double.isFinite(value) && Math.abs(value) <= limit ? value : null;
+        } catch (NumberFormatException invalid) {
+            return null;
         }
-        field.setInvalid(true);
-        return null;
     }
 
 

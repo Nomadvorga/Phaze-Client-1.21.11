@@ -50,9 +50,6 @@ public class FontRenderer implements AutoCloseable {
 
     public static double ANIMATION_TIME = 0.0;
 
-    private static final java.util.regex.Pattern DECIMAL_COLOR_PATTERN =
-            java.util.regex.Pattern.compile("\\d+");
-
     private final Object2ObjectMap<Identifier, ObjectList<DrawEntry>> GLYPH_PAGE_CACHE = new Object2ObjectOpenHashMap<>();
     private final ObjectList<GlyphMap> maps = new ObjectArrayList<>();
 
@@ -187,9 +184,7 @@ public class FontRenderer implements AutoCloseable {
         float yOffset = 0;
         int lineStart = 0;
 
-        StringBuilder stringColor = null;
         boolean colorFormat = false;
-        boolean textColor = false;
         int clr = color;
 
         for (int i = 0; i < length; i++) {
@@ -211,24 +206,11 @@ public class FontRenderer implements AutoCloseable {
             }
 
             if (c == '⏏') {
-                if (textColor && stringColor != null) {
-                    try {
-                        String colorString = stringColor.toString();
-
-                        if (DECIMAL_COLOR_PATTERN.matcher(colorString).matches()) {
-                            clr = Integer.parseInt(colorString) | 0xFF000000;
-                        }
-                    } catch (IllegalArgumentException ignored) {
-                    }
-                    stringColor.setLength(0);
-                }
-                textColor = !textColor;
-                continue;
-            } else if (textColor) {
-                if (stringColor == null) {
-                    stringColor = new StringBuilder(16);
-                }
-                stringColor.append(c);
+                int end = text.indexOf('⏏', i + 1);
+                if (end < 0) break;
+                int rgb = InlineColor.rgb(text, i + 1, end);
+                if (rgb >= 0) clr = rgb | 0xFF000000;
+                i = end;
                 continue;
             }
 

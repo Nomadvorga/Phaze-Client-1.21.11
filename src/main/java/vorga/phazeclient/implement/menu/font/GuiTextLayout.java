@@ -1,5 +1,6 @@
 package vorga.phazeclient.implement.menu.font;
 
+import vorga.phazeclient.api.system.font.InlineColor;
 import vorga.phazeclient.api.system.font.msdf.MsdfTextMetrics;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,8 +55,8 @@ final class GuiTextLayout {
             if (cp == '⏏') {
                 int end = text.indexOf('⏏', i);
                 if (end < 0) break;
-                try { rgb = Integer.parseInt(text.substring(i, end)) & 0xFFFFFF; }
-                catch (NumberFormatException ignored) { }
+                int parsed = InlineColor.rgb(text, i, end);
+                if (parsed >= 0) rgb = parsed;
                 i = end + 1;
                 continue;
             }

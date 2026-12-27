@@ -41,22 +41,13 @@ public final class FullLogGui {
         return target != null && target.getClass().getName().startsWith("vorga.phazeclient.implement.menu.");
     }
 
-    public static void hud(Object target, String action) {
+    public static void hud(Module target, String action, float x, float y, float scale) {
         if (!FullLog.isEnabled()) return;
         try {
-            StringBuilder detail = new StringBuilder("action=").append(action)
-                    .append(" module=").append(((Module) target).getIdentifier());
-            for (Class<?> current = target.getClass(); current != null && Module.class.isAssignableFrom(current);
-                 current = current.getSuperclass()) {
-                for (String name : List.of("hudX", "hudY", "hudScale")) {
-                    try {
-                        Field field = current.getDeclaredField(name);
-                        if (field.trySetAccessible()) detail.append(' ').append(name).append('=').append(field.get(target));
-                    } catch (NoSuchFieldException ignored) { }
-                }
-            }
-            FullLog.event("PHAZE_HUD_TRANSFORM", "hud:" + ((Module) target).getIdentifier() + ':' + action, detail.toString());
-        } catch (ReflectiveOperationException | RuntimeException error) { FullLog.error("HUD_DIAGNOSTICS", error); }
+            String id = target.getIdentifier();
+            FullLog.event("PHAZE_HUD_TRANSFORM", "hud:" + id + ':' + action,
+                    "action=" + action + " module=" + id + " hudX=" + x + " hudY=" + y + " hudScale=" + scale);
+        } catch (RuntimeException error) { FullLog.error("HUD_DIAGNOSTICS", error); }
     }
 
     static String describe(Object target) {

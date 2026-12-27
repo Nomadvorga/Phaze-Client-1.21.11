@@ -8,6 +8,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.regex.Pattern;
 
 public final class GuiFontChecks {
@@ -92,6 +93,15 @@ public final class GuiFontChecks {
         check(GuiTextLayout.create("A§k§n§o§mB", 7, false).glyphs.size() == 2, "legacy nonprinting style controls stay nonprinting");
         near(GuiTextLayout.create("AB§", 7, false).width, GuiTextLayout.create("AB", 7, false).width, "dangling format marker is harmless");
         check(GuiTextLayout.create("⏏bad⏏A", 7, false).glyphs.getFirst().rgb() == -1, "invalid decimal marker is harmless");
+        for (String invalid : List.of("", "+", "-", "1x", "2147483648", "-2147483649", "9".repeat(1024))) {
+            var label = GuiTextLayout.create("§c⏏" + invalid + "⏏A", 7, false);
+            check(label.glyphs.size() == 1 && label.glyphs.getFirst().rgb() == 0xFF5555,
+                    "malformed decimal color leaves the previous color intact");
+        }
+        check(GuiTextLayout.create("⏏-2147483648⏏A", 7, false).glyphs.getFirst().rgb() == 0,
+                "minimum signed ARGB extracts black");
+        check(GuiTextLayout.create("⏏+2147483647⏏A", 7, false).glyphs.getFirst().rgb() == 0xFFFFFF,
+                "maximum signed ARGB extracts white");
     }
 
     private static void multilineAndEmpty() {
