@@ -11,8 +11,8 @@ import vorga.phazeclient.testsupport.ClientGpu;
 
 import java.util.Arrays;
 
-public final class HudTextDrawClientChecks {
-    private HudTextDrawClientChecks() {}
+public final class HudTextDrawClientProbe {
+    private HudTextDrawClientProbe() {}
 
     public static void verify(MinecraftClient client) {
         int scale = client.getWindow().getScaleFactor();

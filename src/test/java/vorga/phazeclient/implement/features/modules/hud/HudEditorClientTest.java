@@ -10,7 +10,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import vorga.phazeclient.implement.hud.CustomHudRenderer;
 import vorga.phazeclient.implement.hud.HudStateProbe;
-import vorga.phazeclient.implement.hud.HudTextDrawClientChecks;
+import vorga.phazeclient.implement.hud.HudTextDrawClientProbe;
 import vorga.phazeclient.implement.hud.PaperDollRenderer;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.screen.Screen;
@@ -113,7 +113,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                     && client.player.getInventory().getStack(9).isOf(Items.GOLDEN_APPLE));
             context.runOnClient(client -> {
                 checkModelLayers(client);
-                HudTextDrawClientChecks.verify(client);
+                HudTextDrawClientProbe.verify(client);
                 HudEditorProbe.start();
                 client.inGameHud.getChatHud().addMessage(Text.literal("LIVE CHAT — never captured in the Phaze HUD texture"));
             });
