@@ -18,6 +18,7 @@ public final class HudLayoutChecks {
         equipment();
         keys();
         keyAnimations();
+        clicks();
         System.out.println("HUD layout checks passed");
     }
 
@@ -225,6 +226,25 @@ public final class HudLayoutChecks {
                 }
             }
         }
+    }
+
+    private static void clicks() {
+        HudClicks clicks = new HudClicks();
+        clicks.update(true, true, false, false, -4L);
+        clicks.update(true, true, true, false, -3L);
+        check(clicks.left(false) == 0 && clicks.right() == 0, "held GUI buttons cannot synthesize game clicks");
+        clicks.update(false, false, true, false, -2L);
+        clicks.update(true, true, true, true, -1L);
+        clicks.update(true, true, true, false, 0L);
+        check(clicks.left(false) == 1 && clicks.left(true) == 0 && clicks.right() == 1,
+                "one edge per hold and cancelled attack filtered only on request");
+        clicks.update(false, false, true, false, 1L);
+        clicks.update(true, false, true, false, 2L);
+        check(clicks.left(false) == 2 && clicks.left(true) == 1, "next attack counted normally");
+        clicks.update(true, false, true, false, 1_000_000_000L);
+        check(clicks.left(false) == 1 && clicks.left(true) == 1 && clicks.right() == 0, "expire only old clicks");
+        clicks.reset();
+        check(clicks.left(false) == 0 && clicks.left(true) == 0 && clicks.right() == 0, "clear click history");
     }
 
     private static void keyAnimations() {

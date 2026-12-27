@@ -19,7 +19,7 @@ final class KeyOverlay {
     void advance(MinecraftClient client, boolean left, boolean right, long now) {
         var panel = KeystrokesHud.getInstance();
         if (!panel.isEnabled()) return;
-        boolean game = client.currentScreen == null && client.player != null;
+        boolean game = client.currentScreen == null && client.isWindowFocused() && client.player != null && client.world != null;
         for (int key = 0; key < states.length; key++) {
             boolean pressed = game && switch (key) {
                 case 0 -> client.options.forwardKey.isPressed();
