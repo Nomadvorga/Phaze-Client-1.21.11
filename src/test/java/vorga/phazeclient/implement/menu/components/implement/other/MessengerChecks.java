@@ -54,6 +54,7 @@ public final class MessengerChecks {
         System.setProperty("phaze.rules.api", "http://127.0.0.1:" + server.getAddress().getPort());
         try {
             composer();
+            textLayout();
             timeline();
             mentions();
             actionOwnership();
@@ -74,6 +75,37 @@ public final class MessengerChecks {
         }
         System.out.println("Messenger checks passed: " + checks);
         System.exit(0);
+    }
+
+    private static void textLayout() {
+        AtomicInteger probes = new AtomicInteger();
+        MessengerTextLayout layout = new MessengerTextLayout((text, size) -> {
+            probes.incrementAndGet();
+            return text.codePointCount(0, text.length()) * size;
+        });
+        Object font = new Object();
+        String face = "😀";
+        String input = face.repeat(255);
+        MessengerTextLayout.Range tail = layout.visible(input, input.length(), 10, 1, font);
+        check(tail.start() == 490 && tail.end() == 510 && tail.text().equals(face.repeat(10)),
+                "long composed text keeps the end of the draft without splitting surrogate pairs");
+        check(probes.getAndSet(0) <= 10, "a long draft uses logarithmic width probes");
+        check(layout.visible(input, input.length(), 10, 1, font) == tail && probes.get() == 0,
+                "redrawing an unchanged draft reuses the visible slice without measuring it");
+        check(layout.visible(input, input.length(), 10, 1, new Object()) != tail && probes.get() > 0,
+                "a font replacement invalidates the input measurements");
+        MessengerTextLayout.Range middle = layout.visible(input, 240, 10, 1, font);
+        check(middle.start() == 230 && middle.end() == 250, "a caret in the middle retains 55 percent left context");
+        check(layout.nearest(middle, -1, 1) == 230 && layout.nearest(middle, 1.5F, 1) == 232
+                        && layout.nearest(middle, 1.6F, 1) == 234 && layout.nearest(middle, 100, 1) == 250,
+                "clicks choose a whole glyph boundary inside the drawn slice");
+        check(layout.visible(input, 240, 0, 1, font).text().isEmpty(), "a collapsed field has an empty visible slice");
+        probes.set(0);
+        check(layout.fitSingleLine(input, 5, 1, "...").equals(face.repeat(2) + "...") && probes.get() <= 10,
+                "an overflowing preview reserves the suffix in logarithmic width probes");
+        check(layout.fitSingleLine(input, 2, 1, "...").isEmpty() && layout.fitSingleLine(input, 3, 1, "...").equals("..."),
+                "even very narrow previews stay inside the available width");
+        check(layout.fitSingleLine("a\nb", 3, 1, "...").equals("a b"), "short text keeps its full normalized line");
     }
 
     private static void composer() {
@@ -442,6 +474,11 @@ public final class MessengerChecks {
         var plain = new ChatWorld.Point(key, null, "minecraft:overworld", 1, 2, 3);
         check(plain.matchesWorld(key, null) && !plain.matchesWorld(key, "A"), "servers without realms still match");
         String base = "{\"type\":\"waypoint\",\"dimension\":\"minecraft:overworld\",\"x\":1,\"y\":2,\"z\":3,";
+        for (String coordinate : List.of("-2147483648", "4294967297", "1.5")) {
+            String invalid = base.replace("\"x\":1", "\"x\":" + coordinate) + "\"serverKey\":\"" + key + "\"}";
+            check(MessengerPayloads.attachmentOf(JsonParser.parseString(invalid)) == null,
+                    "waypoints cannot wrap, overflow or truncate coordinates: " + coordinate);
+        }
         MessengerService.Attachment named = MessengerPayloads.attachmentOf(JsonParser.parseString(
                 base + "\"serverKey\":\"" + key + "\",\"server\":\"" + host + "\",\"color\":9366475,\"display\":5}"));
         check(named != null && host.equals(named.server()) && named.color() == 9366475 && named.display() == 5,

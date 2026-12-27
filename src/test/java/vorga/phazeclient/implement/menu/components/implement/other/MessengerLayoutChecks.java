@@ -24,6 +24,7 @@ public final class MessengerLayoutChecks {
             publishFriends(roster, rows);
             friendViewport(view, roster, rows);
             groupViewport();
+            settingsViewport(view);
         } finally {
             publishFriends(roster, originalFriends);
             service.stop();
@@ -70,6 +71,25 @@ public final class MessengerLayoutChecks {
     private static int index(Method hit, MessengerViewComponent view, double x, double y) throws Exception {
         var friend = (MessengerService.Friend) hit.invoke(view, x, y, 0.0F, 10.0F, 100.0F, 68.0F);
         return friend == null ? -1 : Integer.parseInt(friend.id().substring("friend".length()));
+    }
+
+    private static void settingsViewport(MessengerViewComponent view) throws Exception {
+        Class<?> owner = MessengerViewComponent.class;
+        Field scroll = field(owner, "listScroll");
+        int count = ((List<?>) field(owner, "settings").get(view)).size();
+        float height = field(owner, "DIRECT_CARD_HEIGHT").getFloat(null);
+        float step = field(owner, "DIRECT_ROW_STEP").getFloat(null);
+        float footer = field(owner, "SETTINGS_FOOTER").getFloat(null);
+        float bottom = step + height + footer;
+        Method hit = method("settingIndex", double.class, double.class, float.class, float.class, float.class, float.class);
+        scroll.setDouble(view, 1_000.0D);
+        check((int) hit.invoke(view, 5.0D, step + 1.0D, 0.0F, 0.0F, 100.0F, bottom) == count - 1,
+                "a two-card viewport scrolls all the way to the last messenger toggle");
+        check((int) hit.invoke(view, 5.0D, height + 1.0D, 0.0F, 0.0F, 100.0F, bottom) == -1
+                        && (int) hit.invoke(view, 5.0D, bottom - 1.0D, 0.0F, 0.0F, 100.0F, bottom) == -1,
+                "the settings gap and footer cannot toggle a preference");
+        check((int) hit.invoke(view, 5.0D, 1.0D, 0.0F, 0.0F, 100.0F, 500.0F) == 0 && scroll.getDouble(view) == 0,
+                "resizing the menu restores the first row when all settings fit");
     }
 
     private static void groupViewport() throws Exception {

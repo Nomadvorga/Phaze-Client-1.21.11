@@ -121,6 +121,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     private static final float MEMBER_STEP = 20.0F;
     private static final float DETAIL_BUTTON_HEIGHT = 18.0F;
     private static final float DETAIL_BUTTON_STEP = 22.0F;
+    private static final float SETTINGS_FOOTER = 12.0F;
     private static final float SWITCH_WIDTH = 18.0F;
     private static final float SWITCH_HEIGHT = 10.0F;
     private static final float LIST_SCROLL_STEP = 24.0F;
@@ -137,6 +138,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     private final MessageComposer composer = new MessageComposer();
     private boolean inputFocused;
     private boolean draggingSelection;
+    private final MessengerTextLayout textLayout = new MessengerTextLayout(MessengerViewComponent::renderedTextWidth);
     private final MessageTimeline timeline = new MessageTimeline(MessengerViewComponent::renderedTextWidth);
     private double listScroll;
     private double membersScroll;
@@ -148,6 +150,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     private String selectedConversationId;
     private String selectedGroupId;
     private final MessengerActions actions;
+    private final List<MessengerSettingRow> settings;
     private volatile ActionMessage actionMessage;
     private ActionMessage inputNotice;
     private boolean attachOpen;
@@ -194,6 +197,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     MessengerViewComponent(MessengerService service) {
         this.service = service;
         actions = new MessengerActions(service::getStatus);
+        settings = MessengerSettingRow.rows(service, actions.feedback, () -> showActionError(Lang.t("messenger.error_action")));
         attachments = new MessengerAttachments(service, composer, actions.point, this::openConversationId, this::showInputNotice);
         mentions = new MessengerMentions(this::collectMentions, service::isSelf);
         pageAnimation.setDirectionAndFinish(Direction.BACKWARDS);
@@ -484,14 +488,16 @@ public final class MessengerViewComponent extends AbstractComponent {
         listClipBottom = listBottom;
         ScissorManager scissor = pushViewportClip(context, contentX, listTop, contentW, listBottom);
         try {
-            if (!inViewport(mouseX, mouseY, contentX, listTop, contentW, listBottom - listTop)) mouseX = mouseY = INACTIVE_MOUSE;
+            boolean overList = inViewport(mouseX, mouseY, contentX, listTop, contentW, listBottom - listTop);
+            int listMouseX = overList ? mouseX : INACTIVE_MOUSE;
+            int listMouseY = overList ? mouseY : INACTIVE_MOUSE;
             if (section == Section.GLOBAL) {
-                renderGlobalMessages(context, contentX, listTop, contentW, listBottom, mouseX, mouseY);
+                renderGlobalMessages(context, contentX, listTop, contentW, listBottom, listMouseX, listMouseY);
             } else if (conversationOpen) {
                 renderConversationMessages(context, openConversationId(), group != null,
-                        contentX, listTop, contentW, listBottom, mouseX, mouseY);
+                        contentX, listTop, contentW, listBottom, listMouseX, listMouseY);
             } else {
-                renderSectionRows(context, contentX, listTop, contentW, listBottom, mouseX, mouseY);
+                renderSectionRows(context, contentX, listTop, contentW, listBottom, listMouseX, listMouseY);
             }
         } finally {
             popViewportClip(scissor);
@@ -542,7 +548,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         drawMarqueeLabel(context, "group-header:" + group.id(), group.name(), 6.0F,
                 contentX + 54.0F, contentY + 3.0F, contentX + contentW - 6.0F,
                 contentY + 2.0F, 12.0F, MenuStyle.TEXT_PRIMARY, true, false);
-        drawText(context, fitSingleLine(membersLine(group), contentW - 60.0F, 4.8F, "..."),
+        drawText(context, textLayout.fitSingleLine(membersLine(group), contentW - 60.0F, 4.8F, "..."),
                 contentX + 54.0F, contentY + 12.0F, 4.8F, MenuStyle.TEXT_MUTED, false);
     }
 
@@ -687,7 +693,8 @@ public final class MessengerViewComponent extends AbstractComponent {
     private int scrolledIndex(double mouseX, double mouseY, float listX, float top, float listW,
                               float cardHeight, float step, float listBottom, int size) {
         if (mouseY < top) return -1;
-        return cardIndex(mouseX, mouseY, listX, top - (float) listScroll, listW, cardHeight, step, listBottom, size);
+        float offset = clampListScroll(size, step, cardHeight, listBottom - top);
+        return cardIndex(mouseX, mouseY, listX, top - offset, listW, cardHeight, step, listBottom, size);
     }
 
     private void renderSectionRows(DrawContext context, float contentX, float listTop, float contentW,
@@ -781,7 +788,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                 ADD_BUTTON_WIDTH, MessengerTextField.HEIGHT, !nickField.value().isBlank() && !actions.nick.pending(), mouseX, mouseY);
         ActionMessage message = actionMessage;
         if (message != null && System.currentTimeMillis() - message.shownAt() < MESSAGE_VISIBLE_MS) {
-            drawText(context, fitSingleLine(message.text(), contentW - 4.0F, 4.8F, "..."), contentX + 2.0F,
+            drawText(context, textLayout.fitSingleLine(message.text(), contentW - 4.0F, 4.8F, "..."), contentX + 2.0F,
                     rowY + MessengerTextField.HEIGHT + 3.0F, 4.8F, message.color(), false);
         }
     }
@@ -803,7 +810,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                 rowY, DIRECT_CARD_HEIGHT, MenuStyle.TEXT_PRIMARY, true, hovered);
         String preview = conversation.lastText() == null || conversation.lastText().isBlank()
                 ? Lang.t("messenger.message_placeholder") : conversation.lastText();
-        drawText(context, fitSingleLine(preview, Math.max(24.0F, right - textX), 5.2F, "..."),
+        drawText(context, textLayout.fitSingleLine(preview, Math.max(24.0F, right - textX), 5.2F, "..."),
                 textX, nameY + CARD_TEXT_LINE_STEP, 5.2F, MenuStyle.TEXT_MUTED, false);
     }
 
@@ -823,7 +830,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         String preview = group.lastText() == null || group.lastText().isBlank()
                 ? Lang.t("messenger.group_no_messages")
                 : (group.lastSender() == null ? "" : group.lastSender() + ": ") + group.lastText();
-        drawText(context, fitSingleLine(preview, Math.max(24.0F, right - textX), 5.2F, "..."),
+        drawText(context, textLayout.fitSingleLine(preview, Math.max(24.0F, right - textX), 5.2F, "..."),
                 textX, nameY + CARD_TEXT_LINE_STEP, 5.2F, MenuStyle.TEXT_MUTED, false);
     }
 
@@ -841,7 +848,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         drawMarqueeLabel(context, "group-invite:" + invite.id(), invite.groupName(), 6.0F,
                 textX, nameY, right, rowY, DIRECT_CARD_HEIGHT, MenuStyle.TEXT_PRIMARY, true,
                 insideList(mouseX, mouseY, rowX, rowY, right - rowX, DIRECT_CARD_HEIGHT));
-        drawText(context, fitSingleLine(String.format(Locale.ROOT, Lang.t("messenger.invited_by"), invite.inviterUsername()),
+        drawText(context, textLayout.fitSingleLine(String.format(Locale.ROOT, Lang.t("messenger.invited_by"), invite.inviterUsername()),
                         Math.max(24.0F, right - textX), 5.2F, "..."),
                 textX, nameY + CARD_TEXT_LINE_STEP, 5.2F, MenuStyle.TEXT_MUTED, false);
         renderRequestActionButton(context, "group-invite:accept:" + invite.id(), ACCEPT_ICON, acceptX, buttonY,
@@ -868,7 +875,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         drawMarqueeLabel(context, "request:" + request.id(), request.requesterUsername(), 6.0F,
                 textX, nameY, right,
                 rowY, REQUEST_CARD_HEIGHT, MenuStyle.TEXT_PRIMARY, true, hovered && !buttonHovered);
-        drawText(context, fitSingleLine(Lang.t("messenger.request_incoming"), Math.max(24.0F, right - textX), 5.2F, "..."),
+        drawText(context, textLayout.fitSingleLine(Lang.t("messenger.request_incoming"), Math.max(24.0F, right - textX), 5.2F, "..."),
                 textX, nameY + CARD_TEXT_LINE_STEP, 5.2F, MenuStyle.TEXT_MUTED, false);
 
         renderRequestActionButton(context, "request:accept:" + request.id(), ACCEPT_ICON, acceptX, buttonY,
@@ -892,7 +899,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         float right = cancelX - 5.0F;
         drawMarqueeLabel(context, "outgoing:" + request.id(), request.targetUsername(), 6.0F,
                 textX, nameY, right, rowY, REQUEST_CARD_HEIGHT, MenuStyle.TEXT_PRIMARY, true, hovered);
-        drawText(context, fitSingleLine(Lang.t("messenger.request_outgoing"), Math.max(24.0F, right - textX), 5.2F, "..."),
+        drawText(context, textLayout.fitSingleLine(Lang.t("messenger.request_outgoing"), Math.max(24.0F, right - textX), 5.2F, "..."),
                 textX, nameY + CARD_TEXT_LINE_STEP, 5.2F, MenuStyle.TEXT_MUTED, false);
         renderRequestActionButton(context, "outgoing:cancel:" + request.id(), DECLINE_ICON, cancelX, buttonY,
                 mouseX, mouseY, ERROR_COLOR);
@@ -1034,8 +1041,8 @@ public final class MessengerViewComponent extends AbstractComponent {
         float textW = Math.max(20.0F, button[0] - 6.0F - textX);
         String language = Lang.getActive();
         if (view.cardTextWidth != textW || !java.util.Objects.equals(view.cardLanguage, language)) {
-            view.cardTitle = fitSingleLine(message.text(), textW, 5.6F, "...");
-            view.cardDetail = fitSingleLine(attachmentDetail(attachment), textW, 4.8F, "...");
+            view.cardTitle = textLayout.fitSingleLine(message.text(), textW, 5.6F, "...");
+            view.cardDetail = textLayout.fitSingleLine(attachmentDetail(attachment), textW, 4.8F, "...");
             view.cardTextWidth = textW;
             view.cardLanguage = language;
         }
@@ -1091,10 +1098,10 @@ public final class MessengerViewComponent extends AbstractComponent {
             drawText(context, value, textOrigin, textY, INPUT_TEXT_SIZE, MenuStyle.TEXT_MUTED, false);
         } else {
             float available = boxW - 14.0F;
-            int[] range = visibleInputRange(available);
-            int visibleStart = range[0];
-            int visibleEnd = range[1];
-            String visible = input.substring(visibleStart, visibleEnd);
+            MessengerTextLayout.Range range = textLayout.visible(input, cursor, available, INPUT_TEXT_SIZE, MsdfFonts.medium());
+            int visibleStart = range.start();
+            int visibleEnd = range.end();
+            String visible = range.text();
             float startX = textX;
             if (composer.hasSelection()) {
                 int start = Math.max(visibleStart, composer.selectionStart());
@@ -1120,7 +1127,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         if (error != null) {
             int color = notice != null ? notice.color()
                     : isModerationStatus(service.getStatus()) ? NOTICE_COLOR : ERROR_COLOR;
-            String line = fitSingleLine(error, contentW - 4.0F, 4.8F, "...");
+            String line = textLayout.fitSingleLine(error, contentW - 4.0F, 4.8F, "...");
             float lineW = MsdfFonts.medium().getWidth(line, 4.8F);
             drawText(context, line, contentX + (contentW - lineW) / 2.0F, inputY - 8.0F, 4.8F, color, false);
         }
@@ -1191,7 +1198,7 @@ public final class MessengerViewComponent extends AbstractComponent {
             renderAvatar(context, rowX + 3.0F, rowY + (MENTION_ROW - 9.0F) / 2.0F, 9.0F, candidate.id(), candidate.username());
             float textY = MenuStyle.centerMsdfTextY(5.6F, rowY, MENTION_ROW);
             drawText(context, "@", rowX + 16.0F, textY, 5.6F, MENTION_COLOR, true);
-            String name = fitSingleLine(candidate.username(), rowW - 26.0F, 5.6F, "...");
+            String name = textLayout.fitSingleLine(candidate.username(), rowW - 26.0F, 5.6F, "...");
             drawText(context, name, rowX + 16.0F + mentionAdvance("@", 5.6F, true), textY, 5.6F,
                     service.isUserOnline(candidate.id()) ? MenuStyle.TEXT_PRIMARY : MenuStyle.TEXT_MUTED, true);
         }
@@ -1341,7 +1348,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     private void renderForm(DrawContext context, float contentX, float contentY, float contentW, float contentH,
                             int mouseX, int mouseY) {
         renderConversationHeader(context, contentX, contentY, contentW, mouseX, mouseY);
-        drawText(context, fitSingleLine(formTitle(), contentW - 34.0F, 6.4F, "..."), contentX + 28.0F,
+        drawText(context, textLayout.fitSingleLine(formTitle(), contentW - 34.0F, 6.4F, "..."), contentX + 28.0F,
                 MenuStyle.centerMsdfTextY(6.4F, contentY, DIRECT_HEADER_HEIGHT), 6.4F, MenuStyle.TEXT_PRIMARY, true);
         float top = contentY + DIRECT_HEADER_HEIGHT + 6.0F;
         float bottom = contentY + contentH;
@@ -1376,7 +1383,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         }
         ActionMessage message = actionMessage;
         if (form != Form.SETTINGS && message != null && System.currentTimeMillis() - message.shownAt() < MESSAGE_VISIBLE_MS) {
-            String line = fitSingleLine(message.text(), contentW - 4.0F, 4.8F, "...");
+            String line = textLayout.fitSingleLine(message.text(), contentW - 4.0F, 4.8F, "...");
             float lineW = MsdfFonts.medium().getWidth(line, 4.8F);
             drawText(context, line, contentX + (contentW - lineW) / 2.0F,
                     bottom - FORM_BUTTON_HEIGHT - 4.0F - 4.8F, 4.8F, message.color(), false);
@@ -1438,59 +1445,44 @@ public final class MessengerViewComponent extends AbstractComponent {
     private void renderSettings(DrawContext context, float contentX, float top, float contentW, float bottom,
                                 int mouseX, int mouseY) {
         MessengerPrefs prefs = MessengerPrefs.get();
-        boolean[] values = settingValues(prefs);
-        String[][] rows = settingLabels();
-        for (int index = 0; index < rows.length; index++) {
-            float rowY = top + index * DIRECT_ROW_STEP;
-            if (rowY + DIRECT_CARD_HEIGHT > bottom - 12.0F) break;
-            boolean dimmed = index == 2 && !prefs.toasts();
+        int first = firstSetting(top, bottom);
+        for (int index = first; index < settings.size(); index++) {
+            float rowY = top + (index - first) * DIRECT_ROW_STEP;
+            if (rowY + DIRECT_CARD_HEIGHT > bottom - SETTINGS_FOOTER) break;
+            MessengerSettingRow row = settings.get(index);
+            boolean dimmed = !row.enabled(prefs);
             boolean hovered = !dimmed && inside(mouseX, mouseY, contentX, rowY, contentW, DIRECT_CARD_HEIGHT);
-            float hover = animatedHover("setting:" + index, hovered);
+            float hover = animatedHover(row.hoverKey(), hovered);
             drawChatCard(context, contentX, rowY, contentW, DIRECT_CARD_HEIGHT, hover);
             float textX = contentX + 8.0F;
             float switchX = contentX + contentW - 8.0F - SWITCH_WIDTH;
             float nameY = rowY + DIRECT_CARD_NAME_OFFSET;
-            drawText(context, fitSingleLine(rows[index][0], switchX - 6.0F - textX, 6.0F, "..."), textX, nameY, 6.0F,
+            drawText(context, textLayout.fitSingleLine(row.label(), switchX - 6.0F - textX, 6.0F, "..."), textX, nameY, 6.0F,
                     dimmed ? MenuStyle.TEXT_MUTED : MenuStyle.TEXT_PRIMARY, true);
-            drawText(context, fitSingleLine(rows[index][1], switchX - 6.0F - textX, 5.0F, "..."), textX,
+            drawText(context, textLayout.fitSingleLine(row.description(), switchX - 6.0F - textX, 5.0F, "..."), textX,
                     nameY + CARD_TEXT_LINE_STEP, 5.0F, MenuStyle.TEXT_MUTED, false);
-            renderSwitch(context, "setting-state:" + index, switchX, rowY + (DIRECT_CARD_HEIGHT - SWITCH_HEIGHT) / 2.0F,
-                    values[index], dimmed);
+            renderSwitch(context, row.switchKey(), switchX, rowY + (DIRECT_CARD_HEIGHT - SWITCH_HEIGHT) / 2.0F,
+                    row.value(prefs), dimmed);
         }
-        drawCentered(context, fitSingleLine(Lang.t("messenger.ping_hint"), contentW - 8.0F, 4.8F, "..."), contentX,
+        drawCentered(context, textLayout.fitSingleLine(Lang.t("messenger.ping_hint"), contentW - 8.0F, 4.8F, "..."), contentX,
                 bottom - 10.0F, contentW, 10.0F, 4.8F, MenuStyle.TEXT_MUTED, false);
     }
 
-    private boolean[] settingValues(MessengerPrefs prefs) {
-        return new boolean[]{service.isSharingServer(), prefs.toasts(), prefs.friendOnlineToasts(),
-                prefs.doNotDisturb(), prefs.highlightTeammates()};
-    }
-
-    private static String[][] settingLabels() {
-        return new String[][]{
-                {Lang.t("messenger.set_share"), Lang.t("messenger.set_share_desc")},
-                {Lang.t("messenger.set_toasts"), Lang.t("messenger.set_toasts_desc")},
-                {Lang.t("messenger.set_online"), Lang.t("messenger.set_online_desc")},
-                {Lang.t("messenger.set_dnd"), Lang.t("messenger.set_dnd_desc")},
-                {Lang.t("messenger.set_team"), Lang.t("messenger.set_team_desc")},
-        };
-    }
-
-    private void toggleSetting(int index) {
-        MessengerPrefs prefs = MessengerPrefs.get();
-        switch (index) {
-            case 0 -> service.setShareServer(!service.isSharingServer(), actions.feedback.begin((success, status) -> {
-                if (!success) showActionError(Lang.t("messenger.error_action"));
-            }));
-            case 1 -> prefs.setToasts(!prefs.toasts());
-            case 2 -> {
-                if (prefs.toasts()) prefs.setFriendOnlineToasts(!prefs.friendOnlineToasts());
-            }
-            case 3 -> prefs.setDoNotDisturb(!prefs.doNotDisturb());
-            case 4 -> prefs.setHighlightTeammates(!prefs.highlightTeammates());
-            default -> {
-            }
+    /** Settings scroll by whole cards so both the clickable and drawn rows clear the footer. */
+    private int firstSetting(float top, float bottom) {
+        int visible = 0;
+        while (visible < settings.size() && top + visible * DIRECT_ROW_STEP + DIRECT_CARD_HEIGHT <= bottom - SETTINGS_FOOTER) {
+            visible++;
         }
+        listScroll = Math.clamp(listScroll, 0.0D, Math.max(0, settings.size() - Math.max(1, visible)) * DIRECT_ROW_STEP);
+        return (int) Math.round(listScroll / DIRECT_ROW_STEP);
+    }
+
+    private int settingIndex(double mouseX, double mouseY, float contentX, float top, float contentW, float bottom) {
+        int first = firstSetting(top, bottom);
+        int index = cardIndex(mouseX, mouseY, contentX, top, contentW, DIRECT_CARD_HEIGHT, DIRECT_ROW_STEP,
+                bottom - SETTINGS_FOOTER, settings.size() - first);
+        return index < 0 ? -1 : first + index;
     }
 
     private void renderSwitch(DrawContext context, String key, float switchX, float switchY, boolean on, boolean dimmed) {
@@ -1627,7 +1619,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         float hover = animatedHover("details:note", hovered);
         if (hover > 0.0F) drawChatCard(context, panelX, noteY, panelW, MessengerTextField.HEIGHT, hover, hover);
         String text = note.isEmpty() ? Lang.t("messenger.note_add") : note;
-        drawCentered(context, fitSingleLine(text, panelW - 8.0F, 4.8F, "..."), panelX, noteY, panelW,
+        drawCentered(context, textLayout.fitSingleLine(text, panelW - 8.0F, 4.8F, "..."), panelX, noteY, panelW,
                 MessengerTextField.HEIGHT, 4.8F,
                 note.isEmpty() ? MenuStyle.mix(MenuStyle.TEXT_MUTED, MenuStyle.TEXT_PRIMARY, hover * 0.45F)
                         : MenuStyle.mix(MenuStyle.TEXT_PRIMARY, MenuStyle.TEXT_MUTED, 0.25F), false);
@@ -1827,7 +1819,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                 String status = Lang.t(online ? "messenger.online" : "messenger.offline");
                 String line = MessengerService.isAdmin(member.id()) ? role
                         : role == null ? status : role + " · " + status;
-                drawText(context, fitSingleLine(line, panelW - 21.0F, 4.8F, "..."), panelX + 20.0F,
+                drawText(context, textLayout.fitSingleLine(line, panelW - 21.0F, 4.8F, "..."), panelX + 20.0F,
                         rowY + COMPACT_FRIEND_STATUS_OFFSET, 4.8F,
                         role != null ? MenuStyle.mix(MenuStyle.TEXT_MUTED, MenuStyle.CHIP_ACTIVE, 0.6F)
                                 : online ? MenuStyle.ACCENT_GREEN : MenuStyle.TEXT_MUTED, false);
@@ -1863,7 +1855,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         drawButtonSurface(context, buttonX, buttonY, buttonW, 18.0F, fill,
                 destructive ? 0xFFE76868 : active ? MenuStyle.CHIP_ACTIVE : MenuStyle.BORDER, hover);
         int text = destructive ? 0xFFFFC1C8 : active ? MenuStyle.TEXT_PRIMARY : MenuStyle.TEXT_MUTED;
-        drawCentered(context, fitSingleLine(label, buttonW - 6.0F, 5.2F, "..."), buttonX, buttonY, buttonW, 18.0F, 5.2F,
+        drawCentered(context, textLayout.fitSingleLine(label, buttonW - 6.0F, 5.2F, "..."), buttonX, buttonY, buttonW, 18.0F, 5.2F,
                 MenuStyle.mix(text, MenuStyle.TEXT_PRIMARY, hover * 0.45F), true);
     }
 
@@ -2330,14 +2322,8 @@ public final class MessengerViewComponent extends AbstractComponent {
                 }
             }
             case SETTINGS -> {
-                for (int index = 0; index < settingLabels().length; index++) {
-                    float rowY = top + index * DIRECT_ROW_STEP;
-                    if (rowY + DIRECT_CARD_HEIGHT > bottom - 12.0F) break;
-                    if (inside(mouseX, mouseY, contentX, rowY, contentW, DIRECT_CARD_HEIGHT)) {
-                        toggleSetting(index);
-                        return;
-                    }
-                }
+                int index = settingIndex(mouseX, mouseY, contentX, top, contentW, bottom);
+                if (index >= 0) settings.get(index).toggle(MessengerPrefs.get());
             }
             case NONE -> {
             }
@@ -2389,7 +2375,8 @@ public final class MessengerViewComponent extends AbstractComponent {
             timeline.scrollBy(amount);
             return true;
         }
-        listScroll = Math.max(0.0D, listScroll - amount * LIST_SCROLL_STEP);
+        float step = form == Form.SETTINGS ? DIRECT_ROW_STEP : LIST_SCROLL_STEP;
+        listScroll = Math.max(0.0D, listScroll - amount * step);
         return true;
     }
 
@@ -2557,57 +2544,9 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private int cursorFromMouse(double mouseX, float inputX, float inputW) {
-        String input = composer.text();
-        float available = inputW - 14.0F;
-        int[] range = visibleInputRange(available);
-        int start = range[0];
-        int end = range[1];
-        float target = (float) mouseX - inputX - 7.0F;
-        int best = start;
-        float bestDistance = Float.MAX_VALUE;
-        for (int index = start; index <= end; ) {
-            float width = renderedTextWidth(input.substring(start, index), INPUT_TEXT_SIZE);
-            float distance = Math.abs(width - target);
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                best = index;
-            }
-            if (index >= end) break;
-            index = input.offsetByCodePoints(index, 1);
-        }
-        return best;
-    }
-
-    private int[] visibleInputRange(float available) {
-        String input = composer.text();
-        int cursor = composer.cursor();
-        if (input.isEmpty() || renderedTextWidth(input, INPUT_TEXT_SIZE) <= available) {
-            return new int[]{0, input.length()};
-        }
-
-        int start = 0;
-        int end = input.length();
-        if (cursor >= input.length()) {
-            while (start < end && renderedTextWidth(input.substring(start, end), INPUT_TEXT_SIZE) > available) {
-                start = input.offsetByCodePoints(start, 1);
-            }
-            return new int[]{start, end};
-        }
-
-        start = cursor;
-        while (start > 0) {
-            int previous = input.offsetByCodePoints(start, -1);
-            if (renderedTextWidth(input.substring(previous, cursor), INPUT_TEXT_SIZE)
-                    > available * 0.55F) break;
-            start = previous;
-        }
-        end = cursor;
-        while (end < input.length()) {
-            int next = input.offsetByCodePoints(end, 1);
-            if (renderedTextWidth(input.substring(start, next), INPUT_TEXT_SIZE) > available) break;
-            end = next;
-        }
-        return new int[]{start, Math.max(start, end)};
+        MessengerTextLayout.Range range = textLayout.visible(composer.text(), composer.cursor(),
+                inputW - 14.0F, INPUT_TEXT_SIZE, MsdfFonts.medium());
+        return textLayout.nearest(range, (float) mouseX - inputX - 7.0F, INPUT_TEXT_SIZE);
     }
 
     private float inputErrorReserve() {
@@ -2634,19 +2573,6 @@ public final class MessengerViewComponent extends AbstractComponent {
 
     private String inputError() {
         return inputErrorFor(service.getStatus(), service.getStatusChangedAt(), System.currentTimeMillis());
-    }
-
-    private String fitSingleLine(String text, float width, float size) {
-        return fitSingleLine(text, width, size, "…");
-    }
-
-    private String fitSingleLine(String text, float width, float size, String ellipsis) {
-        String value = text == null ? "" : text.replace('\r', ' ').replace('\n', ' ');
-        if (renderedTextWidth(value, size) <= width) return value;
-        while (value.length() > 1 && renderedTextWidth(value + ellipsis, size) > width) {
-            value = value.substring(0, value.offsetByCodePoints(value.length(), -1));
-        }
-        return value + ellipsis;
     }
 
     private void drawMarqueeLabel(DrawContext context, String key, String text, float size,
@@ -2735,7 +2661,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     private void drawStatus(DrawContext context, float statusX, float statusY, boolean online, String server, float maxWidth) {
         String text = Lang.t(online ? "messenger.online" : "messenger.offline");
         if (online && server != null) text = text + " · " + server;
-        drawText(context, fitSingleLine(text, Math.max(10.0F, maxWidth), 4.8F, "..."), statusX, statusY,
+        drawText(context, textLayout.fitSingleLine(text, Math.max(10.0F, maxWidth), 4.8F, "..."), statusX, statusY,
                 4.8F, online ? MenuStyle.ACCENT_GREEN : MenuStyle.TEXT_MUTED, false);
     }
 
@@ -2744,7 +2670,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         String server = serverName(userId);
         String text = Lang.t(online ? "messenger.online" : "messenger.offline");
         if (online && server != null) text = text + " · " + server;
-        text = fitSingleLine(text, boxW, 4.8F, "...");
+        text = textLayout.fitSingleLine(text, boxW, 4.8F, "...");
         float textW = MsdfFonts.medium().getWidth(text, 4.8F);
         drawText(context, text, boxX + (boxW - textW) / 2.0F, boxY, 4.8F,
                 online ? MenuStyle.ACCENT_GREEN : MenuStyle.TEXT_MUTED, false);

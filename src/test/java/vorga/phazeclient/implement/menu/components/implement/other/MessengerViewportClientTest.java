@@ -8,6 +8,8 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.SimpleFramebuffer;
 import net.minecraft.client.gui.DrawContext;
 import org.joml.Vector3f;
+import vorga.phazeclient.api.system.animation.Animation;
+import vorga.phazeclient.api.system.animation.Direction;
 import vorga.phazeclient.api.system.font.msdf.MsdfBatch;
 import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
 import vorga.phazeclient.api.system.hud.HudPassState;
@@ -36,6 +38,8 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
             float.class, float.class, float.class, float.class, float.class);
     private static final Method ATTACHMENT = method("renderAttachment", DrawContext.class,
             MessageTimeline.Row.class, float.class, float.class, float.class, int.class, int.class);
+    private static final Method CENTER = method("renderCenter", DrawContext.class,
+            float.class, float.class, float.class, float.class, int.class, int.class);
     private static final Method INPUT = method("renderInput", DrawContext.class,
             float.class, float.class, float.class, int.class, int.class);
     private static final MessengerService.Message WAYPOINT = new MessengerService.Message(7654321L, 1L,
@@ -81,12 +85,42 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
                     verifyPixels(target, reference, clipped, clip, primitive + " scale=" + menuScale);
                 }
                 verifyHeaderAndInput(target, view, draw, clip, windowScale);
+                verifyInputHover(view, draw);
             }
         } finally {
             GuiBatch.flush();
             GuiBatch.use(previousContext);
             target.delete();
             offline.stop();
+        }
+    }
+
+    private void verifyInputHover(MessengerViewComponent view, DrawContext draw) {
+        set(view, "open", true);
+        BatchedRectangle.beginScope();
+        try {
+            Field composerField = MessengerViewComponent.class.getDeclaredField("composer");
+            composerField.setAccessible(true);
+            MessageComposer composer = (MessageComposer) composerField.get(view);
+            composer.replaceSelection("draft");
+            Field animations = MessengerViewComponent.class.getDeclaredField("hoverAnimations");
+            animations.setAccessible(true);
+            var hover = (java.util.Map<?, ?>) animations.get(view);
+            int sendX = (int) (LEFT + WIDTH - constant("SEND_WIDTH") / 2);
+            int sendY = (int) (120 - constant("INPUT_HEIGHT") / 2);
+            invoke(CENTER, view, draw, LEFT, 0.0F, WIDTH, 120.0F, sendX, sendY);
+            check(hover.get("input:send") instanceof Animation animation && animation.isDirection(Direction.FORWARDS),
+                    "the clipped message list leaves the send button hover active under the pointer");
+            invoke(CENTER, view, draw, LEFT, 0.0F, WIDTH, 120.0F, sendX, 60);
+            check(hover.get("input:send") instanceof Animation animation && animation.isDirection(Direction.BACKWARDS),
+                    "moving the pointer into the list clears the send button hover");
+            composer.reset();
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError("Could not inspect the offline composer hover state", failure);
+        } finally {
+            BatchedRectangle.endScope();
+            GuiBatch.flush();
+            set(view, "open", false);
         }
     }
 
