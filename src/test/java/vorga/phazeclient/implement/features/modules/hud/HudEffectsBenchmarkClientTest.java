@@ -75,16 +75,17 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         String variant = label(System.getProperty(PREFIX + "variant", "unspecified"));
         String pair = label(System.getProperty(PREFIX + "pair", "unpaired"));
         String runId = UUID.randomUUID().toString();
-        Path profilesDirectory = Path.of(required("profilesDir"));
-        Path manifest = Path.of(required("manifest"));
-        List<Profile> allProfiles;
+        String scenes = System.getProperty(PREFIX + "engineScenes");
+        Path profilesDirectory = scenes == null ? Path.of(required("profilesDir")) : null;
+        Path manifest = scenes == null ? Path.of(required("manifest")) : null;
+        List<Profile> profiles;
         try {
-            allProfiles = HudEffectsBenchmarkData.readProfiles(profilesDirectory, manifest);
+            profiles = scenes == null ? HudEffectsBenchmarkData.select(
+                    HudEffectsBenchmarkData.readProfiles(profilesDirectory, manifest), System.getProperty(PREFIX + "profiles"),
+                    System.getProperty(PREFIX + "orderSeed")) : List.of();
         } catch (IOException e) {
             throw new AssertionError("Cannot verify the preserved primary profiles", e);
         }
-        List<Profile> profiles = HudEffectsBenchmarkData.select(allProfiles, System.getProperty(PREFIX + "profiles"),
-                System.getProperty(PREFIX + "orderSeed"));
         context.waitFor(client -> client.getOverlay() == null);
         try {
             context.runOnClient(client -> verifyIsolation(client, profilesDirectory));
@@ -101,7 +102,7 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         metadata.put("startedUtc", Instant.now().toString());
         metadata.put("scene", SCENE);
         metadata.put("worldSeed", SEED);
-        metadata.put("caseOrder", profiles.stream().map(Profile::filename).toList());
+        metadata.put("caseOrder", scenes == null ? profiles.stream().map(Profile::filename).toList() : HudEngineScenes.parse(scenes));
         metadata.put("orderSeed", System.getProperty(PREFIX + "orderSeed", "not shuffled"));
         metadata.put("fullPrimaryMatrix", profiles.size() == 18);
         metadata.put("measurement", "Consecutive MinecraftClient.render(Z)V TAIL timestamps; normal full client frames");
@@ -120,7 +121,7 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         HudEffectsBenchmarkData.Report report;
         try {
             Path output = Files.createDirectories(Path.of(required("outputDir"))).toRealPath();
-            check(!output.startsWith(profilesDirectory.toRealPath()), "Outputs must be separate from preserved profile inputs");
+            check(profilesDirectory == null || !output.startsWith(profilesDirectory.toRealPath()), "Outputs must be separate from preserved profile inputs");
             report = new HudEffectsBenchmarkData.Report(output.resolve(variant + "-" + runId), metadata);
         } catch (IOException e) {
             throw new AssertionError("Cannot create benchmark output", e);
@@ -155,6 +156,11 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
             });
             context.waitTicks(40);
             report.status("running");
+            if (scenes != null) {
+                HudEngineScenes.run(context, report, scenes, warmup, sample, diagnostic, capacity);
+                report.status("complete");
+                return;
+            }
             for (int index = 0; index < profiles.size(); index++) {
                 Profile profile = profiles.get(index);
                 String scratchName = "hud-effects-bench-" + runId + "-" + index;
@@ -353,7 +359,16 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
     }
 
     private static void assertScene(MinecraftClient client, int hudScale) {
-        check(client.world != null && client.player != null && client.currentScreen == null && client.getOverlay() == null
+        assertWorld(client, false);
+        for (Module module : Main.getInstance().getModuleProvider().getModules()) {
+            if (module.isEnabled() && module instanceof RectHudModule rect)
+                check(rect.getHudScale() == hudScale, "Source HUD scale changed during window");
+        }
+    }
+
+    static void assertWorld(MinecraftClient client, boolean chat) {
+        check(client.world != null && client.player != null && (chat ? client.currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen
+                : client.currentScreen == null) && client.getOverlay() == null
                 && !client.isPaused() && !client.options.hudHidden, "Expected a normal unpaused world");
         check(client.getWindow().getFramebufferWidth() == 1920 && client.getWindow().getFramebufferHeight() == 1080
                 && client.options.getGuiScale().getValue() == 2, "Expected 1920x1080 framebuffer, GUI scale 2");
@@ -366,12 +381,6 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         check(Math.abs(client.player.getX() - 0.5) < 0.02 && Math.abs(client.player.getY() - 81) < 0.02
                 && Math.abs(client.player.getZ() - 0.5) < 0.02 && Math.abs(client.player.getYaw()) < 0.02
                 && Math.abs(client.player.getPitch()) < 0.02, "Fixed camera/player position changed");
-        for (Module module : Main.getInstance().getModuleProvider().getModules()) {
-            if (module.isEnabled() && module instanceof RectHudModule rect) {
-                float scale = rect.getHudScale();
-                check(scale == hudScale, "Source HUD scale changed during window");
-            }
-        }
     }
 
     private static List<String> sourceWidgets(Profile profile) {
@@ -430,7 +439,7 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
                 "runDirectory, APPDATA, user.home and explicit sandbox must be the same isolated directory");
         check(!sandbox.toString().toLowerCase(Locale.ROOT).contains("prismlauncher")
                 && !sandbox.toString().toLowerCase(Locale.ROOT).contains(".minecraft"), "Original launcher storage is forbidden");
-        check(!source.toRealPath().startsWith(sandbox), "Preserved profile inputs must be outside the writable sandbox");
+        check(source == null || !source.toRealPath().startsWith(sandbox), "Preserved profile inputs must be outside the writable sandbox");
         check(ConfigManager.getInstance().getConfigsDir().toPath().toRealPath().startsWith(sandbox), "Unsafe ConfigManager directory");
     }
 

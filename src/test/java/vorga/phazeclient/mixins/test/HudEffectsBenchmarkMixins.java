@@ -6,7 +6,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import vorga.phazeclient.api.feature.module.Module;
+import vorga.phazeclient.implement.hud.HudBenchmarkLayout;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.api.system.hud.HudBuffer;
 import vorga.phazeclient.api.system.hud.HudCapture;
@@ -31,11 +31,14 @@ public final class HudEffectsBenchmarkMixins {
         private void phaze$benchmarkBlitStart(CallbackInfo ci) { HudEffectsBenchmarkProbe.beginCpuSection(3); }
 
         @Inject(method = "blit", at = @At("RETURN"))
-        private void phaze$benchmarkBlitEnd(CallbackInfo ci) { HudEffectsBenchmarkProbe.endCpuSection(3); }
+        private void phaze$benchmarkBlitEnd(CallbackInfo ci) {
+            HudEffectsBenchmarkProbe.endCpuSection(3);
+            HudEffectsBenchmarkProbe.composed();
+        }
 
         @Inject(method = "openCapture", at = @At("RETURN"))
         private void phaze$benchmarkBatch(CallbackInfoReturnable<HudCapture> cir) {
-            if (cir.getReturnValue() != null) HudEffectsBenchmarkProbe.batchCapture();
+            HudEffectsBenchmarkProbe.opened(cir.getReturnValue(), true);
         }
     }
 
@@ -55,16 +58,24 @@ public final class HudEffectsBenchmarkMixins {
     public abstract static class Child {
         @Inject(method = "openCapture", at = @At("RETURN"))
         private void phaze$benchmarkChild(CallbackInfoReturnable<HudCapture> cir) {
-            if (cir.getReturnValue() != null) HudEffectsBenchmarkProbe.childCapture();
+            HudEffectsBenchmarkProbe.opened(cir.getReturnValue(), false);
+        }
+    }
+
+    @Mixin(value = HudCapture.class, remap = false)
+    public abstract static class Commit {
+        @Inject(method = "close(Z)V", at = @At("RETURN"))
+        private void phaze$benchmarkCommit(boolean success, CallbackInfo ci) {
+            HudEffectsBenchmarkProbe.closed((HudCapture) (Object) this);
         }
     }
 
     @Mixin(value = Blur.class, remap = false)
     public abstract static class WorldSnapshot {
-        @Inject(method = "captureBaseFrameForBlur", at = @At("HEAD"))
+        @Inject(method = {"captureBaseFrameForBlur(J)V", "captureBaseFrameForBlur()V"}, at = @At("HEAD"))
         private void phaze$benchmarkBlurStart(CallbackInfo ci) { HudEffectsBenchmarkProbe.beginCpuSection(4); }
 
-        @Inject(method = "captureBaseFrameForBlur", at = @At("RETURN"))
+        @Inject(method = {"captureBaseFrameForBlur(J)V", "captureBaseFrameForBlur()V"}, at = @At("RETURN"))
         private void phaze$benchmarkBlurEnd(CallbackInfo ci) { HudEffectsBenchmarkProbe.endCpuSection(4); }
 
         @Inject(method = "captureHudInput", at = @At("RETURN"))
@@ -93,10 +104,9 @@ public final class HudEffectsBenchmarkMixins {
         @Inject(method = "renderHudInternal", at = @At("RETURN"))
         private static void phaze$benchmarkInternalEnd(CallbackInfo ci) { HudEffectsBenchmarkProbe.endCpuSection(2); }
 
-        @Inject(method = "rememberHudSnapBounds", at = @At("RETURN"))
-        private static void phaze$benchmarkLayout(int index, Module owner, float x, float y, float width, float height,
-                                                 CallbackInfo ci) {
-            HudEffectsBenchmarkProbe.layout(index, owner, x, y, width, height);
+        @Inject(method = "layout", at = @At("RETURN"))
+        private static void phaze$benchmarkLayout(CallbackInfoReturnable<?> cir) {
+            if (HudEffectsBenchmarkProbe.recordingDiagnostics()) HudBenchmarkLayout.observe(cir.getReturnValue());
         }
     }
 }

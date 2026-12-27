@@ -6,6 +6,7 @@
     "HudEffectsBenchmarkMixins$Frame",
     "HudEffectsBenchmarkMixins$Batch",
     "HudEffectsBenchmarkMixins$Child",
+    "HudEffectsBenchmarkMixins$Commit",
     "HudEffectsBenchmarkMixins$WorldSnapshot",
     "HudEffectsBenchmarkMixins$Layout",
     "HudEffectsBenchmarkMixins$GuiSubmissions"

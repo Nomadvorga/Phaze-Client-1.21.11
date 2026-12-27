@@ -443,7 +443,8 @@ loom {
              hudEffectsPair: 'pair', hudEffectsProfiles: 'profiles',
              hudEffectsOrderSeed: 'orderSeed', hudEffectsWarmupSeconds: 'warmupSeconds',
              hudEffectsSampleSeconds: 'sampleSeconds', hudEffectsDiagnosticSeconds: 'diagnosticSeconds',
-             hudEffectsMaxFrames: 'maxFrames', hudEffectsWidgetsOff: 'widgetsOff'].each { property, suffix ->
+             hudEffectsMaxFrames: 'maxFrames', hudEffectsWidgetsOff: 'widgetsOff',
+             hudEngineScenes: 'engineScenes'].each { property, suffix ->
                 if (project.hasProperty(property)) vmArg "-Dphaze.hudEffectsBench.${suffix}=${project.property(property)}"
             }
         }
@@ -614,7 +615,9 @@ tasks.matching { it.name == 'runHudEffectsBench' }.configureEach {
                 || manifest.mixins != ['phaze-hud-effects-benchmark.mixins.json']) {
             throw new GradleException('HUD benchmark requires exactly its own fixture and benchmark-only mixins')
         }
-        for (property in ['hudEffectsProfilesDir', 'hudEffectsManifest', 'hudEffectsOutputDir']) {
+        def inputsRequired = project.hasProperty('hudEngineScenes') ? ['hudEffectsOutputDir'] :
+                ['hudEffectsProfilesDir', 'hudEffectsManifest', 'hudEffectsOutputDir']
+        for (property in inputsRequired) {
             if (!project.hasProperty(property)) throw new GradleException("Required benchmark input: -P${property}=<path>")
         }
     }

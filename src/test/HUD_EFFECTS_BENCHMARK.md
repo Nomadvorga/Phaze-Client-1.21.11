@@ -1,147 +1,57 @@
-# Full-frame HUD effects benchmark fixture
+# Full-frame HUD effects benchmark
 
-This test-only fixture measures the 18 preserved primary profiles. Its dedicated run, resource selector and benchmark-only mixins are registered in `build.gradle` and the test resources. Do not launch the existing GUI benchmarks as a substitute: those contain manual rendering and `glFinish` timing.
+[Engine matrix](#engine-matrix) · [Reading a report](#reading-a-report) · [Preserved profiles](#preserved-profiles) · [Porting checks](#porting-checks)
 
-## Files
+## Engine matrix
 
-- `java/vorga/phazeclient/implement/features/modules/hud/HudEffectsBenchmarkClientTest.java`: sole-entrypoint Fabric client gametest, isolated profile loading, reproducible world/player setup, full-frame windows, assertions, reporting.
-- `java/vorga/phazeclient/testsupport/HudEffectsBenchmarkData.java`: pinned primary filename/hash allowlist, CPU sampler/statistics, atomic forced JSON/CSV publication.
-- `java/vorga/phazeclient/testsupport/HudEffectsBenchmarkProbe.java`: render-thread probe and separate diagnostic counters.
-- `java/vorga/phazeclient/mixins/test/HudEffectsBenchmarkMixins.java`: benchmark-only frame/capture/layout instrumentation.
-- `java/vorga/phazeclient/testsupport/HudEffectsBenchmarkChecks.java`: CPU-only executable contract checks. Not a client gametest entrypoint.
+Run the Fabric client from the repository root with JDK 21, an available OpenGL display and a window that can hold 1920 × 1080. Keep the test window unminimized. Choose an output folder outside `build` so that `clean` preserves the reports. No external profiles are required for this mode.
 
-## Dedicated registration contract
-
-The test manifest registers this entrypoint before its final ordinary fixture, so excluding benchmarks leaves valid default-suite JSON:
-
-```json
-"vorga.phazeclient.implement.features.modules.hud.HudEffectsBenchmarkClientTest"
+```powershell
+$out = Join-Path $env:TEMP 'phaze-hud-measurements'
+.\gradlew.bat runHudEffectsBench -PhudEffectsBenchOnly '-PhudEngineScenes=matrix,editor-matrix,colors,small' "-PhudEffectsOutputDir=$out" -PhudEffectsVariant=after -PhudEffectsPair=ab-1
 ```
 
-Keep the normal resource filter that excludes every `BenchmarkClientTest`. Add a dedicated `hudEffectsBenchOnly` branch **before** the existing selector chain, using `else if` for the current branches. Otherwise the current default filter would remove the selected fixture a second time.
+For a shorter run append `-PhudEffectsWarmupSeconds=4 -PhudEffectsSampleSeconds=8 -PhudEffectsDiagnosticSeconds=3`. The standard windows are 20, 20 and 5 seconds per case. A shorter run is marked `smokeDurations`. Repeat with the same durations, scene order, Java, heap, mods, driver, resource packs and foreground conditions on both versions. Keep unusual samples and repeat them with a control on either side. Compare the controls before attributing an FPS difference to the engine.
 
-```groovy
-def hudEffectsBenchOnly = project.hasProperty('hudEffectsBenchOnly')
-inputs.property 'hudEffectsBenchOnly', hudEffectsBenchOnly
-if (hudEffectsBenchOnly) {
-    filesMatching('fabric.mod.json') {
-        filter { String line ->
-            if (line.trim().startsWith('"mixins"')) {
-                return '  "mixins": ["phaze-hud-effects-benchmark.mixins.json"]'
-            }
-            if (line.contains('"vorga.')) {
-                return line.contains('HudEffectsBenchmarkClientTest')
-                        ? line.replaceFirst(/,\s*$/, '') : null
-            }
-            return line
-        }
-    }
-} else if (/* existing selector condition, unchanged */) {
-    // existing dedicated fixture selection
-} else {
-    // existing default exclusion of BenchmarkClientTest
-}
-```
+[HudEngineScenes](java/vorga/phazeclient/implement/features/modules/hud/HudEngineScenes.java) expands the comma-separated list in order. Repeated controls are intentional. `matrix` expands to `off`, five effects at each of `_x05`, `_x1`, `_x3`, then `off`. `editor-matrix` does the same with the `chat-` prefix and an empty ChatScreen. Both matrices plus `colors,small` produce 36 cases. A single subset such as `off,both_x1,off,chat-off,chat-both_x1,chat-off` works too.
 
-Create `src/test/resources/phaze-hud-effects-benchmark.mixins.json` with exactly:
-
-```json
-{
-  "required": true,
-  "package": "vorga.phazeclient.mixins.test",
-  "compatibilityLevel": "JAVA_21",
-  "client": [
-    "HudEffectsBenchmarkMixins$Frame",
-    "HudEffectsBenchmarkMixins$Batch",
-    "HudEffectsBenchmarkMixins$Child",
-    "HudEffectsBenchmarkMixins$WorldSnapshot",
-    "HudEffectsBenchmarkMixins$Layout"
-  ],
-  "injectors": { "defaultRequire": 1 }
-}
-```
-
-Only the dedicated generated **test** manifest should select that mixin config. Keep it out of `src/main/resources`, production manifests, the production JAR, and the normal test suite. `render(Z)V` is the private full-frame MinecraftClient method, not GameRenderer.render. The other four hooks use existing Phaze methods with `remap = false`; the frame hook uses normal Loom mappings. The hooks were checked against both the preserved before-main sources and the current named 1.21.11 API. Actual Mixin transformation still needs the coordinator's smoke run.
-
-Add a dedicated Loom run named `hudEffectsBench`, using `client()`, `source sourceSets.test`, and `runDir 'build/hud-effects-bench-client-test'`. VM arguments:
-
-```text
--Dfabric.client.gametest
--Dfabric.client.gametest.modid=phaze_preview_tests
--Dphaze.rules.api=http://127.0.0.1:1
--Dphaze.hudEffectsBench.enabled=true
-```
-
-The generated task should be `runHudEffectsBench`. Set its `APPDATA`, `user.home`, and `phaze.hudEffectsBench.sandbox` to the **same absolute run directory**. The basename must start with `hud-effects-bench`. External coherent baseline builds may use their own equivalent directory; no hardcoded project root is required by the fixture.
-
-Forward these Gradle project properties explicitly to the child Java process (a `-D` on Gradle alone does not guarantee propagation):
-
-| Gradle property | Java system property suffix after `phaze.hudEffectsBench.` |
+| Selector | Visible content or requested effect |
 | --- | --- |
-| `hudEffectsProfilesDir` | `profilesDir` |
-| `hudEffectsManifest` | `manifest` |
-| `hudEffectsOutputDir` | `outputDir` |
-| `hudEffectsVariant` | `variant` |
-| `hudEffectsPair` | `pair` |
-| `hudEffectsProfiles` | `profiles` |
-| `hudEffectsOrderSeed` | `orderSeed` |
-| `hudEffectsWarmupSeconds` | `warmupSeconds` |
-| `hudEffectsSampleSeconds` | `sampleSeconds` |
-| `hudEffectsDiagnosticSeconds` | `diagnosticSeconds` |
-| `hudEffectsMaxFrames` | `maxFrames` |
+| `off`, `chat-off` | Disable widgets and keep the optimizer. The ordinary game GUI remains active. |
+| `text_x05` | All HUD modules with their actual content, including items, icons and the player model. No configurable panel background or border. |
+| `background_x1` | Content with fill and a one-unit border. |
+| `blur_x1` | Background and border with blur slider 12 and square corners. |
+| `rounded_x3` | Background and border with corner radius 5 and no blur. |
+| `both_x1` | Background and border with blur 12 and rounding 5. |
+| `full`, `large`, `chat` | Shortcuts for `both_x1`, `both_x3` and `chat-both_x1`. |
+| `colors`, `small` | Start from `both_x1`. The first changes the FPS label color on each GameTest poll. The second uses blur slider 2. |
 
-Run-task configuration fails **before Java starts** unless `-PhudEffectsBenchOnly` is present and the processed `build/resources/test/fabric.mod.json` has exactly the one benchmark entrypoint above and exactly the one benchmark mixin config. The fixture repeats the entrypoint/opt-in assertions. The selector is a `processTestResources` input, preventing reuse of another selection's resources. Both preserved input paths and a separate output directory must be supplied explicitly.
+The five effect selectors accept all three scales and the optional `chat-` prefix. The fixture resets transforms, sets and reads back HUD scale and effects, enables all rectangular panels and modules in either HUD category, keeps Paper Doll visible and enables the title preview. It sets both optimizer rates to 120. The controls check for zero captures. A failed scale check means the client clamped a requested value. Port the common lower limit before comparing a 0.5× scene to a build with a different limit.
 
-## Coordinator commands, after registration
+The scene uses a consistent world with seed `47450620261202`, a peaceful creative player at (0.5, 81, 0.5), a platform and a striped wall, clear weather, armor, populated inventory and two status effects. World and client ticks continue. The framebuffer is 1920 × 1080 with GUI scale 2, view distance 2, simulation distance 5, first person, FOV 70, Fancy, clouds and bobbing off, VSync off and the vanilla unlimited setting. The fixture rejects Sodium and Iris. The sandbox, run directory, APPDATA and user.home resolve to the dedicated test directory. Do not substitute a normal launcher profile.
 
-From `D:\projects\Phaze Client 1.21.11`, coordinator only:
+## Reading a report
 
-```powershell
-& .\gradlew.bat compileTestJava processTestResources -PhudEffectsBenchOnly --console=plain
-```
+Each run writes under `<outputDir>/<variant>-<UUID>/`. Use `results.json` for nested diagnostics, `results.csv` for summaries and `case-NN.json` for individual cases. Inspect the run status, case status, `validForComparison`, `loadedEnabledWidgets`, `additionalEnabledModules` and `missingOrOffscreenWidgets` before comparing. An interrupted run may have an incomplete last case.
 
-CPU data/report checks are opt-in because the preserved private profiles are not distributed with the repository:
+- [HudEffectsBenchmarkMixins](java/vorga/phazeclient/mixins/test/HudEffectsBenchmarkMixins.java) timestamps consecutive `MinecraftClient.render(Z)V` completions. The full application interval includes tick work, rendering, presentation and Fabric GameTest synchronization. There is no manual render loop, screenshot or GPU fence in the FPS sample. The reported FPS is `1000 / meanFrameMs`. Median, p95 and p99 interpolate at `(n-1)*p`. `hudEffectsMaxFrames` defaults to 1,000,000 intervals. Exhaustion fails the sample.
+- [HudEffectsBenchmarkProbe](java/vorga/phazeclient/testsupport/HudEffectsBenchmarkProbe.java) records a separate diagnostic window. `successfulBatchCommits` counts successful closes, `batchCaptures` counts fresh compositions actually replayed by a completed frame, and `hudBlurWorldSnapshots` counts those carrying new world input. A borrowed texture counts as input too. Compare rates and interval percentiles. A target of 120 alone proves no throughput.
+- `cpuWallTime` reports elapsed wall time in microseconds on the render thread. Sections overlap and include driver waits. Never sum nested sections or present them as GPU timings. `capturedGuiSubmissions` counts GUI submissions during capture. Inspect `calls` alongside `meanFrameUs` to distinguish cheaper work from skipped work.
+- A recorded rectangle intersects the framebuffer. It can be obscured or partially clipped. Check `widgets[].fullyInsideFramebuffer`. In the world, combat, item, boss, title and server panels require their own data. The benchmark requires bounds for FPS, inventory, Keystrokes and Paper Doll. In chat every 2D panel must be present. Nametag uses a world-space path. Use `runHudBlurSmoke -PhudBlurOnly` and `runHudEditorSmoke -PhudEditorOnly -PhudEditorCallbacks` for pixel and input coverage. The matrix measures steady chat frames, not the latency of the first frame after opening chat.
 
-```powershell
-& .\gradlew.bat verifyHudEffectsBenchmarkData `
-  '-PhudEffectsProfilesDir=C:\Users\PC\AppData\Local\Temp\opencode\phaze-hud-effects-ab-20261202\profiles' `
-  '-PhudEffectsManifest=C:\Users\PC\AppData\Local\Temp\opencode\phaze-hud-effects-ab-20261202\profiles-manifest.json' `
-  --console=plain
-```
+## Preserved profiles
 
-Short one-profile smoke (three strictly positive duration overrides; not publishable as a default-duration measurement):
+Omit `hudEngineScenes` to run the historical 18-file suite. This separate workload requires the original primary profiles and checksum manifest, distributed separately. Point `PHAZE_PROFILES` and `PHAZE_MANIFEST` at those inputs. The fixture verifies the complete pinned set even for a selected subset. It loads scratch copies via ConfigManager and checks the original hashes again after the run.
 
 ```powershell
-& .\gradlew.bat runHudEffectsBench -PhudEffectsBenchOnly `
-  '-PhudEffectsProfilesDir=C:\Users\PC\AppData\Local\Temp\opencode\phaze-hud-effects-ab-20261202\profiles' `
-  '-PhudEffectsManifest=C:\Users\PC\AppData\Local\Temp\opencode\phaze-hud-effects-ab-20261202\profiles-manifest.json' `
-  '-PhudEffectsOutputDir=C:\Users\PC\AppData\Local\Temp\opencode\phaze-hud-effects-results' `
-  -PhudEffectsVariant=after -PhudEffectsPair=smoke-1 `
-  '-PhudEffectsProfiles=blur_gradient_rounding_x3.Phaze' `
-  -PhudEffectsWarmupSeconds=2 -PhudEffectsSampleSeconds=2 -PhudEffectsDiagnosticSeconds=2 `
-  --console=plain
+$inputs = @("-PhudEffectsProfilesDir=$env:PHAZE_PROFILES", "-PhudEffectsManifest=$env:PHAZE_MANIFEST")
+$out = Join-Path $env:TEMP 'phaze-hud-measurements'
+.\gradlew.bat verifyHudEffectsBenchmarkData @inputs
+.\gradlew.bat runHudEffectsBench -PhudEffectsBenchOnly @inputs "-PhudEffectsOutputDir=$out" -PhudEffectsVariant=before '-PhudEffectsProfiles=blur_gradient_rounding_x3.Phaze'
 ```
 
-For the full 18-profile matrix, omit `hudEffectsProfiles` and all three duration overrides. Defaults are **20 s warmup + 20 s sampling + 5 s separate diagnostics per profile** (at least 13.5 minutes total plus world/setup/report overhead). For a baseline use `-PhudEffectsVariant=before` in the coordinator's coherent external baseline with the exact same fixture, mods, Java/heap, scene, and profiles. Do not compare the whole old project against the whole current project.
+Omit `hudEffectsProfiles` for all 18 cases. An explicit list uses exact comma-separated primary filenames with no spaces or duplicates. `hudEffectsOrderSeed` optionally shuffles the selected profiles. Use the same seed on both sides. The historical profiles enable 17 source widgets and the optimizer, use saved positions and scales, and exclude Paper Doll, FakeFPS, chat and non-widget modules. The profile with `tnt_countdown` records that override. Refresh Rate is 10 and Blur Background FPS is 120. The probe verifies the expected live target and the rendered widget set separately. Keep this series separate from the all-widget engine matrix.
 
-`profiles` is an optional comma-separated sequence of exact primary filenames, with no duplicates or whitespace normalization. It permits coordinator-controlled single-case/interleaved A/B runs. `orderSeed` optionally shuffles the selected list reproducibly with Java Random; record the same sequence/seed and pair tags on both sides. No stress profiles, directory auto-import, `.bak`, or `vorga` selection is possible. Regardless of selection the entire 18-file primary manifest is checked against the pinned hashes.
+## Porting checks
 
-## Measurement, scene, and output contract
-
-- A test-only TAIL hook timestamps successive ordinary `MinecraftClient.render(boolean)` completions. Intervals include scheduled/tick work, world/HUD rendering, buffer swap, and ordinary loop overhead. No manual render loop, GPU query, `glFinish`, forced swap interval, screenshot, or per-frame log is used. This is application frame throughput, not display scanout or a GPU fence latency measurement.
-- All intervals are retained in a preallocated primitive `long[]`. `maxFrames` defaults to 1,000,000 (8 MB of interval storage); exhaustion invalidates the case instead of dropping or overwriting samples. Warmup ends at a real frame boundary, the first sample endpoint only primes the sampler, and the final complete interval is retained even if it crosses the requested deadline.
-- FPS is `1000 / arithmetic mean frame milliseconds`. Median/p95/p99 use linear interpolation at `(n-1)*p`. JSON and CSV report requested/actual durations, sample count, exact source filename/hash, effect, and **HUD** scale; GUI scale stays 2.
-- Scene v1: Fabric consistent flat world, seed `47450620261202`, no structures/mob spawning, peaceful creative player at `(0.5,81,0.5)`, yaw/pitch 0, fixed stone/brick platform and striped wall, time 6000, clear weather. The world/server/game ticks continue. Equipment, all inventory slots, two infinite particle-free potion effects, health/food/XP are populated. HUD layouts/positions are never rearranged. No editor/chat screen is used.
-- Client settings: 1920x1080 framebuffer, GUI scale 2, view distance 2, simulation distance 5, VSync off, vanilla Unlimited sentinel 260 (Minecraft skips its limiter at this value), AFK limiting disabled through the normal MINIMIZED option, first person, FOV 70, Fancy preset, clouds off, view bob off. Sodium and Iris cause a fail-fast. Runtime GL identity, mod versions, resource-pack IDs, Java/heap/processor count are recorded for checking paired runs.
-- Profiles load via the actual ConfigManager from checksum-verified `CREATE_NEW` scratch copies under the isolated run directory. Preserved input files are read-only to this fixture. Original Prism/APPDATA locations are never imported into or written. The explicit sandbox, runDirectory, APPDATA, and user.home must resolve to the same dedicated location. Outputs must be separate from preserved inputs.
-- Non-widget modules, FakeFPS, and PaperDoll/PlayerModel are disabled. Every source-enabled current widget stays enabled, with exact source HUD scale and all saved widget settings verified against ConfigManager's live serialization. HUDOptimizer must stay enabled with Refresh Rate 10 and Blur Background FPS 120. The existing renderer promotes compositions with live blur or animated gradients to a 120 Hz batch target; static compositions retain 10 Hz. The probe checks both saved settings and the independently expected live batch target every frame, recording `expectedBatchRefreshHz`. Full source setting assertions run outside sampling; scene and scale assertions run at gametest tick boundaries.
-- There are 17 source-enabled widgets plus HUDOptimizer in every primary profile. `blur_gradient_x3.Phaze` also has `tnt_countdown` enabled in the source; this is a non-HUD override and is explicitly reported as disabled. If the finalized registry removes an enabled source widget, its ID appears under `sourceWidgetsAbsentFromCurrentRegistry` rather than being silently counted as rendered. New current widgets absent/disabled in the source remain disabled.
-- Each run creates `<outputDir>/<variant>-<UUID>/`. `case-NN.json` journals, cumulative `results.json`, and `results.csv` are written at case start, immediately after FPS sampling, and after diagnostics. Files are forced to disk before atomic replacement (with a fallback if atomic moves are unsupported). An interrupted sampled case has status `sampled_diagnostics_pending` and `validForComparison=false`; only completed visibility-verified cases get true.
-- Diagnostic counters are enabled only in the separate diagnostic window: batch captures, aggregate child captures, world-to-HUD blur snapshots, and layout callbacks/bounds for every observed widget. They are capture/layout observations, not GPU timings or screenshot/pixel proof. Missing/offscreen current widgets invalidate the case; partial clipping is recorded, not repaired. Diagnostics cannot contribute samples to FPS.
-- Fabric's client gametest tick/server synchronization remains active and is explicitly recorded. This avoids unsafe changes to framework internals, but adds a common harness cost around tick boundaries. Compare only identical harness/runtime conditions; do not equate absolute FPS to the user's Prism screenshots. Actual window/GPU smoke, widget visual inspection, and paired A/B execution remain coordinator work. The fixture never claims that 120 Hz was observed merely because 120 was configured; inspect the separate diagnostic counters for the final implementation.
-
-## CPU-only verification performed by worker9
-
-Isolated Java 21 compilation of all five Java files passed without Gradle. `HudEffectsBenchmarkChecks` passed **1967 checks**, including all 18 source SHA-256s, every enabled source widget's effect/scale matrix, exact selections/rejections, positive durations, frame boundaries/outliers/overflow/statistics, pending diagnostics journals, and CSV persistence. No client, GPU, or Gradle was launched. The tests used the existing named/remapped dependency jars and compiled project APIs, not a full rebuild of concurrent production edits.
-
-Compiler args and logs: `C:\Users\PC\AppData\Local\Temp\opencode\phaze-worker9-hud-effects-checks\compile.args`, `compile.log`, `checks.log`. CPU checks need only the isolated classes directory plus Gson on the runtime classpath; the Java main class is `vorga.phazeclient.testsupport.HudEffectsBenchmarkChecks`, with arguments `profiles-directory manifest-json disposable-cpu-output-directory`.
+The dedicated Loom run validates the generated test manifest and requires the single [HudEffectsBenchmarkClientTest](java/vorga/phazeclient/implement/features/modules/hud/HudEffectsBenchmarkClientTest.java) entrypoint and [benchmark mixins](resources/phaze-hud-effects-benchmark.mixins.json). Keep both out of the production manifest. Check the mapped render descriptor, the `openCapture` overloads, `HudCapture.close(boolean)`, batch replay, world-input callback and the layout adapter when changing Minecraft versions. A missing preparation callback must fail a blur scene. Recheck [HudEffectsBenchmarkData](java/vorga/phazeclient/testsupport/HudEffectsBenchmarkData.java) when changing report fields or percentile calculations.
