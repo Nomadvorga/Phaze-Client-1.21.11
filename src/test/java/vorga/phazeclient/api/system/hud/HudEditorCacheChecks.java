@@ -233,6 +233,16 @@ public final class HudEditorCacheChecks {
         check(index(draw, "flush") < index(draw, "createNewRootLayer")
                         && index(draw, "createNewRootLayer") < index(draw, "addSpecialElement"),
                 "native PaperDoll submission follows prior HUD work on a new root layer");
+        check(index(draw, "use") < index(draw, "flush")
+                        && calls(draw).stream().anyMatch(c -> c.name.equals("flush") && c.owner.endsWith("/MsdfBatch"))
+                        && calls(draw).stream().noneMatch(c -> c.name.startsWith("flush") && c.owner.endsWith("/GuiBatch")),
+                "PaperDoll drains the independent native stream without submitting queued GUI draws");
+        MethodNode waila = method(read("vorga/phazeclient/implement/hud/WailaRenderer"), "renderWailaHud");
+        check(index(waila, "renderRectHud") < index(waila, "drawItem")
+                        && index(waila, "drawItem") < index(waila, "renderScaledHudTextColored")
+                        && index(waila, "renderScaledHudTextColored") < Integer.MAX_VALUE
+                        && calls(waila).stream().noneMatch(c -> c.name.equals("draw") || c.name.startsWith("flush")),
+                "Waila queues background, item and text in order without a GUI submission barrier");
         check(calls(draw).stream().noneMatch(c -> c.name.equals("beginCapture") || c.name.equals("drawEntity")),
                 "PaperDoll preserves the 1.21.11 special-element compositor");
         MethodNode extract = method(renderer, "extractRenderState");

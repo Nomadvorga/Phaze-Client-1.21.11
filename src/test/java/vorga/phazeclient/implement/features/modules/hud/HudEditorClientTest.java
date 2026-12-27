@@ -10,6 +10,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import vorga.phazeclient.implement.hud.CustomHudRenderer;
 import vorga.phazeclient.implement.hud.HudStateProbe;
+import vorga.phazeclient.implement.hud.PaperDollRenderer;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.world.WorldCreator;
@@ -26,13 +27,16 @@ import org.lwjgl.system.MemoryUtil;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.system.cursor.CursorManager;
+import vorga.phazeclient.api.system.draw.GuiProjection;
 import vorga.phazeclient.api.system.draw.ScreenBlit;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.api.system.hud.HudAnimationRefreshClock;
 import vorga.phazeclient.api.system.hud.HudBuffer;
 import vorga.phazeclient.api.system.hud.HudCachedTransform;
+import vorga.phazeclient.api.system.hud.HudCapture;
 import vorga.phazeclient.api.system.hud.HudRefreshPolicy;
 import vorga.phazeclient.api.system.hud.Render2DState;
+import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.config.ConfigManager;
@@ -107,6 +111,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                     && client.player.getEquippedStack(EquipmentSlot.HEAD).isOf(Items.DIAMOND_HELMET)
                     && client.player.getInventory().getStack(9).isOf(Items.GOLDEN_APPLE));
             context.runOnClient(client -> {
+                checkModelLayers(client);
                 HudEditorProbe.start();
                 client.inGameHud.getChatHud().addMessage(Text.literal("LIVE CHAT — never captured in the Phaze HUD texture"));
             });
@@ -255,6 +260,39 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                         "real captures obey their wall-clock budget instead of screen/display FPS");
             });
         }
+    }
+
+    private static void checkModelLayers(MinecraftClient client) {
+        int scale = client.getWindow().getScaleFactor();
+        var target = ClientGpu.framebuffer("hud-item-model-layers", 128 * scale, 112 * scale, true);
+        byte[] reference = null;
+        try (GuiProjection.TargetSize ignored = GuiProjection.targetSize(128, 112)) {
+            for (boolean separate : new boolean[]{true, false}) {
+                RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
+                        target.getColorAttachment(), 0, target.getDepthAttachment(), 1);
+                var context = ClientGpu.gameContext(client);
+                try (HudCapture capture = HudCapture.begin(target)) {
+                    context.drawItem(new ItemStack(Items.EMERALD), 8, 8);
+                    context.drawItem(new ItemStack(Items.GOLD_BLOCK), 56, 46);
+                    if (separate) GuiBatch.flush();
+                    context.drawText(client.textRenderer, "Waila over item", 15, 48, 0xFFFFFFFF, true);
+                    if (separate) GuiBatch.flush();
+                    PaperDollRenderer.draw(context, PaperDoll.getInstance(), client.player, 64, 100, 44, 0);
+                    if (separate) GuiBatch.flush();
+                    else check(!context.state.getItemModelKeys().isEmpty(), "model keeps item draws queued in the same GUI submission");
+                    context.fill(36, 58, 92, 62, 0xFFFF00FF);
+                    capture.commit();
+                }
+                if (separate) {
+                    reference = ClientGpu.readRgba(target);
+                } else {
+                    int mismatch = java.util.Arrays.mismatch(reference, ClientGpu.readRgba(target));
+                    check(mismatch < 0, "queued item, text, model and foreground match separate submissions, byte=" + mismatch);
+                    check(hasAlpha(target, new float[]{8 * scale, 8 * scale, 16 * scale, 16 * scale}), "isolated item remains visible");
+                    check(hasAlpha(target, new float[]{44 * scale, 18 * scale, 40 * scale, 24 * scale}), "player helmet remains visible");
+                }
+            }
+        } finally { target.delete(); }
     }
 
     private static void regionalCoverage(ClientGameTestContext context) {

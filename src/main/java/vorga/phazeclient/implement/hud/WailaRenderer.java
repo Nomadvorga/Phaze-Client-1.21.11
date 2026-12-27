@@ -5,7 +5,6 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.item.ItemStack;
 import vorga.phazeclient.implement.features.modules.hud.WailaHud;
 
-import static vorga.phazeclient.implement.hud.CustomHudRenderer.draw;
 import static vorga.phazeclient.implement.hud.CustomHudRenderer.renderRectHud;
 import static vorga.phazeclient.implement.hud.HudInfoText.wrapTextWithBrackets;
 import static vorga.phazeclient.implement.hud.HudStyle.HUD_TEXT_SIZE;
@@ -67,7 +66,6 @@ final class WailaRenderer {
                     context.getMatrices().scale(scale, scale);
                     context.getMatrices().translate(padX, (baseHeight - 16) * 0.5f);
                     context.drawItem(icon, 0, 0);
-                    draw(context);
                 } finally {
                     context.getMatrices().popMatrix();
                 }

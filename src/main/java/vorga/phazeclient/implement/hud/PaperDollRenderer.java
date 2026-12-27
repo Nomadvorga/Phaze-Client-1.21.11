@@ -13,9 +13,10 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.Util;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import vorga.phazeclient.api.system.font.msdf.MsdfBatch;
+import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.implement.cosmetics.CosmeticsRenderer;
 import vorga.phazeclient.implement.features.modules.hud.PaperDoll;
-import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.mixins.DrawContextStateAccessor;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,7 +61,8 @@ public final class PaperDollRenderer {
         int width = client.getWindow().getScaledWidth(), height = client.getWindow().getScaledHeight();
         if (width <= 0 || height <= 0) return;
         GuiBatch.use(context);
-        GuiBatch.flush();
+        // Drain the separate native stream. The root layer below keeps earlier GUI items behind the model.
+        MsdfBatch.flush();
         if (subject instanceof LivingEntity living && (living.isGliding() || living.isUsingRiptide())) {
             float ticks = living.getGlidingTicks() + tickDelta;
             float progress = MathHelper.clamp(ticks * ticks / 100, 0, 1);
