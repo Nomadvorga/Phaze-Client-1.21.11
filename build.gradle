@@ -162,6 +162,9 @@ tasks.named('processTestResources') {
     def blurOnly = project.hasProperty('hudBlurOnly')
     def textureFilterOnly = project.hasProperty('textureFilterOnly')
     def hudEditorOnly = project.hasProperty('hudEditorOnly')
+    def hudEditorCallbacks = project.hasProperty('hudEditorCallbacks')
+    if (hudEditorCallbacks && !hudEditorOnly) throw new GradleException('Use -PhudEditorCallbacks with -PhudEditorOnly')
+    inputs.property 'hudEditorCallbacks', hudEditorCallbacks
     def hudScaleOnly = project.hasProperty('hudScaleOnly')
     inputs.property 'hudScaleOnly', hudScaleOnly
     def bossBarOnly = project.hasProperty('bossBarOnly')
@@ -252,6 +255,9 @@ tasks.named('processTestResources') {
                 : ['HudCachedReplayClientTest', 'RenderSafetyClientTest', 'HudBlurClientTest']
         filesMatching('fabric.mod.json') {
             filter { String line ->
+                if (hudEditorCallbacks && line.trim().startsWith('"mixins"')) {
+                    return line.replace('"phaze-hud-editor-test.mixins.json"', '"phaze-hud-editor-test.mixins.json", "phaze-hud-callback-test.mixins.json"')
+                }
                 if (skinLayersOnly && line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-skin-layers-test.mixins.json"]'
                 if (cosmeticsPreviewOnly && line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-cosmetics-preview-test.mixins.json"]'
                 if ((crowdOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || updateNoticeOnly || diamondArmorOnly || skinLayersOnly) && line.trim().startsWith('"mixins"')) return '  "mixins": []'
@@ -519,6 +525,7 @@ loom {
             client()
             source sourceSets.test
             runDir 'build/hud-editor-client-test'
+            if (project.hasProperty('hudEditorCallbacks')) vmArg '-Dphaze.test.hudEditorCallbacks=true'
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=phaze_preview_tests'
             vmArg '-Dphaze.rules.api=http://127.0.0.1:1'

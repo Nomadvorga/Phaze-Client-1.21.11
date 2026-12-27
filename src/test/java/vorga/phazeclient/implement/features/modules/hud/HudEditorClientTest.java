@@ -64,7 +64,11 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             return SavedState.capture(client);
         });
         TestSingleplayerContext world = null;
-        try (var mouse = new NativeMouseInput()) {
+        boolean callbacks = Boolean.getBoolean("phaze.test.hudEditorCallbacks");
+        boolean instrumented = context.computeOnClient(client -> (Object) client.mouse instanceof HudEditorInput.ButtonState);
+        check(callbacks == instrumented, "Fabric callback fixture must be loaded only for its explicit test run");
+        String source = callbacks ? "Fabric callback" : "native";
+        try (HudEditorInput mouse = callbacks ? new HudEditorInput.Callbacks() : new NativeMouseInput()) {
             context.runOnClient(client -> {
                 prepareNativeDepthState();
                 check(GL11C.glGetInteger(GL11C.GL_DEPTH_FUNC) == GL11C.GL_LEQUAL,
@@ -146,11 +150,11 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                 context.runOnClient(client -> saved.restore(client));
             }
         }
-        System.out.println("HUD cached editor native integration PASSED: " + checks
+        System.out.println("HUD cached editor " + source + " integration PASSED: " + checks
                 + " checks; seven input paths at GUI scale 1/2/3, independent background clocks and interruptions (no game FPS benchmark)");
     }
 
-    private static void dragAndResize(ClientGameTestContext context, NativeMouseInput mouse, Target target, int guiScale) {
+    private static void dragAndResize(ClientGameTestContext context, HudEditorInput mouse, Target target, int guiScale) {
         configure(context, target, guiScale);
         double[] pointer = point(context, target, false);
         context.getInput().setCursorPos(pointer[0], pointer[1]);
@@ -158,7 +162,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         mouse.hold(context);
         render(context, 2);
         Frozen drag = context.computeOnClient(client -> {
-            check(target.interaction(false) && HudStateProbe.selected() == target.module(), target.label() + ": native press starts cached drag");
+            check(target.interaction(false) && HudStateProbe.selected() == target.module(), target.label() + ": press starts cached drag");
             check(!CursorManager.ownsCursor(client.currentScreen), "chat HUD dragging leaves the cursor native-owned");
             check(!hasAlpha(HudEditorProbe.batchFramebuffer, bounds(target)), "selected widget is removed from the shared texture");
             check(!hasAlpha(HudEditorProbe.batchFramebuffer, new float[]{0, 720, 420, 180}), "vanilla chat/input rows never enter the shared texture");
@@ -202,7 +206,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         mouse.hold(context);
         render(context, 2);
         Frozen resize = context.computeOnClient(client -> {
-            check(target.interaction(true) && HudStateProbe.selected() == target.module(), target.label() + ": native corner starts cached resize");
+            check(target.interaction(true) && HudStateProbe.selected() == target.module(), target.label() + ": corner starts cached resize");
             check(!CursorManager.ownsCursor(client.currentScreen), "chat HUD resizing leaves the cursor native-owned");
             return Frozen.capture();
         });
@@ -226,7 +230,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             });
         }
         release(context, mouse, target, true);
-        System.out.println("HUD native cached drag/resize PASSED: " + target.label() + ", GUI scale " + guiScale);
+        System.out.println("HUD " + (mouse instanceof NativeMouseInput ? "native" : "Fabric callback") + " cached drag/resize PASSED: " + target.label() + ", GUI scale " + guiScale);
     }
 
     private static void idleBudgets(ClientGameTestContext context, Target target) {
@@ -306,7 +310,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         } finally { target.delete(); }
     }
 
-    private static void backgroundBudgets(ClientGameTestContext context, NativeMouseInput mouse, Target target) {
+    private static void backgroundBudgets(ClientGameTestContext context, HudEditorInput mouse, Target target) {
         configure(context, target, 2);
         context.runOnClient(client -> {
             CpsHud.getInstance().backgroundPreset.setSelected("Custom Color");
@@ -376,7 +380,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         release(context, mouse, target, false);
     }
 
-    private static void optimizerToggle(ClientGameTestContext context, NativeMouseInput mouse, Target target) {
+    private static void optimizerToggle(ClientGameTestContext context, HudEditorInput mouse, Target target) {
         configure(context, target, 2);
         double[] pointer = point(context, target, false);
         context.getInput().setCursorPos(pointer[0], pointer[1]);
@@ -386,7 +390,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         context.runOnClient(client -> {
             HudOptimizer.getInstance().setStateSilent(false);
             render(client, 2);
-            check(target.interaction(false) && HudStateProbe.selected() == null, "disabling the optimizer preserves the current native drag");
+            check(target.interaction(false) && HudStateProbe.selected() == null, "disabling the optimizer preserves the current drag");
         });
         context.getInput().setCursorPos(pointer[0] + 47.5, pointer[1] + 31.25);
         context.runOnClient(client -> {
@@ -402,7 +406,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         release(context, mouse, target, false);
     }
 
-    private static void interrupt(ClientGameTestContext context, NativeMouseInput mouse, Target target, String kind) {
+    private static void interrupt(ClientGameTestContext context, HudEditorInput mouse, Target target, String kind) {
         configure(context, target, 2);
         double[] pointer = point(context, target, false);
         context.getInput().setCursorPos(pointer[0], pointer[1]);
@@ -500,7 +504,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         });
     }
 
-    private static void release(ClientGameTestContext context, NativeMouseInput mouse, Target target, boolean resize) {
+    private static void release(ClientGameTestContext context, HudEditorInput mouse, Target target, boolean resize) {
         int before = context.computeOnClient(client -> HudEditorProbe.batchCaptures);
         mouse.release(context);
         context.runOnClient(client -> {

@@ -8,7 +8,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWNativeWin32;
 
-final class NativeMouseInput implements AutoCloseable {
+final class NativeMouseInput implements HudEditorInput {
     // Fabric limits the wait to DEFAULT_TIMEOUT ticks. Give Win32 time to deliver
     // a cross-thread activation before retrying, even when it returned success.
     private static final int MAX_REQUESTS = 8;
@@ -39,7 +39,8 @@ final class NativeMouseInput implements AutoCloseable {
         return Native.load("user32", WindowsMouse.class);
     }
 
-    void hold(ClientGameTestContext context) {
+    @Override
+    public void hold(ClientGameTestContext context) {
         activeContext = context;
         double[] pointer = context.computeOnClient(client -> {
             double[] position = {client.mouse.getX(), client.mouse.getY()};
@@ -58,7 +59,8 @@ final class NativeMouseInput implements AutoCloseable {
         awaitButton(context, GLFW.GLFW_PRESS);
     }
 
-    void release(ClientGameTestContext context) {
+    @Override
+    public void release(ClientGameTestContext context) {
         withCleanup(() -> context.runOnClient(client -> postButton(GLFW.GLFW_RELEASE)),
                 () -> context.getInput().releaseMouse(0));
         awaitButton(context, GLFW.GLFW_RELEASE);
