@@ -3,6 +3,7 @@ package vorga.phazeclient.test;
 import com.google.gson.JsonParser;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.loader.api.FabricLoader;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.features.modules.client.Theme;
@@ -243,22 +244,28 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
 
     private static void verifyCatalog() {
         var modules = Main.getInstance().getModuleProvider().getModules();
-        Set<String> registered = modules.stream()
-                .map(module -> module.getIdentifier()).collect(Collectors.toSet());
-        if (registered.size() != modules.size()) throw new AssertionError("Duplicate runtime module identifiers");
+        var registered = modules.stream().collect(Collectors.toMap(
+                module -> module.getIdentifier(), module -> module.getCategory().name()));
         try (var input = PortSmokeClientTest.class.getResourceAsStream("/phaze/module-manifest.json")) {
             if (input == null) throw new AssertionError("Missing signed module catalog");
             var catalog = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8)).getAsJsonObject();
+            String version = FabricLoader.getInstance().getModContainer("phaze").orElseThrow()
+                    .getMetadata().getVersion().getFriendlyString();
+            if (!version.equals(catalog.get("clientVersion").getAsString())) {
+                throw new AssertionError("Module catalog version differs from loaded client " + version);
+            }
             Set<String> expected = new HashSet<>();
             for (var entry : catalog.getAsJsonArray("modules")) {
                 String id = entry.getAsJsonObject().get("id").getAsString();
                 if (!expected.add(id)) throw new AssertionError("Duplicate signed module: " + id);
-                if (!registered.contains(id)) throw new AssertionError("Signed module is not registered: " + id);
+                if (!registered.containsKey(id)) throw new AssertionError("Signed module is not registered: " + id);
+                String category = entry.getAsJsonObject().get("category").getAsString();
+                if (!category.equals(registered.get(id))) throw new AssertionError("Wrong module category: " + id);
             }
-            if (expected.size() != 97) {
-                throw new AssertionError("Expected the complete 97-module signed v1.3 catalog");
+            if (expected.isEmpty() || !registered.keySet().equals(expected)) {
+                throw new AssertionError("Runtime module catalog differs from the signed catalog");
             }
-            if (!registered.equals(expected)) throw new AssertionError("Runtime module catalog differs from the signed catalog");
+            System.out.println("Port catalog verified: " + expected.size() + " modules and categories for " + version);
         } catch (IOException exception) {
             throw new IllegalStateException("Could not read signed module catalog", exception);
         }
