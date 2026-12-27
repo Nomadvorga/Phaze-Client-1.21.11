@@ -579,13 +579,20 @@ public final class HudBlurClientTest implements FabricClientGameTest {
             }
             pose.identity();
             HudBlurBackground.drawSolid(draw, 64, 32, 12, 8, -1, -1, 1, 2);
+            HudBlurBackground.draw(draw, pose, null, 80, 32, 12, 8, -1,
+                    new Vector4f(2), 12, 8, 1.5F, 3, 4, 0.75F, 0.5F, 0.75F, 0.5F,
+                    source, source, 256, 192);
             draw.getMatrices().translate(100, 100);
             List<SimpleGuiElementRenderState> panels = new ArrayList<>();
             draw.state.forEachSimpleElement(panels::add, GuiRenderState.LayerFilter.ALL);
-            check(panels.size() == 2, "fully clipped panel stays out of the GUI queue");
+            check(panels.size() == 3, "fully clipped panel stays out of the GUI queue");
+            check(panels.getFirst().pipeline().getVertexFormat().getVertexSize() == 56
+                            && panels.get(1).pipeline().getVertexFormat().getVertexSize() == 44
+                            && panels.getLast().pipeline().getVertexFormat().getVertexSize() == 80,
+                    "compact blur, solid and nonstandard edge masks use distinct vertex layouts");
             check(expected != null && expected.equals(panels.getFirst().bounds()),
                     "blur bounds include fractional padding before transformation and clipping");
-            check(new ScreenRect(63, 31, 14, 10).equals(panels.getLast().bounds()),
+            check(new ScreenRect(63, 31, 14, 10).equals(panels.get(1).bounds()),
                     "solid panel bounds include the antialiasing margin");
             for (var panel : panels) check(panel.bounds() == panel.bounds(), "layer checks reuse the same panel bounds");
         } finally {
@@ -612,7 +619,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                                     .rotate(widget * 0.035F).scale(1 + widget * 0.15F, 1 + widget * 0.1F);
                             float w = 112, h = 52, sx = (float) Math.hypot(pose.m00(), pose.m01()),
                                     sy = (float) Math.hypot(pose.m10(), pose.m11());
-                            var radius = new Vector4f(5, 9, 2, 7).mul(sy);
+                            var radius = (widget == 1 ? new Vector4f(5, 9, 2, 7) : new Vector4f(5)).mul(sy);
                             int color = 0x90204080 + widget * 0x00102010;
                             var clip = widget == 1 ? new net.minecraft.client.gui.ScreenRect(18, 16, 79, 60) : null;
                             if (queued) {

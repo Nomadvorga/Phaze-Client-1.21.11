@@ -26,25 +26,32 @@ import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 
 public final class HudBlurBackground {
     private static final VertexFormatElement RADII = element(), CONFIG = element(), TARGET = element(), STYLE = element();
-    private static final VertexFormat FORMAT = VertexFormat.builder()
+    private static final VertexFormat FULL_FORMAT = VertexFormat.builder()
             .add("Position", VertexFormatElement.POSITION).add("Color", VertexFormatElement.COLOR)
-            .add("UV0", VertexFormatElement.UV0).add("BlurRadii", RADII)
+            .add("BlurRadii", RADII)
             .add("BlurConfig", CONFIG).add("BlurTarget", TARGET).add("PanelStyle", STYLE).build();
-    private static final RenderPipeline PIPELINE = RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-            .withLocation(Identifier.of("phaze", "pipeline/hud_blur_gui"))
-            .withVertexShader(Identifier.of("phaze", "core/hud_blur_gui"))
-            .withFragmentShader(Identifier.of("phaze", "core/blur"))
-            .withShaderDefine("PHAZE_GUI_BLUR")
-            .withSampler("Sampler0").withSampler("Sampler1")
-            .withVertexFormat(FORMAT, VertexFormat.DrawMode.QUADS).withBlend(BlendFunction.TRANSLUCENT)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST).withDepthWrite(false).withCull(false).build();
-    private static final RenderPipeline SOLID = RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-            .withLocation(Identifier.of("phaze", "pipeline/hud_panel_gui"))
-            .withVertexShader(Identifier.of("phaze", "core/hud_blur_gui"))
-            .withFragmentShader(Identifier.of("phaze", "core/blur"))
-            .withShaderDefine("PHAZE_GUI_BLUR").withShaderDefine("PHAZE_GUI_SOLID")
-            .withVertexFormat(FORMAT, VertexFormat.DrawMode.QUADS).withBlend(BlendFunction.TRANSLUCENT)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST).withDepthWrite(false).withCull(false).build();
+    private static final VertexFormat COMPACT_FORMAT = VertexFormat.builder()
+            .add("Position", VertexFormatElement.POSITION).add("Color", VertexFormatElement.COLOR)
+            .add("UV0", VertexFormatElement.UV0).add("BlurConfig", CONFIG).add("PanelStyle", STYLE).build();
+    private static final VertexFormat SOLID_FORMAT = VertexFormat.builder()
+            .add("Position", VertexFormatElement.POSITION).add("BlurConfig", CONFIG).add("PanelStyle", STYLE).build();
+    private static final RenderPipeline FULL = pipeline("hud_blur_gui", FULL_FORMAT);
+    private static final RenderPipeline COMPACT = pipeline("hud_blur_compact", COMPACT_FORMAT);
+    private static final RenderPipeline SOLID = pipeline("hud_panel_gui", SOLID_FORMAT);
+
+    private static RenderPipeline pipeline(String name, VertexFormat format) {
+        var builder = RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+                .withLocation(Identifier.of("phaze", "pipeline/" + name))
+                .withVertexShader(Identifier.of("phaze", "core/hud_blur_gui"))
+                .withFragmentShader(Identifier.of("phaze", "core/blur"))
+                .withShaderDefine("PHAZE_GUI_BLUR")
+                .withVertexFormat(format, VertexFormat.DrawMode.QUADS).withBlend(BlendFunction.TRANSLUCENT)
+                .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST).withDepthWrite(false).withCull(false);
+        if (format != FULL_FORMAT) builder.withShaderDefine("PHAZE_GUI_COMPACT");
+        if (format == SOLID_FORMAT) builder.withShaderDefine("PHAZE_GUI_SOLID");
+        else builder.withSampler("Sampler0").withSampler("Sampler1");
+        return builder.build();
+    }
 
     private HudBlurBackground() {}
 
@@ -75,7 +82,10 @@ public final class HudBlurBackground {
         var snapshot = new Matrix3x2f(pose);
         float left = x - localPadX, top = y - localPadY;
         float w = width + 2 * localPadX, h = height + 2 * localPadY;
-        context.state.addSimpleElement(new State(snapshot, scissor, textures,
+        // The mask clamps softness to at least one pixel. Preserve custom masks verbatim.
+        boolean compact = softness <= 1 && padX == 0.5f && padY == 0.5f
+                && radius.x == radius.y && radius.x == radius.z && radius.x == radius.w;
+        context.state.addSimpleElement(new State(compact ? COMPACT : FULL, snapshot, scissor, textures,
                 panelBounds(snapshot, scissor, left, top, w, h), left, top, w, h, color,
                 radius.x, radius.y, radius.z, radius.w, sizeX, sizeY, softness, blurRadius, mode,
                 padX, padY, targetWidth, targetHeight, fillColor, borderColor, borderThickness));
@@ -95,9 +105,9 @@ public final class HudBlurBackground {
         var snapshot = new Matrix3x2f(pose);
         var scissor = context.scissorStack.peekLast();
         float left = x - px, top = y - py, w = width + 2 * px, h = height + 2 * py;
-        context.state.addSimpleElement(new State(snapshot, scissor, TextureSetup.empty(),
+        context.state.addSimpleElement(new State(SOLID, snapshot, scissor, TextureSetup.empty(),
                 panelBounds(snapshot, scissor, left, top, w, h), left, top, w, h, 0, r, r, r, r, width * sx, height * sy,
-                1, 0, -1, 0.5f, 0.5f, 0, 0, PhazeAlpha.tint(fill), PhazeAlpha.tint(border), thickness * sy));
+                1, 0, 0, 0.5f, 0.5f, 0, 0, PhazeAlpha.tint(fill), PhazeAlpha.tint(border), thickness * sy));
     }
 
     // Layer intersection tests revisit earlier elements, so transform the padded quad only once.
@@ -108,26 +118,34 @@ public final class HudBlurBackground {
         return scissor == null ? result : result.intersection(scissor);
     }
 
-    private record State(Matrix3x2fc pose, ScreenRect scissorArea, TextureSetup textureSetup, ScreenRect bounds,
+    private record State(RenderPipeline pipeline, Matrix3x2fc pose, ScreenRect scissorArea, TextureSetup textureSetup, ScreenRect bounds,
                          float x, float y, float width, float height, int color,
                          float r0, float r1, float r2, float r3, float sizeX, float sizeY,
                          float softness, float blurRadius, int mode, float padX, float padY,
                          int targetWidth, int targetHeight, int fill, int border,
                          float thickness) implements SimpleGuiElementRenderState {
-        @Override public RenderPipeline pipeline() { return mode < 0 ? SOLID : PIPELINE; }
         @Override public void setupVertices(VertexConsumer consumer) {
             BufferBuilder vertices = (BufferBuilder) consumer;
-            vertex(vertices, x, y, 0, 0); vertex(vertices, x, y + height, 0, 1);
-            vertex(vertices, x + width, y + height, 1, 1); vertex(vertices, x + width, y, 1, 0);
+            // PanelStyle.z is an exact integer in a float. Bits 0..15 are the two alphas,
+            // 16..19 the kernel, 20..21 the UV corner. Independent of base vertex and quad sorting.
+            int flags = (mode << 16) | ((fill >>> 24) << 8) | (border >>> 24);
+            vertex(vertices, x, y, flags);
+            vertex(vertices, x, y + height, flags | (2 << 20));
+            vertex(vertices, x + width, y + height, flags | (3 << 20));
+            vertex(vertices, x + width, y, flags | (1 << 20));
         }
-        private void vertex(BufferBuilder vertices, float x, float y, float u, float v) {
-            vertices.vertex(pose, x, y).color(color).texture(u + mode * 2, v);
-            write(vertices.beginElement(RADII), r0, r1, r2, r3);
-            write(vertices.beginElement(CONFIG), sizeX, sizeY, softness, blurRadius);
-            write(vertices.beginElement(TARGET), targetWidth, targetHeight, padX, padY);
-            // IEEE floats represent every 24-bit RGB value and the two 8-bit alphas exactly.
-            write(vertices.beginElement(STYLE), fill & 0xFFFFFF, border & 0xFFFFFF,
-                    (fill >>> 24) * 256 + (border >>> 24), thickness);
+        private void vertex(BufferBuilder vertices, float x, float y, int flags) {
+            vertices.vertex(pose, x, y);
+            if (pipeline != SOLID) vertices.color(color);
+            if (pipeline == FULL) {
+                write(vertices.beginElement(RADII), r0, r1, r2, r3);
+                write(vertices.beginElement(CONFIG), sizeX, sizeY, softness, blurRadius);
+                write(vertices.beginElement(TARGET), targetWidth, targetHeight, padX, padY);
+            } else {
+                if (pipeline == COMPACT) vertices.texture(targetWidth, targetHeight);
+                write(vertices.beginElement(CONFIG), sizeX, sizeY, r0, blurRadius);
+            }
+            write(vertices.beginElement(STYLE), fill & 0xFFFFFF, border & 0xFFFFFF, flags, thickness);
         }
     }
 
