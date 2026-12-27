@@ -200,7 +200,7 @@ public final class MenuPanoramaRegistry {
         return FabricLoader.getInstance().getGameDir().resolve(ROOT_DIR).resolve(PANORAMAS_DIR);
     }
 
-    public static List<MenuUiSettings.PanoramaDescriptor> getAllPresets() {
+    public static synchronized List<MenuUiSettings.PanoramaDescriptor> getAllPresets() {
         maybeRefresh();
         List<MenuUiSettings.PanoramaDescriptor> presets = new ArrayList<>();
         presets.addAll(Arrays.asList(MenuUiSettings.PanoramaPreset.values()));
@@ -299,7 +299,9 @@ public final class MenuPanoramaRegistry {
         reload();
         List<MenuUiSettings.PanoramaDescriptor> imported = new ArrayList<>();
         for (String id : importedIds) {
-            imported.add(findById(id));
+            // findById falls back to Vanilla. An invalid ZIP must not reset the user's selection.
+            CustomPanoramaDescriptor loaded = CUSTOM_PANORAMAS.get(id);
+            if (loaded != null) imported.add(loaded);
         }
         return imported;
     }
@@ -356,6 +358,14 @@ public final class MenuPanoramaRegistry {
     }
 
     public static synchronized boolean deleteCustomPanorama(String id) {
+        return deleteCustomPanorama(id, null);
+    }
+
+    static synchronized boolean deleteDisplayedPanorama(MenuUiSettings.PanoramaDescriptor displayed) {
+        return displayed != null && displayed.isCustom() && deleteCustomPanorama(displayed.getId(), displayed);
+    }
+
+    private static boolean deleteCustomPanorama(String id, MenuUiSettings.PanoramaDescriptor displayed) {
         maybeRefresh();
         if (id == null) {
             return false;
@@ -363,8 +373,15 @@ public final class MenuPanoramaRegistry {
 
         String normalizedId = id.toLowerCase(Locale.ROOT);
         CustomPanoramaDescriptor panorama = CUSTOM_PANORAMAS.get(normalizedId);
-        if (panorama == null) {
-            return false;
+        if (panorama == null) return false;
+        if (displayed != null) {
+            // A background refresh may have replaced the same archive name since the last frame.
+            if (panorama != displayed) return false;
+            long stamp = archiveStamp(panorama.archivePath);
+            if (stamp == Long.MIN_VALUE || stamp != panorama.archiveStamp) {
+                reload();
+                return false;
+            }
         }
 
         MinecraftClient client = MinecraftClient.getInstance();

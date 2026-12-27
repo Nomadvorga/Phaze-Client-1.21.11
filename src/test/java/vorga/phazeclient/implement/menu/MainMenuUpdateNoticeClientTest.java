@@ -4,6 +4,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.system.cursor.CursorManager;
@@ -165,6 +166,22 @@ public final class MainMenuUpdateNoticeClientTest implements FabricClientGameTes
                 client.setScreen(new Screen(Text.empty()) {});
                 client.setScreen(menu);
                 check(!notice(menu).isOpen(), "Escape also suppresses the notice until restart");
+                var selector = (ButtonWidget) field(menu, "themeSelectorButton");
+                var enter = new KeyInput(GLFW.GLFW_KEY_ENTER, 0, 0);
+                selector.onPress(enter);
+                check((boolean) field(menu, "themeSelectorOpen"), "the theme selector opens");
+                menu.setFocused(selector);
+                check(menu.keyPressed(enter) && menu.keyReleased(enter) && (boolean) field(menu, "themeSelectorOpen"),
+                        "Enter cannot activate the covered theme button");
+                check(menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_TAB, 0, 0)) && menu.getFocused() == selector,
+                        "Tab cannot move focus to another hidden button");
+                menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_ESCAPE, 0, 0));
+                check(!(boolean) field(menu, "themeSelectorOpen") && client.currentScreen == menu,
+                        "Escape closes the theme selector without leaving the main menu");
+                selector.onPress(enter);
+                client.setScreen(new Screen(Text.empty()) {});
+                check(!(boolean) field(menu, "themeSelectorOpen") && !(boolean) field(menu, "themeSelectorSearchFocused"),
+                        "removing the screen releases the theme selector and search focus");
             });
         } finally {
             context.getInput().releaseMouse(0);

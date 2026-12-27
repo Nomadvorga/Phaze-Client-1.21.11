@@ -32,10 +32,66 @@ public final class MenuV12Checks {
         modalAndSelectContracts();
         startupAndSettingsContracts();
         moduleViewportBounds();
+        panoramaGridBounds();
+        accountSwitcherLifecycle();
         visibleWindowOrder();
         textFocusAndCompletion();
         clipboardContracts();
         System.out.println("Menu v1.2 checks passed: " + checks);
+    }
+
+    private static void panoramaGridBounds() {
+        PanoramaGrid grid = new PanoramaGrid();
+        grid.update(50, 420, 100, 170, 1, 90, 108, 10, 6, 20);
+        check(PanoramaGrid.rows(0) == 0 && PanoramaGrid.rows(4) == 1 && PanoramaGrid.rows(5) == 2,
+                "panoramas use four columns and no placeholder row");
+        check(grid.cardX(0) == 65 && grid.rowY(0) == 80 && grid.indexAt(65, 100) == 0,
+                "first visible pixel of a scrolled card remains interactive");
+        check(grid.cardX(4) == 165 && grid.cardX(5) == 265 && grid.rowY(1) == 198,
+                "two cards in a partial row are centered together");
+        check(grid.indexAt(65, 200) == -1 && grid.indexAt(165, 198) == 4 && grid.indexAt(265, 198) == 5,
+                "no phantom left column in the centered row");
+        check(grid.indexAt(155, 100) == -1 && grid.indexAt(65, 188) == -1,
+                "gaps after a card and after a row do not select anything");
+        check(grid.contains(58, 100) && !grid.contains(462, 100) && !grid.contains(58, 270)
+                        && grid.indexAt(165, 270) == -1 && grid.indexAt(65, 99) == -1,
+                "scroll, hover and click exclude clipped pixels and the right and bottom edges");
+        check(!grid.onDelete(0, 140, 90) && grid.onDelete(4, 238, 204)
+                        && !grid.onDelete(4, 249, 204) && !grid.onDelete(4, 238, 215),
+                "the ZIP cross uses the painted inset, size and viewport");
+        grid.update(50, 420, 119.5F, 170, 1.5F, 90, 108, 10, 1, 0);
+        check(grid.indexAt(280, 112) == -1 && grid.indexAt(280, 129) == 0 && grid.onDelete(0, 280, 129),
+                "animated vertical offset and scaled cross apply to the same hit target");
+        grid.update(50, 420, 100, 170, 1, 90, 108, 10, 0, 0);
+        check(grid.indexAt(280, 129) == -1 && !grid.onDelete(0, 280, 129),
+                "a search with no results leaves no interactive cards");
+    }
+
+    public static final class AccountOptions {
+        public static boolean titleText = true;
+        public static boolean titleButton = true;
+    }
+
+    public static final class IncompatibleAccountOptions {
+        public static boolean titleText = true;
+        public static final boolean titleButton = true;
+    }
+
+    private static void accountSwitcherLifecycle() {
+        MainMenuIasOverrides overrides = new MainMenuIasOverrides();
+        overrides.apply(AccountOptions.class.getName());
+        check(!AccountOptions.titleText && !AccountOptions.titleButton, "IAS title widgets are hidden during a visit");
+        overrides.apply(AccountOptions.class.getName());
+        overrides.restore();
+        check(AccountOptions.titleText && AccountOptions.titleButton, "resize keeps the original IAS options for removal");
+        overrides.apply(IncompatibleAccountOptions.class.getName());
+        check(IncompatibleAccountOptions.titleText, "a failed second IAS write restores the first option");
+        overrides.apply(AccountOptions.class.getName());
+        check(AccountOptions.titleText, "a failed IAS override is not retried on resize");
+        overrides.restore();
+        overrides.apply(AccountOptions.class.getName());
+        check(!AccountOptions.titleText, "a new visit can try IAS again");
+        overrides.restore();
     }
 
     private static void moduleViewportBounds() throws Exception {

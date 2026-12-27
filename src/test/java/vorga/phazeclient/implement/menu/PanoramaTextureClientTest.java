@@ -100,11 +100,15 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
             }
             Snapshot changed = context.computeOnClient(client -> {
                 rewriteFixture(fixture, 1, false);
+                check(!MenuPanoramaRegistry.deleteDisplayedPanorama(initial.descriptor) && Files.exists(fixture),
+                        "a changed file stamp protects a replacement before the next listing");
                 MenuPanoramaRegistry.reload();
                 check(initial.previewGpu.isClosed() && initial.cubeGpu.isClosed(),
                         "file changes release the previous preview and cubemap");
                 Snapshot replacement = snapshot(client, id, 1);
                 check(replacement.descriptor != initial.descriptor, "file changes replace the descriptor");
+                check(!MenuPanoramaRegistry.deleteDisplayedPanorama(initial.descriptor) && Files.exists(fixture),
+                        "a stale card cannot delete an already refreshed archive of the same name");
                 return replacement;
             });
             context.runOnClient(client -> {
@@ -133,6 +137,10 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
                 check(recovered.previewGpu.isClosed() && recovered.cubeGpu.isClosed(),
                         "external file deletion closes all GPU resources");
                 check(!MenuPanoramaRegistry.findById(id).isCustom(), "external deletion removes the descriptor");
+                try { Files.write(fixture, new byte[]{1, 2, 3}); }
+                catch (IOException error) { throw new AssertionError(error); }
+                check(MenuPanoramaRegistry.importArchives(java.util.List.of(fixture)).isEmpty(),
+                        "an invalid ZIP must not return Vanilla as an imported panorama");
                 staleTasks.forEach(Runnable::run);
                 check(field(recovered.descriptor, "cubeMapTexture") == null,
                         "closed descriptor cannot re-upload pixels");

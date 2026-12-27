@@ -44,7 +44,6 @@ import vorga.phazeclient.implement.update.UpdateCandidate;
 import vorga.phazeclient.implement.update.UpdateService;
 
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -92,7 +91,6 @@ public class MainMenuScreen extends TitleScreen {
     private static final float THEME_CARD_NAME_OFFSET = 6.0F;
     private static final float THEME_CARD_NAME_SIZE = 8.6F;
     private static final float THEME_CARD_BADGE_SIZE = 11.0F;
-    private static final float THEME_CARD_INSET = 6.0F;
     private static final float THEME_SLIDER_TITLE_SIZE = 9.8F;
     private static final float THEME_SLIDER_VALUE_SIZE = 9.2F;
     private static final float THEME_SLIDER_SUBTITLE_SIZE = 7.9F;
@@ -137,11 +135,9 @@ public class MainMenuScreen extends TitleScreen {
     private float themeSelectorResetHoverAnim = 0.0F;
     private float themeSelectorOpenAnim = 0.0F;
     private float themeSelectorSettingsOpenAnim = 0.0F;
-    private float panoramaSliderVisualProgress = (float) (MenuUiSettings.getInstance().getPanoramaSpeed() / 100.0D);
-    private float guiFpsSliderVisualProgress = (MenuUiSettings.getInstance().getGuiFpsLimit() - MenuUiSettings.MIN_GUI_FPS_LIMIT)
-            / (float) (MenuUiSettings.MAX_GUI_FPS_LIMIT - MenuUiSettings.MIN_GUI_FPS_LIMIT);
-    private float guiScaleSliderVisualProgress = (MenuUiSettings.getInstance().getGuiScale() - MenuUiSettings.MIN_GUI_SCALE)
-            / (MenuUiSettings.MAX_GUI_SCALE - MenuUiSettings.MIN_GUI_SCALE);
+    private float panoramaSliderVisualProgress;
+    private float guiFpsSliderVisualProgress;
+    private float guiScaleSliderVisualProgress;
     private long themeUiLastFrameNs = -1L;
     private float themeUiSmoothing = 1.0F;
     private float themeModalSmoothing = 1.0F;
@@ -153,33 +149,31 @@ public class MainMenuScreen extends TitleScreen {
     private final Map<String, Float> themeCardHoverAnims = new HashMap<>();
     private final Map<String, Float> themeCardDeleteHoverAnims = new HashMap<>();
     private final Map<String, Float> themeCardDownloadProgressAnims = new HashMap<>();
-    private final Map<String, Float> themeSettingsPresetHoverAnims = new HashMap<>();
     private final Map<String, SettingLabel> themeCardNameLabels = new HashMap<>();
     private DrawContext themeCardClipContext;
-    private float themeCardClipX;
-    private float themeCardClipY;
-    private float themeCardClipW;
-    private float themeCardClipH;
+    private final PanoramaGrid panoramaGrid = new PanoramaGrid();
+    private List<MenuUiSettings.PanoramaDescriptor> shownPresets = List.of();
+    private ThemeSelectorLayout selectorFrame;
+    private ThemeSettingsLayout settingsFrame;
     private final SettingLabel.Clip themeCardNameClip = new SettingLabel.Clip() {
         @Override
         public void push(Matrix4f matrix, float x, float y, float width, float height) {
             if (themeCardClipContext == null) return;
-            float left = Math.max(x, themeCardClipX);
-            float top = Math.max(y, themeCardClipY);
-            float right = Math.min(x + width, themeCardClipX + themeCardClipW);
-            float bottom = Math.min(y + height, themeCardClipY + themeCardClipH);
+            float left = Math.max(x, panoramaGrid.left());
+            float top = Math.max(y, panoramaGrid.top());
+            float right = Math.min(x + width, panoramaGrid.right());
+            float bottom = Math.min(y + height, panoramaGrid.bottom());
             enableOverlayScissor(themeCardClipContext, left, top, Math.max(0.0F, right - left), Math.max(0.0F, bottom - top));
         }
 
         @Override
         public void pop() {
             if (themeCardClipContext == null) return;
-            enableOverlayScissor(themeCardClipContext, themeCardClipX, themeCardClipY, themeCardClipW, themeCardClipH);
+            enableCardScissor(themeCardClipContext);
         }
     };
-    private Boolean originalIasTitleTextEnabled;
-    private Boolean originalIasTitleButtonEnabled;
-    private boolean iasMainMenuOverrideApplied;
+    private final MainMenuIasOverrides iasOverrides = new MainMenuIasOverrides();
+
     public MainMenuScreen() {
         super(false);
         UpdateService.checkAsync();
@@ -206,6 +200,7 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     protected void init() {
+        invalidateThemeFrames();
         Theme.getInstance().syncLanguage();
         updateOverlayMetrics();
         clearChildren();
@@ -339,6 +334,7 @@ public class MainMenuScreen extends TitleScreen {
                 b -> setThemeSelectorOpen(!themeSelectorOpen)
         );
         addDrawableChild(themeSelectorButton);
+        if (accountSwitcherLoaded) iasOverrides.apply();
     }
 
     @Override
@@ -346,7 +342,6 @@ public class MainMenuScreen extends TitleScreen {
         Theme.getInstance().syncLanguage();
         refreshLocalizedMainMenuTexts();
         updateOverlayMetrics();
-        applyIasMainMenuOverrides();
         suppressExternalMainMenuButtons();
         stabilizeMainMenuButtonLayout();
         syncDisplayedPanoramaName();
@@ -371,6 +366,7 @@ public class MainMenuScreen extends TitleScreen {
         float overlayH = getOverlayViewportHeight();
         renderPhazeOnlineCounter(context);
         if (updateNotice.isOpen()) {
+            if (themeSelectorOpen) invalidateThemeFrames();
             renderMainMenuWidgets(context, -10000, -10000, delta);
             renderAccountSwitcherCurrentUser(context);
             renderFooterTexts(context, overlayW, overlayH);
@@ -389,7 +385,7 @@ public class MainMenuScreen extends TitleScreen {
             themeSelectorOpenAnim = animateThemeModalValue(themeSelectorOpenAnim, 1.0F);
             float selectorModalProgress = easeOutThemeModal(themeSelectorOpenAnim);
             renderThemeSelectorBackdrop(context, overlayW, overlayH, selectorModalProgress);
-            renderThemeSelectorModal(context, overlayMouseX, overlayMouseY, mouseX, mouseY, delta, selectorModalProgress);
+            renderThemeSelectorModal(context, toOverlayCoordinate(mouseX), toOverlayCoordinate(mouseY), selectorModalProgress);
         } else {
             themeSelectorOpenAnim = 0.0F;
             themeSelectorSettingsOpenAnim = 0.0F;
@@ -732,57 +728,12 @@ public class MainMenuScreen extends TitleScreen {
         }
     }
 
-    private void applyIasMainMenuOverrides() {
-        if (iasMainMenuOverrideApplied || !FabricLoader.getInstance().isModLoaded("ias")) {
-            return;
-        }
-
-        try {
-            Class<?> configClass = Class.forName("ru.vidtu.ias.config.IASConfig");
-            Field titleTextField = configClass.getField("titleText");
-            Field titleButtonField = configClass.getField("titleButton");
-
-            originalIasTitleTextEnabled = titleTextField.getBoolean(null);
-            originalIasTitleButtonEnabled = titleButtonField.getBoolean(null);
-
-            iasMainMenuOverrideApplied = true;
-            titleTextField.setBoolean(null, false);
-            titleButtonField.setBoolean(null, false);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            LOG.debug("Cannot apply IAS title options", error);
-            restoreIasMainMenuOverrides();
-        }
-    }
-
-    private void restoreIasMainMenuOverrides() {
-        if (!iasMainMenuOverrideApplied) {
-            return;
-        }
-
-        try {
-            Class<?> configClass = Class.forName("ru.vidtu.ias.config.IASConfig");
-            if (originalIasTitleTextEnabled != null) {
-                configClass.getField("titleText").setBoolean(null, originalIasTitleTextEnabled);
-            }
-            if (originalIasTitleButtonEnabled != null) {
-                configClass.getField("titleButton").setBoolean(null, originalIasTitleButtonEnabled);
-            }
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            LOG.debug("Cannot restore IAS title options", error);
-        } finally {
-            iasMainMenuOverrideApplied = false;
-            originalIasTitleTextEnabled = null;
-            originalIasTitleButtonEnabled = null;
-        }
-    }
-
-    private void renderThemeSelectorModal(DrawContext context, int mouseX, int mouseY, int rawMouseX, int rawMouseY, float delta, float modalProgress) {
-        ThemeSelectorLayout layout = getThemeSelectorLayout();
+    private void renderThemeSelectorModal(DrawContext context, float mouseX, float mouseY, float modalProgress) {
+        ThemeSelectorLayout layout = getThemeSelectorLayout(modalProgress);
+        selectorFrame = layout;
         List<MenuUiSettings.PanoramaDescriptor> visiblePresets = getVisibleThemeSelectorPresets();
         boolean themeSelectorInteractive = !themeSelectorSettingsOpen;
         float modalAlpha = modalProgress;
-        float modalYOffset = (1.0F - modalProgress) * 20.0F * layout.scale;
-        syncDisplayedPanoramaName();
         if (themeSelectorSettingsOpen) {
             themeSelectorSettingsOpenAnim = animateThemeModalValue(themeSelectorSettingsOpenAnim, 1.0F);
         } else {
@@ -794,9 +745,6 @@ public class MainMenuScreen extends TitleScreen {
             themeSelectorCloseHoverAnim = 0.0F;
             themeSelectorResetHoverAnim = 0.0F;
         }
-        context.getMatrices().pushMatrix();
-        context.getMatrices().translate(0.0F, modalYOffset);
-
         renderThemeModalPanel(context, layout.panelX, layout.panelY, layout.panelW, layout.panelH, menuRadius(10.0F), 0xFF11161F, 0xFF212838, modalAlpha);
 
         float titleTextSize = THEME_TITLE_TEXT_SIZE * layout.scale;
@@ -897,19 +845,19 @@ public class MainMenuScreen extends TitleScreen {
                 0.0F
         );
 
-        context.getMatrices().popMatrix();
         if (themeSelectorSettingsOpen) {
             renderThemeSettingsBackdrop(context, settingsModalProgress);
             renderThemeSettingsModal(context, layout, mouseX, mouseY, settingsModalProgress);
         }
     }
 
-    private boolean inThemeViewport(int mx, int my) {
-        return mx >= themeCardClipX && mx < themeCardClipX + themeCardClipW
-                && my >= themeCardClipY && my < themeCardClipY + themeCardClipH;
+    private void enableCardScissor(DrawContext context) {
+        enableOverlayScissor(context, panoramaGrid.left(), panoramaGrid.top(),
+                panoramaGrid.right() - panoramaGrid.left(), panoramaGrid.bottom() - panoramaGrid.top());
     }
 
-    private void renderThemePreviewCards(DrawContext context, ThemeSelectorLayout layout, List<MenuUiSettings.PanoramaDescriptor> presets, int mouseX, int mouseY, boolean interactive, float alpha) {
+    private void renderThemePreviewCards(DrawContext context, ThemeSelectorLayout layout, List<MenuUiSettings.PanoramaDescriptor> presets, float mouseX, float mouseY, boolean interactive, float alpha) {
+        shownPresets = presets;
         if (presets.isEmpty()) {
             themeSelectorCardMaxScroll = 0.0F;
             themeSelectorCardScrollTarget = 0.0F;
@@ -929,53 +877,49 @@ public class MainMenuScreen extends TitleScreen {
             return;
         }
 
-        int rowCount = (presets.size() + 3) / 4;
+        int rowCount = PanoramaGrid.rows(presets.size());
         float rowStep = layout.cardTotalHeight + layout.cardsGap;
         float contentHeight = (rowCount - 1) * rowStep + layout.cardContentHeight;
         themeSelectorCardMaxScroll = Math.max(0.0F, contentHeight - layout.cardsViewportH);
         themeSelectorCardScrollTarget = Math.max(0.0F, Math.min(themeSelectorCardMaxScroll, themeSelectorCardScrollTarget));
-        themeSelectorCardScrollOffset = animateThemeUiValue(themeSelectorCardScrollOffset, themeSelectorCardScrollTarget);
-
+        themeSelectorCardScrollOffset = Math.min(themeSelectorCardMaxScroll,
+                animateThemeUiValue(themeSelectorCardScrollOffset, themeSelectorCardScrollTarget));
+        panoramaGrid.update(layout.panelX, layout.panelW, layout.cardsViewportY, layout.cardsViewportH, layout.scale,
+                layout.cardPreviewW, layout.cardTotalHeight, layout.cardsGap, presets.size(), themeSelectorCardScrollOffset);
+        interactive &= panoramaGrid.contains(mouseX, mouseY);
+        int hoverIndex = interactive ? panoramaGrid.indexAt(mouseX, mouseY) : -1;
+        if (hoverIndex >= 0) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
+        enableCardScissor(context);
         themeCardClipContext = context;
-        themeCardClipX = layout.panelX + 8.0F * layout.scale;
-        themeCardClipY = layout.cardsViewportY;
-        themeCardClipW = layout.panelW - 16.0F * layout.scale;
-        themeCardClipH = layout.cardsViewportH;
-        enableOverlayScissor(context, themeCardClipX, themeCardClipY, themeCardClipW, themeCardClipH);
-
-        for (int row = 0; row < rowCount; row++) {
-            int rowStart = row * 4;
-            int rowEnd = Math.min(rowStart + 4, presets.size());
-            int itemsInRow = rowEnd - rowStart;
-            float rowY = layout.cardsY + row * rowStep - themeSelectorCardScrollOffset;
-            if (rowY + layout.cardTotalHeight < layout.cardsViewportY || rowY > layout.cardsViewportY + layout.cardsViewportH) {
-                continue;
+        try {
+            for (int row = 0; row < rowCount; row++) {
+                float rowY = panoramaGrid.rowY(row);
+                if (rowY + layout.cardTotalHeight <= panoramaGrid.top()) continue;
+                if (rowY >= panoramaGrid.bottom()) break;
+                int start = row * PanoramaGrid.COLUMNS;
+                int end = Math.min(start + PanoramaGrid.COLUMNS, presets.size());
+                for (int index = start; index < end; index++) {
+                    boolean hovered = index == hoverIndex;
+                    renderThemePreviewCard(context, layout, presets.get(index), panoramaGrid.cardX(index), rowY,
+                            interactive, hovered, hovered && panoramaGrid.onDelete(index, mouseX, mouseY), alpha);
+                }
             }
-
-            float rowWidth = itemsInRow * layout.cardPreviewW + Math.max(0, itemsInRow - 1) * layout.cardsGap;
-            float rowX = layout.panelX + (layout.panelW - rowWidth) / 2.0F;
-            for (int column = 0; column < itemsInRow; column++) {
-                renderThemePreviewCard(context, layout, presets.get(rowStart + column), rowX + column * (layout.cardPreviewW + layout.cardsGap), rowY, mouseX, mouseY, interactive, alpha);
-            }
+        } finally {
+            themeCardClipContext = null;
+            disableOverlayScissor(context);
         }
-
-        disableOverlayScissor(context);
-        themeCardClipContext = null;
         renderThemePreviewScrollbar(context, layout, contentHeight, alpha);
     }
 
-    private void renderThemePreviewCard(DrawContext context, ThemeSelectorLayout layout, MenuUiSettings.PanoramaDescriptor preset, float cardX, float cardY, int mouseX, int mouseY, boolean interactive, float alpha) {
-        interactive &= inThemeViewport(mouseX, mouseY);
+    private void renderThemePreviewCard(DrawContext context, ThemeSelectorLayout layout, MenuUiSettings.PanoramaDescriptor preset,
+                                        float cardX, float cardY, boolean interactive, boolean hovered, boolean deleteHovered, float alpha) {
         float cardW = layout.cardPreviewW;
-        float cardH = layout.cardTotalHeight;
         float previewX = cardX;
         float previewY = cardY;
         float previewW = cardW;
         float previewH = layout.cardPreviewH;
 
         boolean selected = MenuUiSettings.getInstance().getSelectedPanoramaPresetId().equalsIgnoreCase(preset.getId());
-        boolean hovered = interactive && isPointInside(mouseX, mouseY, cardX, cardY, cardW, cardH);
-        if (hovered && isPointInsideCardsViewport(layout, mouseX, mouseY)) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
         float hoverAnim = interactive
                 ? animateThemeUiValue(themeCardHoverAnims.getOrDefault(preset.getId(), 0.0F), hovered ? 1.0F : 0.0F)
                 : 0.0F;
@@ -1044,8 +988,7 @@ public class MainMenuScreen extends TitleScreen {
                 .build());
 
         if (preset.isCustom()) {
-            ThemeCardDeleteBadgeLayout customBadgeLayout = getThemeCardDeleteBadgeLayout(layout, previewX, previewY, previewW);
-            boolean deleteHovered = interactive && isPointInside(mouseX, mouseY, customBadgeLayout.deleteX, customBadgeLayout.deleteY, customBadgeLayout.deleteSize, customBadgeLayout.deleteSize);
+            ThemeCardDeleteBadgeLayout customBadgeLayout = getThemeCardDeleteBadgeLayout(layout, previewX, previewY);
             float deleteHoverAnim = interactive
                     ? animateThemeUiValue(themeCardDeleteHoverAnims.getOrDefault(preset.getId(), 0.0F), deleteHovered ? 1.0F : 0.0F)
                     : 0.0F;
@@ -1125,17 +1068,16 @@ public class MainMenuScreen extends TitleScreen {
                 .build());
     }
 
-    private ThemeCardDeleteBadgeLayout getThemeCardDeleteBadgeLayout(ThemeSelectorLayout layout, float previewX, float previewY, float previewW) {
+    private ThemeCardDeleteBadgeLayout getThemeCardDeleteBadgeLayout(ThemeSelectorLayout layout, float previewX, float previewY) {
         float badgeTextSize = 6.5F * layout.scale;
         float badgePaddingX = 5.0F * layout.scale;
         float badgeW = MsdfFonts.bold().getWidth("ZIP", badgeTextSize) + badgePaddingX * 2.0F;
-        float badgeH = 11.0F * layout.scale;
-        float deleteSize = 11.0F * layout.scale;
+        float deleteSize = panoramaGrid.deleteSize();
+        float badgeH = deleteSize;
         float gap = 3.0F * layout.scale;
-        float inset = THEME_CARD_INSET * layout.scale;
         float cornerRound = 3.3F * layout.scale;
-        float badgeY = previewY + inset;
-        float deleteX = previewX + previewW - deleteSize - inset;
+        float badgeY = panoramaGrid.deleteY(previewY);
+        float deleteX = panoramaGrid.deleteX(previewX);
         float badgeX = deleteX - gap - badgeW;
         return new ThemeCardDeleteBadgeLayout(badgeTextSize, badgePaddingX, badgeW, badgeH, badgeX, badgeY, deleteSize, deleteX, badgeY, cornerRound);
     }
@@ -1243,13 +1185,10 @@ public class MainMenuScreen extends TitleScreen {
         );
     }
 
-    private void renderThemeSettingsModal(DrawContext context, ThemeSelectorLayout themeLayout, int mouseX, int mouseY, float modalProgress) {
-        ThemeSettingsLayout layout = getThemeSettingsLayout(themeLayout);
+    private void renderThemeSettingsModal(DrawContext context, ThemeSelectorLayout themeLayout, float mouseX, float mouseY, float modalProgress) {
+        ThemeSettingsLayout layout = getThemeSettingsLayout(themeLayout, modalProgress);
+        settingsFrame = layout;
         float modalAlpha = modalProgress;
-        float modalYOffset = (1.0F - modalProgress) * 16.0F * layout.scale;
-        context.getMatrices().pushMatrix();
-        context.getMatrices().translate(0.0F, modalYOffset);
-
         renderThemeModalPanel(context, layout.panelX, layout.panelY, layout.panelW, layout.panelH, menuRadius(10.0F), 0xFF121720, 0xFF222A39, modalAlpha);
 
         float titleSize = THEME_TITLE_TEXT_SIZE * layout.scale;
@@ -1326,8 +1265,6 @@ public class MainMenuScreen extends TitleScreen {
                 layout.fpsLabelY,
                 modalAlpha
         );
-
-        context.getMatrices().popMatrix();
     }
 
     private void renderThemeModalPanel(DrawContext context, float x, float y, float width, float height, float round, int fillColor, int outlineColor, float alpha) {
@@ -1362,8 +1299,8 @@ public class MainMenuScreen extends TitleScreen {
             float trackWidth,
             float trackHeight,
             float progress,
-            int mouseX,
-            int mouseY,
+            float mouseX,
+            float mouseY,
             boolean dragging,
             float labelY,
             float alpha
@@ -1395,7 +1332,7 @@ public class MainMenuScreen extends TitleScreen {
                 0.0F
         );
 
-        boolean hovered = isPointInside(mouseX, mouseY, trackX, trackY - 3.0F * layout.scale, trackWidth, trackHeight + 6.0F * layout.scale);
+        boolean hovered = layout.overTrack(mouseX, mouseY, trackY);
         if (dragging) vorga.phazeclient.api.system.cursor.CursorManager.requestHorizontalResize();
         else if (hovered) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
         rectangle.render(ShapeProperties.create(context.getMatrices(), trackX, trackY, trackWidth, trackHeight)
@@ -1792,18 +1729,33 @@ public class MainMenuScreen extends TitleScreen {
         return overlayRenderScale == 0.0F ? (float) value : (float) (value / overlayRenderScale);
     }
 
+    private void invalidateThemeFrames() {
+        selectorFrame = null;
+        settingsFrame = null;
+        shownPresets = List.of();
+        activeThemeSettingsSlider = ThemeSettingsSlider.NONE;
+    }
+
+    private void setThemeSearchQuery(String query) {
+        if (themeSelectorSearchQuery.equals(query)) return;
+        themeSelectorSearchQuery = query;
+        themeSelectorCardScrollOffset = 0.0F;
+        themeSelectorCardScrollTarget = 0.0F;
+        themeSelectorCardMaxScroll = 0.0F;
+        shownPresets = List.of();
+    }
+
     private void setThemeSelectorOpen(boolean open) {
         if (this.themeSelectorOpen == open) {
             return;
         }
         this.themeSelectorOpen = open;
-        this.themeSelectorOpenAnim = open ? 0.0F : 0.0F;
+        invalidateThemeFrames();
+        this.themeSelectorOpenAnim = 0.0F;
         this.themeSelectorSettingsOpenAnim = 0.0F;
         this.themeSelectorSettingsOpen = false;
         this.themeSelectorSearchFocused = open;
-        if (open) {
-            this.themeSelectorSearchQuery = "";
-        }
+        this.themeSelectorSearchQuery = "";
         this.themeSelectorSettingsHoverAnim = 0.0F;
         this.themeSelectorCloseHoverAnim = 0.0F;
         this.themeSettingsCloseHoverAnim = 0.0F;
@@ -1814,11 +1766,7 @@ public class MainMenuScreen extends TitleScreen {
         this.themeCardHoverAnims.clear();
         this.themeCardDeleteHoverAnims.clear();
         this.themeCardDownloadProgressAnims.clear();
-        this.themeSettingsPresetHoverAnims.clear();
-        this.panoramaSliderVisualProgress = (float) (MenuUiSettings.getInstance().getPanoramaSpeed() / 100.0D);
-        this.guiFpsSliderVisualProgress = (MenuUiSettings.getInstance().getGuiFpsLimit() - MenuUiSettings.MIN_GUI_FPS_LIMIT)
-                / (float) (MenuUiSettings.MAX_GUI_FPS_LIMIT - MenuUiSettings.MIN_GUI_FPS_LIMIT);
-        this.activeThemeSettingsSlider = ThemeSettingsSlider.NONE;
+        this.themeCardNameLabels.clear();
     }
 
     private void syncDisplayedPanoramaName() {
@@ -1830,18 +1778,20 @@ public class MainMenuScreen extends TitleScreen {
             return;
         }
         this.themeSelectorSettingsOpen = open;
-        this.themeSelectorSettingsOpenAnim = open ? 0.0F : 0.0F;
+        this.themeSelectorSettingsOpenAnim = 0.0F;
+        invalidateThemeFrames();
+        this.themeSettingsCloseHoverAnim = 0.0F;
         this.themeSelectorSearchFocused = !open && this.themeSelectorOpen;
         if (open) {
             this.panoramaSliderVisualProgress = (float) (MenuUiSettings.getInstance().getPanoramaSpeed() / 100.0D);
             this.guiFpsSliderVisualProgress = (MenuUiSettings.getInstance().getGuiFpsLimit() - MenuUiSettings.MIN_GUI_FPS_LIMIT)
                     / (float) (MenuUiSettings.MAX_GUI_FPS_LIMIT - MenuUiSettings.MIN_GUI_FPS_LIMIT);
+            this.guiScaleSliderVisualProgress = (MenuUiSettings.getInstance().getGuiScale() - MenuUiSettings.MIN_GUI_SCALE)
+                    / (MenuUiSettings.MAX_GUI_SCALE - MenuUiSettings.MIN_GUI_SCALE);
         }
-        this.themeSettingsPresetHoverAnims.clear();
-        this.activeThemeSettingsSlider = ThemeSettingsSlider.NONE;
     }
 
-    private ThemeSelectorLayout getThemeSelectorLayout() {
+    private ThemeSelectorLayout getThemeSelectorLayout(float modalProgress) {
         float scale = phaze$menuScale();
         float overlayW = getOverlayViewportWidth();
         float overlayH = getOverlayViewportHeight();
@@ -1855,7 +1805,7 @@ public class MainMenuScreen extends TitleScreen {
         ThemeSelectorLayout l = new ThemeSelectorLayout();
         l.scale = scale;
         l.panelX = (overlayW - panelW) / 2.0F;
-        l.panelY = (overlayH - panelH) / 2.0F;
+        l.panelY = (overlayH - panelH) / 2.0F + (1.0F - modalProgress) * 20.0F * scale;
         l.panelW = panelW;
         l.panelH = panelH;
 
@@ -1890,7 +1840,7 @@ public class MainMenuScreen extends TitleScreen {
 
         l.cardsGap = 9.0F * scale;
         l.cardsY = l.sectionBaselineY + gap;
-        l.cardPreviewW = (contentW - l.cardsGap * 3.0F) / 4.0F;
+        l.cardPreviewW = (contentW - l.cardsGap * (PanoramaGrid.COLUMNS - 1)) / PanoramaGrid.COLUMNS;
         l.cardPreviewH = l.cardPreviewW;
         l.cardTotalHeight = l.cardPreviewH + 18.0F * scale;
         float nameCap = capHeight(THEME_CARD_NAME_SIZE * scale);
@@ -1916,7 +1866,7 @@ public class MainMenuScreen extends TitleScreen {
         return l;
     }
 
-    private ThemeSettingsLayout getThemeSettingsLayout(ThemeSelectorLayout parentLayout) {
+    private ThemeSettingsLayout getThemeSettingsLayout(ThemeSelectorLayout parentLayout, float modalProgress) {
         float scale = parentLayout.scale;
         float gap = THEME_MODAL_GAP * scale;
         float inset = THEME_MODAL_BORDER + gap;
@@ -1932,7 +1882,7 @@ public class MainMenuScreen extends TitleScreen {
         l.panelW = Math.min(parentLayout.panelW - 28.0F * scale, 282.0F * scale);
         l.panelH = Math.min(parentLayout.panelH - 18.0F * scale, contentH + inset * 2.0F);
         l.panelX = parentLayout.panelX + (parentLayout.panelW - l.panelW) / 2.0F;
-        l.panelY = parentLayout.panelY + (parentLayout.panelH - l.panelH) / 2.0F;
+        l.panelY = (getOverlayViewportHeight() - l.panelH) / 2.0F + (1.0F - modalProgress) * 16.0F * scale;
         l.contentX = l.panelX + inset;
         l.contentRight = l.panelX + l.panelW - inset;
         l.trackWidth = l.contentRight - l.contentX;
@@ -1981,67 +1931,14 @@ public class MainMenuScreen extends TitleScreen {
         }
     }
 
-    private MenuUiSettings.PanoramaDescriptor getThemeSelectorPresetAt(ThemeSelectorLayout layout, float mouseX, float mouseY) {
-        if (!isPointInsideCardsViewport(layout, mouseX, mouseY)) {
-            return null;
-        }
-
-        List<MenuUiSettings.PanoramaDescriptor> visiblePresets = getVisibleThemeSelectorPresets();
-        int rowCount = (visiblePresets.size() + 3) / 4;
-        float rowStep = layout.cardTotalHeight + layout.cardsGap;
-        for (int row = 0; row < rowCount; row++) {
-            int rowStart = row * 4;
-            int rowEnd = Math.min(rowStart + 4, visiblePresets.size());
-            int itemsInRow = rowEnd - rowStart;
-            float rowY = layout.cardsY + row * rowStep - themeSelectorCardScrollOffset;
-            float rowWidth = itemsInRow * layout.cardPreviewW + Math.max(0, itemsInRow - 1) * layout.cardsGap;
-            float rowX = layout.panelX + (layout.panelW - rowWidth) / 2.0F;
-            for (int column = 0; column < itemsInRow; column++) {
-                float cardX = rowX + column * (layout.cardPreviewW + layout.cardsGap);
-                if (isPointInside(mouseX, mouseY, cardX, rowY, layout.cardPreviewW, layout.cardTotalHeight)) {
-                    return visiblePresets.get(rowStart + column);
-                }
-            }
-        }
-        return null;
-    }
-
-    private MenuUiSettings.PanoramaDescriptor getThemeSelectorDeletePresetAt(ThemeSelectorLayout layout, float mouseX, float mouseY) {
-        if (!isPointInsideCardsViewport(layout, mouseX, mouseY)) {
-            return null;
-        }
-
-        List<MenuUiSettings.PanoramaDescriptor> visiblePresets = getVisibleThemeSelectorPresets();
-        int rowCount = (visiblePresets.size() + 3) / 4;
-        float rowStep = layout.cardTotalHeight + layout.cardsGap;
-        for (int row = 0; row < rowCount; row++) {
-            int rowStart = row * 4;
-            int rowEnd = Math.min(rowStart + 4, visiblePresets.size());
-            int itemsInRow = rowEnd - rowStart;
-            float rowY = layout.cardsY + row * rowStep - themeSelectorCardScrollOffset;
-            float rowWidth = itemsInRow * layout.cardPreviewW + Math.max(0, itemsInRow - 1) * layout.cardsGap;
-            float rowX = layout.panelX + (layout.panelW - rowWidth) / 2.0F;
-            for (int column = 0; column < itemsInRow; column++) {
-                MenuUiSettings.PanoramaDescriptor preset = visiblePresets.get(rowStart + column);
-                if (!preset.isCustom()) {
-                    continue;
-                }
-                float cardX = rowX + column * (layout.cardPreviewW + layout.cardsGap);
-                ThemeCardDeleteBadgeLayout deleteBadgeLayout = getThemeCardDeleteBadgeLayout(layout, cardX, rowY, layout.cardPreviewW);
-                if (isPointInside(mouseX, mouseY, deleteBadgeLayout.deleteX, deleteBadgeLayout.deleteY, deleteBadgeLayout.deleteSize, deleteBadgeLayout.deleteSize)) {
-                    return preset;
-                }
-            }
-        }
-        return null;
-    }
-
     private void deleteThemeSelectorCustomPreset(MenuUiSettings.PanoramaDescriptor preset) {
         if (preset == null || !preset.isCustom()) {
             return;
         }
         boolean wasSelected = MenuUiSettings.getInstance().getSelectedPanoramaPresetId().equalsIgnoreCase(preset.getId());
-        if (MenuPanoramaRegistry.deleteCustomPanorama(preset.getId())) {
+        shownPresets = List.of();
+        if (MenuPanoramaRegistry.deleteDisplayedPanorama(preset)) {
+            themeCardNameLabels.remove(preset.getId());
             themeCardHoverAnims.remove(preset.getId());
             themeCardDeleteHoverAnims.remove(preset.getId());
             themeCardDownloadProgressAnims.remove(preset.getId());
@@ -2051,10 +1948,6 @@ public class MainMenuScreen extends TitleScreen {
             syncDisplayedPanoramaName();
             themeSelectorCardScrollTarget = Math.max(0.0F, Math.min(themeSelectorCardMaxScroll, themeSelectorCardScrollTarget));
         }
-    }
-
-    private boolean isPointInsideCardsViewport(ThemeSelectorLayout layout, float mouseX, float mouseY) {
-        return isPointInside(mouseX, mouseY, layout.panelX, layout.cardsViewportY, layout.panelW, layout.cardsViewportH);
     }
 
     private void scrollThemeSelectorCards(ThemeSelectorLayout layout, double verticalAmount) {
@@ -2083,8 +1976,9 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public void removed() {
+        setThemeSelectorOpen(false);
         updateNotice.reset();
-        restoreIasMainMenuOverrides();
+        iasOverrides.restore();
         super.removed();
     }
 
@@ -2096,7 +1990,6 @@ public class MainMenuScreen extends TitleScreen {
         updateOverlayMetrics();
         float overlayMouseX = toOverlayCoordinate(click.x());
         float overlayMouseY = toOverlayCoordinate(click.y());
-        Click overlayClick = toOverlayClick(click);
         int button = click.button();
 
         if (updateNotice.isOpen()) {
@@ -2106,40 +1999,32 @@ public class MainMenuScreen extends TitleScreen {
         }
 
         if (themeSelectorOpen) {
-            if (themeSelectorButton != null && isPointInside(
-                    overlayMouseX,
-                    overlayMouseY,
-                    themeSelectorButton.getX(),
-                    themeSelectorButton.getY(),
-                    themeSelectorButton.getWidth(),
-                    themeSelectorButton.getHeight()
-            )) {
-                return super.mouseClicked(overlayClick, doubled);
-            }
-
-            ThemeSelectorLayout layout = getThemeSelectorLayout();
+            // Only controls from the last painted frame can receive input, including during the opening slide.
+            ThemeSelectorLayout layout = selectorFrame;
+            if (layout == null) return true;
             if (button == 0) {
                 if (themeSelectorSettingsOpen) {
-                    ThemeSettingsLayout settingsLayout = getThemeSettingsLayout(layout);
+                    ThemeSettingsLayout settingsLayout = settingsFrame;
+                    if (settingsLayout == null) return true;
                     if (isPointInside(overlayMouseX, overlayMouseY, settingsLayout.closeX, settingsLayout.closeY, settingsLayout.closeSize, settingsLayout.closeSize)
                             || !isPointInside(overlayMouseX, overlayMouseY, settingsLayout.panelX, settingsLayout.panelY, settingsLayout.panelW, settingsLayout.panelH)) {
                         setThemeSelectorSettingsOpen(false);
                         return true;
                     }
 
-                    if (isPointInside(overlayMouseX, overlayMouseY, settingsLayout.panoramaTrackX, settingsLayout.panoramaTrackY - 4.0F * settingsLayout.scale, settingsLayout.trackWidth, settingsLayout.trackHeight + 8.0F * settingsLayout.scale)) {
+                    if (settingsLayout.overTrack(overlayMouseX, overlayMouseY, settingsLayout.panoramaTrackY)) {
                         activeThemeSettingsSlider = ThemeSettingsSlider.PANORAMA_SPEED;
                         updateThemeSettingsSlider(activeThemeSettingsSlider, settingsLayout, overlayMouseX);
                         return true;
                     }
 
-                    if (isPointInside(overlayMouseX, overlayMouseY, settingsLayout.fpsTrackX, settingsLayout.fpsTrackY - 4.0F * settingsLayout.scale, settingsLayout.trackWidth, settingsLayout.trackHeight + 8.0F * settingsLayout.scale)) {
+                    if (settingsLayout.overTrack(overlayMouseX, overlayMouseY, settingsLayout.fpsTrackY)) {
                         activeThemeSettingsSlider = ThemeSettingsSlider.GUI_FPS_LIMIT;
                         updateThemeSettingsSlider(activeThemeSettingsSlider, settingsLayout, overlayMouseX);
                         return true;
                     }
 
-                    if (isPointInside(overlayMouseX, overlayMouseY, settingsLayout.scaleTrackX, settingsLayout.scaleTrackY - 4.0F * settingsLayout.scale, settingsLayout.trackWidth, settingsLayout.trackHeight + 8.0F * settingsLayout.scale)) {
+                    if (settingsLayout.overTrack(overlayMouseX, overlayMouseY, settingsLayout.scaleTrackY)) {
                         activeThemeSettingsSlider = ThemeSettingsSlider.GUI_SCALE;
                         updateThemeSettingsSlider(activeThemeSettingsSlider, settingsLayout, overlayMouseX);
                         return true;
@@ -2170,14 +2055,13 @@ public class MainMenuScreen extends TitleScreen {
                     return true;
                 }
 
-                MenuUiSettings.PanoramaDescriptor deletePreset = getThemeSelectorDeletePresetAt(layout, overlayMouseX, overlayMouseY);
-                if (deletePreset != null) {
-                    deleteThemeSelectorCustomPreset(deletePreset);
-                    return true;
-                }
-
-                MenuUiSettings.PanoramaDescriptor preset = getThemeSelectorPresetAt(layout, overlayMouseX, overlayMouseY);
-                if (preset != null) {
+                int index = panoramaGrid.indexAt(overlayMouseX, overlayMouseY);
+                if (index >= 0 && index < shownPresets.size()) {
+                    MenuUiSettings.PanoramaDescriptor preset = shownPresets.get(index);
+                    if (preset.isCustom() && panoramaGrid.onDelete(index, overlayMouseX, overlayMouseY)) {
+                        deleteThemeSelectorCustomPreset(preset);
+                        return true;
+                    }
                     if (preset.isRemote()) {
                         MenuPanoramaRegistry.activateRemotePanorama(preset.getId());
                         return true;
@@ -2190,7 +2074,7 @@ public class MainMenuScreen extends TitleScreen {
             return true;
         }
 
-        return super.mouseClicked(overlayClick, doubled);
+        return super.mouseClicked(toOverlayClick(click), doubled);
     }
 
     private Click toOverlayClick(Click click) {
@@ -2199,15 +2083,13 @@ public class MainMenuScreen extends TitleScreen {
 
     @Override
     public boolean mouseReleased(Click click) {
+        if (click.button() == 0) activeThemeSettingsSlider = ThemeSettingsSlider.NONE;
         if (updateNotice.isOpen()) return true;
         if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
             vorga.phazeclient.api.system.logging.FullLogGui.input(this, "SCREEN_RELEASE", click.x(), click.y(), "button=" + click.button());
         }
         updateOverlayMetrics();
-        if (themeSelectorOpen) {
-            activeThemeSettingsSlider = ThemeSettingsSlider.NONE;
-            return true;
-        }
+        if (themeSelectorOpen) return true;
         return super.mouseReleased(toOverlayClick(click));
     }
 
@@ -2220,8 +2102,8 @@ public class MainMenuScreen extends TitleScreen {
         }
         updateOverlayMetrics();
         if (themeSelectorOpen) {
-            if (themeSelectorSettingsOpen && click.button() == 0 && activeThemeSettingsSlider != ThemeSettingsSlider.NONE) {
-                updateThemeSettingsSlider(activeThemeSettingsSlider, getThemeSettingsLayout(getThemeSelectorLayout()), toOverlayCoordinate(click.x()));
+            if (settingsFrame != null && click.button() == 0 && activeThemeSettingsSlider != ThemeSettingsSlider.NONE) {
+                updateThemeSettingsSlider(activeThemeSettingsSlider, settingsFrame, toOverlayCoordinate(click.x()));
             }
             return true;
         }
@@ -2237,13 +2119,9 @@ public class MainMenuScreen extends TitleScreen {
         }
         updateOverlayMetrics();
         if (themeSelectorOpen) {
-            if (!themeSelectorSettingsOpen) {
-                ThemeSelectorLayout layout = getThemeSelectorLayout();
-                float overlayMouseX = toOverlayCoordinate(mouseX);
-                float overlayMouseY = toOverlayCoordinate(mouseY);
-                if (isPointInsideCardsViewport(layout, overlayMouseX, overlayMouseY)) {
-                    scrollThemeSelectorCards(layout, verticalAmount);
-                }
+            if (!themeSelectorSettingsOpen && selectorFrame != null && !shownPresets.isEmpty()
+                    && panoramaGrid.contains(toOverlayCoordinate(mouseX), toOverlayCoordinate(mouseY))) {
+                scrollThemeSelectorCards(selectorFrame, verticalAmount);
             }
             return true;
         }
@@ -2267,7 +2145,9 @@ public class MainMenuScreen extends TitleScreen {
         if (!imported.isEmpty()) {
             MenuUiSettings.getInstance().setSelectedPanoramaPreset(imported.get(imported.size() - 1));
             syncDisplayedPanoramaName();
-            themeSelectorSearchQuery = "";
+            setThemeSearchQuery("");
+            shownPresets = List.of();
+            themeCardNameLabels.clear();
             themeCardHoverAnims.clear();
             themeCardDeleteHoverAnims.clear();
             themeCardDownloadProgressAnims.clear();
@@ -2294,34 +2174,42 @@ public class MainMenuScreen extends TitleScreen {
 
             if (!themeSelectorSettingsOpen && themeSelectorSearchFocused) {
                 if (input.hasCtrlOrCmd() && keyCode == GLFW.GLFW_KEY_A) {
-                    themeSelectorSearchQuery = "";
+                    setThemeSearchQuery("");
                     return true;
                 }
                 if (input.hasCtrlOrCmd() && keyCode == GLFW.GLFW_KEY_V) {
                     String clipboard = this.client != null ? this.client.keyboard.getClipboard() : "";
                     if (clipboard != null && !clipboard.isEmpty()) {
-                        themeSelectorSearchQuery = sanitizeThemeSelectorSearch(themeSelectorSearchQuery + clipboard);
+                        setThemeSearchQuery(sanitizeThemeSelectorSearch(themeSelectorSearchQuery + clipboard));
                     }
                     return true;
                 }
                 if (keyCode == GLFW.GLFW_KEY_BACKSPACE && !themeSelectorSearchQuery.isEmpty()) {
-                    themeSelectorSearchQuery = themeSelectorSearchQuery.substring(0, themeSelectorSearchQuery.offsetByCodePoints(themeSelectorSearchQuery.length(), -1));
+                    setThemeSearchQuery(themeSelectorSearchQuery.substring(0, themeSelectorSearchQuery.offsetByCodePoints(themeSelectorSearchQuery.length(), -1)));
                     return true;
                 }
                 if (keyCode == GLFW.GLFW_KEY_DELETE && !themeSelectorSearchQuery.isEmpty()) {
-                    themeSelectorSearchQuery = "";
+                    setThemeSearchQuery("");
                     return true;
                 }
             }
+            return true;
         }
         return super.keyPressed(input);
     }
 
     @Override
+    public boolean keyReleased(KeyInput input) {
+        return updateNotice.isOpen() || themeSelectorOpen || super.keyReleased(input);
+    }
+
+    @Override
     public boolean charTyped(CharInput input) {
         if (updateNotice.isOpen()) return true;
-        if (themeSelectorOpen && !themeSelectorSettingsOpen && themeSelectorSearchFocused && input.isValidChar()) {
-            themeSelectorSearchQuery = sanitizeThemeSelectorSearch(themeSelectorSearchQuery + input.asString());
+        if (themeSelectorOpen) {
+            if (!themeSelectorSettingsOpen && themeSelectorSearchFocused && input.isValidChar()) {
+                setThemeSearchQuery(sanitizeThemeSelectorSearch(themeSelectorSearchQuery + input.asString()));
+            }
             return true;
         }
         return super.charTyped(input);
@@ -2362,9 +2250,11 @@ public class MainMenuScreen extends TitleScreen {
 
     private List<MenuUiSettings.PanoramaDescriptor> getVisibleThemeSelectorPresets() {
         String query = themeSelectorSearchQuery.trim().toLowerCase(Locale.ROOT);
+        List<MenuUiSettings.PanoramaDescriptor> all = MenuPanoramaRegistry.getAllPresets();
+        if (query.isEmpty()) return all;
         List<MenuUiSettings.PanoramaDescriptor> presets = new ArrayList<>();
-        for (MenuUiSettings.PanoramaDescriptor preset : MenuPanoramaRegistry.getAllPresets()) {
-            if (query.isEmpty() || preset.displayName().toLowerCase(Locale.ROOT).contains(query)) {
+        for (MenuUiSettings.PanoramaDescriptor preset : all) {
+            if (preset.displayName().toLowerCase(Locale.ROOT).contains(query)) {
                 presets.add(preset);
             }
         }
@@ -2633,12 +2523,16 @@ public class MainMenuScreen extends TitleScreen {
         private float scaleLabelY;
         private float scaleTrackX;
         private float scaleTrackY;
+
+        boolean overTrack(float x, float y, float trackY) {
+            return isPointInside(x, y, contentX, trackY - 4.0F * scale, trackWidth, trackHeight + 8.0F * scale);
+        }
     }
 
     private enum ThemeSettingsSlider {
         NONE,
         PANORAMA_SPEED,
-        GUI_FPS_LIMIT
-        ,GUI_SCALE
+        GUI_FPS_LIMIT,
+        GUI_SCALE
     }
 }
