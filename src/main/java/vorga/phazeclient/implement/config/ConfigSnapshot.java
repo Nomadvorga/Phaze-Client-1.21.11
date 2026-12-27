@@ -34,18 +34,18 @@ final class ConfigSnapshot {
             if (data == null) continue;
             if (module instanceof BossBarHud) data = BossBarHud.migrateLegacyData(data);
             if (data.has("key")) {
-                int key = data.get("key").getAsInt();
+                int key = ConfigScalars.integer(data.get("key"));
                 changes.add(() -> module.setKey(key));
             }
             if (data.has("settings")) changes.add(serializer.prepare(module, data.getAsJsonObject("settings")));
             if (module instanceof RectHudModule hud) changes.add(HudConfig.prepare(hud, data, screenWidth, screenHeight));
         }
         if (document.has("theme")) {
-            String theme = document.get("theme").getAsString();
+            String theme = ConfigScalars.text(document.get("theme"));
             changes.add(() -> Theme.getInstance().menuTheme.setSelected(theme));
         }
         if (document.has("blurRadius")) {
-            float radius = SettingSerializer.finite(document.get("blurRadius"));
+            float radius = ConfigScalars.finite(document.get("blurRadius"));
             changes.add(() -> Theme.getInstance().blurRadius.setValue(radius));
         }
         changes.add(prepareMenu(document));
@@ -54,11 +54,10 @@ final class ConfigSnapshot {
     }
 
     private static Runnable prepareMenu(JsonObject data) {
-        double speed = data.has("menuPanoramaSpeed") ? data.get("menuPanoramaSpeed").getAsDouble() : MenuUiSettings.DEFAULT_PANORAMA_SPEED;
-        if (!Double.isFinite(speed)) throw new IllegalArgumentException("Invalid panorama speed");
+        double speed = data.has("menuPanoramaSpeed") ? ConfigScalars.finiteDouble(data.get("menuPanoramaSpeed")) : MenuUiSettings.DEFAULT_PANORAMA_SPEED;
         int fps = integer(data, "menuGuiFpsLimit", MenuUiSettings.DEFAULT_GUI_FPS_LIMIT);
-        float scale = data.has("menuGuiScale") ? SettingSerializer.finite(data.get("menuGuiScale")) : MenuUiSettings.DEFAULT_GUI_SCALE;
-        String preset = data.has("menuPanoramaPreset") ? data.get("menuPanoramaPreset").getAsString() : MenuUiSettings.DEFAULT_PANORAMA_PRESET_ID;
+        float scale = data.has("menuGuiScale") ? ConfigScalars.finite(data.get("menuGuiScale")) : MenuUiSettings.DEFAULT_GUI_SCALE;
+        String preset = data.has("menuPanoramaPreset") ? ConfigScalars.text(data.get("menuPanoramaPreset")) : MenuUiSettings.DEFAULT_PANORAMA_PRESET_ID;
         boolean customMenu = flag(data, "customMainMenuEnabled", MenuUiSettings.DEFAULT_CUSTOM_MAIN_MENU_ENABLED);
         int version = integer(data, "menuPanoramaSpeedScaleVersion", 1);
         return () -> {
@@ -70,10 +69,10 @@ final class ConfigSnapshot {
     }
 
     private static boolean flag(JsonObject data, String key, boolean fallback) {
-        return data.has(key) ? SettingSerializer.bool(data.get(key)) : fallback;
+        return data.has(key) ? ConfigScalars.bool(data.get(key)) : fallback;
     }
 
     private static int integer(JsonObject data, String key, int fallback) {
-        return data.has(key) ? data.get(key).getAsInt() : fallback;
+        return data.has(key) ? ConfigScalars.integer(data.get(key)) : fallback;
     }
 }

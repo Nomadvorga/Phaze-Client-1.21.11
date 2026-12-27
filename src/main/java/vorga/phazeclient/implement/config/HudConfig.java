@@ -30,14 +30,14 @@ public final class HudConfig {
         boolean extent = pixels && reference && data.has("hud_layout_w") && data.has("hud_layout_h");
         // Files predating layout extents used ratios as the authoritative coordinates.
         boolean ratios = !extent && data.has("hud_x_ratio") && data.has("hud_y_ratio");
-        float x = ratios || pixels ? SettingSerializer.finite(data.get(ratios ? "hud_x_ratio" : "hud_x")) : 0;
-        float y = ratios || pixels ? SettingSerializer.finite(data.get(ratios ? "hud_y_ratio" : "hud_y")) : 0;
-        int width = reference ? data.get("hud_ref_w").getAsInt() : screenWidth;
-        int height = reference ? data.get("hud_ref_h").getAsInt() : screenHeight;
-        float layoutWidth = extent ? SettingSerializer.finite(data.get("hud_layout_w")) : 0;
-        float layoutHeight = extent ? SettingSerializer.finite(data.get("hud_layout_h")) : 0;
-        Float scale = data.has("hud_scale") ? SettingSerializer.finite(data.get("hud_scale")) : null;
-        Boolean automatic = data.has("hud_auto_position") ? SettingSerializer.bool(data.get("hud_auto_position")) : null;
+        float x = ratios || pixels ? ConfigScalars.finite(data.get(ratios ? "hud_x_ratio" : "hud_x")) : 0;
+        float y = ratios || pixels ? ConfigScalars.finite(data.get(ratios ? "hud_y_ratio" : "hud_y")) : 0;
+        int width = reference ? ConfigScalars.integer(data.get("hud_ref_w")) : screenWidth;
+        int height = reference ? ConfigScalars.integer(data.get("hud_ref_h")) : screenHeight;
+        float layoutWidth = extent ? ConfigScalars.finite(data.get("hud_layout_w")) : 0;
+        float layoutHeight = extent ? ConfigScalars.finite(data.get("hud_layout_h")) : 0;
+        Float scale = data.has("hud_scale") ? ConfigScalars.finite(data.get("hud_scale")) : null;
+        Boolean automatic = data.has("hud_auto_position") ? ConfigScalars.bool(data.get("hud_auto_position")) : null;
         return () -> {
             hud.setHudLayoutSize(0, 0);
             if (ratios) hud.setHudPositionRatio(x, y);

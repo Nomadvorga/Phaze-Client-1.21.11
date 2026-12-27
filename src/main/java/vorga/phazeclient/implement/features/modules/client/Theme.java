@@ -61,7 +61,7 @@ public final class Theme extends Module {
     }
 
     public void migrateCosmeticVisibility(JsonObject values) {
-        String key = hideAllOtherCosmetics.getRawName();
+        String key = hideAllOtherCosmetics.getConfigId();
         var legacy = values.get("Render Other Player Cosmetics");
         if (!values.has(key) && legacy != null && legacy.isJsonPrimitive()) {
             values.addProperty(key, !legacy.getAsBoolean());

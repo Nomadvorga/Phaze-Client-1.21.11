@@ -16,6 +16,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
+import static vorga.phazeclient.implement.config.ConfigScalars.*;
+
 /** One wire format for nested .Phaze settings, flat .profile settings and module clipboard data. */
 public enum SettingSerializer {
     LEGACY, CURRENT;
@@ -33,7 +35,7 @@ public enum SettingSerializer {
 
     public static SettingSerializer forDocument(JsonObject document) {
         if (!document.has(VERSION_KEY)) return LEGACY;
-        return switch (document.get(VERSION_KEY).getAsInt()) {
+        return switch (integer(document.get(VERSION_KEY))) {
             case 1 -> LEGACY;
             case VERSION -> CURRENT;
             default -> throw new IllegalArgumentException("Unsupported settings version");
@@ -56,7 +58,7 @@ public enum SettingSerializer {
     public Runnable prepareFlat(Module module, JsonObject data) {
         Runnable settings = prepare(module, data);
         Boolean enabled = data.has("enabled") ? bool(data.get("enabled")) : null;
-        Integer bind = data.has("bind") ? data.get("bind").getAsInt() : null;
+        Integer bind = data.has("bind") ? integer(data.get("bind")) : null;
         return () -> ConfigEffects.apply(() -> {
             settings.run();
             if (enabled != null && module.isShowEnable()) module.restoreStateSilent(enabled);
@@ -157,7 +159,7 @@ public enum SettingSerializer {
                 changes.add(() -> slider.setValue(number));
             }
             case TextSetting text -> {
-                String raw = value.getAsString();
+                String raw = ConfigScalars.text(value);
                 if (this == LEGACY) {
                     String decoded = raw.replace("%%", " ").replace("++", "/");
                     changes.add(() -> text.setSerializedText(decoded));
@@ -166,32 +168,33 @@ public enum SettingSerializer {
                 }
             }
             case BindSetting bind -> {
-                int key = value.getAsInt();
+                int key = integer(value);
                 changes.add(() -> bind.setKey(key));
             }
             case ColorSetting color -> {
-                int argb = value.getAsInt();
-                changes.add(() -> color.setColor(argb));
+                int bits = argb(value);
+                changes.add(() -> color.setColor(bits));
             }
             case SelectSetting choice -> {
-                String selected = value.getAsString();
+                String selected = text(value);
                 changes.add(() -> choice.setSelected(selected));
             }
             case MultiSelectSetting choices -> {
-                List<String> selected = new ArrayList<>(Arrays.asList(value.getAsString().split(",")));
+                List<String> selected = new ArrayList<>(Arrays.asList(text(value).split(",")));
                 selected.removeIf(s -> s.isEmpty() || !choices.getList().contains(s));
                 changes.add(() -> choices.setSelected(selected));
             }
             case ItemPickerSetting picker -> changes.add(preparePicker(picker, value));
             case MultiColorSetting palette -> {
                 if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()) {
-                    int argb = value.getAsInt();
-                    if (palette.getColor1() != null) changes.add(() -> palette.getColor1().setColor(argb));
+                    int bits = argb(value);
+                    if (palette.getColor1() != null) changes.add(() -> palette.getColor1().setColor(bits));
                     return;
                 }
                 JsonObject values = value.getAsJsonObject();
                 if (values.has("selectedColorIndex")) {
-                    int index = values.get("selectedColorIndex").getAsInt();
+                    int index = integer(values.get("selectedColorIndex"));
+                    palette.validateIndex(index);
                     changes.add(() -> palette.setSelectedColorIndex(index));
                 }
                 if (values.has("colors")) {
@@ -223,11 +226,11 @@ public enum SettingSerializer {
             };
         }
         JsonObject item = value.getAsJsonObject();
-        String id = item.has("itemId") ? item.get("itemId").getAsString() : "";
-        String displayName = item.has("displayName") ? item.get("displayName").getAsString() : "";
-        String matchName = item.has("matchName") ? item.get("matchName").getAsString() : "";
+        String id = item.has("itemId") ? text(item.get("itemId")) : "";
+        String displayName = item.has("displayName") ? text(item.get("displayName")) : "";
+        String matchName = item.has("matchName") ? text(item.get("matchName")) : "";
         Boolean enabled = item.has("enabled") ? bool(item.get("enabled")) : null;
-        Integer color = item.has("highlightColor") ? item.get("highlightColor").getAsInt() : null;
+        Integer color = item.has("highlightColor") ? argb(item.get("highlightColor")) : null;
         boolean active = item.has("active") ? bool(item.get("active")) : !id.isBlank();
         return () -> {
             boolean state = enabled != null ? enabled : picker.isEnabled();
@@ -235,18 +238,5 @@ public enum SettingSerializer {
             if (this == LEGACY) picker.setSerializedState(active, id, displayName, matchName, state, highlight);
             else picker.restoreState(active, id, displayName, matchName, state, highlight);
         };
-    }
-
-    static boolean bool(JsonElement value) {
-        String text = value.getAsString();
-        if ("true".equalsIgnoreCase(text)) return true;
-        if ("false".equalsIgnoreCase(text)) return false;
-        throw new IllegalArgumentException("Expected true or false");
-    }
-
-    static float finite(JsonElement value) {
-        float number = value.getAsFloat();
-        if (!Float.isFinite(number)) throw new IllegalArgumentException("Expected a finite number");
-        return number;
     }
 }

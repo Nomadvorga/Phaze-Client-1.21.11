@@ -58,6 +58,7 @@ public final class ConfigPersistenceChecks {
             shapeAndImportedMarker(root.resolve("shape"));
             legacyNameSettings(root.resolve("legacy-names"));
             distinctIdsAndLiteralText(root.resolve("distinct"));
+            exactProfileValues(root.resolve("numbers"));
             safeProfileOperations(root.resolve("operations"));
             chatHistoryDuringSwitch(root.resolve("history"));
             discordTemplates(root.resolve("discord-templates"));
@@ -285,6 +286,60 @@ public final class ConfigPersistenceChecks {
             throw new AssertionError("duplicate IDs must fail serialization");
         } catch (IllegalStateException expected) {
             check(expected.getMessage().contains("Collision"), "a conflicting key is reported instead of overwriting data");
+        }
+    }
+
+    private static void exactProfileValues(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        manager.enableAutoSave();
+        manager.saveCurrentConfig();
+        Path primary = manager.getConfigFile("default").toPath();
+        Path other = manager.getConfigFile("other").toPath();
+        String original = Files.readString(primary);
+        fixture.text.setText("still editing");
+        manager.markDirty();
+        long dirty = dirtyAt(manager);
+        for (String input : List.of("settingsVersion=2.7", "settingsVersion=4294967298", "settingsVersion=[2]",
+                "menuGuiFpsLimit=60.1", "screen_w=2147483648", "menuPanoramaSpeed=[1]", "menuGuiScale=[1]",
+                "modules.config_test.key=-2147483649", "modules.config_test.enabled=[true]",
+                "modules.config_test.settings.Bind=4294967361", "modules.config_test.settings.Value=[4]",
+                "modules.config_test.settings.Text=[123]", "modules.config_test.settings.Color=4294967296",
+                "modules.config_test.settings.Item.highlightColor=0.5", "modules.config_test.settings.MultiColor.selectedColorIndex=2")) {
+            String[] parts = input.split("=", 2);
+            String[] path = parts[0].split("\\.");
+            JsonObject modified = read(primary);
+            JsonObject parent = modified;
+            for (int i = 0; i < path.length - 1; i++) parent = parent.getAsJsonObject(path[i]);
+            parent.add(path[path.length - 1], JsonParser.parseString(parts[1]));
+            Files.writeString(other, modified.toString());
+            check(!manager.loadConfig("other") && manager.exportConfigToString("other") == null
+                            && fixture.text.getText().equals("still editing") && dirtyAt(manager) == dirty
+                            && manager.getCurrentConfigName().equals("default") && Files.readString(primary).equals(original),
+                    "malformed input must be rejected before saving or applying live edits: " + input);
+        }
+        JsonObject flat = SettingSerializer.writeFlat(fixture.module);
+        flat.addProperty("Text", "do not apply");
+        flat.addProperty("bind", 65.5);
+        try {
+            SettingSerializer.CURRENT.prepareFlat(fixture.module, flat).run();
+            throw new AssertionError("fractional clipboard bind accepted");
+        } catch (IllegalArgumentException expected) {
+            check(fixture.text.getText().equals("still editing"), "flat changes are validated together");
+        }
+        flat.addProperty("bind", "65.0");
+        flat.addProperty("Color", 4294967295L);
+        SettingSerializer.CURRENT.prepareFlat(fixture.module, flat).run();
+        check(fixture.module.getKey() == 65 && ((ColorSetting) fixture.module.get("Color")).getColor() == -1,
+                "integral numeric strings and unsigned ARGB are portable");
+        JsonObject hud = new JsonObject();
+        hud.addProperty("hud_ref_w", 1920.1);
+        hud.addProperty("hud_ref_h", 1080);
+        try {
+            HudConfig.prepare(ArmorHud.getInstance(), hud, -1, -1);
+            throw new AssertionError("fractional HUD reference width accepted");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("integer"), "HUD dimensions use the same rules");
         }
     }
 
