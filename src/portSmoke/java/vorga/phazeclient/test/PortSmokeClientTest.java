@@ -55,7 +55,7 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 Set<String> visuals = Set.of("glint_colorizer", "low_health_warning", "predictions",
                         "oldanimations", "hit_range", "hitboxcustomizer", "bossbar_tweaker", "paper_doll",
-                        "nametag_hud", "hudoptimizer", "animations", "chunk_animator", "block_overlay",
+                        "nametag_hud", "animations", "chunk_animator", "block_overlay",
                         "three_d_skins", "color_correction", "motion_blur");
                 for (var module : Main.getInstance().getModuleProvider().getModules()) {
                     if (visuals.contains(module.getIdentifier())) module.setStateSilent(true);

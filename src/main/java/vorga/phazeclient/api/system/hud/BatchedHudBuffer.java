@@ -11,8 +11,6 @@ public final class BatchedHudBuffer {
 
     private static final int CLEAR_ARGB = 0x00000000;
 
-    private static final int CAPTURE_ACTIVE = 1;
-
     private SimpleFramebuffer fbo;
     private final HudBlitMesh blitMesh = new HudBlitMesh();
     private boolean hasBlitRegions;
@@ -21,29 +19,29 @@ public final class BatchedHudBuffer {
     private boolean dirty = true;
     private boolean eventDriven;
 
+    private boolean hasContent;
+    private Framebuffer realMainFramebuffer;
+    private HudCapture capture;
+    private final HudAnimationRefreshClock refreshClock = new HudAnimationRefreshClock();
+
+    private BatchedHudBuffer() {
+    }
+
     /** Static labels in the world publish changes directly. Never suppress resize or recovery. */
     public void setEventDriven(boolean value) {
         if (eventDriven == value) return;
         eventDriven = value;
         if (!value) refreshClock.reset();
     }
-    private boolean hasContent = false;
-    private int targetFps = HudRefreshPolicy.DEFAULT_HZ;
 
-    private Framebuffer realMainFramebuffer;
-    private HudCapture capture;
-    private final HudAnimationRefreshClock refreshClock = new HudAnimationRefreshClock(targetFps);
-
-    private BatchedHudBuffer() {
-    }
-
-    public void setTargetFps(int fps) {
-        this.targetFps = Math.max(1, Math.min(360, fps));
-        refreshClock.setFps(this.targetFps);
-    }
-
-    public int getTargetFps() {
-        return targetFps;
+    /** The last panel disappeared. Keep GPU storage available for the next frame with panels. */
+    public void discardContent() {
+        hasContent = false;
+        hasBlitRegions = false;
+        realMainFramebuffer = null;
+        eventDriven = false;
+        refreshClock.reset();
+        dirty = true;
     }
 
     public void invalidate() {
@@ -239,14 +237,9 @@ public final class BatchedHudBuffer {
             fbo.delete();
             fbo = null;
         }
-        hasContent = false;
-        dirty = true;
+        discardContent();
         lastWidth = -1;
         lastHeight = -1;
-        realMainFramebuffer = null;
-        refreshClock.reset();
         blitMesh.close();
-        hasBlitRegions = false;
-        eventDriven = false;
     }
 }

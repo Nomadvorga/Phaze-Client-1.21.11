@@ -36,10 +36,6 @@ public final class HudEffectsBenchmarkChecks {
                 check(settings.get("Background Preset").getAsString().equals(profile.effect().contains("gradient") ? "Gradient" : "Vanilla"), "gradient preset matrix");
             }
             check(count == 17, "17 source layouts retained");
-            var optimizer = modules.getAsJsonObject("hudoptimizer");
-            check(optimizer.get("enabled").getAsBoolean(), "optimizer source enabled");
-            check(optimizer.getAsJsonObject("settings").get("Refresh Rate").getAsInt() == 10, "static refresh 10 Hz");
-            check(optimizer.getAsJsonObject("settings").get("Blur Background FPS").getAsInt() == 120, "effects 120 Hz");
         }
         check(HudEffectsBenchmarkData.select(profiles, null, null).equals(profiles), "stable default order");
         check(HudEffectsBenchmarkData.select(profiles, "blur_x3.Phaze,background_off_x1.Phaze", null).size() == 2, "exact explicit subset");

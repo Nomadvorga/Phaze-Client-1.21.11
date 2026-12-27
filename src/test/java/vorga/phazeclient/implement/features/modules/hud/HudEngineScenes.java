@@ -4,10 +4,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ChatScreen;
 import vorga.phazeclient.api.feature.module.Module;
-import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.core.Main;
-import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkData.Report;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkProbe;
 import vorga.phazeclient.testsupport.HudFrameExercise;
@@ -36,20 +34,18 @@ final class HudEngineScenes {
         boolean background() { return !off() && !effect.equals("text"); }
         boolean border() { return only == null && background(); }
         boolean fpsOnly() { return only == FpsHud.class && radius == 0; }
-        int configuredHz() { return only == null ? 120 : 30; }
-        int expectedHz() { return off() ? 0 : fpsOnly() ? 30 : 120; }
-        int expectedBlurHz() { return only == null || radius > 0 ? 120 : 0; }
-
         HudEffectsBenchmarkProbe probe(long warmup, long sample, int capacity, boolean diagnostics) {
-            var cadence = new HudEffectsBenchmarkProbe.Cadence(configuredHz(), configuredHz(), expectedHz(), expectedBlurHz());
-            return new HudEffectsBenchmarkProbe(warmup, sample, capacity, diagnostics, cadence, chat, fpsOnly());
+            return new HudEffectsBenchmarkProbe(warmup, sample, capacity, diagnostics, off(), chat, fpsOnly());
         }
     }
 
     static List<String> parse(String raw) {
         var names = new ArrayList<String>();
         for (String token : raw.split(",", -1)) {
-            if (token.equals("matrix") || token.equals("editor-matrix")) {
+            if (token.equals("compare")) {
+                names.addAll(List.of("off", "both_x1", "off", "both_x1", "off", "both_x1", "off",
+                        "chat-off", "chat-both_x1", "chat-off"));
+            } else if (token.equals("matrix") || token.equals("editor-matrix")) {
                 String prefix = token.equals("matrix") ? "" : "chat-";
                 names.add(prefix + "off");
                 for (String scale : List.of("05", "1", "3"))
@@ -109,13 +105,10 @@ final class HudEngineScenes {
                     .filter(module -> module.isEnabled() && !(module instanceof RectHudModule)).map(Module::getName).toList()));
             result.put("loadedEnabledWidgets", widgets);
             result.put("loadedEnabledWidgetCount", widgets.size());
-            if (spec.only() != null) {
-                result.put("contentRefreshHz", spec.configuredHz());
-                result.put("blurBackgroundHz", spec.configuredHz());
-                result.put("expectedBatchRefreshHz", spec.expectedHz());
-                result.put("expectedBlurSourceHz", spec.expectedBlurHz());
-                result.put("refreshOnFpsChangeOnly", spec.fpsOnly());
-            }
+            result.put("hudWidgetsOffControl", off);
+            result.put("refreshOnFpsChangeOnly", spec.fpsOnly());
+            if (!spec.fpsOnly()) result.put("expectedBatchRefreshHz", off ? 0 : 120);
+            result.put("expectedBlurSourceHz", spec.radius() > 0 ? 120 : 0);
             result.put("requestedWarmupSeconds", warmup / 1e9);
             result.put("requestedSampleSeconds", sample / 1e9);
             result.put("requestedDiagnosticSeconds", diagnostics / 1e9);
@@ -128,6 +121,7 @@ final class HudEngineScenes {
             window(context, probe, scene, diagnostics);
             var detail = probe.diagnosticResult(widgets, 1920, 1080);
             result.put("diagnostics", detail);
+            result.put("actualDiagnosticSeconds", detail.get("actualSeconds"));
             result.put("observedWidgetCount", detail.get("observedWidgetCount"));
             // In-world combat indicators and previews only have bounds with matching world data.
             var missing = (List<?>) detail.get("missingOrOffscreenWidgets");
@@ -163,9 +157,6 @@ final class HudEngineScenes {
         boolean off = scene.off();
         client.setScreen(scene.chat() ? new ChatScreen("", false) : null);
         var modules = Main.getInstance().getModuleProvider().getModules();
-        HudOptimizer optimizer = HudOptimizer.getInstance();
-        optimizer.refreshRate.setValue(scene.configuredHz());
-        optimizer.blurBackgroundFps.setValue(scene.configuredHz());
         for (Module module : modules) {
             if (module instanceof RectHudModule panel) {
                 panel.resetHudTransform();
@@ -184,10 +175,10 @@ final class HudEngineScenes {
                 panel.setStateSilent(enabled);
                 check(panel.isEnabled() == enabled, "Widget enable mismatch " + panel.getName());
             } else {
-                boolean enabled = module == optimizer || (!off && scene.only() == null && (module.getCategory() == ModuleCategory.HUD
-                        || module.getSecondaryCategory() == ModuleCategory.HUD));
+                boolean hud = HudEffectsBenchmarkProbe.isHud(module);
+                boolean enabled = !off && scene.only() == null && hud;
                 module.setStateSilent(enabled);
-                check(!enabled || module.isEnabled(), "Missing HUD module " + module.getName());
+                check(!hud || enabled == module.isEnabled(), "HUD module state mismatch " + module.getName());
             }
         }
         TitlesHud.getInstance().preview.setValue(true);

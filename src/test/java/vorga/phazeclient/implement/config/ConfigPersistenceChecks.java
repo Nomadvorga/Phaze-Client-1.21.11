@@ -566,32 +566,34 @@ public final class ConfigPersistenceChecks {
     }
 
     private static void hudScaleRestart(Path root) throws Exception {
-        var optimizer = vorga.phazeclient.implement.features.modules.overlay.HudOptimizer.getInstance();
-        optimizer.refreshRate.reset();
-        check(optimizer.refreshRate.getInt() == 120, "fresh HUD profiles start at 120 Hz");
         var doll = PaperDoll.getInstance();
         var timer = TrapTimer.getInstance();
-        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(doll, timer, optimizer));
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(doll, timer));
         try {
-            optimizer.refreshRate.setValue(30);
             manager.saveCurrentConfig();
             Path path = manager.getConfigFile("default").toPath();
             JsonObject file = read(path);
             JsonObject modules = file.getAsJsonObject("modules");
+            // A real pre-removal profile can carry obsolete rates even when the module was disabled.
+            JsonObject retired = JsonParser.parseString("""
+                    {"enabled":false,"key":-1,"settings":{"Refresh Rate":30,"Blur Background FPS":180}}
+                    """).getAsJsonObject();
+            modules.add("hudoptimizer", retired);
             for (float requested : new float[]{0.25F, 0.5F, 0.75F, 1, 3, 4}) {
+                retired.addProperty("enabled", requested >= 1);
                 for (var panel : List.of(doll, timer)) {
                     modules.getAsJsonObject(panel.getName()).addProperty("hud_scale", requested);
                     panel.setHudScale(2);
                 }
                 Files.writeString(path, file.toString());
-                optimizer.refreshRate.reset();
                 manager.loadCurrentConfig();
-                check(optimizer.refreshRate.getInt() == 30, "an explicit refresh preference survives migration");
                 float expected = Math.clamp(requested, .5F, 3F);
                 check(doll.getHudScale() == expected && timer.getHudScale() == expected,
                         "Paper Doll and Trap Timer restore the same bounded scale for " + requested);
                 manager.saveCurrentConfig();
                 JsonObject saved = read(path).getAsJsonObject("modules");
+                check(saved.keySet().equals(Set.of(doll.getName(), timer.getName())),
+                        "saving a pre-removal profile keeps only registered panels");
                 for (var panel : List.of(doll, timer))
                     check(saved.getAsJsonObject(panel.getName()).get("hud_scale").getAsFloat() == expected,
                             "normalized scale survives a save for " + panel.getName());
@@ -599,7 +601,6 @@ public final class ConfigPersistenceChecks {
         } finally {
             doll.resetHudTransform();
             timer.resetHudTransform();
-            optimizer.refreshRate.reset();
         }
     }
 

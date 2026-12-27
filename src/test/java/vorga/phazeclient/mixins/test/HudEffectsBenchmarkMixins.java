@@ -72,10 +72,10 @@ public final class HudEffectsBenchmarkMixins {
 
     @Mixin(value = Blur.class, remap = false)
     public abstract static class WorldSnapshot {
-        @Inject(method = {"captureBaseFrameForBlur(J)V", "captureBaseFrameForBlur()V"}, at = @At("HEAD"))
+        @Inject(method = "captureBaseFrameForBlur()V", at = @At("HEAD"))
         private void phaze$benchmarkBlurStart(CallbackInfo ci) { HudEffectsBenchmarkProbe.beginCpuSection(4); }
 
-        @Inject(method = {"captureBaseFrameForBlur(J)V", "captureBaseFrameForBlur()V"}, at = @At("RETURN"))
+        @Inject(method = "captureBaseFrameForBlur()V", at = @At("RETURN"))
         private void phaze$benchmarkBlurEnd(CallbackInfo ci) { HudEffectsBenchmarkProbe.endCpuSection(4); }
 
         @Inject(method = "captureHudInput", at = @At("RETURN"))

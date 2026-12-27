@@ -27,12 +27,8 @@ public class HudBuffer {
     public static volatile Framebuffer activeCaptureFramebuffer = null;
 
     private final int textureFilter;
-    private final HudAnimationRefreshClock refreshClock = new HudAnimationRefreshClock(60);
 
     private SimpleFramebuffer framebuffer;
-    private long lastLogicUpdateTimeMs = 0;
-    private long lastDataUpdateTimeMs = 0;
-    private float accumulatedLogicDeltaSeconds = 0.0f;
     private boolean hasContent = false;
     private int lastScreenWidth = 0;
     private int lastScreenHeight = 0;
@@ -48,62 +44,11 @@ public class HudBuffer {
         activeCaptureFramebuffer = framebuffer;
     }
 
-    public boolean shouldUpdate(int targetFps, long frameNanos) {
-        if (targetFps <= 0) {
-            return true;
-        }
-        refreshClock.setFps(targetFps);
-        MinecraftClient client = MinecraftClient.getInstance();
-        boolean resized = client != null && client.getWindow() != null
-                && (lastScreenWidth != client.getWindow().getFramebufferWidth()
-                || lastScreenHeight != client.getWindow().getFramebufferHeight());
-        return !hasContent || resized || refreshClock.due(frameNanos);
-    }
-
-    public boolean shouldUpdate(int targetFps) {
-        return shouldUpdate(targetFps, System.nanoTime());
-    }
-
-    public float getThrottledDelta(int targetFps, float deltaSeconds) {
-        if (targetFps <= 0) {
-            return deltaSeconds;
-        }
-
-        long now = System.currentTimeMillis();
-        long intervalMs = 1000L / targetFps;
-        accumulatedLogicDeltaSeconds += deltaSeconds;
-        if (lastLogicUpdateTimeMs == 0 || now - lastLogicUpdateTimeMs >= intervalMs) {
-            float result = accumulatedLogicDeltaSeconds;
-            accumulatedLogicDeltaSeconds = 0.0f;
-            lastLogicUpdateTimeMs = now;
-            return result;
-        }
-        return 0.0f;
-    }
-
-    public boolean shouldUpdateData(int targetFps) {
-        if (targetFps <= 0) {
-            return true;
-        }
-
-        long now = System.currentTimeMillis();
-        long intervalMs = 1000L / targetFps;
-        if (lastDataUpdateTimeMs == 0 || now - lastDataUpdateTimeMs >= intervalMs) {
-            lastDataUpdateTimeMs = now;
-            return true;
-        }
-        return false;
-    }
-
     public void beginCapture() {
         openCapture();
     }
 
-    public void beginCapture(long frameNanos) {
-        openCapture(frameNanos);
-    }
-
-    public HudCapture openCapture(long frameNanos) {
+    public HudCapture openCapture() {
         RenderSystem.assertOnRenderThread();
         if (capture != null && capture.isClosed()) { capture = null; invalidate(); }
         if (capture != null) throw new IllegalStateException("HUD buffer is already capturing");
@@ -129,11 +74,6 @@ public class HudBuffer {
             capture = HudCapture.attach(state, framebuffer, successful -> {
                 capture = null;
                 hasContent = successful;
-                if (successful) {
-                    refreshClock.captured(frameNanos);
-                } else {
-                    invalidate();
-                }
             });
             return capture;
         } catch (RuntimeException | Error failure) {
@@ -144,10 +84,6 @@ public class HudBuffer {
         }
     }
 
-    public HudCapture openCapture() {
-        return openCapture(System.nanoTime());
-    }
-
     public void endCapture() {
         if (capture == null) return;
         capture.commit();
@@ -155,7 +91,7 @@ public class HudBuffer {
     }
 
     public void endCapture(boolean successful) {
-        // The completion callback publishes both validity and the deadline after GL state restoration.
+        // The completion callback publishes validity after GL state restoration.
         // It is shared by explicit end, try-with-resources and abortThrough.
         if (capture != null) capture.close(successful);
     }
@@ -203,10 +139,6 @@ public class HudBuffer {
 
     public void invalidate() {
         hasContent = false;
-        refreshClock.reset();
-        lastLogicUpdateTimeMs = 0;
-        lastDataUpdateTimeMs = 0;
-        accumulatedLogicDeltaSeconds = 0.0f;
     }
 
     public void cleanup() {

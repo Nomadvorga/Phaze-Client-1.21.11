@@ -1,25 +1,17 @@
 package vorga.phazeclient.api.system.hud;
 
 public final class HudAnimationRefreshClock {
-    private int fps;
-    private long interval, next;
+    /** One deadline for dynamic content, its backdrop and the editor's isolated panel. */
+    public static final int HZ = 120;
+    private static final long INTERVAL = 1_000_000_000L / HZ;
+    private long next;
     private boolean initialized;
-
-    public HudAnimationRefreshClock(int fps) { setFps(fps); }
-
-    public void setFps(int value) {
-        int clamped = Math.max(1, Math.min(360, value));
-        if (fps == clamped) return;
-        fps = clamped;
-        interval = 1_000_000_000L / fps;
-        reset();
-    }
 
     public boolean due(long now) { return !initialized || now - next >= 0; }
 
     public void captured(long started) {
-        if (!initialized || started - next < 0) next = started + interval;
-        else next = started + interval - (started - next) % interval;
+        if (!initialized || started - next < 0) next = started + INTERVAL;
+        else next = started + INTERVAL - (started - next) % INTERVAL;
         initialized = true;
     }
 

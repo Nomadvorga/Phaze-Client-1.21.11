@@ -35,7 +35,6 @@ import vorga.phazeclient.api.system.hud.HudAnimationRefreshClock;
 import vorga.phazeclient.api.system.hud.HudBuffer;
 import vorga.phazeclient.api.system.hud.HudCachedTransform;
 import vorga.phazeclient.api.system.hud.HudCapture;
-import vorga.phazeclient.api.system.hud.HudRefreshPolicy;
 import vorga.phazeclient.api.system.hud.Render2DState;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.base.util.Lang;
@@ -43,7 +42,6 @@ import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.config.ConfigManager;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.graphics.Animations;
-import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.settings.ScaleSnapOverlay;
 import vorga.phazeclient.implement.menu.components.implement.window.WindowManager;
@@ -129,8 +127,9 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             for (int guiScale : new int[]{1, 2, 3}) for (Target target : targets) dragAndResize(context, mouse, target, guiScale);
             idleBudgets(context, targets.getFirst());
             backgroundBudgets(context, mouse, targets.getFirst());
+            allPanelsOff(context, mouse, targets.getFirst());
             for (Target target : targets) {
-                optimizerToggle(context, mouse, target);
+                invalidateDuringDrag(context, mouse, target);
                 for (String interruption : List.of("screen", "F1", "disable", "guiScale", "framebuffer")) {
                     interrupt(context, mouse, target, interruption);
                 }
@@ -158,7 +157,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             }
         }
         System.out.println("HUD cached editor " + source + " integration PASSED: " + checks
-                + " checks; seven input paths at GUI scale 1/2/3, independent background clocks and interruptions (no game FPS benchmark)");
+                + " checks; seven input paths at GUI scale 1/2/3, synchronized background layers and interruptions (no game FPS benchmark)");
     }
 
     private static void dragAndResize(ClientGameTestContext context, HudEditorInput mouse, Target target, int guiScale) {
@@ -242,23 +241,28 @@ public final class HudEditorClientTest implements FabricClientGameTest {
 
     private static void idleBudgets(ClientGameTestContext context, Target target) {
         configure(context, target, 2);
-        for (int fps : new int[]{10, 30, 120}) for (boolean menu : new boolean[]{false, true}) {
+        for (boolean menu : new boolean[]{false, true}) {
             context.runOnClient(client -> {
-                HudOptimizer.getInstance().refreshRate.setValue(fps);
                 if (menu) MenuScreen.INSTANCE.openGui(); else client.setScreen(new ChatScreen("", false));
                 render(client, 3);
-                park(BatchedHudBuffer.INSTANCE);
+                parkBatch();
                 HudEditorProbe.Counts before = HudEditorProbe.counts();
                 render(client, 60);
                 check(before.equals(HudEditorProbe.counts()), "idle chat/MenuScreen does not force captures on display frames");
-                check(BatchedHudBuffer.INSTANCE.getTargetFps() == fps, "chat/MenuScreen keep the configured static-HUD rate");
-                clock(BatchedHudBuffer.INSTANCE).reset();
+                long now = System.nanoTime();
+                long interval = 1_000_000_000L / 120;
+                batchClock().reset();
+                batchClock().captured(now);
+                check(!BatchedHudBuffer.INSTANCE.shouldRefresh(false, now + interval - 1)
+                                && BatchedHudBuffer.INSTANCE.shouldRefresh(false, now + interval),
+                        "chat and menu honor the 120 Hz boundary");
+                batchClock().reset();
                 int initial = HudEditorProbe.batchCaptures;
                 long started = System.nanoTime();
                 render(client, 90);
                 long elapsed = System.nanoTime() - started;
                 int captures = HudEditorProbe.batchCaptures - initial;
-                check(captures >= 1 && captures <= Math.ceil(elapsed * fps / 1_000_000_000.0) + 2,
+                check(captures >= 1 && captures <= Math.ceil(elapsed / (double) interval) + 2,
                         "real captures obey their wall-clock budget instead of screen/display FPS");
             });
         }
@@ -303,7 +307,6 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             client.options.getGuiScale().setValue(guiScale);
             client.onResolutionChanged();
             client.setScreen(new ChatScreen("", false));
-            HudOptimizer.getInstance().setStateSilent(true);
             int index = 0;
             for (Module module : Main.getInstance().getModuleProvider().getModules()) {
                 if (!(module instanceof RectHudModule rect) || module instanceof PaperDoll) continue;
@@ -327,7 +330,6 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             render(client, 2);
             assertBatchReplay("player model and neighbouring panels, GUI=" + guiScale);
             disableModules();
-            HudOptimizer.getInstance().setStateSilent(true);
             PaperDoll model = PaperDoll.getInstance();
             model.setHudScale(0.5F);
             model.setStateSilent(true);
@@ -361,12 +363,6 @@ public final class HudEditorClientTest implements FabricClientGameTest {
 
     private static void backgroundBudgets(ClientGameTestContext context, HudEditorInput mouse, Target target) {
         configure(context, target, 2);
-        context.runOnClient(client -> {
-            CpsHud.getInstance().backgroundPreset.setSelected("Custom Color");
-            CpsHud.getInstance().backgroundBlurRadius.setValue(4);
-            HudOptimizer.getInstance().blurBackgroundFps.setValue(180);
-            render(client, 3);
-        });
         double[] pointer = point(context, target, false);
         context.getInput().setCursorPos(pointer[0], pointer[1]);
         render(context, 2);
@@ -374,80 +370,93 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         render(context, 2);
         context.runOnClient(client -> {
             Frozen selected = Frozen.capture();
-            check(clock(editedBuffer()).due(System.nanoTime()) == false && (int) field(HudAnimationRefreshClock.class, "fps", clock(editedBuffer())) == 30,
-                    "a static selection keeps 30 Hz beside a faster animated/blurred neighbour");
-            for (int frame = 0; frame < 5; frame++) {
-                clock(BatchedHudBuffer.INSTANCE).reset();
-                int parent = HudEditorProbe.batchCaptures;
+            // Change one layer at a time before the next deadline, then check the combined composition.
+            RectHudModule neighbour = CpsHud.getInstance();
+            for (RectHudModule panel : List.of(neighbour, target.module(), neighbour, target.module())) {
+                panel.backgroundBlurRadius.setValue(panel.hasActiveBackgroundBlur() ? 0 : 4);
                 render(client, 1);
-                check(HudEditorProbe.batchCaptures == parent + 1 && HudEditorProbe.childCaptures == selected.counts().child(),
-                        "a due parent does not force an early child capture");
-                check(selected.transform() == transform() && selected.crc() == crc(selected.child()), "parent refresh preserves the child's published pixels/transform");
-            }
-            park(BatchedHudBuffer.INSTANCE);
-            clock(editedBuffer()).reset();
-            HudEditorProbe.Counts before = HudEditorProbe.counts();
-            render(client, 1);
-            check(before.equals(HudEditorProbe.counts()), "a child deadline never forces an early parent capture");
-            clock(BatchedHudBuffer.INSTANCE).reset();
-            render(client, 1);
-            check(HudEditorProbe.childCaptures == before.child() + 1, "the due child updates when the shared batch refreshes");
-            check(selected.child() == HudEditorProbe.childFramebuffer, "child captures reuse a single allocation");
-
-            // Keep the fill constant so an independent color transition cannot raise the static budget.
-            CpsHud.getInstance().backgroundBlurRadius.setValue(0);
-            for (int blurFps : new int[]{30, 180, 360}) for (boolean blur : new boolean[]{false, true}) {
-                HudOptimizer.getInstance().blurBackgroundFps.setValue(blurFps);
-                FpsHud.getInstance().backgroundPreset.setSelected("Custom Color");
-                FpsHud.getInstance().backgroundBlurRadius.setValue(blur ? 4 : 0);
-                clock(BatchedHudBuffer.INSTANCE).reset();
-                clock(editedBuffer()).reset();
-                render(client, 1);
-                int expected = HudRefreshPolicy.edited(30, blur, blurFps);
-                check((int) field(HudAnimationRefreshClock.class, "fps", clock(editedBuffer())) == expected,
-                        "selected background respects configured blur cadence");
-                check(BatchedHudBuffer.INSTANCE.getTargetFps() == HudRefreshPolicy.batch(30, blur, blurFps),
-                        "shared cache preserves the existing background budget");
-                Frozen frozen = Frozen.capture();
+                checkRefreshedSelection(selected);
+                int expectedMasks = (neighbour.hasActiveBackgroundBlur() ? 1 : 0)
+                        + (target.module().hasActiveBackgroundBlur() ? 1 : 0);
+                check(HudEditorProbe.blurMasks - selected.counts().blur() == expectedMasks,
+                        "each active background draws one blur mask, expected " + expectedMasks);
+                selected = Frozen.capture();
                 render(client, 12);
-                frozen.assertUnchanged();
+                selected.assertUnchanged();
             }
-
-            HudOptimizer.getInstance().blurBackgroundFps.setValue(30);
-            FpsHud.getInstance().backgroundPreset.setSelected("Custom Color");
-            FpsHud.getInstance().backgroundBlurRadius.setValue(0);
-            clock(BatchedHudBuffer.INSTANCE).reset();
-            clock(editedBuffer()).reset();
+            batchClock().reset();
             render(client, 1);
-            Frozen frozen = Frozen.capture();
-            FpsHud.getInstance().backgroundBlurRadius.setValue(4);
-            render(client, 1);
-            check(HudEditorProbe.childCaptures == frozen.counts().child() + 1 && transform() != frozen.transform(),
-                    "blur flip immediately repairs a selected solid background");
+            checkRefreshedSelection(selected);
             check(HudEditorProbe.uncachedModels == 0, "PaperDoll has no separate unthrottled render path");
         });
         release(context, mouse, target, false);
     }
 
-    private static void optimizerToggle(ClientGameTestContext context, HudEditorInput mouse, Target target) {
+    private static void checkRefreshedSelection(Frozen before) {
+        check(HudEditorProbe.batchCaptures == before.counts().batch() + 1
+                        && HudEditorProbe.childCaptures == before.counts().child() + 1,
+                "a shared refresh rebuilds the selected layer exactly once");
+        check(before.child() == HudEditorProbe.childFramebuffer && editedBuffer().hasContent(),
+                "the selected layer reuses its framebuffer");
+        check(transform() != null && transform() != before.transform(),
+                "the refreshed selection publishes its current transform");
+    }
+
+    private static void allPanelsOff(ClientGameTestContext context, HudEditorInput mouse, Target target) {
         configure(context, target, 2);
         double[] pointer = point(context, target, false);
         context.getInput().setCursorPos(pointer[0], pointer[1]);
         render(context, 2);
         mouse.hold(context);
         render(context, 2);
-        context.runOnClient(client -> {
-            HudOptimizer.getInstance().setStateSilent(false);
-            render(client, 2);
-            check(target.interaction(false) && HudStateProbe.selected() == null, "disabling the optimizer preserves the current drag");
-        });
+        try {
+            context.runOnClient(client -> {
+                check(target.interaction(false) && editedBuffer().hasContent() && BatchedHudBuffer.INSTANCE.hasContent(),
+                        "both layers contain panels before switching off the entire HUD");
+                HudEditorProbe.Counts before = HudEditorProbe.counts();
+                Framebuffer batch = HudEditorProbe.batchFramebuffer;
+                target.module().setStateSilent(false);
+                CpsHud.getInstance().setStateSilent(false);
+                render(client, 1);
+                check(!target.interaction(false) && HudStateProbe.selected() == null && transform() == null,
+                        "turning off the last panels releases the drag and its transform");
+                check(!BatchedHudBuffer.INSTANCE.hasContent() && !editedBuffer().hasContent()
+                                && !HudStateProbe.valid(target.module()) && !HudStateProbe.valid(CpsHud.getInstance()),
+                        "the empty HUD cannot replay stale pixels or use stale hit boxes");
+                render(client, 30);
+                check(before.equals(HudEditorProbe.counts()), "no panel captures or blur masks while all HUDs are off");
+                target.module().setStateSilent(true);
+                render(client, 1);
+                check(HudEditorProbe.batchCaptures == before.batch() + 1 && HudEditorProbe.childCaptures == before.child()
+                                && batch == HudEditorProbe.batchFramebuffer && hasAlpha(batch, bounds(target)),
+                        "the first enabled panel immediately reuses the framebuffer with fresh pixels");
+                check(!target.interaction(false) && HudStateProbe.selected() == null,
+                        "a held button cannot restart a drag after all HUDs were off");
+            });
+        } finally {
+            mouse.release(context);
+        }
+        render(context, 2);
+    }
+
+    private static void invalidateDuringDrag(ClientGameTestContext context, HudEditorInput mouse, Target target) {
+        configure(context, target, 2);
+        double[] pointer = point(context, target, false);
+        context.getInput().setCursorPos(pointer[0], pointer[1]);
+        render(context, 2);
+        mouse.hold(context);
+        render(context, 2);
         context.getInput().setCursorPos(pointer[0] + 47.5, pointer[1] + 31.25);
         context.runOnClient(client -> {
-            render(client, 2);
-            close(bounds(target)[0], 111.5F, "direct fallback retains the drag offset");
-            HudOptimizer.getInstance().setStateSilent(true);
-            render(client, 2);
-            check(target.interaction(false) && HudStateProbe.selected() == target.module(), "re-enabling the optimizer resumes isolated dragging without another press");
+            Frozen previous = Frozen.capture();
+            BatchedHudBuffer.INSTANCE.invalidate();
+            render(client, 1);
+            checkRefreshedSelection(previous);
+            check(target.interaction(false) && HudStateProbe.selected() == target.module(),
+                    "invalidating the batch preserves isolated dragging without another press");
+            close(bounds(target)[0], 111.5F, "refresh retains the horizontal drag offset");
+            close(bounds(target)[1], 95.25F, "refresh retains the vertical drag offset");
+            check(!hasAlpha(HudEditorProbe.batchFramebuffer, bounds(target)), "refresh keeps selected pixels out of the shared layer");
             Frozen frozen = Frozen.capture();
             render(client, 15);
             frozen.assertUnchanged();
@@ -510,10 +519,6 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             client.options.getGuiScale().setValue(guiScale);
             client.onResolutionChanged();
             check(client.getWindow().getScaleFactor() == guiScale, "requested native GUI scale is active");
-            HudOptimizer optimizer = HudOptimizer.getInstance();
-            optimizer.setStateSilent(true);
-            optimizer.refreshRate.setValue(30);
-            optimizer.blurBackgroundFps.setValue(120);
             Animations.getInstance().setStateSilent(true);
             CpsHud neighbour = CpsHud.getInstance();
             neighbour.setStateSilent(true);
@@ -599,9 +604,13 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         return HudStateProbe.bounds(target.module());
     }
 
-    private static HudAnimationRefreshClock clock(Object buffer) { return (HudAnimationRefreshClock) field(buffer.getClass(), "refreshClock", buffer); }
+    private static HudAnimationRefreshClock batchClock() {
+        return (HudAnimationRefreshClock) field(BatchedHudBuffer.class, "refreshClock", BatchedHudBuffer.INSTANCE);
+    }
 
-    private static void park(Object buffer) { clock(buffer).captured(System.nanoTime() + 60_000_000_000L); }
+    private static void parkBatch() {
+        batchClock().captured(System.nanoTime() + 60_000_000_000L);
+    }
 
     private static long crc(Framebuffer framebuffer) {
         byte[] pixels = vorga.phazeclient.testsupport.ClientGpu.readRgba(framebuffer);
@@ -631,8 +640,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
     private record Frozen(HudEditorProbe.Counts counts, HudCachedTransform transform, Framebuffer child, long crc) {
         static Frozen capture() {
             check(HudEditorClientTest.transform() != null && editedBuffer().hasContent(), "selected capture publishes pixels with their transform");
-            park(BatchedHudBuffer.INSTANCE);
-            park(editedBuffer());
+            parkBatch();
             return new Frozen(HudEditorProbe.counts(), HudEditorClientTest.transform(), HudEditorProbe.childFramebuffer,
                     HudEditorClientTest.crc(HudEditorProbe.childFramebuffer));
         }

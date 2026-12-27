@@ -5,8 +5,8 @@ import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.api.system.hud.HudCapture;
 import net.minecraft.client.gui.screen.ChatScreen;
-import vorga.phazeclient.api.system.shape.implement.Blur;
-import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
+import vorga.phazeclient.api.feature.module.ModuleCategory;
+import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 import vorga.phazeclient.implement.hud.CustomHudRenderer;
 import vorga.phazeclient.implement.hud.HudBenchmarkLayout;
 
@@ -18,13 +18,11 @@ import java.util.List;
 import java.util.Map;
 
 public final class HudEffectsBenchmarkProbe {
-    public record Cadence(int configuredHz, int configuredBlurHz, int expectedBatchHz, int expectedBlurHz) {}
-
     private static HudEffectsBenchmarkProbe active;
     private static boolean frameHookSeen;
     private final HudEffectsBenchmarkData.Frames frames;
     private final boolean diagnostics;
-    private final Cadence cadence;
+    private final boolean off;
     private final boolean chat;
     private final boolean fpsOnly;
     private FpsCheck fpsCheck;
@@ -56,24 +54,18 @@ public final class HudEffectsBenchmarkProbe {
     private Module[] checkedWidgets;
     private boolean[] checkedWidgetStates;
 
-    public HudEffectsBenchmarkProbe(long warmup, long sample, int capacity, boolean diagnostics, int expectedBatchHz) {
-        this(warmup, sample, capacity, diagnostics, expectedBatchHz, 10, false);
-    }
-
     public HudEffectsBenchmarkProbe(long warmup, long sample, int capacity, boolean diagnostics,
-                                    int expectedBatchHz, int configuredHz, boolean chat) {
-        this(warmup, sample, capacity, diagnostics, new Cadence(configuredHz, 120, expectedBatchHz, 120), chat, false);
-    }
-
-    public HudEffectsBenchmarkProbe(long warmup, long sample, int capacity, boolean diagnostics,
-                                    Cadence cadence, boolean chat, boolean fpsOnly) {
-        this.cadence = cadence;
+                                    boolean off, boolean chat, boolean fpsOnly) {
+        this.off = off;
         this.chat = chat;
         this.fpsOnly = fpsOnly;
         this.frames = new HudEffectsBenchmarkData.Frames(warmup, sample, capacity);
         this.diagnostics = diagnostics;
-        int target = cadence.expectedBatchHz();
-        HudEffectsBenchmarkData.check(target == 0 || target == 10 || target == 30 || target == 120, "Unexpected benchmark batch cadence");
+    }
+
+    public static boolean isHud(Module module) {
+        return module instanceof RectHudModule || module.getCategory() == ModuleCategory.HUD
+                || module.getSecondaryCategory() == ModuleCategory.HUD;
     }
 
     public void start() { start(null); }
@@ -82,12 +74,12 @@ public final class HudEffectsBenchmarkProbe {
         HudEffectsBenchmarkData.check(frameHookSeen, "Benchmark frame mixin missing; register the test-only mixin config");
         HudEffectsBenchmarkData.check(active == null, "A benchmark probe is already active");
         checkedWidgets = vorga.phazeclient.core.Main.getInstance().getModuleProvider().getModules().stream()
-                .filter(module -> module instanceof vorga.phazeclient.implement.features.modules.hud.RectHudModule
-                        || module instanceof vorga.phazeclient.implement.features.modules.hud.ArmorHud).toArray(Module[]::new);
+                .filter(HudEffectsBenchmarkProbe::isHud).toArray(Module[]::new);
+        HudEffectsBenchmarkData.check(checkedWidgets.length > 0, "HUD registry is empty");
         checkedWidgetStates = new boolean[checkedWidgets.length];
         for (int i = 0; i < checkedWidgets.length; i++) {
             checkedWidgetStates[i] = checkedWidgets[i].isEnabled();
-            HudEffectsBenchmarkData.check(cadence.expectedBatchHz() != 0 || !checkedWidgetStates[i], "HUD off control has an enabled widget");
+            HudEffectsBenchmarkData.check(!off || !checkedWidgetStates[i], "HUD off control has an enabled widget");
         }
         this.exercise = exercise;
         if (diagnostics && fpsOnly) fpsCheck = new FpsCheck();
@@ -101,7 +93,7 @@ public final class HudEffectsBenchmarkProbe {
     public void verify() {
         HudEffectsBenchmarkData.check(failure == null, failure == null ? "" : failure);
         HudEffectsBenchmarkData.check(frames.done(), "Frame window did not finish");
-        if (diagnostics && cadence.configuredHz() != 10 && cadence.expectedBatchHz() > 0) {
+        if (diagnostics && !off) {
             HudEffectsBenchmarkData.check((fpsOnly || batchCaptures > 0) && commits >= batchCaptures,
                     "Missing completed HUD batch in diagnostics");
             HudEffectsBenchmarkData.check(cpuCalls[4] >= snapshots,
@@ -119,18 +111,6 @@ public final class HudEffectsBenchmarkProbe {
                 || client.getOverlay() != null || client.isPaused() || client.options.hudHidden
                 || client.getWindow().isMinimized()) {
             probe.failure = "Normal, unpaused in-world frame conditions changed";
-            return;
-        }
-        HudOptimizer optimizer = HudOptimizer.getInstance();
-        Cadence cadence = probe.cadence;
-        if (!optimizer.isEnabled() || optimizer.refreshRate.getInt() != cadence.configuredHz()
-                || optimizer.blurBackgroundFps.getInt() != cadence.configuredBlurHz()
-                || (cadence.expectedBatchHz() != 0 && BatchedHudBuffer.INSTANCE.getTargetFps() != cadence.expectedBatchHz())
-                || (cadence.expectedBlurHz() != 0 && Blur.INSTANCE.getHudBackgroundFps() != cadence.expectedBlurHz())) {
-            probe.failure = "HUDOptimizer cadence changed: enabled=" + optimizer.isEnabled()
-                    + ", configured=" + optimizer.refreshRate.getInt() + ", blurSetting=" + optimizer.blurBackgroundFps.getInt()
-                    + ", batch=" + BatchedHudBuffer.INSTANCE.getTargetFps() + ", blur=" + Blur.INSTANCE.getHudBackgroundFps()
-                    + ", expected=" + cadence;
             return;
         }
         for (int i = 0; i < probe.checkedWidgets.length; i++)
@@ -298,8 +278,12 @@ public final class HudEffectsBenchmarkProbe {
 
     public Map<String, Object> diagnosticResult(List<String> expectedWidgets, int width, int height) {
         verify();
-        HudEffectsBenchmarkData.check(cadence.expectedBatchHz() != 0 || commits == 0 && childCaptures == 0 && snapshots == 0,
-                "Widgets-off control captured HUD content or blur");
+        if (off) {
+            HudEffectsBenchmarkData.check(diagnosticFrames > 0 && cpuCalls[1] > 0, "No HUD frame hook in off control");
+            HudEffectsBenchmarkData.check(expectedWidgets.isEmpty() && commits == 0 && childCaptures == 0
+                    && snapshots == 0 && guiSubmissions == 0 && cpuCalls[2] == 0 && cpuCalls[3] == 0,
+                    "HUD-off control rendered, captured or replayed panel content");
+        }
         double seconds = frames.sampleSeconds();
         List<Map<String, Object>> observed = new ArrayList<>();
         List<String> visible = new ArrayList<>();
@@ -319,6 +303,8 @@ public final class HudEffectsBenchmarkProbe {
         List<String> missing = expectedWidgets.stream().filter(name -> !visible.contains(name)).toList();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("actualSeconds", seconds);
+        result.put("checkedHudModuleCount", checkedWidgets.length);
+        result.put("diagnosticFrames", diagnosticFrames);
         result.put("successfulBatchCommits", commits);
         result.put("successfulWorldInputs", snapshots);
         result.put("batchCaptures", batchCaptures);

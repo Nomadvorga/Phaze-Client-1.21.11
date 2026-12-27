@@ -30,7 +30,8 @@ final class HudRegistry {
     }
 
     boolean hasEnabledPanel(boolean editing) {
-        for (HudState panel : panels) {
+        for (int i = 0; i < panels.size(); i++) {
+            HudState panel = panels.get(i);
             // Vanilla renders live boss bars. This pass only owns their editor preview.
             if ((editing || !(panel.owner instanceof BossBarHud)) && panel.owner.isEnabled()) return true;
         }

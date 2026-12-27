@@ -792,8 +792,6 @@ horse_stats_hud/Health Color	ColorSetting
 horse_stats_hud/Jump Color	ColorSetting
 horse_stats_hud/Speed Color	ColorSetting
 horse_stats_hud/Text Color	ColorSetting
-hudoptimizer/Blur Background FPS	ValueSetting
-hudoptimizer/Refresh Rate	ValueSetting
 inventory_hud/Background	BooleanSetting
 inventory_hud/Background Blur Radius	ValueSetting
 inventory_hud/Background Opacity	ValueSetting

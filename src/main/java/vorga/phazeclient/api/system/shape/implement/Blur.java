@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.system.shape.implement;
 
-import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
 import vorga.phazeclient.base.util.render.GuiMatrix;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -34,7 +33,6 @@ import vorga.phazeclient.api.system.hud.HudBlurBackground;
 import vorga.phazeclient.api.system.hud.HudBlurPlanner;
 import vorga.phazeclient.api.system.hud.HudBlurResolveKey;
 import vorga.phazeclient.api.system.hud.HudCapture;
-import vorga.phazeclient.api.system.hud.HudRefreshPolicy;
 import vorga.phazeclient.api.system.hud.MenuBlurCache;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.implement.features.modules.client.Theme;
@@ -126,7 +124,6 @@ public class Blur implements Shape {
     private final BlurFramebuffers targets = new BlurFramebuffers();
     private final MenuBlurCache<BlurRegion> menuBlurCache = new MenuBlurCache<>();
 
-    private boolean cachedFramePrepared = false;
     private boolean hudBatchMode = false;
     private final NametagBlurState nametags = new NametagBlurState();
     private boolean hudInputValid = false;
@@ -136,29 +133,16 @@ public class Blur implements Shape {
     private final HudBlurPlanner hudBlurPlanner = new HudBlurPlanner();
     private final HudKawasePasses hudPasses = new HudKawasePasses(targets);
     private boolean hudGroupsPrepared;
-    private int hudBackgroundFps = 120;
-    private final vorga.phazeclient.api.system.hud.HudAnimationRefreshClock hudRefreshClock =
-            new vorga.phazeclient.api.system.hud.HudAnimationRefreshClock(120);
     private Object lastObservedScreen = null;
     private final Vector3f scratchScale = new Vector3f();
     private final Vector4f scratchRound = new Vector4f();
     private static final Vector4f ZERO_ROUND = new Vector4f();
 
-    public void setHudBackgroundFps(int fps) {
-        int clamped = MathHelper.clamp(fps, 10, 360);
-        if (hudBackgroundFps == clamped) return;
-        hudBackgroundFps = clamped;
-        hudRefreshClock.setFps(clamped);
-        cachedFramePrepared = false;
-    }
-
-    public int getHudBackgroundFps() { return hudBackgroundFps; }
-
     public void beginCachedFrame() {
         releaseLiveHudSource();
         MinecraftClient client = MinecraftClient.getInstance();
         observeScreen(client == null ? null : client.currentScreen);
-        cachedFramePrepared = false;
+        hudInputValid = false;
         hudBatchMode = true;
         hudGroupsPrepared = false;
         hudBlurPlanner.beginFrame();
@@ -172,7 +156,7 @@ public class Blur implements Shape {
     }
 
     private void invalidateSnapshots() {
-        cachedFramePrepared = hudInputValid = hudGroupsPrepared = false;
+        hudInputValid = hudGroupsPrepared = false;
         useLiveHudSource = false;
         invalidateHudKawaseCache();
         invalidateMenuBlurCache();
@@ -180,17 +164,13 @@ public class Blur implements Shape {
     }
 
     public void captureBaseFrameForBlur() {
-        captureBaseFrameForBlur(System.nanoTime());
-    }
-
-    public void captureBaseFrameForBlur(long nowNs) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.getWindow() == null || client.getFramebuffer() == null) {
             return;
         }
 
         ensureTargets(client);
-        prepareHudFrame(client, nowNs, true);
+        if (!hudInputValid) captureHudInput(client);
     }
 
     public void endCachedFrame() {
@@ -200,7 +180,7 @@ public class Blur implements Shape {
     }
 
     private void releaseLiveHudSource() {
-        if (useLiveHudSource) useLiveHudSource = hudInputValid = cachedFramePrepared = false;
+        if (useLiveHudSource) useLiveHudSource = hudInputValid = false;
     }
 
     public void cleanup() {
@@ -223,7 +203,6 @@ public class Blur implements Shape {
         nametags.reset();
         hudInputRevision = 0L;
         invalidateSnapshots();
-        hudRefreshClock.reset();
         lastObservedScreen = null;
 
         failure = BlurFramebuffers.delete(released, failure);
@@ -656,7 +635,7 @@ public class Blur implements Shape {
         ensureTargets(client);
         if (cacheFrame) {
             if (useLiveHudSource && !BatchedHudBuffer.INSTANCE.isCaptureActive()) releaseLiveHudSource();
-            if (!cachedFramePrepared || !hudInputValid) prepareHudFrame(client, System.nanoTime(), false);
+            if (!hudInputValid) captureHudInput(client);
         } else if (refreshNonCachedInput) {
             captureFramebufferInput(client, targets.immediateInput);
         }
@@ -680,23 +659,6 @@ public class Blur implements Shape {
 
     }
 
-    private void prepareHudFrame(MinecraftClient client, long nowNs, boolean stableCapturePoint) {
-        HudOptimizer optimizer = HudOptimizer.getInstance();
-        boolean optimized = optimizer.isEnabled();
-        int configured = optimizer.blurBackgroundFps.getInt();
-        setHudBackgroundFps(optimized ? HudRefreshPolicy.background(configured) : configured);
-        if (cachedFramePrepared && hudInputValid) return;
-        BatchedHudBuffer batch = BatchedHudBuffer.INSTANCE;
-        boolean followsBatch = stableCapturePoint && batch.isCaptureActive()
-                && HudRefreshPolicy.followsBatch(hudBackgroundFps, batch.getTargetFps());
-        if (!hudInputValid || followsBatch || ((client.currentScreen == null || stableCapturePoint)
-                && (!optimized || hudRefreshClock.due(nowNs)))) {
-            captureHudInput(client);
-            hudRefreshClock.captured(nowNs);
-        }
-        cachedFramePrepared = true;
-    }
-
     public void captureMenuOverlayFrame() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.getWindow() == null || client.getFramebuffer() == null) {
@@ -716,13 +678,12 @@ public class Blur implements Shape {
     private void captureHudInput(MinecraftClient client) {
         GuiBatch.flush();
         hudInputValid = false;
-        cachedFramePrepared = false;
         hudGroupsPrepared = false;
         // During a full batched redraw the main attachment is read-only until HudCapture flushes.
-        // A faster HUD or direct rendering still needs an owned snapshot across updates.
+        // Direct rendering writes to the main attachment and needs an owned snapshot.
         BatchedHudBuffer batch = BatchedHudBuffer.INSTANCE;
         Framebuffer main = batch.getRealMainFramebuffer();
-        useLiveHudSource = hudBatchMode && batch.isCaptureActive() && batch.getTargetFps() <= hudBackgroundFps
+        useLiveHudSource = hudBatchMode && batch.isCaptureActive()
                 && main != null && main.getColorAttachmentView() != null && !main.getColorAttachmentView().isClosed()
                 && main.textureWidth == targets.input.textureWidth && main.textureHeight == targets.input.textureHeight
                 && client.getFramebuffer() == batch.getActiveCaptureFramebuffer()

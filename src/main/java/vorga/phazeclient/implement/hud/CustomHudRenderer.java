@@ -18,7 +18,6 @@ import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
 import vorga.phazeclient.api.system.hud.HudBlitRegions;
 import vorga.phazeclient.api.system.hud.HudBuffer;
 import vorga.phazeclient.api.system.hud.HudCachedTransform;
-import vorga.phazeclient.api.system.hud.HudRefreshPolicy;
 import vorga.phazeclient.api.system.hud.HudRenderModes;
 import vorga.phazeclient.api.system.hud.Render2DState;
 import vorga.phazeclient.api.system.shape.implement.Blur;
@@ -50,7 +49,6 @@ import vorga.phazeclient.implement.features.modules.hud.TimeHud;
 import vorga.phazeclient.implement.features.modules.hud.TpsHud;
 import vorga.phazeclient.implement.features.modules.hud.WailaHud;
 import vorga.phazeclient.implement.features.modules.hud.HealthIndicator;
-import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
 import vorga.phazeclient.implement.features.modules.hud.TrapTimer;
 import vorga.phazeclient.implement.features.modules.camera.Zoom;
 import vorga.phazeclient.implement.menu.MenuScreen;
@@ -115,12 +113,9 @@ public final class CustomHudRenderer {
     }
 
     private static void openCapture(HudBuffer buffer, DrawContext context, Runnable renderLogic) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getWindow() == null) return;
-        if (client.getWindow().getFramebufferWidth() <= 0 || client.getWindow().getFramebufferHeight() <= 0) return;
+        if (buffer.openCapture() == null) return;
         boolean successful = false;
         try {
-            buffer.beginCapture(lastFrameNanos);
             try {
                 renderLogic.run();
             } finally {
@@ -157,7 +152,7 @@ public final class CustomHudRenderer {
             lastHudEditorScreen = editor;
             ScaleSnapOverlay.hide();
         }
-        if (isolatedHud != null && (!editing || !isolatedHud.valid || !HudOptimizer.getInstance().isEnabled())) {
+        if (isolatedHud != null && (!editing || !isolatedHud.valid)) {
             selectIsolatedHud(null);
         }
         if (client != null && client.getWindow() != null) {
@@ -228,18 +223,18 @@ public final class CustomHudRenderer {
 
         if (!renderedThisFrame) {
             renderedThisFrame = true;
-            boolean blurred = !hudHidden && prescanBlurStateFlips(client.currentScreen instanceof ChatScreen);
-            if (hudHidden || !HUD.hasEnabledPanel(client.currentScreen instanceof ChatScreen)) {
-                BatchedHudBuffer.INSTANCE.invalidate();
+            boolean editing = !hudHidden && client.currentScreen instanceof ChatScreen;
+            if (hudHidden || !HUD.hasEnabledPanel(editing)) {
+                discardPanels();
             } else {
+                boolean blurred = prescanBlurStateFlips(editing);
                 HudFrame frame = sampleFrame(client);
                 if (frame == null) return;
-                HudOptimizer optimizer = HudOptimizer.getInstance();
-                if (!optimizer.isEnabled() || shouldBypassHudBatchingForCurrentScreen(client)) {
+                if (shouldBypassHudBatchingForCurrentScreen(client)) {
                     BatchedHudBuffer.INSTANCE.invalidate();
                     if (blurred) {
                         draw(context);
-                        Blur.INSTANCE.captureBaseFrameForBlur(frame.nowNs());
+                        Blur.INSTANCE.captureBaseFrameForBlur();
                     }
                     renderHudInternal(context, client, frame);
                     EDITOR.finish(frame);
@@ -247,16 +242,11 @@ public final class CustomHudRenderer {
                     updateCachedHudInteractions(frame);
                     EDITOR.finish(frame);
                     boolean world = client.currentScreen == null;
-                    boolean smooth = CADENCE.smoothFrame(world, frame.nowNs());
-                    boolean events = CADENCE.eventsOnly(world, blurred, smooth);
+                    boolean events = CADENCE.eventsOnly(world, blurred, frame.nowNs());
                     BatchedHudBuffer.INSTANCE.setEventDriven(events);
                     if (CADENCE.changed(client, LABELS, CLICKS, events)) {
                         BatchedHudBuffer.INSTANCE.invalidate();
-                        if (isolatedHud != null && isolatedHud.owner instanceof FpsHud) PHAZE_EDITED_HUD_BUFFER.invalidate();
                     }
-                    int fps = HudRefreshPolicy.batch(optimizer.refreshRate.getInt(), blurred,
-                            optimizer.blurBackgroundFps.getInt(), smooth);
-                    BatchedHudBuffer.INSTANCE.setTargetFps(fps);
                     if (BatchedHudBuffer.INSTANCE.shouldRefresh(false, frame.nowNs())) {
                         draw(context);
                         PHAZE_HUD_PASS.run(HudRenderModes.Mode.CAPTURE, () -> captureBatch(context, client, frame, blurred));
@@ -299,7 +289,7 @@ public final class CustomHudRenderer {
         try {
             try {
                 // While capturing, Blur can sample the original main framebuffer directly.
-                if (blurred) Blur.INSTANCE.captureBaseFrameForBlur(frame.nowNs());
+                if (blurred) Blur.INSTANCE.captureBaseFrameForBlur();
                 renderHudInternal(context, client, frame);
                 prepareBatchedHudBlit(client);
             } finally {
@@ -478,6 +468,20 @@ public final class CustomHudRenderer {
         renderBufferedHudInternal(context, module, renderLogic);
     }
 
+    private static void discardPanels() {
+        if (lastFrameNanos == -1L && !BatchedHudBuffer.INSTANCE.hasContent() && isolatedHud == null) return;
+        selectIsolatedHud(null);
+        for (HudState state : HUD.panels()) {
+            EDITOR.cancel(state);
+            state.valid = state.animating = state.previousVisible = state.previousBlur = false;
+        }
+        EDITOR.guides.advance(false, 0);
+        ScaleSnapOverlay.hide();
+        CLICKS.reset();
+        lastFrameNanos = -1L;
+        BatchedHudBuffer.INSTANCE.discardContent();
+    }
+
     private static boolean prescanBlurStateFlips(boolean editing) {
         boolean blurred = false;
         CADENCE.begin();
@@ -520,12 +524,7 @@ public final class CustomHudRenderer {
             if (!state.valid) module.setHudLayoutSize(0, 0);
             return;
         }
-        boolean blur = module.hasActiveBackgroundBlur();
-        int fps = HudRefreshPolicy.edited(HudOptimizer.getInstance().refreshRate.getInt(), blur,
-                HudOptimizer.getInstance().blurBackgroundFps.getInt(), state.animating || HudCadence.smooth(module));
-        if (!PHAZE_EDITED_HUD_BUFFER.shouldUpdate(fps, lastFrameNanos)
-                && !HudRefreshPolicy.followsBatch(fps, BatchedHudBuffer.INSTANCE.getTargetFps())) return;
-
+        // The selected panel and the backdrop follow the same capture, even on early invalidation.
         draw(context);
         state.valid = false;
         state.animating = false;

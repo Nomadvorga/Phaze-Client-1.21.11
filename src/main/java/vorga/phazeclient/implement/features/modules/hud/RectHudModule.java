@@ -9,7 +9,6 @@ import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
-import vorga.phazeclient.api.system.hud.HudBuffer;
 import vorga.phazeclient.api.system.hud.HudScaleLimits;
 import vorga.phazeclient.api.system.hud.HudPositionMath;
 import vorga.phazeclient.implement.menu.MenuPalettes;
@@ -127,8 +126,6 @@ public abstract class RectHudModule extends Module {
             .step(0.5F)
             .setValue(0.0F)
             .visible(() -> background.isValue());
-
-    private final HudBuffer hudBuffer = new HudBuffer();
 
     private float hudX = DEFAULT_HUD_X;
     private float hudY = DEFAULT_HUD_Y;
@@ -261,10 +258,6 @@ public abstract class RectHudModule extends Module {
 
     public final float getMaxHudScale() {
         return HudScaleLimits.MAX;
-    }
-
-    public HudBuffer getHudBuffer() {
-        return hudBuffer;
     }
 
     public boolean drawsBackground() { return background.isValue(); }

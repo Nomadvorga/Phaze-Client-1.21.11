@@ -224,7 +224,7 @@ public class PackDisplayHud extends RectHudModule {
             return source instanceof ResourcePackSource value ? value : null;
         } catch (ReflectiveOperationException | LinkageError ignored) { return null; }
     }
-    private void invalidateHud() { getHudBuffer().invalidate(); BatchedHudBuffer.INSTANCE.invalidate(); }
+    private void invalidateHud() { BatchedHudBuffer.INSTANCE.invalidate(); }
     public String getDisplayText(MinecraftClient client) {
         updatePackName(client);
         return displayDescription.isValue() && !cachedDescription.isBlank() ? cachedTextWithDescription : cachedText;

@@ -29,8 +29,6 @@ import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.config.ConfigManager;
-import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
-import vorga.phazeclient.implement.hud.HudBenchmarkLayout;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkData;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkData.Profile;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkProbe;
@@ -171,15 +169,14 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
                 result.put("requestedDiagnosticSeconds", diagnostic / 1e9);
                 result.put("status", "sampling");
                 report.add(result);
-                int expectedBatchHz = ((Number) result.get("expectedBatchRefreshHz")).intValue();
-                HudEffectsBenchmarkProbe fps = new HudEffectsBenchmarkProbe(warmup, sample, capacity, false, expectedBatchHz);
+                HudEffectsBenchmarkProbe fps = new HudEffectsBenchmarkProbe(warmup, sample, capacity, false, WIDGETS_OFF, false, false);
                 runWindow(context, fps, profile, scratchName, warmup + sample);
                 result.putAll(fps.frames().statistics());
                 context.runOnClient(client -> assertLoaded(client, profile, scratchName));
                 result.put("status", "sampled_diagnostics_pending");
                 report.flush();
 
-                HudEffectsBenchmarkProbe diagnostics = new HudEffectsBenchmarkProbe(0, diagnostic, 0, true, expectedBatchHz);
+                HudEffectsBenchmarkProbe diagnostics = new HudEffectsBenchmarkProbe(0, diagnostic, 0, true, WIDGETS_OFF, false, false);
                 runWindow(context, diagnostics, profile, scratchName, diagnostic);
                 @SuppressWarnings("unchecked")
                 List<String> widgets = (List<String>) result.get("loadedEnabledWidgets");
@@ -247,7 +244,7 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         manager.loadConfig(scratchName);
         List<String> disabledNonHud = new ArrayList<>();
         for (Module module : Main.getInstance().getModuleProvider().getModules()) {
-            if ((!isWidget(module) && module != HudOptimizer.getInstance()) || module instanceof PaperDoll) {
+            if (!isWidget(module) || module instanceof PaperDoll) {
                 if (module.state) disabledNonHud.add(module.getName());
                 module.setStateSilent(false);
                 check(!module.state, "Could not disable non-HUD/PlayerModel/FakeFPS module");
@@ -285,23 +282,8 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         result.put("framebufferWidth", client.getWindow().getFramebufferWidth());
         result.put("framebufferHeight", client.getWindow().getFramebufferHeight());
         result.put("guiScale", client.options.getGuiScale().getValue());
-        result.put("contentRefreshHz", 10);
         boolean legacyGradients = FpsHud.getInstance().backgroundPreset.getList().contains("Gradient");
-        boolean liveBackground = Main.getInstance().getModuleProvider().getModules().stream()
-                .filter(Module::isEnabled).anyMatch(module -> {
-                    if (!(module instanceof RectHudModule rect)) return false;
-                    if (rect.hasActiveBackgroundBlur()) return true;
-                    boolean gradient = legacyGradients && rect.background.isValue()
-                            && "Gradient".equals(rect.backgroundPreset.getSelected());
-                    return gradient && module.settings().stream().anyMatch(setting ->
-                            "Gradient Speed".equals(setting.getNameKey())
-                                    && setting instanceof vorga.phazeclient.api.feature.module.setting.implement.ValueSetting speed
-                                    && speed.getValue() > 0);
-                });
-        // Saved frequencies describe the input, not the live rate of a mixed profile.
-        boolean smooth = HudBenchmarkLayout.smoothWorldProfile(Main.getInstance().getModuleProvider().getModules());
-        result.put("expectedBatchRefreshHz", WIDGETS_OFF ? 0 : liveBackground || smooth ? 120 : 10);
-        result.put("blurBackgroundHz", 120);
+        result.put("expectedBatchRefreshHz", WIDGETS_OFF ? 0 : 120);
         result.put("hudBackgroundModel", legacyGradients ? "legacy-gradient" : "solid");
         result.put("cornerRadiusMultiplier", legacyGradients ? 1.0 : 0.5);
         result.put("viewDistance", 2);
@@ -325,20 +307,17 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         JsonObject actual = snapshot(manager).getAsJsonObject("modules");
         JsonObject source = profile.config().getAsJsonObject("modules");
         for (Module module : Main.getInstance().getModuleProvider().getModules()) {
-            if (module == HudOptimizer.getInstance()) {
-                check(module.isEnabled(), "HUDOptimizer must remain enabled");
-            } else if (!isWidget(module) || module instanceof PaperDoll) {
+            if (!isWidget(module) || module instanceof PaperDoll) {
                 check(!module.state, "Non-HUD/PlayerModel/FakeFPS module was enabled");
                 continue;
             }
             JsonObject expected = source.has(module.getName()) ? source.getAsJsonObject(module.getName()) : null;
-            boolean enabled = (module == HudOptimizer.getInstance() || !widgetsOff)
+            boolean enabled = !widgetsOff
                     && expected != null && expected.has("enabled") && expected.get("enabled").getAsBoolean();
             check(module.state == enabled && module.isEnabled() == enabled, "Source widget state mismatch: " + module.getName());
             if (!enabled) continue;
             JsonObject loaded = actual.getAsJsonObject(module.getName());
-            if (module != HudOptimizer.getInstance())
-                check(loaded.get("hud_scale").getAsFloat() == profile.scale(), "HUD scale mismatch: " + module.getName());
+            check(loaded.get("hud_scale").getAsFloat() == profile.scale(), "HUD scale mismatch: " + module.getName());
             JsonObject settings = loaded.getAsJsonObject("settings");
             boolean legacyGradients = module instanceof RectHudModule rect && rect.backgroundPreset.getList().contains("Gradient");
             JsonObject expectedSettings = expected.getAsJsonObject("settings").deepCopy();

@@ -1,6 +1,8 @@
 package vorga.phazeclient.implement.hud;
 
-/** Keep sub-byte progress between captures, including captures of an independently timed editor layer. */
+import vorga.phazeclient.api.system.hud.HudAnimationRefreshClock;
+
+/** Keep sub-byte progress between captures, including the isolated panel during editing. */
 final class HudColorTransition {
     private boolean initialized, active;
     private long sampledAt;
@@ -15,7 +17,7 @@ final class HudColorTransition {
         if (initialized && !active && target == color) return color;
         if (initialized) {
             // A static label may have slept for minutes before a user picks a new color.
-            if (!active && elapsed > 100_000_000L) elapsed = 1_000_000_000L / 120;
+            if (!active && elapsed > 100_000_000L) elapsed = 1_000_000_000L / HudAnimationRefreshClock.HZ;
             float step = (float) -Math.expm1(-12.0e-9 * Math.max(0L, elapsed));
             a += ((target >>> 24) - a) * step;
             r += ((target >>> 16 & 255) - r) * step;

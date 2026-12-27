@@ -20,7 +20,6 @@ public final class HudEditorCacheChecks {
 
     public static void main(String[] args) throws Exception {
         cadence();
-        policy();
         transformedReplay();
         paperDollBounds();
         dispatch();
@@ -30,89 +29,35 @@ public final class HudEditorCacheChecks {
     }
 
     private static void cadence() {
-        for (int fps : new int[]{10, 30, 60, 120, 144, 180, 240, 360}) {
-            HudAnimationRefreshClock clock = new HudAnimationRefreshClock(fps);
-            long interval = 1_000_000_000L / fps;
-            long start = 8_000_000_000L;
-            check(clock.due(start), "first capture is due");
-            clock.captured(start);
-            check(!clock.due(start + interval - 1) && clock.due(start + interval), "nanosecond deadline is exact: " + fps);
-            check(clock.due(start + interval), "due queries do not consume a failed/skipped capture");
-            clock.captured(start + interval * 3 + interval / 3);
-            check(!clock.due(start + interval * 4 - 1) && clock.due(start + interval * 4), "late frames retain cadence phase");
+        int fps = HudAnimationRefreshClock.HZ;
+        check(fps == 120, "shared composition target");
+        var clock = new HudAnimationRefreshClock();
+        long interval = 1_000_000_000L / fps;
+        long start = 8_000_000_000L;
+        check(clock.due(start), "first capture is due");
+        clock.captured(start);
+        check(!clock.due(start + interval - 1) && clock.due(start + interval), "nanosecond deadline is exact");
+        check(clock.due(start + interval), "due queries do not consume a failed/skipped capture");
+        clock.captured(start + interval * 3 + interval / 3);
+        check(!clock.due(start + interval * 4 - 1) && clock.due(start + interval * 4), "late frames retain cadence phase");
+        long early = start + interval * 3 + interval / 2;
+        clock.captured(early);
+        check(!clock.due(start + interval * 4) && clock.due(early + interval), "early publication reschedules the whole HUD");
+        clock.reset();
+        check(clock.due(start), "explicit invalidation is immediate");
+
+        for (int display : new int[]{30, 60, 90, 120, 144, 165, 240, 500, 770, 800, 1000, 2000}) {
             clock.reset();
-            check(clock.due(start), "explicit invalidation is immediate");
-
-            for (int displayFps : new int[]{500, 770, 800, 1000, 2000}) {
-                clock.reset();
-                int count = 0;
-                for (int frame = 0; frame < displayFps * 2; frame++) {
-                    long now = start + frame * 1_000_000_000L / displayFps;
-                    if (clock.due(now)) {
-                        clock.captured(now);
-                        count++;
-                        check(!clock.due(now), "one successful capture per display frame");
-                    }
-                }
-                check(Math.abs(count - fps * 2) <= 1, "uncapped rendering does not increase content refresh: " + fps + "/" + displayFps);
+            int count = 0;
+            for (int frame = 0; frame < display * 2; frame++) {
+                long now = start + frame * 1_000_000_000L / display;
+                if (!clock.due(now)) continue;
+                clock.captured(now);
+                count++;
+                check(!clock.due(now), "one successful capture per display frame");
             }
-            clock.setFps(fps == 10 ? 30 : 10);
-            check(clock.due(start), "changing the refresh setting resets its schedule");
+            check(count == Math.min(fps, display) * 2, "composition follows the available frame rate up to 120 Hz at " + display);
         }
-
-        for (int display : new int[]{144, 165, 240, 800}) {
-            var composition = new HudAnimationRefreshClock(120);
-            var layer = new HudAnimationRefreshClock(120);
-            int captures = 0, outputs = 0;
-            for (int frame = 0; frame < display; frame++) {
-                long now = frame * 1_000_000_000L / display;
-                if (frame != 1 && !composition.due(now)) continue;
-                composition.captured(now);
-                outputs++;
-                if (layer.due(now) || HudRefreshPolicy.followsBatch(120, 120)) {
-                    layer.captured(now);
-                    captures++;
-                }
-            }
-            check(outputs >= 120 && captures == outputs, "early FPS change cannot desynchronize the editor or blur at " + display);
-        }
-        HudAnimationRefreshClock parent = new HudAnimationRefreshClock(120);
-        HudAnimationRefreshClock selected = new HudAnimationRefreshClock(30);
-        int parentCount = 0, selectedCount = 0;
-        for (int frame = 0; frame < 2000; frame++) {
-            long now = 12_000_000_000L + frame * 1_000_000L;
-            if (!parent.due(now)) continue;
-            parent.captured(now);
-            parentCount++;
-            if (selected.due(now) || HudRefreshPolicy.followsBatch(30, 120)) {
-                selected.captured(now);
-                selectedCount++;
-            }
-        }
-        check(parentCount == 240 && selectedCount == 60, "child captures retain their own rate inside a faster batch");
-    }
-
-    private static void policy() {
-        for (int configured : new int[]{10, 30, 60, 120}) {
-            for (int blurFps : new int[]{10, 60, 120, 180, 240, 360}) {
-                check(HudRefreshPolicy.batch(configured, false, blurFps) == configured,
-                        "idle chat/menu keep the configured budget");
-                check(HudRefreshPolicy.batch(configured, true, blurFps) == Math.max(configured, Math.max(120, blurFps)),
-                        "shared blur retains the 120 Hz minimum and any higher configured budget");
-                for (boolean blur : new boolean[]{false, true}) {
-                    int expected = Math.max(configured, blur ? Math.max(120, blurFps) : 1);
-                    check(HudRefreshPolicy.background(blurFps) == Math.max(120, blurFps),
-                            "the sampled world follows the same minimum as its compositor");
-                    check(HudRefreshPolicy.batch(configured, blur, blurFps, true) == Math.max(120, expected),
-                            "live animation refreshes at 120 Hz or a higher blur rate");
-                    check(HudRefreshPolicy.edited(configured, blur, blurFps, true) == Math.max(120, expected),
-                            "isolated animations retain their cadence");
-                    check(HudRefreshPolicy.edited(configured, blur, blurFps) == expected,
-                            "selected backgrounds use settings, not mouse/display FPS");
-                }
-            }
-        }
-        check(HudRefreshPolicy.edited(0, true, 999) == 360, "refresh settings have bounded safe limits");
     }
 
     private static void transformedReplay() {
@@ -203,7 +148,10 @@ public final class HudEditorCacheChecks {
         check(calls(method(hud, "renderCustomHud")).stream().anyMatch(call -> call.name.equals("hasEnabledPanel")),
                 "HUD rendering checks the whole registry, including standalone Pack Display");
         MethodNode child = method(hud, "renderBufferedHudInternal");
-        check(index(child, "shouldUpdate") < index(child, "openCapture"), "selected content has an independent clock");
+        check(index(frame, "hasEnabledPanel") < index(frame, "prescanBlurStateFlips")
+                        && index(frame, "discardPanels") < sample
+                        && index(method(hud, "discardPanels"), "discardContent") < Integer.MAX_VALUE,
+                "an empty HUD drops cached content before scanning blur or polling input");
         check(index(child, "draw") < index(child, "openCapture"), "neighbour draws are flushed before child capture");
     }
 
@@ -302,14 +250,18 @@ public final class HudEditorCacheChecks {
                 "child exit restores its parent framebuffer reference and sentinel");
         check(calls(method(read(HUD + "HudBuffer"), "abortAllCaptures")).stream().anyMatch(call -> call.owner.equals(HUD + "HudCapture") && call.name.equals("abortAll")),
                 "lifecycle aborts the stack in nesting order, not weak-set order");
-        for (String name : List.of("HudBuffer", "BatchedHudBuffer")) {
-            ClassNode buffer = read(HUD + name);
-            MethodNode clock = buffer.methods.stream().filter(m -> m.name.equals(name.equals("HudBuffer") ? "shouldUpdate" : "shouldRefresh")
-                    && m.desc.endsWith("J)Z")).findFirst().orElseThrow();
-            check(buffer.methods.stream().flatMap(m -> calls(m).stream()).filter(c -> c.owner.equals(HUD + "HudAnimationRefreshClock")
-                    && c.name.equals("captured")).count() == 1, name + " advances only from the capture completion callback");
-            check(calls(clock).stream().noneMatch(c -> c.name.equals("nanoTime")), name + " uses the frame timestamp supplied by its caller");
-            check(calls(clock).stream().anyMatch(call -> call.name.equals("getFramebufferWidth")), "resize invalidates " + name + " immediately");
+        ClassNode batch = read(HUD + "BatchedHudBuffer");
+        MethodNode clock = batch.methods.stream().filter(m -> m.name.equals("shouldRefresh")
+                && m.desc.equals("(ZJ)Z")).findFirst().orElseThrow();
+        check(batch.methods.stream().flatMap(m -> calls(m).stream()).filter(c -> c.owner.equals(HUD + "HudAnimationRefreshClock")
+                && c.name.equals("captured")).count() == 1, "one publication advances the shared clock");
+        check(calls(clock).stream().noneMatch(c -> c.name.equals("nanoTime")), "use the supplied frame timestamp");
+        check(index(clock, "getFramebufferWidth") < index(clock, "due"), "resize invalidates the batch immediately");
+        ClassNode selected = read(HUD + "HudBuffer");
+        check(index(method(selected, "openCapture"), "getFramebufferWidth") < Integer.MAX_VALUE, "child capture follows resize");
+        for (ClassNode layer : List.of(selected, read("vorga/phazeclient/api/system/shape/implement/Blur"))) {
+            check(layer.fields.stream().noneMatch(f -> f.desc.equals("L" + HUD + "HudAnimationRefreshClock;")),
+                    layer.name + " follows every composition without a second clock");
         }
         MethodNode transformed = method(read(HUD + "HudBlit"), "drawTransformed");
         check(calls(transformed).stream().noneMatch(call -> call.name.equals("getFramebuffer") || call.name.contains("TexParameter") || call.name.equals("setTexFilter")),

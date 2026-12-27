@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "manifestVersion": 37,
+  "manifestVersion": 38,
   "clientVersion": "1.31",
   "modules": [
     {
@@ -231,11 +231,6 @@
     {
       "id": "horse_stats_hud",
       "name": "Horse Stats",
-      "category": "HUD"
-    },
-    {
-      "id": "hudoptimizer",
-      "name": "HUD Optimizer",
       "category": "HUD"
     },
     {

@@ -13,7 +13,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.world.Difficulty;
 import org.lwjgl.opengl.GL11C;
-import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
+import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.implement.hud.PaperDollRenderer;
 
 import java.util.Arrays;
@@ -112,11 +112,7 @@ public final class PaperDollClientTest implements FabricClientGameTest {
             context.waitFor(client -> !client.player.hasVehicle());
             context.waitTicks(10);
 
-            for (boolean optimizer : new boolean[]{true, false}) {
-                context.runOnClient(client -> HudOptimizer.getInstance().setStateSilent(optimizer));
-                context.waitTicks(5);
-                context.runOnClient(client -> bench(client, doll, optimizer));
-            }
+            context.runOnClient(client -> bench(client, doll));
         } finally {
             context.runOnClient(client -> {
                 doll.setStateSilent(false);
@@ -131,6 +127,8 @@ public final class PaperDollClientTest implements FabricClientGameTest {
         var player = client.player;
         float yaw = player.getYaw(), pitch = player.getPitch(), body = player.bodyYaw, head = player.headYaw;
         var velocity = player.getVelocity();
+        // Exercise the model renderer on the first frame, even if the previous frame was just captured.
+        BatchedHudBuffer.INSTANCE.invalidate();
         for (int i = 0; i < 3; i++) client.gameRenderer.render(RenderTickCounter.ZERO, true);
         check(player.getYaw() == yaw && player.getPitch() == pitch, "yaw/pitch restored");
         check(player.bodyYaw == body && player.headYaw == head, "body/head yaw restored");
@@ -139,12 +137,13 @@ public final class PaperDollClientTest implements FabricClientGameTest {
         if (player.getVehicle() != null) {
             var vehicle = player.getVehicle();
             float vehicleYaw = vehicle.getYaw();
+            BatchedHudBuffer.INSTANCE.invalidate();
             client.gameRenderer.render(RenderTickCounter.ZERO, true);
             check(vehicle.getYaw() == vehicleYaw, "vehicle yaw restored");
         }
     }
 
-    private static void bench(MinecraftClient client, PaperDoll doll, boolean optimizer) {
+    private static void bench(MinecraftClient client, PaperDoll doll) {
         double[] without = new double[ROUNDS], with = new double[ROUNDS];
         for (int round = 0; round < ROUNDS; round++) {
             for (int pass = 0; pass < 2; pass++) {
@@ -161,8 +160,8 @@ public final class PaperDollClientTest implements FabricClientGameTest {
         }
         doll.setStateSilent(true);
         double base = median(without), doll_ = median(with);
-        System.out.printf(Locale.ROOT, "PaperDoll bench (HUD optimizer %s): without %.3f ms (%.0f fps), with %.3f ms (%.0f fps), cost %.3f ms%n",
-                optimizer ? "on" : "off", base, 1000 / base, doll_, 1000 / doll_, doll_ - base);
+        System.out.printf(Locale.ROOT, "PaperDoll bench: without %.3f ms (%.0f fps), with %.3f ms (%.0f fps), cost %.3f ms%n",
+                base, 1000 / base, doll_, 1000 / doll_, doll_ - base);
     }
 
     private static double median(double[] values) {

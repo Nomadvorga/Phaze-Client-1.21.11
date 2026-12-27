@@ -28,7 +28,7 @@ public final class HudEditorTestMixins {
 
     @Mixin(value = HudBuffer.class, remap = false)
     public abstract static class Child {
-        @Inject(method = "openCapture(J)Lvorga/phazeclient/api/system/hud/HudCapture;", at = @At("RETURN"))
+        @Inject(method = "openCapture()Lvorga/phazeclient/api/system/hud/HudCapture;", at = @At("RETURN"))
         private void capture(CallbackInfoReturnable<HudCapture> cir) {
             if (cir.getReturnValue() != null) HudEditorProbe.capture(true);
         }

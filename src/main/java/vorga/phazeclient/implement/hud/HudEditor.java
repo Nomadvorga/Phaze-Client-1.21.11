@@ -23,7 +23,7 @@ import static vorga.phazeclient.implement.hud.HudStyle.BASE_HOVER_OUTLINE_THICKN
 import static vorga.phazeclient.implement.hud.HudStyle.BASE_WIDTH;
 import static vorga.phazeclient.implement.hud.HudStyle.HANDLE_COLOR;
 
-/** A single pointer can own one drag or resize, even when the optimizer changes mid-gesture. */
+/** A single pointer can own one drag or resize. */
 final class HudEditor {
     private final HudRegistry registry;
     final HudSnapManager guides = new HudSnapManager();

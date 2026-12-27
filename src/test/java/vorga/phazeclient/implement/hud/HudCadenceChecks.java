@@ -2,7 +2,6 @@ package vorga.phazeclient.implement.hud;
 
 import java.time.LocalTime;
 import vorga.phazeclient.implement.features.modules.hud.*;
-import vorga.phazeclient.api.system.hud.HudRefreshPolicy;
 
 public final class HudCadenceChecks {
     private static int checks;
@@ -47,23 +46,26 @@ public final class HudCadenceChecks {
         demand.begin();
         demand.include(FpsHud.getInstance(), false);
         demand.include(cps, false);
-        check(demand.eventsOnly(true, false, demand.smoothFrame(true, 0)), "two event sources can sleep");
-        check(!demand.eventsOnly(false, false, false) && !demand.eventsOnly(true, true, false), "editor and blur stay live");
+        check(demand.eventsOnly(true, false, 0), "two event sources can sleep");
+        check(!demand.eventsOnly(false, false, 0) && !demand.eventsOnly(true, true, 0), "editor and blur stay live");
         demand.settingsChanged();
-        check(demand.smoothFrame(true, 0) && !demand.smoothFrame(true, 100_000_000), "style boost expires");
+        check(!demand.eventsOnly(true, false, 0) && !demand.eventsOnly(true, false, 99_999_999L)
+                && demand.eventsOnly(true, false, 100_000_000L), "style boost expires");
+        demand.include(FpsHud.getInstance(), true);
+        check(!demand.eventsOnly(true, false, 100_000_001L), "color transition keeps static labels awake");
         var tint = new HudColorTransition();
         tint.sample(0xFF000000, 0);
         int intermediate = tint.sample(0xFFFFFFFF, 50_000_000_000L);
         check(tint.active() && intermediate != 0xFFFFFFFF && intermediate != 0xFF000000, "wake from idle without a jump");
-        for (var module : new RectHudModule[]{MinimapHud.getInstance(), MovementSpeedHud.getInstance(), PaperDoll.getInstance()}) {
+        for (var module : new RectHudModule[]{MinimapHud.getInstance(), MovementSpeedHud.getInstance(),
+                PaperDoll.getInstance(), DirectionHud.getInstance(), SprintHud.getInstance()}) {
             demand.begin();
             demand.include(module, false);
-            check(HudRefreshPolicy.batch(30, false, 30, demand.smoothFrame(true, 0)) == 120, "smooth motion");
-            check(HudRefreshPolicy.edited(30, false, 30, HudCadence.smooth(module)) == 120, "smooth selection");
+            check(!demand.eventsOnly(true, false, 101_000_000L), "motion stays live for " + module.getClass());
         }
         demand.begin();
         demand.include(FpsHud.getInstance(), false);
-        check(demand.eventsOnly(true, false, demand.smoothFrame(true, 0)), "hidden motion no longer drives captures");
+        check(demand.eventsOnly(true, false, 0), "hidden motion no longer drives captures");
         System.out.println("HUD cadence checks passed: " + checks);
     }
 

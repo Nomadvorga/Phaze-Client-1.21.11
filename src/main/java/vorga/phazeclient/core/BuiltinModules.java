@@ -54,7 +54,6 @@ import vorga.phazeclient.implement.features.modules.overlay.FakeFps;
 import vorga.phazeclient.implement.features.modules.overlay.HitColor;
 import vorga.phazeclient.implement.features.modules.overlay.HitRange;
 import vorga.phazeclient.implement.features.modules.overlay.HitboxCustomizer;
-import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
 import vorga.phazeclient.implement.features.modules.overlay.ItemHighlighter;
 import vorga.phazeclient.implement.features.modules.overlay.MaceIndicator;
 import vorga.phazeclient.implement.features.modules.overlay.TntCountdown;
@@ -127,7 +126,6 @@ final class BuiltinModules {
         registry.register(AutoSwap.getInstance());
         registry.register(FastSwap.getInstance());
         registry.register(ShiftTap.getInstance());
-        registry.register(HudOptimizer.getInstance());
         registry.register(FreeLook.getInstance());
         registry.register(HitboxCustomizer.getInstance());
         registry.register(LockSlot.getInstance());

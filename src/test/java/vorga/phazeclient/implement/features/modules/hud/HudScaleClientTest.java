@@ -24,6 +24,7 @@ import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
+import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.implement.features.modules.inventory.ShulkerPreview;
 import vorga.phazeclient.implement.features.modules.overlay.TntCountdown;
 import vorga.phazeclient.core.Main;
@@ -31,7 +32,6 @@ import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import net.minecraft.util.Identifier;
-import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
 import vorga.phazeclient.implement.features.modules.world.Waypoints;
 import vorga.phazeclient.implement.messenger.ChatWorld;
 import vorga.phazeclient.implement.waypoints.Waypoint;
@@ -61,11 +61,13 @@ public final class HudScaleClientTest implements FabricClientGameTest {
                 for (SavedHud savedHud : saved.huds()) {
                     savedHud.module().setStateSilent(false);
                     RectHudModule hud = savedHud.module();
+                    hud.setHudScale(0);
+                    check(hud.getHudScale() == 0.5F && hud.getMinHudScale() == 0.5F,
+                            hud.getName() + ": the actual HUD instance clamps its scale to 0.5x");
                     hud.setHudScale(100);
                     check(hud.getHudScale() == 3 && hud.getMaxHudScale() == 3,
                             hud.getName() + ": the actual HUD instance clamps its scale to 3x");
                 }
-                HudOptimizer.getInstance().setStateSilent(false);
                 client.options.hudHidden = false;
                 client.options.pauseOnLostFocus = false;
                 client.options.getGuiScale().setValue(2);
@@ -261,12 +263,16 @@ public final class HudScaleClientTest implements FabricClientGameTest {
             screenshot(context, "hud-new-panels");
             context.runOnClient(client -> {
                 checkNewPanels();
-                HudOptimizer.getInstance().setStateSilent(true);
+                newPanels().forEach(panel -> panel.setHudScale(0.5F));
             });
             context.waitTicks(10);
-            screenshot(context, "hud-new-optimized");
+            screenshot(context, "hud-new-half-scale");
             context.runOnClient(client -> {
                 checkNewPanels();
+                for (RectHudModule panel : newPanels()) {
+                    check(panel.getHudScale() == 0.5F, panel.getName() + ": minimum scale survives rendering");
+                    panel.resetHudTransform();
+                }
                 saved.huds().forEach(state -> state.module().setStateSilent(false));
                 for (RectHudModule panel : List.of(MarkersHud.getInstance(), TeamViewHud.getInstance(),
                         PvpHealthHud.getInstance(), PvpMeleeHud.getInstance(), PvpProjectileHud.getInstance())) {
@@ -390,7 +396,6 @@ public final class HudScaleClientTest implements FabricClientGameTest {
                 hud.showWithTab.setValue(false);
                 Waypoints.getInstance().setStateSilent(true);
                 client.player.setYaw(-45);
-                HudOptimizer.getInstance().setStateSilent(false);
             });
             int[][] sizes = {{280,29}, {65,12}, {24,24}, {128,128}};
             int index = 0;
@@ -399,7 +404,6 @@ public final class HudScaleClientTest implements FabricClientGameTest {
                 context.runOnClient(client -> {
                     hud.style.setSelected(mode);
                     hud.setHudScale(mode.equals("Normal") ? 1 : mode.equals("Compass") ? 2 : 3);
-                    HudOptimizer.getInstance().setStateSilent(!mode.equals("Normal"));
                 });
                 context.waitTicks(7);
                 screenshot(context, "hud-direction-" + mode.toLowerCase(java.util.Locale.ROOT));
@@ -423,7 +427,7 @@ public final class HudScaleClientTest implements FabricClientGameTest {
                 DayCounterHud.getInstance().setStateSilent(true);
             });
             context.waitTicks(8);
-            screenshot(context, "hud-direction-optimized");
+            screenshot(context, "hud-direction-narrow-3x");
             context.runOnClient(client -> {
                 check(hud.getHudLayoutWidth() == 1008, "Narrowest strip at 3x");
                 check(hud.getHudY() - hud.topInset() * 6 > DayCounterHud.getInstance().getHudY() + DayCounterHud.getInstance().getHudLayoutHeight(), "Degree readout clears the day counter");
@@ -635,6 +639,8 @@ public final class HudScaleClientTest implements FabricClientGameTest {
         context.runOnClient(client -> {
             client.getToastManager().clear();
             client.inGameHud.getChatHud().clear(false);
+            // Settings listeners are disabled for this fixture. Publish the latest layout before taking pixels.
+            BatchedHudBuffer.INSTANCE.invalidate();
             for (int i = 0; i < 5; i++) client.gameRenderer.render(RenderTickCounter.ZERO, true);
         });
         System.out.println("HUD 3x screenshot: " + context.takeScreenshot(name));
@@ -656,7 +662,7 @@ public final class HudScaleClientTest implements FabricClientGameTest {
     }
 
     private record SavedState(Screen screen, int width, int height, int guiScale, int viewDistance, boolean hidden,
-                              boolean pauseOnLostFocus, boolean optimizer, List<SavedHud> huds,
+                              boolean pauseOnLostFocus, List<SavedHud> huds,
                               boolean reverse, boolean scoreboardManual, boolean names, boolean bars, float boxSize, boolean titlePreview,
                               int ringStart, int ringEnd, int ringEdge,
                               Consumer<Setting> settings, Consumer<Module> modules) {
@@ -667,7 +673,7 @@ public final class HudScaleClientTest implements FabricClientGameTest {
             }
             return new SavedState(client.currentScreen, client.getWindow().getWidth(), client.getWindow().getHeight(),
                     client.options.getGuiScale().getValue(), client.options.getViewDistance().getValue(),
-                    client.options.hudHidden, client.options.pauseOnLostFocus, HudOptimizer.getInstance().state, huds,
+                    client.options.hudHidden, client.options.pauseOnLostFocus, huds,
                     ReachHud.getInstance().reverseOrder.isValue(), ScoreboardHud.getInstance().isPositionInitialized(),
                     ArmorHud.getInstance().itemNames.isValue(), PingHud.getInstance().signalBars.isValue(),
                     KeystrokesHud.getInstance().boxSize.getValue(), TitlesHud.getInstance().preview.isValue(),
@@ -688,12 +694,12 @@ public final class HudScaleClientTest implements FabricClientGameTest {
                 KeystrokesHud.getInstance().boxSize.setValue(boxSize);
                 ReachHud.getInstance().reverseOrder.setValue(reverse);
                 ScoreboardHud.getInstance().setPositionInitialized(scoreboardManual);
-                HudOptimizer.getInstance().setStateSilent(optimizer);
                 client.options.getGuiScale().setValue(guiScale);
                 client.options.getViewDistance().setValue(viewDistance);
                 client.options.hudHidden = hidden;
                 client.options.pauseOnLostFocus = pauseOnLostFocus;
                 client.setScreen(screen);
+                BatchedHudBuffer.INSTANCE.invalidate();
             } finally {
                 Setting.setGlobalChangeListener(settings);
                 Module.setGlobalStateChangeListener(modules);

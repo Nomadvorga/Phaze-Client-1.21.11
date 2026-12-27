@@ -45,7 +45,7 @@ public final class BuiltinModulesChecks {
                 verifyControls(module.settings());
                 for (var setting : module.settings()) verifyDefault(module, setting);
             }
-            if (names.size() != 109) throw new AssertionError("Unexpected module count " + names.size());
+            if (names.size() != 108) throw new AssertionError("Unexpected module count " + names.size());
             verifyKeys(schema);
             resetAfterFirstEdit();
             selectionChanges();
