@@ -31,6 +31,12 @@ public final class HudBlurPlanner {
         preparedGroups = null;
     }
     public void reset() { previous.clear(); current.clear(); rendered = false; preparedGroups = null; }
+    /** Bootstrap the first visit from another layout. Only completed, immutable requests can cross screens. */
+    public void seedIfEmpty(HudBlurPlanner other) {
+        if (!previous.isEmpty() || other.previous.isEmpty()) return;
+        previous.addAll(other.previous);
+        preparedGroups = other.preparedGroups;
+    }
     public List<Group> groups() {
         if (preparedGroups != null) return preparedGroups;
         List<Group> groups = new ArrayList<>();

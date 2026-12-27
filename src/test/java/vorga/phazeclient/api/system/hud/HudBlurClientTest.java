@@ -10,6 +10,7 @@ import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.gl.SimpleFramebuffer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.ScreenRect;
+import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.render.state.GuiRenderState;
 import net.minecraft.client.gui.render.state.SimpleGuiElementRenderState;
 import net.minecraft.client.render.BufferBuilder;
@@ -43,6 +44,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         try {
             context.runOnClient(client -> {
                 try (Render2DState state = Render2DState.capture()) {
+                    screenHints();
                     for (int[] size : new int[][]{{320, 180}, {321, 181}, {127, 73}}) testSize(size[0], size[1]);
                     roundedEdges(client);
                     capturedTextAndItems(client);
@@ -57,6 +59,35 @@ public final class HudBlurClientTest implements FabricClientGameTest {
             throw new AssertionError("HUD blur GL regression", failure);
         }
         System.out.println("HUD blur GL checks passed: " + checks + "; max channel difference: " + largestDifference);
+    }
+
+    private void screenHints() throws Exception {
+        Blur blur = new Blur();
+        Method observe = method("observeScreen", Object.class);
+        Field active = field("hudBlurPlanner");
+        HudBlurPlanner world = (HudBlurPlanner) active.get(blur);
+        world.beginFrame();
+        world.remember(12, new HudBlurPlanner.Rect(1, 2, 30, 20));
+        world.endFrame();
+        List<HudBlurPlanner.Group> original = world.groups();
+        set(blur, "hudInputValid", true);
+        set(blur, "hudGroupsPrepared", true);
+        observe.invoke(blur, new ChatScreen("", false));
+        HudBlurPlanner chat = (HudBlurPlanner) active.get(blur);
+        check(chat != world && chat.groups() == original, "first chat borrows completed world geometry");
+        check(!field("hudInputValid").getBoolean(blur) && !field("hudGroupsPrepared").getBoolean(blur),
+                "borrowed geometry cannot keep old pixels valid");
+        chat.remember(24, new HudBlurPlanner.Rect(3, 4, 50, 25));
+        chat.endFrame();
+        var preview = chat.groups();
+        observe.invoke(blur, (Object) null);
+        check(active.get(blur) == world && world.groups() == original, "chat preview never overwrites world layout");
+        observe.invoke(blur, new ChatScreen("", false));
+        check(active.get(blur) == chat && chat.groups() == preview && preview.getFirst().radius() == 24,
+                "reopening chat selects its own current layout");
+        observe.invoke(blur, new Object());
+        check(world.groups().isEmpty() && chat.groups().isEmpty(), "unrelated screens invalidate both layouts");
+        blur.cleanup();
     }
 
     private void testSize(int width, int height) throws Exception {

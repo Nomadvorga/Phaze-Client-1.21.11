@@ -13,6 +13,7 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
+import net.minecraft.client.gui.screen.ChatScreen;
 import vorga.phazeclient.api.system.shape.implement.BlurFramebuffers.MenuBlurSlot;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.BuiltBuffer;
@@ -130,7 +131,9 @@ public class Blur implements Shape {
     private long hudInputRevision = 0L;
     private boolean useLiveHudSource;
     private final HudBlurCache hudBlurCache = new HudBlurCache();
-    private final HudBlurPlanner hudBlurPlanner = new HudBlurPlanner();
+    private final HudBlurPlanner worldBlurPlanner = new HudBlurPlanner();
+    private final HudBlurPlanner chatBlurPlanner = new HudBlurPlanner();
+    private HudBlurPlanner hudBlurPlanner = worldBlurPlanner;
     private final HudKawasePasses hudPasses = new HudKawasePasses(targets);
     private boolean hudGroupsPrepared;
     private Object lastObservedScreen = null;
@@ -150,17 +153,36 @@ public class Blur implements Shape {
 
     private void observeScreen(Object screen) {
         if (screen == lastObservedScreen) return;
+        // Only share region hints. Every transition still requires fresh world input and fresh resolves.
+        boolean keepRegions = isWorldOrChat(lastObservedScreen) && isWorldOrChat(screen);
         lastObservedScreen = screen;
         BatchedHudBuffer.INSTANCE.invalidate();
-        invalidateSnapshots();
+        HudBlurPlanner next = screen != null && screen.getClass() == ChatScreen.class ? chatBlurPlanner : worldBlurPlanner;
+        if (keepRegions) {
+            invalidatePixels();
+            next.seedIfEmpty(hudBlurPlanner);
+            next.beginFrame();
+        } else {
+            invalidateSnapshots();
+        }
+        hudBlurPlanner = next;
     }
 
-    private void invalidateSnapshots() {
+    private static boolean isWorldOrChat(Object screen) {
+        return screen == null || screen.getClass() == ChatScreen.class;
+    }
+
+    private void invalidatePixels() {
         hudInputValid = hudGroupsPrepared = false;
         useLiveHudSource = false;
         invalidateHudKawaseCache();
         invalidateMenuBlurCache();
-        hudBlurPlanner.reset();
+    }
+
+    private void invalidateSnapshots() {
+        invalidatePixels();
+        worldBlurPlanner.reset();
+        chatBlurPlanner.reset();
     }
 
     public void captureBaseFrameForBlur() {
@@ -203,6 +225,7 @@ public class Blur implements Shape {
         nametags.reset();
         hudInputRevision = 0L;
         invalidateSnapshots();
+        hudBlurPlanner = worldBlurPlanner;
         lastObservedScreen = null;
 
         failure = BlurFramebuffers.delete(released, failure);
