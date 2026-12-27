@@ -1,7 +1,12 @@
 package vorga.phazeclient.implement.hud;
 
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.resource.language.TranslationStorage;
+import net.minecraft.text.OrderedText;
+import net.minecraft.text.StringVisitable;
+import net.minecraft.util.Language;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.implement.features.modules.hud.*;
 import vorga.phazeclient.implement.features.modules.hud.HealthIndicator;
@@ -9,6 +14,7 @@ import vorga.phazeclient.implement.features.modules.hud.TrapTimer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public final class HudLayoutChecks {
     public static void main(String[] args) {
@@ -17,6 +23,7 @@ public final class HudLayoutChecks {
         panelTransitions();
         blitRegions();
         textPanels();
+        orderedLabels();
         equipment();
         keys();
         keyAnimations();
@@ -94,6 +101,59 @@ public final class HudLayoutChecks {
         HudTextDraw.invalidateWidths();
         check(HudTextDraw.widthRevision() != revision && HudTextDraw.HUD_TEXT_WIDTH_CACHE.isEmpty(),
                 "font invalidation reaches per-widget label caches");
+    }
+
+    private static void orderedLabels() {
+        Language saved = Language.getInstance();
+        try {
+            var renderer = new TextRenderer(null);
+            // Bypass the asset loader so the headless test needs no translation packs or rename tables.
+            var language = TranslationStorage.class.getDeclaredConstructor(Map.class, boolean.class);
+            language.setAccessible(true);
+            Language.setInstance(language.newInstance(Map.of(), false));
+            String label = "FPS 120 ↑ Скорость";
+            OrderedText first = HudTextDraw.orderedText(renderer, label);
+            check(first != null && first == HudTextDraw.orderedText(renderer, new String(label)),
+                    "equal HUD labels reuse vanilla ordering by content");
+            check(first != HudTextDraw.orderedText(renderer, "FPS 121 ↑ Скорость"), "changed value gets new text");
+            for (String special : new String[]{null, "", "§kFPS", "§KFPS", "§aFPS", "x\ny", "a\u202Eb", "\uE000", "\uD800",
+                    "x".repeat(HudTextDraw.MAX_CACHED_LENGTH + 1)}) {
+                check(HudTextDraw.orderedText(renderer, special) == null, "unusual labels use ordinary string draw");
+            }
+            String mixed = "120 שלום FPS";
+            OrderedText ltr = HudTextDraw.orderedText(renderer, mixed);
+            long revision = HudTextDraw.widthRevision();
+            Language.setInstance(language.newInstance(Map.of(), true));
+            OrderedText rtl = HudTextDraw.orderedText(renderer, mixed);
+            check(rtl != null && ltr != rtl && HudTextDraw.widthRevision() != revision
+                            && characters(rtl).equals(characters(Language.getInstance().reorder(StringVisitable.plain(mixed)))),
+                    "language changes rebuild widths and use the new right-to-left ordering");
+            var replacement = new TextRenderer(null);
+            OrderedText replaced = HudTextDraw.orderedText(replacement, mixed);
+            check(rtl != replaced && replaced != null, "renderer changes drop old ordering");
+            HudTextDraw.invalidateWidths();
+            check(replaced != HudTextDraw.orderedText(replacement, mixed), "resource reload drops ordered labels");
+            check(HudTextDraw.orderedText(new TextRenderer(null) {}, mixed) == null,
+                    "third-party renderer keeps the regular string path");
+            OrderedText oldest = HudTextDraw.orderedText(renderer, "old");
+            OrderedText hot = HudTextDraw.orderedText(renderer, "hot");
+            for (int i = 0; i < HudTextDraw.ORDERED_TEXT_CACHE_MAX; i++) {
+                HudTextDraw.orderedText(renderer, "speed " + i);
+                check(hot == HudTextDraw.orderedText(renderer, "hot"), "active labels survive eviction");
+            }
+            check(oldest != HudTextDraw.orderedText(renderer, "old"), "ordered labels have a bounded LRU");
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError("Unable to create headless translation storage", failure);
+        } finally {
+            Language.setInstance(saved);
+            HudTextDraw.invalidateWidths();
+        }
+    }
+
+    private static String characters(OrderedText text) {
+        StringBuilder value = new StringBuilder();
+        text.accept((index, style, codePoint) -> { value.appendCodePoint(codePoint); return true; });
+        return value.toString();
     }
 
     private static void blitRegions() {

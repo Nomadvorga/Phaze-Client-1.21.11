@@ -10,9 +10,21 @@ import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 
 @Mixin(DrawContext.class)
 public abstract class DrawContextBatchMixin {
-    @Inject(method = {"fill", "fillGradient", "drawText", "drawGuiTexture", "drawTexture", "drawItem", "addEntity", "addPlayerSkin"},
+    // Both String and Text delegate here. An unqualified overload may only match the String entry point.
+    @Inject(method = "drawText(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/text/OrderedText;IIIZ)V",
+            at = @At("HEAD"), require = 1)
+    private void phaze$beforeOrderedLabel(CallbackInfo ci) {
+        phaze$enqueueDraw();
+    }
+
+    @Inject(method = {"fill", "fillGradient", "drawGuiTexture", "drawTexture", "drawItem", "addEntity", "addPlayerSkin"},
             at = @At("HEAD"), require = 1)
     private void phaze$beforeDeferredDraw(CallbackInfo ci) {
+        phaze$enqueueDraw();
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private void phaze$enqueueDraw() {
         vorga.phazeclient.api.system.shape.batched.GuiDrawStats.bufferDraws++;
         BatchedRectangle.flushIfBatching();
         GuiBatch.queued((DrawContext) (Object) this);
