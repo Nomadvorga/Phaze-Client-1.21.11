@@ -1,5 +1,6 @@
 package vorga.phazeclient.implement.features.modules.chat;
 
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
@@ -15,7 +16,7 @@ import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.Map;
 
-public final class AutoGG extends Module {
+public final class AutoGG extends Module implements ConnectionScoped {
     private static final AutoGG INSTANCE = new AutoGG();
 
     private static final long ATTACK_TIMEOUT_MS = 5000L;
@@ -117,5 +118,10 @@ public final class AutoGG extends Module {
 
     static boolean confirmedDeath(float health, Entity.RemovalReason removal) {
         return health <= 0 || removal == Entity.RemovalReason.KILLED;
+    }
+
+    @Override
+    public void resetConnectionState() {
+        deactivate();
     }
 }

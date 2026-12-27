@@ -1,5 +1,6 @@
 package vorga.phazeclient.implement.features.modules.camera;
 
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import net.minecraft.client.MinecraftClient;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
@@ -10,7 +11,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.BindSetting;
 
-public final class Zoom extends Module {
+public final class Zoom extends Module implements ConnectionScoped.Input {
     private static final Zoom INSTANCE = new Zoom();
     private static final float MIN_ZOOM_LEVEL = 2.0f;
     private static final float SAFE_MAX_ZOOM_LEVEL = 1.0e30f;
@@ -235,5 +236,10 @@ public final class Zoom extends Module {
         } else if (!active) {
             currentZoomLevel = sanitizeZoomLevel(currentZoomLevel);
         }
+    }
+
+    @Override
+    public void resetConnectionState() {
+        deactivate();
     }
 }

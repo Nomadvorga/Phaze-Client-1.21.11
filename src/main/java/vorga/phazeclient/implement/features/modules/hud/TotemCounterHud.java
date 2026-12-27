@@ -1,5 +1,6 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -22,7 +23,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /** The panel can show inventory or pops. Player labels always use confirmed pops. */
-public final class TotemCounterHud extends RectHudModule implements HudContent {
+public final class TotemCounterHud extends RectHudModule implements HudContent, ConnectionScoped {
     private static final TotemCounterHud INSTANCE = new TotemCounterHud();
     private static final Bounds ICON = new Bounds(24, 24);
     private static final int[] LEVELS = {0xFFFF5555, 0xFFFFAA00, 0xFFFFFF55, 0xFF00AA00, 0xFF55FF55};
@@ -199,5 +200,10 @@ public final class TotemCounterHud extends RectHudModule implements HudContent {
             ctx.drawItem(icon, 4, 4);
         }
         ctx.drawText(client.textRenderer, label, labelX, labelY, 0xFFFFFFFF, textShadow.isValue());
+    }
+
+    @Override
+    public void resetConnectionState() {
+        deactivate();
     }
 }

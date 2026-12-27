@@ -86,8 +86,7 @@ public class ClientMain implements ClientModInitializer {
 
     private void onClientTick(MinecraftClient client) {
         if (!client.isWindowFocused()) {
-            vorga.phazeclient.implement.features.modules.camera.Zoom.getInstance().deactivate();
-            vorga.phazeclient.implement.features.modules.camera.FreeLook.getInstance().deactivate();
+            vorga.phazeclient.core.Main.getInstance().getModuleProvider().releaseInputs();
         }
         vorga.phazeclient.implement.hud.CustomHudRenderer.tickPanels(client);
         vorga.phazeclient.implement.features.modules.hud.ComboCounterHud.getInstance().expireIfIdle();
@@ -107,7 +106,6 @@ public class ClientMain implements ClientModInitializer {
         for (var module : vorga.phazeclient.core.Main.getInstance().getModuleProvider().getModules()) {
             if (module instanceof vorga.phazeclient.implement.features.modules.hud.PvpStatsHud panel) panel.saveHistory();
         }
-        vorga.phazeclient.core.Main.getInstance().getConfigManager().saveOnShutdown();
         vorga.phazeclient.implement.waypoints.WaypointStore.flushPending();
         ClientRenderResources.close(client);
         vorga.phazeclient.base.util.MessengerService.getInstance().stop();

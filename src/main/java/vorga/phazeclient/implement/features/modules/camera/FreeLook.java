@@ -1,5 +1,6 @@
 package vorga.phazeclient.implement.features.modules.camera;
 
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.Perspective;
 import net.minecraft.util.math.MathHelper;
@@ -8,7 +9,7 @@ import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.*;
 
-public final class FreeLook extends Module {
+public final class FreeLook extends Module implements ConnectionScoped.Input {
     private static final FreeLook INSTANCE = new FreeLook();
 
     public final SectionSetting generalSection = new SectionSetting("General");
@@ -181,6 +182,11 @@ public final class FreeLook extends Module {
     }
 
     protected void onDisable() {
+        deactivate();
+    }
+
+    @Override
+    public void resetConnectionState() {
         deactivate();
     }
 }

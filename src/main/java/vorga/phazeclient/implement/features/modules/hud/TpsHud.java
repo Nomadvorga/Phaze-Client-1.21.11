@@ -1,9 +1,10 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 
-public final class TpsHud extends RectHudModule {
+public final class TpsHud extends RectHudModule implements ConnectionScoped {
     private static final TpsHud INSTANCE = new TpsHud();
 
     public static final int SAMPLE_WINDOW = 60;
@@ -92,5 +93,10 @@ public final class TpsHud extends RectHudModule {
         if (tps >= 18.0) return 0xFF55FF55;
         if (tps >= 15.0) return 0xFFFFFF55;
         return 0xFFFF5555;
+    }
+
+    @Override
+    public void resetConnectionState() {
+        resetSamples();
     }
 }

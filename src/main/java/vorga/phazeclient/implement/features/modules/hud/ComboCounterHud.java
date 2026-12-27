@@ -1,10 +1,11 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import net.minecraft.entity.LivingEntity;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 
-public final class ComboCounterHud extends RectHudModule {
+public final class ComboCounterHud extends RectHudModule implements ConnectionScoped {
     private static final long TIMEOUT_NANOS = 5_000_000_000L;
     private static final ComboCounterHud INSTANCE = new ComboCounterHud();
 
@@ -48,10 +49,6 @@ public final class ComboCounterHud extends RectHudModule {
         if ((combo != 0 || wasHit) && System.nanoTime() - lastHitNanos >= TIMEOUT_NANOS) resetCombo();
     }
 
-    public void onWorldJoin() {
-        resetCombo();
-    }
-
     public void resetCombo() {
         combo = 0;
         lastTarget = null;
@@ -73,16 +70,6 @@ public final class ComboCounterHud extends RectHudModule {
     }
 
     @Override
-    public void activate() {
-        super.activate();
-    }
-
-    @Override
-    public void deactivate() {
-        super.deactivate();
-    }
-
-    @Override
     public String getDescription() {
         return "Counts combo hits until enemy hits back";
     }
@@ -95,5 +82,10 @@ public final class ComboCounterHud extends RectHudModule {
     @Override
     public float getIconSize() {
         return 21.0F;
+    }
+
+    @Override
+    public void resetConnectionState() {
+        resetCombo();
     }
 }

@@ -1,4 +1,6 @@
 package vorga.phazeclient.implement.features.modules.overlay;
+
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
@@ -16,7 +18,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-public final class TotemTracker extends Module {
+public final class TotemTracker extends Module implements ConnectionScoped {
     private static final TotemTracker INSTANCE = new TotemTracker();
     public static final byte STATUS_USE_TOTEM = 35;
     public final SectionSetting generalSection = new SectionSetting("General");
@@ -144,5 +146,10 @@ public final class TotemTracker extends Module {
     @Override
     public float getIconSize() {
         return 21.0F;
+    }
+
+    @Override
+    public void resetConnectionState() {
+        resetAll();
     }
 }

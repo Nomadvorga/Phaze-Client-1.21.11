@@ -1,4 +1,6 @@
 package vorga.phazeclient.implement.features.modules.hud;
+
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -11,7 +13,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
 import vorga.phazeclient.base.util.Lang;
 import java.util.Locale;
-public final class TrapTimer extends RectHudModule {
+public final class TrapTimer extends RectHudModule implements ConnectionScoped {
     private static final TrapTimer INSTANCE = new TrapTimer();
     private static final float MIN_HUD_SCALE = 0.75F;
     public enum TrapType {
@@ -159,5 +161,10 @@ public final class TrapTimer extends RectHudModule {
         super.deactivate();
         timerActive = false;
         activeItemText = Text.empty();
+    }
+
+    @Override
+    public void resetConnectionState() {
+        deactivate();
     }
 }

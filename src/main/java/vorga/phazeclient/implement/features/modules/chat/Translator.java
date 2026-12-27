@@ -1,5 +1,6 @@
 package vorga.phazeclient.implement.features.modules.chat;
 
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.hud.ChatHud;
 import net.minecraft.client.gui.hud.ChatHudLine;
@@ -32,7 +33,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-public final class Translator extends Module {
+public final class Translator extends Module implements ConnectionScoped {
     @FunctionalInterface
     public interface BooleanLike {
         boolean isValue();
@@ -576,5 +577,10 @@ public final class Translator extends Module {
                 || b == Character.UnicodeBlock.HIRAGANA
                 || b == Character.UnicodeBlock.KATAKANA
                 || b == Character.UnicodeBlock.HANGUL_SYLLABLES;
+    }
+
+    @Override
+    public void resetConnectionState() {
+        deactivate();
     }
 }

@@ -12,12 +12,6 @@ import vorga.phazeclient.implement.config.ConfigManager;
 import vorga.phazeclient.implement.config.MenuPreferences;
 import vorga.phazeclient.implement.menu.MenuUiSettings;
 import vorga.phazeclient.implement.features.modules.client.Theme;
-import vorga.phazeclient.implement.features.modules.hud.TpsHud;
-import vorga.phazeclient.implement.features.modules.chat.AutoGG;
-import vorga.phazeclient.implement.features.modules.input.AutoRespawn;
-import vorga.phazeclient.implement.features.modules.camera.FreeLook;
-import vorga.phazeclient.implement.features.modules.chat.Translator;
-import vorga.phazeclient.implement.features.modules.camera.Zoom;
 
 @Getter
 public class Main implements ModInitializer {
@@ -44,15 +38,6 @@ public class Main implements ModInitializer {
 
     public static Main getExistingInstance() {
         return instance;
-    }
-
-    private static void resetConnectionState() {
-        TpsHud.getInstance().resetSamples();
-        AutoRespawn.getInstance().deactivate();
-        AutoGG.getInstance().deactivate();
-        Translator.getInstance().deactivate();
-        Zoom.getInstance().deactivate();
-        FreeLook.getInstance().deactivate();
     }
 
     @Override
@@ -93,14 +78,14 @@ public class Main implements ModInitializer {
 
         ClientPlayConnectionEvents.JOIN.register(
                 (handler, sender, client) -> {
-                    resetConnectionState();
+                    moduleProvider.resetConnectionState();
                     RemoteRulesService.getInstance().onJoin();
                     discordManager.onWorldJoin();
                 }
         );
         ClientPlayConnectionEvents.DISCONNECT.register(
                 (handler, client) -> {
-                    resetConnectionState();
+                    moduleProvider.resetConnectionState();
                     RemoteRulesService.getInstance().onDisconnect();
                     discordManager.onWorldDisconnect();
                 }

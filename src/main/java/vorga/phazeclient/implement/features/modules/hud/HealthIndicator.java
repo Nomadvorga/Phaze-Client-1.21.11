@@ -1,10 +1,12 @@
 package vorga.phazeclient.implement.features.modules.hud;
+
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import net.minecraft.entity.player.PlayerEntity;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
-public final class HealthIndicator extends RectHudModule {
+public final class HealthIndicator extends RectHudModule implements ConnectionScoped {
     private static final HealthIndicator INSTANCE = new HealthIndicator();
     private static final int COLOR_RED         = 0xFFFF5555;
     private static final int COLOR_GOLD        = 0xFFFFAA00;
@@ -103,5 +105,11 @@ public final class HealthIndicator extends RectHudModule {
     @Override
     public float getIconSize() {
         return 21.0F;
+    }
+
+    @Override
+    public void resetConnectionState() {
+        target = null;
+        lastAttackMs = 0L;
     }
 }

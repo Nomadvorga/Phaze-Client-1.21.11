@@ -7,6 +7,7 @@ import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
 import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
 import vorga.phazeclient.api.system.hud.HudRenderLifecycle;
 import vorga.phazeclient.api.system.snapshot.CardSnapshotCache;
+import vorga.phazeclient.implement.features.modules.hud.ServerAddressHud;
 import vorga.phazeclient.implement.features.modules.packs.PackPreviewRenderer;
 
 public final class ClientRenderResources {
@@ -25,6 +26,7 @@ public final class ClientRenderResources {
         client.execute(() -> {
             release("snapshots", CardSnapshotCache::clearAll);
             release("HUD and 2D caches", HudRenderLifecycle::cleanup);
+            release("server icon", ServerAddressHud.getInstance()::resetConnectionState);
             release("world overlays", WorldOverlayRenderer::clear);
             release("cosmetic mesh buffers", vorga.phazeclient.implement.cosmetics.CosmeticsRenderer::releaseRenderBuffers);
             release("pack previews", () -> PackPreviewRenderer.clear(client));

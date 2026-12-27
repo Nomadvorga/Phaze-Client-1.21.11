@@ -1,5 +1,6 @@
 package vorga.phazeclient.implement.features.modules.input;
 
+import vorga.phazeclient.api.feature.module.ConnectionScoped;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.DeathScreen;
@@ -10,7 +11,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
 
-public final class AutoRespawn extends Module {
+public final class AutoRespawn extends Module implements ConnectionScoped {
     private static final AutoRespawn INSTANCE = new AutoRespawn();
 
     public final SectionSetting generalSection = new SectionSetting("General");
@@ -99,5 +100,10 @@ public final class AutoRespawn extends Module {
                 connection.sendChatCommand(cleaned);
             }
         }
+    }
+
+    @Override
+    public void resetConnectionState() {
+        deactivate();
     }
 }
