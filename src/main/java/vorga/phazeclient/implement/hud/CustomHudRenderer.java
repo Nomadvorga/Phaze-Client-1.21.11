@@ -1,6 +1,5 @@
 package vorga.phazeclient.implement.hud;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
@@ -12,15 +11,11 @@ import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.system.cursor.HudCursorRelay;
-import vorga.phazeclient.api.system.draw.GuiProjection;
 import vorga.phazeclient.api.system.font.msdf.MsdfBatch;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.api.system.hud.BossBarHudAccess;
 import vorga.phazeclient.api.system.hud.ChatAnimationFrameAccess;
 import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
-import vorga.phazeclient.api.system.hud.HudBlitRegions;
-import vorga.phazeclient.api.system.hud.HudBuffer;
-import vorga.phazeclient.api.system.hud.HudCachedTransform;
 import vorga.phazeclient.api.system.hud.HudRenderModes;
 import vorga.phazeclient.api.system.hud.Render2DState;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
@@ -57,7 +52,6 @@ import vorga.phazeclient.implement.features.modules.hud.TrapTimer;
 import vorga.phazeclient.implement.features.modules.hud.WailaHud;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.settings.ScaleSnapOverlay;
-import vorga.phazeclient.mixins.GameRendererGuiAccessor;
 
 import java.util.List;
 
@@ -74,20 +68,19 @@ public final class CustomHudRenderer {
     private static final HudLabels LABELS = new HudLabels();
     private static final HudRegistry HUD = new HudRegistry();
     private static final HudEditor EDITOR = new HudEditor(HUD);
-    private static HudState isolatedHud;
+    static final HudLayers LAYERS = new HudLayers();
     private static boolean typingInChat;
     private static final HudClicks CLICKS = new HudClicks();
     private static final KeystrokesRenderer KEYS = new KeystrokesRenderer(CLICKS);
 
     public static void initializePanels(List<Module> modules) {
         EDITOR.reset(false);
-        selectIsolatedHud(null);
+        LAYERS.selectIsolatedHud(null);
         CLICKS.reset();
         HUD.initialize(modules);
     }
 
     static HudState stateFor(RectHudModule module) { return HUD.state(module); }
-    static HudState isolatedHud() { return isolatedHud; }
     static HudEditor editor() { return EDITOR; }
 
     public static void tickPanels(MinecraftClient client) {
@@ -96,9 +89,6 @@ public final class CustomHudRenderer {
         }
     }
 
-    private static final HudBlitRegions COVERAGE = new HudBlitRegions(0, 0);
-    private static final HudBuffer PHAZE_EDITED_HUD_BUFFER = new HudBuffer(org.lwjgl.opengl.GL11C.GL_LINEAR);
-    private static HudCachedTransform editedHudTransform;
     private static ChatScreen lastHudEditorScreen;
     private static double lastHudGuiScale = -1;
     private static int lastHudFramebufferWidth = -1;
@@ -117,22 +107,6 @@ public final class CustomHudRenderer {
         GuiBatch.flush();
     }
 
-    private static void openCapture(HudBuffer buffer, DrawContext context, Runnable renderLogic) {
-        if (buffer.openCapture() == null) return;
-        boolean successful = false;
-        try {
-            try {
-                renderLogic.run();
-            } finally {
-                draw(context);
-            }
-            successful = true;
-        } finally {
-            buffer.endCapture(successful);
-        }
-    }
-
-
     public static void beginFrame(MinecraftClient client, DrawContext context) {
         renderedThisFrame = false;
         PHAZE_HUD_PASS.reset();
@@ -146,19 +120,18 @@ public final class CustomHudRenderer {
         if (typingInChat != typing) {
             typingInChat = typing;
             BatchedHudBuffer.INSTANCE.invalidate();
-            PHAZE_EDITED_HUD_BUFFER.invalidate();
-            editedHudTransform = null;
+            LAYERS.invalidateSelection();
         }
         if (editor != lastHudEditorScreen) {
             EDITOR.reset(mousePressed(client));
             for (HudState state : HUD.inputOrder()) EDITOR.cancel(state);
-            selectIsolatedHud(null);
+            LAYERS.selectIsolatedHud(null);
             BatchedHudBuffer.INSTANCE.invalidate();
             lastHudEditorScreen = editor;
             ScaleSnapOverlay.hide();
         }
-        if (isolatedHud != null && (!editing || !isolatedHud.valid)) {
-            selectIsolatedHud(null);
+        if (LAYERS.selected() != null && (!editing || !LAYERS.selected().valid)) {
+            LAYERS.selectIsolatedHud(null);
         }
         if (client != null && client.getWindow() != null) {
             double guiScale = client.getWindow().getScaleFactor();
@@ -166,11 +139,10 @@ public final class CustomHudRenderer {
             int height = client.getWindow().getFramebufferHeight();
             if (guiScale != lastHudGuiScale || width != lastHudFramebufferWidth || height != lastHudFramebufferHeight) {
                 EDITOR.reset(mousePressed(client));
-                selectIsolatedHud(null);
+                LAYERS.selectIsolatedHud(null);
                 for (HudState state : HUD.inputOrder()) state.valid = false;
                 BatchedHudBuffer.INSTANCE.invalidate();
-                PHAZE_EDITED_HUD_BUFFER.invalidate();
-                editedHudTransform = null;
+                LAYERS.invalidateSelection();
                 lastHudGuiScale = guiScale;
                 lastHudFramebufferWidth = width;
                 lastHudFramebufferHeight = height;
@@ -196,24 +168,11 @@ public final class CustomHudRenderer {
                 client.getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
     }
 
-    // Vanilla consumes the main GUI state after InGameHud, including when no screen is open.
-    // Foreign screens and offscreen targets can change that lifetime and need an explicit flush.
-    private static boolean canShareGuiPass(DrawContext context) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        return client != null && (client.currentScreen == null || client.currentScreen.getClass() == ChatScreen.class)
-                && client.getOverlay() == null && client.world != null && !client.options.hudHidden
-                && client.gameRenderer != null && context.state == ((GameRendererGuiAccessor) client.gameRenderer).phaze$getGuiState()
-                && HudBuffer.activeCaptureTarget < 0 && !GuiProjection.hasTargetSize()
-                && RenderSystem.outputColorTextureOverride == null && RenderSystem.outputDepthTextureOverride == null
-                && context.scissorStack.peekLast() == null && !RenderSystem.getScissorStateForRenderTypeDraws().isEnabled()
-                && !GuiBatch.isFlushing() && !GuiBatch.isRenderingVanillaGui();
-    }
-
     public static void renderFrame(DrawContext context) {
         Render2DState state;
         boolean shared;
         try {
-            shared = canShareGuiPass(context);
+            shared = HudLayers.canShareGuiPass(context);
             if (shared) {
                 GuiBatch.use(context);
                 MsdfBatch.flush();
@@ -234,7 +193,7 @@ public final class CustomHudRenderer {
                     Blur.INSTANCE.endCachedFrame();
                 } finally {
                     PHAZE_HUD_PASS.reset();
-                    if (shared && complete && canShareGuiPass(context)) {
+                    if (shared && complete && HudLayers.canShareGuiPass(context)) {
                         MsdfBatch.flush();
                         context.createNewRootLayer();
                     } else draw(context);
@@ -279,16 +238,11 @@ public final class CustomHudRenderer {
                         draw(context);
                         PHAZE_HUD_PASS.run(HudRenderModes.Mode.CAPTURE, () -> captureBatch(context, client, frame, blurred));
                     }
-                    if (isolatedHud != null && !isolatedHud.valid) {
-                        EDITOR.cancel(isolatedHud);
-                        selectIsolatedHud(null);
+                    if (LAYERS.selected() != null && !LAYERS.selected().valid) {
+                        EDITOR.cancel(LAYERS.selected());
+                        LAYERS.selectIsolatedHud(null);
                     }
-                    BatchedHudBuffer.INSTANCE.blit(shared && isolatedHud == null && canShareGuiPass(context) ? context : null);
-                    // Live keys stay over their own blur and under any other selected panel.
-                    boolean selectedKeys = isolatedHud != null && isolatedHud.owner instanceof KeystrokesHud;
-                    if (selectedKeys) drawIsolatedHud(client);
-                    KEYS.drawLive(context, client, frame.inverseGuiScale());
-                    if (!selectedKeys) drawIsolatedHud(client);
+                    LAYERS.replay(context, client, frame, shared, KEYS);
                 }
                 if (frame.chatEditing()) {
                     renderLiveHudEditor(context, client);
@@ -317,10 +271,10 @@ public final class CustomHudRenderer {
         try {
             try {
                 // While capturing, Blur can sample the original main framebuffer directly.
-                if (blurred) Blur.INSTANCE.captureBaseFrameForBlur(isolatedHud == null && client.getOverlay() == null
+                if (blurred) Blur.INSTANCE.captureBaseFrameForBlur(LAYERS.selected() == null && client.getOverlay() == null
                         && buffer.hasContent() && (!frame.chatEditing() || !frame.mouseDown()));
                 renderHudInternal(context, client, frame);
-                prepareBatchedHudBlit(client);
+                LAYERS.prepareBatchedHudBlit(client, HUD);
             } finally {
                 draw(context);
             }
@@ -499,8 +453,8 @@ public final class CustomHudRenderer {
     }
 
     private static void discardPanels() {
-        if (lastFrameNanos == -1L && !BatchedHudBuffer.INSTANCE.hasContent() && isolatedHud == null) return;
-        selectIsolatedHud(null);
+        if (lastFrameNanos == -1L && !BatchedHudBuffer.INSTANCE.hasContent() && LAYERS.selected() == null) return;
+        LAYERS.selectIsolatedHud(null);
         for (HudState state : HUD.panels()) {
             EDITOR.cancel(state);
             state.valid = state.animating = state.previousVisible = state.previousBlur = false;
@@ -524,15 +478,14 @@ public final class CustomHudRenderer {
                 EDITOR.cancel(state);
                 state.valid = false;
                 state.animating = false;
-                if (state == isolatedHud) selectIsolatedHud(null);
+                if (state == LAYERS.selected()) LAYERS.selectIsolatedHud(null);
             }
             if (state.previousVisible != visible || state.previousBlur != blur) {
                 state.previousVisible = visible;
                 state.previousBlur = blur;
                 BatchedHudBuffer.INSTANCE.invalidate();
-                if (isolatedHud == state) {
-                    PHAZE_EDITED_HUD_BUFFER.invalidate();
-                    editedHudTransform = null;
+                if (LAYERS.selected() == state) {
+                    LAYERS.invalidateSelection();
                 }
             }
             blurred |= blur;
@@ -547,7 +500,7 @@ public final class CustomHudRenderer {
 
     private static void renderBufferedHudInternal(DrawContext context, RectHudModule module, Runnable renderLogic) {
         HudState state = HUD.state(module);
-        if (!PHAZE_HUD_PASS.isBatchPass() || state != isolatedHud) {
+        if (!PHAZE_HUD_PASS.isBatchPass() || state != LAYERS.selected()) {
             state.valid = false;
             state.animating = false;
             renderLogic.run();
@@ -558,70 +511,16 @@ public final class CustomHudRenderer {
         draw(context);
         state.valid = false;
         state.animating = false;
-        openCapture(PHAZE_EDITED_HUD_BUFFER, context, renderLogic);
-        editedHudTransform = state.valid ? captureEditedHudTransform(MinecraftClient.getInstance()) : null;
-    }
-
-    private static void selectIsolatedHud(HudState state) {
-        if (isolatedHud == state) return;
-        isolatedHud = state;
-        editedHudTransform = null;
-        PHAZE_EDITED_HUD_BUFFER.invalidate();
-        BatchedHudBuffer.INSTANCE.invalidate();
+        LAYERS.openCapture(context, state, renderLogic);
     }
 
     private static void updateCachedHudInteractions(HudFrame frame) {
         EDITOR.updateCached(frame);
-        selectIsolatedHud(EDITOR.active());
+        LAYERS.selectIsolatedHud(EDITOR.active());
     }
 
     private static void renderLiveHudEditor(DrawContext context, MinecraftClient client) {
         EDITOR.draw(context, client);
-    }
-
-    private static float capturePadding(Module owner, float scale) {
-        if (owner instanceof PaperDoll) return PaperDollRenderer.capturePadding(scale);
-        // Bearings and oversized resource-pack models may extend beyond the draggable rectangle.
-        int bleed = owner instanceof DirectionHud d ? Math.max(d.topInset(), d.bottomInset())
-                : owner instanceof InventoryHud ? InventoryHud.getItemOverflow() : 0;
-        return Math.max(4, scale * Math.max(4, bleed + 1));
-    }
-
-    private static HudCachedTransform captureEditedHudTransform(MinecraftClient client) {
-        HudState state = isolatedHud;
-        float scale = state.pixelScale((float) client.getWindow().getScaleFactor());
-        int framebufferWidth = client.getWindow().getFramebufferWidth();
-        int framebufferHeight = client.getWindow().getFramebufferHeight();
-        // The native GUI projection already converts the HUD's inverse GUI scale to framebuffer pixels.
-        float padding = capturePadding(state.owner, scale);
-        if (!Float.isFinite(padding)) padding = Math.max(framebufferWidth, framebufferHeight);
-        return HudCachedTransform.captureAnchored(state.anchorX(), state.x, state.y,
-                state.width, state.height, scale, padding, framebufferWidth, framebufferHeight);
-    }
-
-    private static void prepareBatchedHudBlit(MinecraftClient client) {
-        var window = client.getWindow();
-        int width = window.getFramebufferWidth(), height = window.getFramebufferHeight();
-        COVERAGE.begin(width, height);
-        float guiScale = (float) window.getScaleFactor();
-        for (HudState state : HUD.inputOrder()) {
-            if (state == isolatedHud || !state.valid || !state.owner.isEnabled()) continue;
-            float padding = capturePadding(state.owner, state.pixelScale(guiScale));
-            if (!Float.isFinite(padding)) {
-                COVERAGE.add(0, 0, width, height, 0);
-                break;
-            }
-            COVERAGE.add(state.x, state.y, state.width, state.height, padding);
-        }
-        BatchedHudBuffer.INSTANCE.setBlitRegions(COVERAGE.snapshot());
-    }
-
-    private static void drawIsolatedHud(MinecraftClient client) {
-        HudState state = isolatedHud;
-        if (state == null || !state.valid || editedHudTransform == null) return;
-        var window = client.getWindow();
-        PHAZE_EDITED_HUD_BUFFER.drawCached(editedHudTransform, state.anchorX(), state.y,
-                state.pixelScale((float) window.getScaleFactor()));
     }
 
     static HudState layout(RectHudModule module, HudFrame frame, float baseWidth, float baseHeight) {

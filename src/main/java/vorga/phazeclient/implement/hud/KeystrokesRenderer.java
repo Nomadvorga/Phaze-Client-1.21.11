@@ -50,7 +50,7 @@ final class KeystrokesRenderer {
         capturedOverlay = false;
         if (keyLayout.boxes().isEmpty()) return;
         HudState origin = CustomHudRenderer.renderRectHud(context, client, module, "", frame, keyLayout.width(), keyLayout.height());
-        capturedOverlay = cached && !overlay.isLive() && CustomHudRenderer.isolatedHud() != origin;
+        capturedOverlay = cached && !overlay.isLive() && CustomHudRenderer.LAYERS.selected() != origin;
         draw(context, client, module, origin, frame.inverseGuiScale(), true, !cached || capturedOverlay);
     }
 

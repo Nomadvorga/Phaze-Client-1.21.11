@@ -95,15 +95,16 @@ public final class HudEditorCacheChecks {
         ClassNode hud = read("vorga/phazeclient/implement/hud/CustomHudRenderer");
         MethodNode frame = method(hud, "renderCustomHud");
         int sample = index(frame, "sampleFrame"), logic = index(frame, "updateCachedHudInteractions");
-        int refresh = index(frame, "shouldRefresh"), blit = index(frame, "blit");
-        check(sample < logic && logic < refresh && refresh < blit, "live input runs before deciding whether to capture");
-        check(index(frame, "drawIsolatedHud") > blit && index(frame, "renderLiveHudEditor") > blit,
+        MethodNode replay = method(read("vorga/phazeclient/implement/hud/HudLayers"), "replay");
+        int refresh = index(frame, "shouldRefresh"), composite = index(frame, "replay");
+        check(sample < logic && logic < refresh && refresh < composite, "live input runs before deciding whether to capture");
+        check(index(replay, "blit") < index(replay, "drawIsolatedHud") && index(frame, "renderLiveHudEditor") > composite,
                 "selected replay and handles follow the shared cache");
         List<MethodInsnNode> panels = calls(method(hud, "renderHudInternal"));
         check(panels.getLast().name.equals("renderBufferedHud")
                         && panels.get(panels.size() - 2).owner.endsWith("/KeystrokesHud"),
                 "idle keys and their blur keep the same top position as animated keys");
-        List<String> layers = calls(frame).stream().map(call -> call.name)
+        List<String> layers = calls(replay).stream().map(call -> call.name)
                 .filter(name -> name.equals("drawIsolatedHud") || name.equals("drawLive")).toList();
         check(layers.equals(List.of("drawIsolatedHud", "drawLive", "drawIsolatedHud")),
                 "selected keys replay their blur first and other selected panels replay over the live keys");
@@ -182,12 +183,13 @@ public final class HudEditorCacheChecks {
         ClassNode hud = read("vorga/phazeclient/implement/hud/CustomHudRenderer");
         check(hud.methods.stream().flatMap(m -> calls(m).stream()).noneMatch(c -> c.owner.endsWith("/KillStreakHud")),
                 "retired Kill Streak no longer participates in HUD rendering");
-        MethodNode capture = method(hud, "captureEditedHudTransform");
+        ClassNode layers = read("vorga/phazeclient/implement/hud/HudLayers");
+        MethodNode capture = method(layers, "captureEditedHudTransform");
         check(index(capture, "capturePadding") < index(capture, "captureAnchored")
                         && index(capture, "anchorX") < index(capture, "captureAnchored")
-                        && index(method(hud, "prepareBatchedHudBlit"), "capturePadding") < Integer.MAX_VALUE,
+                        && index(method(layers, "prepareBatchedHudBlit"), "capturePadding") < Integer.MAX_VALUE,
                 "model replay uses measured extents in both captures and a separate model pivot");
-        check(calls(method(hud, "capturePadding")).stream().anyMatch(c -> c.owner.endsWith("/PaperDollRenderer")
+        check(calls(method(layers, "capturePadding")).stream().anyMatch(c -> c.owner.endsWith("/PaperDollRenderer")
                         && c.name.equals("capturePadding")), "native model renderer supplies crop padding");
         check(calls(capture).stream().anyMatch(c -> c.owner.equals("java/lang/Math") && c.name.equals("max")
                         && c.desc.equals("(II)I")), "PaperDoll retains a full framebuffer fallback for unbounded models");

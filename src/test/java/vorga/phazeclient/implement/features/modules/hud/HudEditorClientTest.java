@@ -8,7 +8,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
-import vorga.phazeclient.implement.hud.CustomHudRenderer;
 import vorga.phazeclient.implement.hud.HudStateProbe;
 import vorga.phazeclient.implement.hud.HudTextDrawClientProbe;
 import vorga.phazeclient.implement.hud.PaperDollRenderer;
@@ -581,9 +580,8 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         for (int frame = 0; frame < frames; frame++) client.gameRenderer.render(RenderTickCounter.ZERO, true);
     }
 
-    private static HudCachedTransform transform() { return (HudCachedTransform) hudField("editedHudTransform"); }
-    private static HudBuffer editedBuffer() { return (HudBuffer) hudField("PHAZE_EDITED_HUD_BUFFER"); }
-    private static Object hudField(String name) { return field(CustomHudRenderer.class, name, null); }
+    private static HudCachedTransform transform() { return HudStateProbe.transform(); }
+    private static HudBuffer editedBuffer() { return HudStateProbe.editedBuffer(); }
 
     private static String pipelineState() {
         StringBuilder out = new StringBuilder();
