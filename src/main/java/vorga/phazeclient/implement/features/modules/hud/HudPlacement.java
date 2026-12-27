@@ -1,7 +1,6 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
 import vorga.phazeclient.api.system.hud.HudScaleLimits;
-import vorga.phazeclient.implement.features.modules.overlay.Saturation;
 
 import java.util.IdentityHashMap;
 import java.util.Map;

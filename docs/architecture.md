@@ -1681,7 +1681,7 @@ $reports = Join-Path $PWD 'build/world-bench'
 | 82 | `full_bright` | Full Bright | OTHER | [Bright](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/Bright.java) |
 | 107 | `glint_colorizer` | Custom Glint | OTHER | [GlintColorizer](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/GlintColorizer.java) |
 | 79 | `healing_helper` | Healing Helper | UTILITIES | [HealingHelper](../src/main/java/vorga/phazeclient/implement/features/modules/feedback/HealingHelper.java) |
-| 60 | `health_indicator` | Health Indicator | OTHER | [HealthIndicator](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/HealthIndicator.java) |
+| 60 | `health_indicator` | Health Indicator | OTHER | [HealthIndicator](../src/main/java/vorga/phazeclient/implement/features/modules/hud/HealthIndicator.java) |
 | 89 | `hit_range` | Hit Range | OTHER | [HitRange](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/HitRange.java) |
 | 55 | `hitboxcustomizer` | Hitbox Customizer | OTHER | [HitboxCustomizer](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/HitboxCustomizer.java) |
 | 38 | `hitcolor` | HitColor | OTHER | [HitColor](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/HitColor.java) |
@@ -1722,7 +1722,7 @@ $reports = Join-Path $PWD 'build/world-bench'
 | 14 | `pvp_melee_hud` | PvP Melee | HUD | [PvpMeleeHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/PvpMeleeHud.java) |
 | 15 | `pvp_projectile_hud` | PvP Projectiles | HUD | [PvpProjectileHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/PvpProjectileHud.java) |
 | 18 | `reach_hud` | Reach HUD | HUD | [ReachHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/ReachHud.java) |
-| 37 | `saturation` | Saturation | HUD | [Saturation](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/Saturation.java) |
+| 37 | `saturation` | Saturation | HUD | [Saturation](../src/main/java/vorga/phazeclient/implement/features/modules/hud/Saturation.java) |
 | 98 | `scoreboard_hud` | Scoreboard | HUD | [ScoreboardHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/ScoreboardHud.java) |
 | 34 | `server_address_hud` | Server Address | HUD | [ServerAddressHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/ServerAddressHud.java) |
 | 30 | `session_time_hud` | Session Time | HUD | [SessionTimeHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/SessionTimeHud.java) |
@@ -1744,7 +1744,7 @@ $reports = Join-Path $PWD 'build/world-bench'
 | 63 | `totem_tracker` | Totem Tracker | UTILITIES | [TotemTracker](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/TotemTracker.java) |
 | 44 | `tps_hud` | TPS | HUD | [TpsHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/TpsHud.java) |
 | 61 | `translator` | Translator | OTHER | [Translator](../src/main/java/vorga/phazeclient/implement/features/modules/chat/Translator.java) |
-| 73 | `trap_timer` | Trap Timer | UTILITIES | [TrapTimer](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/TrapTimer.java) |
+| 73 | `trap_timer` | Trap Timer | UTILITIES | [TrapTimer](../src/main/java/vorga/phazeclient/implement/features/modules/hud/TrapTimer.java) |
 | 36 | `waila_hud` | Waila | HUD | [WailaHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/WailaHud.java) |
 | 109 | `wave_capes` | Wave Capes | OTHER | [WaveCapes](../src/main/java/vorga/phazeclient/implement/features/modules/appearance/WaveCapes.java) |
 | 105 | `waypoints` | Waypoints | OTHER | [Waypoints](../src/main/java/vorga/phazeclient/implement/features/modules/world/Waypoints.java) |

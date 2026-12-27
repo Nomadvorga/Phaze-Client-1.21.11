@@ -24,7 +24,6 @@ import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
-import vorga.phazeclient.implement.features.modules.overlay.HealthIndicator;
 import vorga.phazeclient.implement.features.modules.inventory.ShulkerPreview;
 import vorga.phazeclient.implement.features.modules.overlay.TntCountdown;
 import vorga.phazeclient.core.Main;
@@ -186,8 +185,8 @@ public final class HudScaleClientTest implements FabricClientGameTest {
                         CoordinatesHud.getInstance(), PotionHud.getInstance(), TimeHud.getInstance(),
                         SessionTimeHud.getInstance(), MemoryHud.getInstance(), ComboCounterHud.getInstance(),
                         PackDisplayHud.getInstance(), DayCounterHud.getInstance(), InventoryHud.getInstance(),
-                        vorga.phazeclient.implement.features.modules.overlay.HealthIndicator.getInstance(),
-                        vorga.phazeclient.implement.features.modules.overlay.TrapTimer.getInstance())) {
+                        vorga.phazeclient.implement.features.modules.hud.HealthIndicator.getInstance(),
+                        vorga.phazeclient.implement.features.modules.hud.TrapTimer.getInstance())) {
                     hud.resetHudTransform();
                     hud.setStateSilent(true);
                 }

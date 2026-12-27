@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import vorga.phazeclient.implement.features.modules.hud.ReachHud;
 import vorga.phazeclient.implement.features.modules.chat.AutoGG;
 import vorga.phazeclient.implement.features.modules.graphics.ChangeHand;
-import vorga.phazeclient.implement.features.modules.overlay.HealthIndicator;
+import vorga.phazeclient.implement.features.modules.hud.HealthIndicator;
 import vorga.phazeclient.implement.features.modules.inventory.LockSlot;
 import vorga.phazeclient.implement.features.modules.input.ShiftTap;
 
@@ -51,8 +51,8 @@ public class ClientPlayerInteractionManagerMixin {
     @Inject(method = "interactItem", at = @At("HEAD"))
     private void phaze$onInteractItem(PlayerEntity player, Hand hand, CallbackInfoReturnable<ActionResult> cir) {
 
-        vorga.phazeclient.implement.features.modules.overlay.TrapTimer trapTimer =
-                vorga.phazeclient.implement.features.modules.overlay.TrapTimer.getInstance();
+        vorga.phazeclient.implement.features.modules.hud.TrapTimer trapTimer =
+                vorga.phazeclient.implement.features.modules.hud.TrapTimer.getInstance();
         if (trapTimer != null) {
             trapTimer.onItemUse(player, hand);
         }

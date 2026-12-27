@@ -40,7 +40,7 @@ public class ClientPlayerEntityMixin {
 
         TotemTracker.getInstance().pruneStaleEntries();
 
-        vorga.phazeclient.implement.features.modules.overlay.TrapTimer.getInstance().tick();
+        vorga.phazeclient.implement.features.modules.hud.TrapTimer.getInstance().tick();
 
         vorga.phazeclient.implement.features.modules.integration.FTHelper.getInstance().tickTrackedSnowballs();
 

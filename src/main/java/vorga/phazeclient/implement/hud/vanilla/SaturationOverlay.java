@@ -7,7 +7,7 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.Identifier;
 import vorga.phazeclient.helpers.ColorHelper;
 import vorga.phazeclient.helpers.TextureHelper;
-import vorga.phazeclient.implement.features.modules.overlay.Saturation;
+import vorga.phazeclient.implement.features.modules.hud.Saturation;
 
 public final class SaturationOverlay {
     private static final int BUBBLE_LIFT_PX = 10, ICON_SIZE = 9;

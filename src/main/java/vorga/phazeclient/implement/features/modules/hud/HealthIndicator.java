@@ -1,10 +1,9 @@
-package vorga.phazeclient.implement.features.modules.overlay;
+package vorga.phazeclient.implement.features.modules.hud;
 import net.minecraft.entity.player.PlayerEntity;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
-import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 public final class HealthIndicator extends RectHudModule {
     private static final HealthIndicator INSTANCE = new HealthIndicator();
     private static final int COLOR_RED         = 0xFFFF5555;

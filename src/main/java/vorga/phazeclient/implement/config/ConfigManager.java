@@ -9,7 +9,6 @@ import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
-import vorga.phazeclient.implement.menu.MenuUiSettings;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -48,6 +47,7 @@ public final class ConfigManager {
     private final File currentConfigFile;
     private final Supplier<List<Module>> moduleSupplier;
     private final Executor writer;
+    private final MenuPreferences menu;
     private final ConfigMetadata.Cache metadata = new ConfigMetadata.Cache();
     private CompletableFuture<Boolean> pendingSave;
     private boolean saveNextTick;
@@ -78,6 +78,11 @@ public final class ConfigManager {
     }
 
     ConfigManager(File minecraftDir, Supplier<List<Module>> moduleSupplier, Executor writer) {
+        this(minecraftDir, moduleSupplier, writer, Main.menuPreferences());
+    }
+
+    ConfigManager(File minecraftDir, Supplier<List<Module>> moduleSupplier, Executor writer, MenuPreferences menu) {
+        this.menu = menu;
         this.writer = writer;
         this.moduleSupplier = moduleSupplier;
         File configDir = new File(minecraftDir, "Phaze");
@@ -218,7 +223,7 @@ public final class ConfigManager {
             } else {
                 config = JsonFiles.read(getConfigFile(name).toPath());
                 if (config == null) return null;
-                ConfigSnapshot.prepare(config.deepCopy(), moduleSupplier.get());
+                ConfigSnapshot.prepare(config.deepCopy(), moduleSupplier.get(), menu);
                 config.remove("imported");
             }
             ConfigSharing.filterDocument(config);
@@ -255,7 +260,7 @@ public final class ConfigManager {
             String name = pickImportName(preferredName);
             List<Module> modules = moduleSupplier.get();
             ConfigSharing.prepareImport(parsed, modules);
-            Runnable apply = ConfigSnapshot.prepare(parsed.deepCopy(), modules);
+            Runnable apply = ConfigSnapshot.prepare(parsed.deepCopy(), modules, menu);
             if (!activate(name, apply, parsed, false)) return null;
             // Local account values live only in memory until the first normal save of the sanitized share.
             // Protect them from an immediate click on the active card, including for legacy imports.
@@ -323,12 +328,12 @@ public final class ConfigManager {
         Theme theme = Theme.getInstance();
         config.addProperty("theme", theme.menuTheme.getSelected());
         config.addProperty("blurRadius", theme.blurRadius.getValue());
-        config.addProperty("menuPanoramaSpeed", MenuUiSettings.getInstance().getPanoramaSpeed());
-        config.addProperty("menuGuiFpsLimit", MenuUiSettings.getInstance().getGuiFpsLimit());
-        config.addProperty("menuGuiScale", MenuUiSettings.getInstance().getGuiScale());
-        config.addProperty("menuPanoramaPreset", MenuUiSettings.getInstance().getSelectedPanoramaPresetId());
-        config.addProperty("customMainMenuEnabled", MenuUiSettings.getInstance().isCustomMainMenuEnabled());
-        config.addProperty("menuPanoramaSpeedScaleVersion", MenuUiSettings.PANORAMA_SPEED_SCALE_VERSION);
+        config.addProperty("menuPanoramaSpeed", menu.getPanoramaSpeed());
+        config.addProperty("menuGuiFpsLimit", menu.getGuiFpsLimit());
+        config.addProperty("menuGuiScale", menu.getGuiScale());
+        config.addProperty("menuPanoramaPreset", menu.getSelectedPanoramaPresetId());
+        config.addProperty("customMainMenuEnabled", menu.isCustomMainMenuEnabled());
+        config.addProperty("menuPanoramaSpeedScaleVersion", MenuPreferences.PANORAMA_SPEED_SCALE_VERSION);
         writeScreenReference(config);
         return config;
     }
@@ -442,7 +447,7 @@ public final class ConfigManager {
         if (name.equals("default") && Files.notExists(path) && Files.notExists(backup(path))) {
             JsonObject defaults = new JsonObject();
             defaults.add("modules", new JsonObject());
-            return activate(name, ConfigSnapshot.prepare(defaults, moduleSupplier.get()), null, false);
+            return activate(name, ConfigSnapshot.prepare(defaults, moduleSupplier.get(), menu), null, false);
         }
         Runnable prepared = readSnapshot(path);
         if (prepared != null) return activate(name, prepared, null, false);
@@ -459,7 +464,7 @@ public final class ConfigManager {
         JsonObject config = JsonFiles.read(path);
         if (config == null) return null;
         try {
-            return ConfigSnapshot.prepare(config, moduleSupplier.get());
+            return ConfigSnapshot.prepare(config, moduleSupplier.get(), menu);
         } catch (RuntimeException ex) {
             LOG.warn("Invalid config {}", path, ex);
             return null;
@@ -523,7 +528,7 @@ public final class ConfigManager {
     }
 
     private void applyConfigJson(JsonObject config) {
-        ConfigSnapshot.prepare(config, moduleSupplier.get()).run();
+        ConfigSnapshot.prepare(config, moduleSupplier.get(), menu).run();
     }
 
     private void applyInCodeDefaults() {
@@ -540,7 +545,7 @@ public final class ConfigManager {
         }
         Theme.getInstance().menuTheme.setSelected("Blue");
         Theme.getInstance().blurRadius.setValue(5.0F);
-        MenuUiSettings.getInstance().resetToDefaults();
+        menu.resetToDefaults();
     }
 
     private static void writeScreenReference(JsonObject config) {

@@ -1,4 +1,4 @@
-package vorga.phazeclient.implement.features.modules.overlay;
+package vorga.phazeclient.implement.features.modules.hud;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -10,7 +10,6 @@ import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
 import vorga.phazeclient.base.util.Lang;
-import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 import java.util.Locale;
 public final class TrapTimer extends RectHudModule {
     private static final TrapTimer INSTANCE = new TrapTimer();

@@ -5,7 +5,6 @@ import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
-import vorga.phazeclient.implement.menu.MenuUiSettings;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,7 +13,7 @@ import java.util.List;
 final class ConfigSnapshot {
     private ConfigSnapshot() {}
 
-    static Runnable prepare(JsonObject document, List<Module> modules) {
+    static Runnable prepare(JsonObject document, List<Module> modules, MenuPreferences menu) {
         if (!document.has("modules") || !document.get("modules").isJsonObject()) {
             throw new IllegalArgumentException("Missing modules object");
         }
@@ -48,21 +47,20 @@ final class ConfigSnapshot {
             float radius = ConfigScalars.finite(document.get("blurRadius"));
             changes.add(() -> Theme.getInstance().blurRadius.setValue(radius));
         }
-        changes.add(prepareMenu(document));
+        changes.add(prepareMenu(document, menu));
         changes.addAll(states);
         return () -> changes.forEach(Runnable::run);
     }
 
-    private static Runnable prepareMenu(JsonObject data) {
-        double speed = data.has("menuPanoramaSpeed") ? ConfigScalars.finiteDouble(data.get("menuPanoramaSpeed")) : MenuUiSettings.DEFAULT_PANORAMA_SPEED;
-        int fps = integer(data, "menuGuiFpsLimit", MenuUiSettings.DEFAULT_GUI_FPS_LIMIT);
-        float scale = data.has("menuGuiScale") ? ConfigScalars.finite(data.get("menuGuiScale")) : MenuUiSettings.DEFAULT_GUI_SCALE;
-        String preset = data.has("menuPanoramaPreset") ? ConfigScalars.text(data.get("menuPanoramaPreset")) : MenuUiSettings.DEFAULT_PANORAMA_PRESET_ID;
-        boolean customMenu = flag(data, "customMainMenuEnabled", MenuUiSettings.DEFAULT_CUSTOM_MAIN_MENU_ENABLED);
+    private static Runnable prepareMenu(JsonObject data, MenuPreferences menu) {
+        double speed = data.has("menuPanoramaSpeed") ? ConfigScalars.finiteDouble(data.get("menuPanoramaSpeed")) : MenuPreferences.DEFAULT_PANORAMA_SPEED;
+        int fps = integer(data, "menuGuiFpsLimit", MenuPreferences.DEFAULT_GUI_FPS_LIMIT);
+        float scale = data.has("menuGuiScale") ? ConfigScalars.finite(data.get("menuGuiScale")) : MenuPreferences.DEFAULT_GUI_SCALE;
+        String preset = data.has("menuPanoramaPreset") ? ConfigScalars.text(data.get("menuPanoramaPreset")) : MenuPreferences.DEFAULT_PANORAMA_PRESET_ID;
+        boolean customMenu = flag(data, "customMainMenuEnabled", MenuPreferences.DEFAULT_CUSTOM_MAIN_MENU_ENABLED);
         int version = integer(data, "menuPanoramaSpeedScaleVersion", 1);
         return () -> {
-            MenuUiSettings menu = MenuUiSettings.getInstance();
-            if (version >= MenuUiSettings.PANORAMA_SPEED_SCALE_VERSION) menu.applyConfig(speed, fps, scale, preset, customMenu);
+            if (version >= MenuPreferences.PANORAMA_SPEED_SCALE_VERSION) menu.applyConfig(speed, fps, scale, preset, customMenu);
             else if (version == 2) menu.applyLegacyScaleV2Config(speed, fps, preset, customMenu);
             else menu.applyLegacyScaleV1Config(speed, fps, preset, customMenu);
         };

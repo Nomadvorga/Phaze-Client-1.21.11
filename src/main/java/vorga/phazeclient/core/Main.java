@@ -9,6 +9,8 @@ import vorga.phazeclient.base.util.HolyWorldFeatureControlService;
 import vorga.phazeclient.base.util.RemoteRulesService;
 import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.implement.config.ConfigManager;
+import vorga.phazeclient.implement.config.MenuPreferences;
+import vorga.phazeclient.implement.menu.MenuUiSettings;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.hud.TpsHud;
 import vorga.phazeclient.implement.features.modules.chat.AutoGG;
@@ -34,6 +36,10 @@ public class Main implements ModInitializer {
             instance = new Main();
         }
         return instance;
+    }
+
+    public static MenuPreferences menuPreferences() {
+        return MenuUiSettings.getInstance();
     }
 
     public static Main getExistingInstance() {

@@ -15,7 +15,6 @@ import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
-import vorga.phazeclient.implement.features.modules.overlay.TrapTimer;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;

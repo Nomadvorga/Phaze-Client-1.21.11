@@ -4,8 +4,8 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.implement.features.modules.hud.*;
-import vorga.phazeclient.implement.features.modules.overlay.HealthIndicator;
-import vorga.phazeclient.implement.features.modules.overlay.TrapTimer;
+import vorga.phazeclient.implement.features.modules.hud.HealthIndicator;
+import vorga.phazeclient.implement.features.modules.hud.TrapTimer;
 
 import java.util.ArrayList;
 import java.util.List;

@@ -1,4 +1,4 @@
-package vorga.phazeclient.implement.features.modules.overlay;
+package vorga.phazeclient.implement.features.modules.hud;
 
 import net.fabricmc.fabric.api.client.rendering.v1.TooltipComponentCallback;
 import net.minecraft.client.MinecraftClient;
@@ -18,8 +18,6 @@ import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.helpers.TextureHelper;
-import vorga.phazeclient.implement.features.modules.hud.HudContent;
-import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 
 public final class Saturation extends RectHudModule implements HudContent {
     private static final Saturation INSTANCE = new Saturation();
