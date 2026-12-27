@@ -28,6 +28,8 @@ public final class HudEffectsBenchmarkProbe {
     private final boolean chat;
     private final boolean fpsOnly;
     private FpsCheck fpsCheck;
+    private HudFrameExercise exercise;
+
     private HudCapture batch, child;
     private boolean newBlur, readyBatch, readyBlur, presentedBatch, presentedBlur;
     private long commits, snapshots;
@@ -74,7 +76,9 @@ public final class HudEffectsBenchmarkProbe {
         HudEffectsBenchmarkData.check(target == 0 || target == 10 || target == 30 || target == 120, "Unexpected benchmark batch cadence");
     }
 
-    public void start() {
+    public void start() { start(null); }
+
+    public void start(HudFrameExercise exercise) {
         HudEffectsBenchmarkData.check(frameHookSeen, "Benchmark frame mixin missing; register the test-only mixin config");
         HudEffectsBenchmarkData.check(active == null, "A benchmark probe is already active");
         checkedWidgets = vorga.phazeclient.core.Main.getInstance().getModuleProvider().getModules().stream()
@@ -85,6 +89,7 @@ public final class HudEffectsBenchmarkProbe {
             checkedWidgetStates[i] = checkedWidgets[i].isEnabled();
             HudEffectsBenchmarkData.check(cadence.expectedBatchHz() != 0 || !checkedWidgetStates[i], "HUD off control has an enabled widget");
         }
+        this.exercise = exercise;
         if (diagnostics && fpsOnly) fpsCheck = new FpsCheck();
         active = this;
     }
@@ -109,7 +114,8 @@ public final class HudEffectsBenchmarkProbe {
         HudEffectsBenchmarkProbe probe = active;
         if (probe == null || probe.finished()) return;
         long now = System.nanoTime();
-        if (!tick || client.world == null || client.player == null || (probe.chat ? !(client.currentScreen instanceof ChatScreen) : client.currentScreen != null)
+        boolean chat = probe.exercise == null ? probe.chat : probe.exercise.chat();
+        if (!tick || client.world == null || client.player == null || (chat ? !(client.currentScreen instanceof ChatScreen) : client.currentScreen != null)
                 || client.getOverlay() != null || client.isPaused() || client.options.hudHidden
                 || client.getWindow().isMinimized()) {
             probe.failure = "Normal, unpaused in-world frame conditions changed";
@@ -134,12 +140,14 @@ public final class HudEffectsBenchmarkProbe {
             }
         if (recordingDiagnostics()) {
             probe.diagnosticFrames++;
+            if (probe.exercise != null) probe.exercise.observed(client, now, probe.presentedBatch, probe.presentedBlur);
             if (probe.presentedBatch) probe.batchCapture(now);
             if (probe.presentedBlur) probe.blurPresented(now);
             probe.presentedBatch = probe.presentedBlur = false;
         }
         try {
             probe.frames.frame(now);
+            if (probe.exercise != null && !probe.finished()) probe.exercise.next(client, now);
         } catch (IllegalArgumentException e) {
             probe.failure = e.getMessage();
         }
@@ -326,6 +334,7 @@ public final class HudEffectsBenchmarkProbe {
         result.put("observedWidgetCount", visible.size());
         result.put("missingOrOffscreenWidgets", missing);
         result.put("visibilityVerified", missing.isEmpty());
+        if (exercise != null) exercise.report(result);
         if (fpsCheck != null) fpsCheck.report(result, diagnosticFrames, seconds, batchCaptures);
         List<Map<String, Object>> cpu = new ArrayList<>();
         for (int section = 0; section < CPU_SECTIONS.length; section++) {

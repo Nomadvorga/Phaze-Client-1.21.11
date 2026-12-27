@@ -10,6 +10,7 @@ import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkData.Report;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkProbe;
+import vorga.phazeclient.testsupport.HudFrameExercise;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -23,7 +24,7 @@ import static vorga.phazeclient.testsupport.HudEffectsBenchmarkData.check;
 
 /** Independent of the historical immutable 18-profile input suite. Only runs inside its sandbox. */
 final class HudEngineScenes {
-    private static final Set<String> SINGLE = Set.of("off", "full", "chat", "colors", "small", "large");
+    private static final Set<String> SINGLE = Set.of("off", "full", "chat", "colors", "small", "large", "turn", "open");
     private static final List<String> EFFECTS = List.of("text", "background", "blur", "rounded", "both");
     private static final Map<String, Float> SCALES = Map.of("05", .5f, "1", 1f, "3", 3f);
     private record Scene(String effect, float scale, boolean chat, int radius, int rounding,
@@ -74,7 +75,7 @@ final class HudEngineScenes {
             boolean blur = name.equals("slow_blur");
             return new Scene(blur ? "blur" : "text", 1, false, blur ? 12 : 0, 0, only);
         }
-        if (name.equals("off") || name.equals("chat-off")) return new Scene("off", 1, name.startsWith("chat"), 0, 0);
+        if (name.equals("off") || name.equals("chat-off") || name.equals("open-off")) return new Scene("off", 1, name.startsWith("chat"), 0, 0);
         if (SINGLE.contains(name)) return new Scene("both", name.equals("large") ? 3 : 1,
                 name.equals("chat"), name.equals("small") ? 2 : 12, 5);
         boolean chat = name.startsWith("chat-");
@@ -98,6 +99,8 @@ final class HudEngineScenes {
             result.put("effect", spec.effect());
             result.put("hudScale", spec.scale());
             result.put("chat", chat);
+            if (scene.equals("open") || scene.equals("open-off")) result.put("chatSwitchIntervalMs", 250);
+            if (scene.equals("turn")) result.put("cameraPeakDegreesPerSecond", 360);
             result.put("background", spec.background());
             result.put("border", spec.border());
             result.put("blurRadius", spec.radius());
@@ -135,13 +138,22 @@ final class HudEngineScenes {
                     && List.of(PaperDoll.getInstance(), InventoryHud.getInstance(), FpsHud.getInstance(), KeystrokesHud.getInstance())
                     .stream().allMatch(panel -> widgets.contains(panel.getName()) && !missing.contains(panel.getName()));
             boolean fresh = !spec.fpsOnly() || Boolean.TRUE.equals(detail.get("fpsLabelVerified"));
-            boolean valid = (spec.radius() > 0) == blur && required && fresh;
+            boolean exercised = switch (scene) {
+                case "turn", "open", "open-off" -> Boolean.TRUE.equals(detail.get("exerciseVerified"));
+                default -> true;
+            };
+            boolean valid = (spec.radius() > 0) == blur && required && fresh && exercised;
             result.put("validForComparison", valid);
-            result.put("status", valid ? "complete" : !fresh ? "stale_fps_label" : "missing_required_panels");
+            String status = "complete";
+            if (!exercised) status = "exercise_failed";
+            else if (!fresh) status = "stale_fps_label";
+            else if (!valid) status = "missing_required_panels";
+            result.put("status", status);
             report.flush();
             System.out.printf(Locale.ROOT, "HUD engine %s %.2f fps, %.3f ms p99, %s/%d panels, %.2f compositions/s, %.2f blur/s, absent %s%n",
                     scene, result.get("fps"), result.get("p99FrameMs"), detail.get("observedWidgetCount"), widgets.size(),
                     detail.get("batchCapturesPerSecond"), detail.get("hudBlurWorldSnapshotsPerSecond"), missing);
+            check(exercised, "Transition or camera diagnostics failed, see results.json");
             check(fresh, "FPS label differs from the client's FPS during presentation, see diagnostics");
             check(valid, "Missing required engine workload");
         }
@@ -189,18 +201,23 @@ final class HudEngineScenes {
 
     private static void window(ClientGameTestContext context, HudEffectsBenchmarkProbe probe, String scene, long requested) {
         boolean chat = scene(scene).chat();
+        HudFrameExercise exercise = HudFrameExercise.forScene(scene);
         long start = System.nanoTime();
-        context.runOnClient(client -> probe.start());
+        context.runOnClient(client -> probe.start(exercise));
         try {
             context.waitFor(client -> {
-                HudEffectsBenchmarkClientTest.assertWorld(client, chat);
+                if (exercise == null) HudEffectsBenchmarkClientTest.assertWorld(client, chat);
+                else HudEffectsBenchmarkClientTest.assertWorld(client, exercise.chat(), exercise.yaw());
                 if (scene.equals("colors")) FpsHud.getInstance().textColor.setColor(0xFF000000 | (int) (System.nanoTime() >>> 12));
                 check(System.nanoTime() - start < requested + 60_000_000_000L, "Engine scene stalled");
                 return probe.finished();
             }, ClientGameTestContext.NO_TIMEOUT);
             context.runOnClient(client -> probe.verify());
         } finally {
-            context.runOnClient(client -> probe.stop());
+            context.runOnClient(client -> {
+                probe.stop();
+                if (exercise != null) exercise.restore(client);
+            });
         }
     }
 }

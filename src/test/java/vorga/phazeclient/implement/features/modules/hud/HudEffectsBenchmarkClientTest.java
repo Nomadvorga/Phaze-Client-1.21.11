@@ -370,6 +370,10 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
     }
 
     static void assertWorld(MinecraftClient client, boolean chat) {
+        assertWorld(client, chat, 0);
+    }
+
+    static void assertWorld(MinecraftClient client, boolean chat, float yaw) {
         check(client.world != null && client.player != null && (chat ? client.currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen
                 : client.currentScreen == null) && client.getOverlay() == null
                 && !client.isPaused() && !client.options.hudHidden, "Expected a normal unpaused world");
@@ -382,7 +386,7 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         check(client.world.getTimeOfDay() == 6000 && !client.world.isRaining() && !client.world.isThundering(),
                 "Fixed world time/weather changed");
         check(Math.abs(client.player.getX() - 0.5) < 0.02 && Math.abs(client.player.getY() - 81) < 0.02
-                && Math.abs(client.player.getZ() - 0.5) < 0.02 && Math.abs(client.player.getYaw()) < 0.02
+                && Math.abs(client.player.getZ() - 0.5) < 0.02 && Math.abs(client.player.getYaw() - yaw) < 0.02
                 && Math.abs(client.player.getPitch()) < 0.02, "Fixed camera/player position changed");
     }
 
