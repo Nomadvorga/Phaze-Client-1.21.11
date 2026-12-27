@@ -14,6 +14,8 @@ public final class HudLayoutChecks {
     public static void main(String[] args) {
         panelRegistration();
         snapping();
+        panelTransitions();
+        blitRegions();
         textPanels();
         equipment();
         keys();
@@ -67,9 +69,54 @@ public final class HudLayoutChecks {
         }
     }
 
+    private static void panelTransitions() {
+        int from = 0x0A112233, to = 0xF0FFEECC;
+        HudColorTransition slow = new HudColorTransition(), fast = new HudColorTransition();
+        check(slow.sample(from, 0) == from && fast.sample(from, 0) == from, "first tint is exact");
+        int stepped = from;
+        for (int i = 1; i <= 80; ++i) stepped = fast.sample(to, i * 1_250_000L);
+        check(stepped == slow.sample(to, 100_000_000L) && fast.active(),
+                "800 FPS and a single 100 ms capture agree on all tint channels");
+        for (int i = 81; i <= 800; ++i) stepped = fast.sample(to, i * 1_250_000L);
+        check(stepped == to && !fast.active(), "sub-byte steps converge completely and stop refreshing");
+        check(fast.sample(to - 1, 1_001_250_000L) == to && fast.active(), "one-byte changes retain fractional steps");
+        check(fast.sample(to - 1, 1_101_250_000L) == to - 1 && !fast.active(), "one-byte tint reaches target");
+        HudState state = new HudState(new TestPanel(0), 0);
+        var pose = new org.joml.Matrix3x2f().translate(17, 21);
+        var first = state.shape(pose, 0, 0, 20, 10, 3, 1);
+        pose.translate(2, 0);
+        check(first.getMatrix().m20() == 17, "HUD shape owns its matrix");
+        var next = state.shape(pose, 1, 2, 40, 30, 6, 2);
+        check(first == next && next.getMatrix().m20() == 19 && next.getX() == 1 && next.getY() == 2
+                        && next.getWidth() == 40 && next.getHeight() == 30 && next.getQuality() == 2
+                        && next.getRound().equals(new org.joml.Vector4f(6)), "tile updates every cached shape attribute");
+        long revision = HudTextDraw.widthRevision();
+        HudTextDraw.invalidateWidths();
+        check(HudTextDraw.widthRevision() != revision && HudTextDraw.HUD_TEXT_WIDTH_CACHE.isEmpty(),
+                "font invalidation reaches per-widget label caches");
+    }
+
+    private static void blitRegions() {
+        var bounds = new vorga.phazeclient.api.system.hud.HudBlitRegions(512, 384);
+        for (int i = 0; i < 48; ++i) bounds.add(i * 10, 1, 8, 10, 0);
+        var first = bounds.snapshot();
+        bounds.begin(512, 384);
+        for (int i = 0; i < 48; ++i) bounds.add(i * 10, 1, 8, 10, 0);
+        check(first.size() == 48 && bounds.snapshot() == first, "stable physical coverage reuses its immutable union");
+        bounds.begin(512, 384);
+        bounds.add(0, 1, 8, 10, 0);
+        check(bounds.snapshot().size() == 1 && first.size() == 48, "removing panels does not change a published snapshot");
+        bounds.begin(6, 5);
+        bounds.add(0, 1, 8, 10, 0);
+        check(bounds.snapshot().getFirst().width() == 6 && bounds.snapshot().getFirst().height() == 4,
+                "a resized framebuffer clips previous physical bounds");
+        bounds.begin(6, 5);
+        check(bounds.snapshot().isEmpty(), "empty frame cannot replay stale panels");
+    }
+
     private static void snapping() {
         HudSnapManager snap = new HudSnapManager();
-        HudFrame frame = new HudFrame(true, 0, 0, true, .01f, 2, 1024, 768, 384);
+        HudFrame frame = new HudFrame(true, 0, 0, true, .01f, 2, 1024, 768, 384, 0L);
         TestPanel panel = new TestPanel(1);
         HudState target = new HudState(panel, 0), moving = new HudState(new TestPanel(2), 1);
         target.width = 80;
@@ -266,15 +313,20 @@ public final class HudLayoutChecks {
                 "Effect selector matches key_mask shader IDs");
         var key = new KeyPulse();
         int normal = 0x6F000000, red = 0xFFFF0000;
+        check(!key.isAnimating(), "Idle keys can share the cached HUD capture");
         key.advance(true, options, 0);
+        check(key.isAnimating(), "The first pressed frame must replace cached keys with a live overlay");
         check(key.isDown() && key.background(options, normal, red) == normal, "Text responds before background");
         key.advance(true, options, 37_500_000L);
         check(key.background(options, normal, red) == 0xB7800000, "Linear ARGB halfway");
         key.advance(true, options, 75_000_000L);
+        check(!key.isAnimating(), "A held key can return to the cache when the fade completes");
         check(key.background(options, normal, red) == red && key.count() == 0, "Plain fill after 75 ms");
         key.advance(false, options, 80_000_000L);
+        check(key.isAnimating(), "Releasing a cached held key resumes live rendering immediately");
         check(!key.isDown() && key.background(options, normal, red) == red, "Instant text release");
         key.advance(false, options, 155_000_000L);
+        check(!key.isAnimating(), "The cached pass can take ownership after a release");
         check(key.background(options, normal, red) == normal, "Plain fade ends");
 
         options.animate.setValue(true);
@@ -308,13 +360,14 @@ public final class HudLayoutChecks {
         key.advance(true, options, 700_000_000L);
         check(key.count() == 1 && key.wave(0).phase() == .5f, "Half expires on time while held");
         key.advance(true, options, 950_000_000L);
-        check(key.count() == 0 && key.isDown(), "Holding never retriggers Stacked");
+        check(key.count() == 0 && key.isDown() && !key.isAnimating(), "Holding never retriggers Stacked");
         options.start.setColor(red);
         options.middle.setColor(0xFF00FF00);
         options.end.setColor(0xFF0000FF);
         key = new KeyPulse();
         key.advance(true, options, 0);
         key.advance(false, options, 375_000_000L);
+        check(key.isAnimating(), "Released Stacked waves keep animating independently of input");
         check(KeyPulse.effectColor(options, red, key.wave(0).phase()) == 0xFF80FF00, "Half at 75% still approaches green");
         options.timer.setSelected("Complete");
         check(options.end.isVisible(), "Complete uses third stop");
@@ -345,12 +398,12 @@ public final class HudLayoutChecks {
                 key.advance(true, options, 187_500_000L);
                 check(key.count() == 1 && key.wave(0) == wave && wave.progress(true) == .25f, shape + " reverse in place");
                 key.advance(true, options, 1_000_000_000L);
-                check(wave.phase() == 1, shape + " hold peak");
+                check(wave.phase() == 1 && key.isAnimating(), shape + " keeps a live synced effect at the peak");
                 key.advance(false, options, 1_000_000_000L);
                 key.advance(false, options, 1_125_000_000L);
                 check(wave.phase() == 1.5f && wave.progress(true) == .5f, shape + " synced exit");
                 key.advance(false, options, 1_250_000_000L);
-                check(key.count() == 0, shape + " removed");
+                check(key.count() == 0 && !key.isAnimating(), shape + " removed");
             }
         }
         var sand = new KeySand(0);

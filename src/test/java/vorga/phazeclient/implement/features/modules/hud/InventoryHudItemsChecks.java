@@ -30,6 +30,7 @@ import net.minecraft.util.HeldItemContext;
 import net.minecraft.world.World;
 import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fStack;
+import org.joml.Vector3f;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -59,6 +60,7 @@ public final class InventoryHudItemsChecks {
         mutationsAndDisconnects();
         enchantmentsAndModelComponents();
         cooldownAndDurability();
+        overlayGroupsFollowLeaderChanges();
         randomMutationsMatchUncachedValues();
         deferredStateOwnershipAndBoundaries();
         actualSubmissionBudgetsAndPendingStates();
@@ -91,13 +93,15 @@ public final class InventoryHudItemsChecks {
         items.refresh(main);
         check(items.occupiedCount == 27 && items.uniqueCount == 1 && items.snapshotCopies == 1,
                 "36 identical stacks require 27 HUD icons but only one immutable signature/model group");
+        String count = items.counts[0];
+        check("64".equals(count) && items.counts[26] == count, "identical badges share one prepared label");
         long revision = items.revision;
         for (int frame = 0; frame < 100; frame++) items.refresh(main);
         check(items.revision == revision && items.snapshotCopies == 1,
                 "unchanged frames do not regroup or clone full inventories");
         for (int i = 9; i < 36; i++) main.set(i, main.get(i).copy());
         items.refresh(main);
-        check(items.revision == revision && items.snapshotCopies == 1,
+        check(items.revision == revision && items.snapshotCopies == 1 && items.counts[26] == count,
                 "equal replacement stacks update live references without invalidating value groups");
         for (int i = 9; i < 36; i++) main.get(i).set(DataComponentTypes.CUSTOM_NAME, Text.literal("slot-" + i));
         items.refresh(main);
@@ -127,7 +131,8 @@ public final class InventoryHudItemsChecks {
         check(items.occupiedCount == 0 && items.uniqueCount == 0,
                 "a disconnect clears the previous player's contents without a tick change");
         for (int i = 0; i < 27; i++) check(items.stacks[i].isEmpty() && !items.overlays[i]
-                && items.modelSlots[i] == -1 && items.names[i] == null, "disconnect releases old stack/name/overlay state");
+                && items.modelSlots[i] == -1 && items.names[i] == null && items.counts[i] == null,
+                "disconnect releases old stack/name/overlay state");
         List<ItemStack> otherPlayer = emptyMain();
         otherPlayer.set(35, new ItemStack(Items.APPLE, 2));
         items.refresh(otherPlayer);
@@ -189,6 +194,41 @@ public final class InventoryHudItemsChecks {
         check(items.overlays[0] && !items.overlays[1], "count badges update independently of durability and cooldown");
     }
 
+    private static void overlayGroupsFollowLeaderChanges() {
+        class CountingCooldowns extends ItemCooldownManager {
+            int queries;
+            @Override public boolean isCoolingDown(ItemStack stack) {
+                queries++;
+                return super.isCoolingDown(stack);
+            }
+        }
+        CountingCooldowns cooldowns = new CountingCooldowns();
+        InventoryHudItems items = new InventoryHudItems();
+        List<ItemStack> main = fullMain(new ItemStack(Items.STONE, 64));
+        items.refresh(main);
+        items.refreshOverlays(cooldowns);
+        check(cooldowns.queries == 0, "count badges require no preliminary cooldown scans");
+        for (int slot : new int[]{10, 23, 35}) main.set(slot, new ItemStack(Items.APPLE));
+        main.set(17, new ItemStack(Items.DIAMOND_SWORD));
+        main.get(17).setDamage(10);
+        cooldowns.set(main.get(10), 2);
+        items.refresh(main);
+        items.refreshOverlays(cooldowns);
+        check(cooldowns.queries == 1 && items.overlays[1] && items.overlays[14] && items.overlays[26],
+                "only the single apple group needs a live query and it reaches all noncontiguous members");
+        main.set(9, new ItemStack(Items.APPLE));
+        main.set(10, ItemStack.EMPTY);
+        main.set(35, new ItemStack(Items.DIAMOND));
+        items.refresh(main);
+        items.refreshOverlays(cooldowns);
+        check(cooldowns.queries == 3 && items.modelSlots[14] == 0 && items.overlays[0] && items.overlays[14]
+                        && !items.overlays[1] && !items.overlays[26],
+                "a replaced leader transfers cooldown coverage without leaking to old group members");
+        items.refreshOverlays(null);
+        check(!items.overlays[0] && !items.overlays[14] && items.overlays[2] && items.overlays[8],
+                "removing cooldowns preserves static count and durability overlays");
+    }
+
     private static void randomMutationsMatchUncachedValues() {
         InventoryHudItems items = new InventoryHudItems();
         List<ItemStack> main = emptyMain();
@@ -208,7 +248,7 @@ public final class InventoryHudItemsChecks {
             cooldowns.update();
             items.refresh(main);
             items.refreshOverlays(cooldowns);
-            int count = 0;
+            int count = 0, groups = 0;
             for (int slot = 0; slot < 27; slot++) {
                 ItemStack stack = main.get(slot + 9);
                 check(items.stacks[slot] == stack || stack.isEmpty() && items.stacks[slot].isEmpty(),
@@ -220,11 +260,16 @@ public final class InventoryHudItemsChecks {
                     if (ItemStack.areEqual(stack, main.get(previous + 9))) { expectedLeader = previous; break; }
                 }
                 check(items.modelSlots[slot] == expectedLeader, "group leaders match a fresh exact-value scan");
+                if (expectedLeader == slot) check(items.modelIndices[slot] == groups++, "dense indices follow submission order");
+                check(items.modelIndices[slot] == items.modelIndices[expectedLeader], "duplicates reuse the leader's dense index");
+                check(stack.getCount() == 1 ? items.counts[slot] == null : Integer.toString(stack.getCount()).equals(items.counts[slot]),
+                        "badge labels track the exact live count");
                 check(items.overlays[slot] == (stack.getCount() != 1 || stack.isItemBarVisible()
                                 || cooldowns.getCooldownProgress(stack, 0) > 0),
                         "overlay flags agree with the original uncached expression");
             }
-            check(items.occupiedCount == count, "occupied count matches all 27 current storage slots");
+            check(items.occupiedCount == count && items.uniqueCount == groups,
+                    "occupied and model counts match all 27 current storage slots");
         }
     }
 
@@ -250,8 +295,10 @@ public final class InventoryHudItemsChecks {
         ClassNode cache = read(InventoryHudItems.class);
         check(cache.fields.stream().noneMatch(field -> field.desc.contains("render/item") || field.desc.contains("Texture")),
                 "persistent inventory snapshots contain only value/group/diagnostic data");
-        check(calls(method(cache, "refresh"), "copy") == 1 && calls(method(cache, "refresh"), "areEqual") == 3,
-                "all stack cloning is guarded by exact component/count comparisons");
+        check(calls(method(cache, "refresh"), "copy") == 1 && calls(method(cache, "refresh"), "areEqual") == 2,
+                "component/count comparisons only check for changes and compare groups, never repeat before copying");
+        check(calls(render, "toString") == 0 && calls(render, "getItemModelManager") == 1,
+                "item submission reuses prepared badge strings and one model manager");
         check(calls(method(cache, "refreshOverlays"), "isCoolingDown") == 1,
                 "cooldown invalidation reads current gameplay state on every item pass");
         boolean countedAfterSubmission = false;
@@ -369,6 +416,40 @@ public final class InventoryHudItemsChecks {
                 "FULL-to-EMPTY immediately stops model/submission work within the same HUD tick");
         check(inventory.getStack(36).isOf(Items.DIAMOND_BOOTS) && inventory.getStack(40).isOf(Items.TOTEM_OF_UNDYING),
                 "the shared workload leaves independently configured equipment/offhand untouched");
+        field(MinecraftClient.class, "textRenderer").set(client, new TextRenderer(null) {
+            @Override public int getWidth(String text) { return text.length() * 6; }
+        });
+        inventory.setStack(9, new ItemStack(Items.STONE, 64));
+        reloadedManager.oversized = true;
+        float originalScale = module.getHudScale();
+        int originalColor = module.textColor.getColor();
+        boolean originalShadow = module.textShadow.isValue();
+        try {
+            module.setHudScale(3);
+            module.textColor.setColor(0xFFFF0000);
+            module.textShadow.setValue(false);
+            context.custom = true;
+            for (int guiScale : new int[]{1, 3, 2}) {
+                float scale = module.getRenderHudScale() / guiScale;
+                context.pose.identity().translate(36, 12).scale(scale);
+                module.renderItems(context, client, 8, 18, true);
+                var item = queue.items.getLast();
+                check(item.pose().m00() * guiScale == 6 && item.pose().m11() * guiScale == 6
+                                && context.textPose.equals(item.pose()),
+                        "3x HUD text and icons use the same live pose after GUI scale changes");
+                check(item.oversizedBounds().width() == 48 && InventoryHud.getItemOverflow() == 16,
+                        "oversized native icon coverage is measured in unscaled panel units");
+            }
+            check(context.customLabels == 3, "one custom count per pass without a second vanilla label");
+            reloadedManager.oversized = false;
+            module.renderItems(context, client, 8, 18, false);
+            check(InventoryHud.getItemOverflow() == 0 && context.customLabels == 3,
+                    "model reload clears overflow on the next pass, including with counts disabled");
+        } finally {
+            module.setHudScale(originalScale);
+            module.textColor.setColor(originalColor);
+            module.textShadow.setValue(originalShadow);
+        }
         client.player = null;
         InventoryHud.refreshSnapshotIfStale(client);
         check(java.util.Arrays.stream(InventoryHud.getSnapshotStacks()).allMatch(ItemStack::isEmpty),
@@ -378,6 +459,7 @@ public final class InventoryHudItemsChecks {
     private static final class CountingModels extends ItemModelManager {
         private List<ItemRenderState> states;
         private int frame;
+        private boolean oversized;
         private CountingModels() { super(null); }
 
         @Override public void clearAndUpdate(ItemRenderState state, ItemStack stack, ItemDisplayContext display,
@@ -388,6 +470,10 @@ public final class InventoryHudItemsChecks {
                     "a model resolve always starts with a fresh empty model key");
             state.addModelKey(frame);
             state.markAnimated();
+            if (oversized) {
+                state.setOversizedInGui(true);
+                state.newLayer().setVertices(() -> new Vector3f[]{new Vector3f(-1, 0, 0), new Vector3f(2, 1, 0)});
+            }
             states.add(state);
         }
     }
@@ -403,9 +489,22 @@ public final class InventoryHudItemsChecks {
     private static final class CountingContext extends DrawContext {
         private Matrix3x2fStack pose;
         private List<ItemStack> overlays;
+        private boolean custom;
+        private int customLabels;
+        private Matrix3x2f textPose;
         private CountingContext() { super(null, null, 0, 0); }
         @Override public Matrix3x2fStack getMatrices() { return pose; }
-        @Override public void drawStackOverlay(TextRenderer renderer, ItemStack stack, int x, int y) { overlays.add(stack); }
+        @Override public void drawStackOverlay(TextRenderer renderer, ItemStack stack, int x, int y, String count) {
+            check(custom ? "".equals(count) : stack.getCount() == 1 ? count == null : Integer.toString(stack.getCount()).equals(count),
+                    "native overlays receive current badges and suppress counts for single items");
+            overlays.add(stack);
+        }
+        @Override public void drawText(TextRenderer renderer, String text, int x, int y, int color, boolean shadow) {
+            check(custom && text.equals("64") && x == 13 && y == 17 && color == 0xFFFF0000 && !shadow,
+                    "custom count uses the requested style and the same local right-aligned baseline");
+            customLabels++;
+            textPose = new Matrix3x2f(pose);
+        }
     }
 
     private static Field field(Class<?> type, String name) throws Exception {

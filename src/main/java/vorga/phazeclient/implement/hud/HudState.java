@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.hud;
 
+import org.joml.Matrix3x2fc;
+import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.implement.features.modules.hud.PaperDoll;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 
@@ -11,8 +13,10 @@ final class HudState {
     float x, y, width, height;
     boolean valid;
     boolean inputRegistered;
-    boolean previousBlur;
-    boolean backgroundInitialized;
+    boolean previousVisible, previousBlur;
+    final HudColorTransition background = new HudColorTransition();
+    boolean animating;
+    private ShapeProperties panelShape;
     int backgroundColor;
     float hover;
     String cachedText;
@@ -21,6 +25,23 @@ final class HudState {
     HudState(RectHudModule owner, int blurSlot) {
         this.owner = owner;
         this.blurSlot = blurSlot;
+    }
+
+    // Blur snapshots vertex data on submission, so adjacent tiles can share this builder result.
+    ShapeProperties shape(Matrix3x2fc pose, float left, float top, float w, float h, float radius, float quality) {
+        if (panelShape == null) {
+            panelShape = ShapeProperties.create(pose, left, top, w, h)
+                    .round(radius).softness(0).quality(quality).color(0xFFFFFFFF).build();
+        } else {
+            panelShape.getMatrix().set(pose);
+            panelShape.setX(left);
+            panelShape.setY(top);
+            panelShape.setWidth(w);
+            panelShape.setHeight(h);
+            panelShape.getRound().set(radius);
+            panelShape.setQuality(quality);
+        }
+        return panelShape;
     }
 
     float coordinateScale(float guiScale) {

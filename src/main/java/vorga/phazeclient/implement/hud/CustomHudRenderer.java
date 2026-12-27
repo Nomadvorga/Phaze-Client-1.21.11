@@ -15,6 +15,7 @@ import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.api.system.hud.BossBarHudAccess;
 import vorga.phazeclient.api.system.hud.ChatAnimationFrameAccess;
 import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
+import vorga.phazeclient.api.system.hud.HudBlitRegions;
 import vorga.phazeclient.api.system.hud.HudBuffer;
 import vorga.phazeclient.api.system.hud.HudCachedTransform;
 import vorga.phazeclient.api.system.hud.HudRefreshPolicy;
@@ -96,6 +97,7 @@ public final class CustomHudRenderer {
         }
     }
 
+    private static final HudBlitRegions COVERAGE = new HudBlitRegions(0, 0);
     private static final HudBuffer PHAZE_EDITED_HUD_BUFFER = new HudBuffer(org.lwjgl.opengl.GL11C.GL_LINEAR);
     private static HudCachedTransform editedHudTransform;
     private static ChatScreen lastHudEditorScreen;
@@ -104,7 +106,7 @@ public final class CustomHudRenderer {
     private static int lastHudFramebufferHeight = -1;
     private static boolean renderedThisFrame = false;
     private static long lastFrameNanos = -1L;
-    private static float cachedFrameDeltaSeconds = 0.0f;
+    private static boolean panelsAnimating;
     private static final HudRenderModes PHAZE_HUD_PASS = new HudRenderModes();
 
     private CustomHudRenderer() {}
@@ -120,7 +122,7 @@ public final class CustomHudRenderer {
         if (client.getWindow().getFramebufferWidth() <= 0 || client.getWindow().getFramebufferHeight() <= 0) return;
         boolean successful = false;
         try {
-            buffer.beginCapture();
+            buffer.beginCapture(lastFrameNanos);
             try {
                 renderLogic.run();
             } finally {
@@ -151,20 +153,13 @@ public final class CustomHudRenderer {
         }
         if (editor != lastHudEditorScreen) {
             EDITOR.reset(mousePressed(client));
+            for (HudState state : HUD.inputOrder()) EDITOR.cancel(state);
             selectIsolatedHud(null);
             BatchedHudBuffer.INSTANCE.invalidate();
             lastHudEditorScreen = editor;
             ScaleSnapOverlay.hide();
         }
-        for (HudState state : HUD.inputOrder()) {
-            boolean hidden = !state.owner.isEnabled() || hiddenWhileTyping(state.owner);
-            if (!editing || !state.valid || hidden) EDITOR.cancel(state);
-            if (hidden && state.valid) {
-                state.valid = false;
-                BatchedHudBuffer.INSTANCE.invalidate();
-            }
-        }
-        if (!editing || isolatedHud != null && !isolatedHud.valid || !HudOptimizer.getInstance().isEnabled()) {
+        if (isolatedHud != null && (!editing || !isolatedHud.valid || !HudOptimizer.getInstance().isEnabled())) {
             selectIsolatedHud(null);
         }
         if (client != null && client.getWindow() != null) {
@@ -183,7 +178,6 @@ public final class CustomHudRenderer {
                 lastHudFramebufferHeight = height;
                 ScaleSnapOverlay.hide();
             }
-            if (!editing) EDITOR.reset(mousePressed(client));
         }
 
         ExordiumAnimationBridge.beginHudFrame(context);
@@ -235,60 +229,46 @@ public final class CustomHudRenderer {
         vorga.phazeclient.implement.menu.AnnouncementOverlay.render(context);
 
         if (!renderedThisFrame) {
-            boolean hasActiveHudBlurThisFrame = !hudHidden && prescanBlurStateFlips();
-            if (hasActiveHudBlurThisFrame) {
-                draw(context);
-                Blur.INSTANCE.captureBaseFrameForBlur();
-            }
-
+            renderedThisFrame = true;
+            boolean blurred = !hudHidden && prescanBlurStateFlips(client.currentScreen instanceof ChatScreen);
             if (hudHidden || !HUD.hasEnabledPanel(client.currentScreen instanceof ChatScreen)) {
                 BatchedHudBuffer.INSTANCE.invalidate();
-            } else if (!HudOptimizer.getInstance().isEnabled()) {
-                BatchedHudBuffer.INSTANCE.invalidate();
-                renderHudInternal(context);
-            } else if (shouldBypassHudBatchingForCurrentScreen(client)) {
-                BatchedHudBuffer.INSTANCE.invalidate();
-                renderHudInternal(context);
             } else {
-                int configuredRefreshRate = HudOptimizer.getInstance().refreshRate.getInt();
-                int effectiveRefreshRate = HudRefreshPolicy.batch(configuredRefreshRate,
-                        hasActiveHudBlurThisFrame, HudOptimizer.getInstance().blurBackgroundFps.getInt());
-                BatchedHudBuffer.INSTANCE.setTargetFps(effectiveRefreshRate);
-
-                PHAZE_HUD_PASS.run(HudRenderModes.Mode.LOGIC, () -> renderHudInternal(context));
-                boolean shouldRefresh = BatchedHudBuffer.INSTANCE.shouldRefresh(false);
-
-                if (shouldRefresh) {
-                    draw(context);
-                    for (HudState state : HUD.inputOrder()) if (state != isolatedHud) state.valid = false;
-                    PHAZE_HUD_PASS.run(HudRenderModes.Mode.CAPTURE, () -> {
-                        BatchedHudBuffer.INSTANCE.beginCapture();
-                        if (!BatchedHudBuffer.INSTANCE.isCaptureActive()) return;
-                        boolean successful = false;
-                        try {
-                            try {
-                                renderHudInternal(context);
-                                prepareBatchedHudBlit(client);
-                            } finally {
-                                draw(context);
-                            }
-                            successful = true;
-                        } finally {
-                            BatchedHudBuffer.INSTANCE.endCapture(successful);
-                        }
-                    });
+                HudFrame frame = sampleFrame(client);
+                if (frame == null) return;
+                HudOptimizer optimizer = HudOptimizer.getInstance();
+                if (!optimizer.isEnabled() || shouldBypassHudBatchingForCurrentScreen(client)) {
+                    BatchedHudBuffer.INSTANCE.invalidate();
+                    if (blurred) {
+                        draw(context);
+                        Blur.INSTANCE.captureBaseFrameForBlur(frame.nowNs());
+                    }
+                    renderHudInternal(context, client, frame);
+                    EDITOR.finish(frame);
+                } else {
+                    updateCachedHudInteractions(frame);
+                    EDITOR.finish(frame);
+                    int fps = HudRefreshPolicy.batch(optimizer.refreshRate.getInt(), blurred,
+                            optimizer.blurBackgroundFps.getInt(), panelsAnimating);
+                    BatchedHudBuffer.INSTANCE.setTargetFps(fps);
+                    if (BatchedHudBuffer.INSTANCE.shouldRefresh(false, frame.nowNs())) {
+                        draw(context);
+                        PHAZE_HUD_PASS.run(HudRenderModes.Mode.CAPTURE, () -> captureBatch(context, client, frame, blurred));
+                    }
+                    if (isolatedHud != null && !isolatedHud.valid) {
+                        EDITOR.cancel(isolatedHud);
+                        selectIsolatedHud(null);
+                    }
+                    BatchedHudBuffer.INSTANCE.blit();
+                    // Live keys stay over their own blur and under any other selected panel.
+                    boolean selectedKeys = isolatedHud != null && isolatedHud.owner instanceof KeystrokesHud;
+                    if (selectedKeys) drawIsolatedHud(client);
+                    KEYS.drawLive(context, client, frame.inverseGuiScale());
+                    if (!selectedKeys) drawIsolatedHud(client);
                 }
-                if (isolatedHud != null && !isolatedHud.valid) {
-                    EDITOR.cancel(isolatedHud);
-                    selectIsolatedHud(null);
-                }
-                BatchedHudBuffer.INSTANCE.blit();
-                drawIsolatedHud(client);
-                float inverseGuiScale = 1.0F / Math.max(1.0F, (float) client.getWindow().getScaleFactor());
-                KEYS.drawLive(context, client, inverseGuiScale);
-                if (client.currentScreen instanceof ChatScreen) {
+                if (frame.chatEditing()) {
                     renderLiveHudEditor(context, client);
-                    EDITOR.guides.draw(context, client.getWindow().getWidth(), client.getWindow().getHeight(), inverseGuiScale);
+                    EDITOR.guides.draw(context, frame.screenWidth(), frame.screenHeight(), frame.inverseGuiScale());
                 }
             }
         }
@@ -303,61 +283,49 @@ public final class CustomHudRenderer {
             ScaleSnapOverlay.render(context);
         }
 
-        draw(context);
     }
 
-    private static void renderHudInternal(DrawContext context) {
-        boolean firstCallThisFrame = !renderedThisFrame;
-        boolean lastCallThisFrame = !PHAZE_HUD_PASS.isBatchPass();
-        renderedThisFrame = true;
-
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.options == null || client.options.hudHidden) {
-            return;
-        }
-
-        float deltaSeconds;
-        if (firstCallThisFrame) {
-            long now = System.nanoTime();
-            if (lastFrameNanos == -1L) {
-                lastFrameNanos = now;
+    private static void captureBatch(DrawContext context, MinecraftClient client, HudFrame frame, boolean blurred) {
+        BatchedHudBuffer buffer = BatchedHudBuffer.INSTANCE;
+        buffer.beginCapture(frame.nowNs());
+        if (!buffer.isCaptureActive()) return;
+        boolean successful = false;
+        try {
+            try {
+                // While capturing, Blur can sample the original main framebuffer directly.
+                if (blurred) Blur.INSTANCE.captureBaseFrameForBlur(frame.nowNs());
+                renderHudInternal(context, client, frame);
+                prepareBatchedHudBlit(client);
+            } finally {
+                draw(context);
             }
-            deltaSeconds = MathHelper.clamp((now - lastFrameNanos) / 1_000_000_000.0f, 0.0f, 0.10f);
-            lastFrameNanos = now;
-            cachedFrameDeltaSeconds = deltaSeconds;
-        } else {
-            deltaSeconds = cachedFrameDeltaSeconds;
+            successful = true;
+        } finally {
+            buffer.endCapture(successful);
         }
+    }
 
-        float guiScale = (float) client.getWindow().getScaleFactor();
-        if (guiScale <= 0.0f) {
-            guiScale = 1.0f;
-        }
-        float inverseGuiScale = 1.0f / guiScale;
-        float screenWidth = client.getWindow().getWidth();
-        float screenHeight = client.getWindow().getHeight();
-        if (screenWidth <= 2.0f || screenHeight <= 2.0f) {
-            return;
-        }
-        boolean chatEditing = client.currentScreen instanceof ChatScreen;
-        double mouseX = client.mouse.getX();
-        double mouseY = client.mouse.getY();
-        boolean mouseDown = GLFW.glfwGetMouseButton(client.getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
-        boolean rightMouseDown = GLFW.glfwGetMouseButton(client.getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
-        boolean gameplayInput = client.currentScreen == null && client.isWindowFocused() && client.player != null && client.world != null;
-        HudFrame frame = new HudFrame(chatEditing, mouseX, mouseY, mouseDown, deltaSeconds, guiScale,
-                screenWidth, screenHeight, client.getWindow().getScaledHeight());
-        if (firstCallThisFrame) {
-            CLICKS.update(mouseDown, rightMouseDown, gameplayInput, gameplayInput && client.player.isUsingItem(), lastFrameNanos);
-            KEYS.advance(client, mouseDown, rightMouseDown, lastFrameNanos);
-            EDITOR.begin(frame);
-        }
-        if (PHAZE_HUD_PASS.isLogicOnlyPass()) {
-            updateCachedHudInteractions(frame);
-            EDITOR.finish(frame);
-            return;
-        }
+    private static HudFrame sampleFrame(MinecraftClient client) {
+        var window = client.getWindow();
+        if (window.getWidth() <= 2 || window.getHeight() <= 2) return null;
+        long now = System.nanoTime();
+        float delta = lastFrameNanos == -1L ? 0 : MathHelper.clamp((now - lastFrameNanos) * 1.0e-9f, 0, 0.10f);
+        lastFrameNanos = now;
+        boolean editing = client.currentScreen instanceof ChatScreen;
+        boolean left = GLFW.glfwGetMouseButton(window.getHandle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+        boolean right = GLFW.glfwGetMouseButton(window.getHandle(), GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
+        boolean inGame = client.currentScreen == null && client.isWindowFocused() && client.player != null && client.world != null;
+        HudFrame frame = new HudFrame(editing, client.mouse.getX(), client.mouse.getY(), left, delta,
+                Math.max(1, window.getScaleFactor()), window.getWidth(), window.getHeight(), window.getScaledHeight(), now);
+        CLICKS.update(left, right, inGame, inGame && client.player.isUsingItem(), now);
+        KEYS.advance(client, left, right, now);
+        EDITOR.begin(frame);
+        return frame;
+    }
 
+    private static void renderHudInternal(DrawContext context, MinecraftClient client, HudFrame frame) {
+        boolean chatEditing = frame.chatEditing();
+        float inverseGuiScale = frame.inverseGuiScale();
         String fpsText = getCachedHudText(FpsHud.getInstance(), () -> {
             int fps = client.getCurrentFps();
             return FpsHud.getInstance().reverseOrder.isValue() ? fps + " FPS" : "FPS: " + fps;
@@ -394,8 +362,6 @@ public final class CustomHudRenderer {
                 CoordinatesRenderer.draw(context, client, CoordinatesHud.getInstance(), frame));
         renderBufferedHud(context, PingHud.getInstance(), () ->
                 renderPingHud(context, client, PingHud.getInstance(), frame));
-        renderBufferedHud(context, KeystrokesHud.getInstance(), () ->
-                KEYS.drawPanel(context, client, KeystrokesHud.getInstance(), frame, PHAZE_HUD_PASS.isBatchPass()));
         renderBufferedHud(context, PotionHud.getInstance(), () ->
                 PotionRenderer.draw(context, client, PotionHud.getInstance(), frame));
         String dayText = getCachedHudText(DayCounterHud.getInstance(), () -> getDayCounterText(client));
@@ -514,14 +480,9 @@ public final class CustomHudRenderer {
                         bounds.width(), bounds.height());
             });
         }
-
-        if (lastCallThisFrame) {
-            EDITOR.finish(frame);
-            if (chatEditing) {
-                renderLiveHudEditor(context, client);
-                EDITOR.guides.draw(context, screenWidth, screenHeight, inverseGuiScale);
-            }
-        }
+        // Keep the same stacking order when the keys switch between cached and live drawing.
+        renderBufferedHud(context, KeystrokesHud.getInstance(), () ->
+                KEYS.drawPanel(context, client, KeystrokesHud.getInstance(), frame, PHAZE_HUD_PASS.isBatchPass()));
     }
 
     private static void renderLabel(DrawContext context, MinecraftClient client, RectHudModule module,
@@ -535,21 +496,33 @@ public final class CustomHudRenderer {
         renderBufferedHudInternal(context, module, renderLogic);
     }
 
-    private static boolean prescanBlurStateFlips() {
-        boolean anyBlur = false;
+    private static boolean prescanBlurStateFlips(boolean editing) {
+        boolean blurred = false;
+        panelsAnimating = false;
         for (HudState state : HUD.panels()) {
-            boolean current = state.owner.hasActiveBackgroundBlur();
-            if (current && !anyBlur && state.owner.isEnabled()) anyBlur = true;
-            if (state.previousBlur != current) {
-                state.previousBlur = current;
+            RectHudModule module = state.owner;
+            boolean visible = module.isEnabled() && !hiddenWhileTyping(module)
+                    && (editing || !(module instanceof BossBarHud));
+            boolean blur = visible && module.hasActiveBackgroundBlur();
+            if (!visible && (state.valid || state.previousVisible)) {
+                EDITOR.cancel(state);
+                state.valid = false;
+                state.animating = false;
+                if (state == isolatedHud) selectIsolatedHud(null);
+            }
+            if (state.previousVisible != visible || state.previousBlur != blur) {
+                state.previousVisible = visible;
+                state.previousBlur = blur;
                 BatchedHudBuffer.INSTANCE.invalidate();
                 if (isolatedHud == state) {
                     PHAZE_EDITED_HUD_BUFFER.invalidate();
                     editedHudTransform = null;
                 }
             }
+            blurred |= blur;
+            panelsAnimating |= visible && state.animating;
         }
-        return anyBlur;
+        return blurred;
     }
 
     static boolean hiddenWhileTyping(RectHudModule module) {
@@ -560,17 +533,19 @@ public final class CustomHudRenderer {
         HudState state = HUD.state(module);
         if (!PHAZE_HUD_PASS.isBatchPass() || state != isolatedHud) {
             state.valid = false;
+            state.animating = false;
             renderLogic.run();
             if (!state.valid) module.setHudLayoutSize(0, 0);
             return;
         }
         boolean blur = module.hasActiveBackgroundBlur();
         int fps = HudRefreshPolicy.edited(HudOptimizer.getInstance().refreshRate.getInt(), blur,
-                HudOptimizer.getInstance().blurBackgroundFps.getInt());
-        if (!PHAZE_EDITED_HUD_BUFFER.shouldUpdate(fps)) return;
+                HudOptimizer.getInstance().blurBackgroundFps.getInt(), state.animating);
+        if (!PHAZE_EDITED_HUD_BUFFER.shouldUpdate(fps, lastFrameNanos)) return;
 
         draw(context);
         state.valid = false;
+        state.animating = false;
         openCapture(PHAZE_EDITED_HUD_BUFFER, context, renderLogic);
         editedHudTransform = state.valid ? captureEditedHudTransform(MinecraftClient.getInstance()) : null;
     }
@@ -593,8 +568,10 @@ public final class CustomHudRenderer {
     }
 
     private static float capturePadding(Module owner, float scale) {
-        // The degree readout and bearings extend outside the draggable strip.
-        int bleed = owner instanceof DirectionHud d ? Math.max(d.topInset(), d.bottomInset()) : 0;
+        if (owner instanceof PaperDoll) return PaperDollRenderer.capturePadding(scale);
+        // Bearings and oversized resource-pack models may extend beyond the draggable rectangle.
+        int bleed = owner instanceof DirectionHud d ? Math.max(d.topInset(), d.bottomInset())
+                : owner instanceof InventoryHud ? InventoryHud.getItemOverflow() : 0;
         return Math.max(4, scale * Math.max(4, bleed + 1));
     }
 
@@ -603,34 +580,36 @@ public final class CustomHudRenderer {
         float scale = state.pixelScale((float) client.getWindow().getScaleFactor());
         int framebufferWidth = client.getWindow().getFramebufferWidth();
         int framebufferHeight = client.getWindow().getFramebufferHeight();
-        float padding = state.owner instanceof PaperDoll ? Math.max(framebufferWidth, framebufferHeight)
-                : capturePadding(state.owner, scale);
-        return HudCachedTransform.capture(state.anchorX(), state.y, state.width, state.height,
-                scale, padding, framebufferWidth, framebufferHeight);
+        // The native GUI projection already converts the HUD's inverse GUI scale to framebuffer pixels.
+        float padding = capturePadding(state.owner, scale);
+        if (!Float.isFinite(padding)) padding = Math.max(framebufferWidth, framebufferHeight);
+        return HudCachedTransform.captureAnchored(state.anchorX(), state.x, state.y,
+                state.width, state.height, scale, padding, framebufferWidth, framebufferHeight);
     }
 
     private static void prepareBatchedHudBlit(MinecraftClient client) {
-        int width = client.getWindow().getFramebufferWidth(), height = client.getWindow().getFramebufferHeight();
-        var coverage = new vorga.phazeclient.api.system.hud.HudBlitRegions(width, height);
-        float sx = width / (float) client.getWindow().getWidth(), sy = height / (float) client.getWindow().getHeight();
-        float guiScale = (float) client.getWindow().getScaleFactor();
+        var window = client.getWindow();
+        int width = window.getFramebufferWidth(), height = window.getFramebufferHeight();
+        COVERAGE.begin(width, height);
+        float guiScale = (float) window.getScaleFactor();
         for (HudState state : HUD.inputOrder()) {
             if (state == isolatedHud || !state.valid || !state.owner.isEnabled()) continue;
-            if (state.owner instanceof PaperDoll) {
-                coverage.add(0, 0, width, height, 0);
+            float padding = capturePadding(state.owner, state.pixelScale(guiScale));
+            if (!Float.isFinite(padding)) {
+                COVERAGE.add(0, 0, width, height, 0);
                 break;
             }
-            float padding = capturePadding(state.owner, state.pixelScale(guiScale)) * Math.max(sx, sy);
-            coverage.add(state.x * sx, state.y * sy, state.width * sx, state.height * sy, padding);
+            COVERAGE.add(state.x, state.y, state.width, state.height, padding);
         }
-        BatchedHudBuffer.INSTANCE.setBlitRegions(coverage.snapshot());
+        BatchedHudBuffer.INSTANCE.setBlitRegions(COVERAGE.snapshot());
     }
 
     private static void drawIsolatedHud(MinecraftClient client) {
         HudState state = isolatedHud;
         if (state == null || !state.valid || editedHudTransform == null) return;
+        var window = client.getWindow();
         PHAZE_EDITED_HUD_BUFFER.drawCached(editedHudTransform, state.anchorX(), state.y,
-                state.pixelScale((float) client.getWindow().getScaleFactor()));
+                state.pixelScale((float) window.getScaleFactor()));
     }
 
     private static String getCachedHudText(RectHudModule module, Supplier<String> supplier) {
@@ -984,7 +963,6 @@ public final class CustomHudRenderer {
             }
             HudPaint.drawBorder(context, module, 0, 0, baseWidth, baseHeight);
             module.renderItems(context, client, border + 1, PHAZE_INV_SLOT, module.drawCounts.isValue());
-            draw(context);
         } finally {
             context.getMatrices().popMatrix();
         }

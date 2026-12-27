@@ -59,17 +59,20 @@ public final class InventoryHud extends RectHudModule {
     private static long resolvedItemModels;
     private static int lastSubmittedItems;
     private static int lastResolvedItemModels;
+    private static int itemOverflow;
 
     public static void refreshSnapshotIfStale(MinecraftClient mc) {
-        InventoryHudItems ITEMS = ItemSnapshots.ITEMS;
-        ITEMS.refresh(mc != null && mc.player != null ? mc.player.getInventory().getMainStacks() : null);
-        ITEMS.refreshOverlays(mc != null && mc.player != null ? mc.player.getItemCooldownManager() : null);
+        var player = mc == null ? null : mc.player;
+        InventoryHudItems items = ItemSnapshots.ITEMS;
+        items.refresh(player == null ? null : player.getInventory().getMainStacks());
+        items.refreshOverlays(player == null ? null : player.getItemCooldownManager());
     }
 
     public boolean visible(MinecraftClient client, boolean editing) {
         if (editing || showEmpty.isValue()) return true;
         var stacks = client.player.getInventory().getMainStacks();
-        for (int i = InventoryHudItems.FIRST_SLOT; i < stacks.size(); i++) {
+        int end = Math.min(stacks.size(), InventoryHudItems.FIRST_SLOT + InventoryHudItems.SLOT_COUNT);
+        for (int i = InventoryHudItems.FIRST_SLOT; i < end; i++) {
             if (!stacks.get(i).isEmpty()) return true;
         }
         return false;
@@ -87,48 +90,59 @@ public final class InventoryHud extends RectHudModule {
                             boolean drawCounts) {
         lastSubmittedItems = 0;
         lastResolvedItemModels = 0;
+        itemOverflow = 0;
         refreshSnapshotIfStale(client);
         if (context == null || client == null || client.player == null) return;
-        InventoryHudItems ITEMS = ItemSnapshots.ITEMS;
+        InventoryHudItems items = ItemSnapshots.ITEMS;
         itemRenderPasses++;
-        if (ITEMS.occupiedCount == 0) return;
+        if (items.occupiedCount == 0) return;
 
-        KeyedItemRenderState[] models = new KeyedItemRenderState[InventoryHudItems.SLOT_COUNT];
+        // Models and the copied pose belong to this GUI queue. Animated items must resolve
+        // afresh on subsequent passes even when all component snapshots still match.
+        KeyedItemRenderState[] models = items.uniqueCount == items.occupiedCount
+                ? null : new KeyedItemRenderState[items.uniqueCount];
+        var manager = client.getItemModelManager();
+        var scissor = context.scissorStack.peekLast();
+        int color = drawCounts ? textColor.getColor() : 0;
+        boolean shadow = drawCounts && textShadow.isValue();
+        boolean nativeCounts = color == 0xFFFFFFFF && shadow;
         Matrix3x2f pose = new Matrix3x2f(context.getMatrices());
-        for (int index = 0; index < ITEMS.occupiedCount; index++) {
-            int slot = ITEMS.occupiedSlots[index];
-            int leader = ITEMS.modelSlots[slot];
-            ItemStack stack = ITEMS.stacks[slot];
-            KeyedItemRenderState model = models[leader];
-            if (model == null) {
+        for (int index = 0; index < items.occupiedCount; index++) {
+            int slot = items.occupiedSlots[index];
+            ItemStack stack = items.stacks[slot];
+            KeyedItemRenderState model;
+            if (items.modelSlots[slot] == slot) {
                 model = new KeyedItemRenderState();
-                client.getItemModelManager().clearAndUpdate(model, stack, ItemDisplayContext.GUI,
-                        client.world, client.player, 0);
-                models[leader] = model;
+                manager.clearAndUpdate(model, stack, ItemDisplayContext.GUI, client.world, client.player, 0);
+                if (models != null) models[items.modelIndices[slot]] = model;
                 resolvedItemModels++;
                 lastResolvedItemModels++;
-            }
+            } else model = models[items.modelIndices[slot]];
             int x = slotOffset + slot % 9 * slotStep;
             int y = slotOffset + slot / 9 * slotStep;
-            context.state.addItem(new ItemGuiElementRenderState(ITEMS.names[slot], pose,
-                    model, x, y, context.scissorStack.peekLast()));
+            var item = new ItemGuiElementRenderState(items.names[slot], pose, model, x, y, scissor);
+            // Vanilla computes these unscaled bounds for oversized resource-pack models.
+            // Reuse them so partial HUD blits preserve pixels outside a normal 16x16 slot.
+            var bounds = item.oversizedBounds();
+            if (bounds != null) {
+                int horizontal = Math.max(x - bounds.getLeft(), bounds.getRight() - x - 16);
+                int vertical = Math.max(y - bounds.getTop(), bounds.getBottom() - y - 16);
+                itemOverflow = Math.max(itemOverflow, Math.max(horizontal, vertical));
+            }
+            context.state.addItem(item);
             submittedItems++;
             lastSubmittedItems++;
-            if (drawCounts && ITEMS.overlays[slot]) {
-                if (stack.getCount() == 1 || textColor.getColor() == 0xFFFFFFFF && textShadow.isValue()) {
-                    context.drawStackOverlay(client.textRenderer, stack, x, y);
-                } else {
-                    drawColoredCount(context, client, stack, x, y);
+            if (drawCounts && items.overlays[slot]) {
+                String count = items.counts[slot];
+                boolean custom = count != null && !nativeCounts;
+                context.drawStackOverlay(client.textRenderer, stack, x, y, custom ? "" : count);
+                if (custom) {
+                    int width = client.textRenderer.getWidth(count);
+                    itemOverflow = Math.max(itemOverflow, width - 17);
+                    context.drawText(client.textRenderer, count, x + 17 - width, y + 9, color, shadow);
                 }
             }
         }
-    }
-
-    private void drawColoredCount(DrawContext context, MinecraftClient client, ItemStack stack, int x, int y) {
-        context.drawStackOverlay(client.textRenderer, stack, x, y, "");
-        String count = Integer.toString(stack.getCount());
-        context.drawText(client.textRenderer, count, x + 17 - client.textRenderer.getWidth(count), y + 9,
-                textColor.getColor(), textShadow.isValue());
     }
 
     public static long getItemRenderPasses() { return itemRenderPasses; }
@@ -136,6 +150,7 @@ public final class InventoryHud extends RectHudModule {
     public static long getResolvedItemModels() { return resolvedItemModels; }
     public static int getLastSubmittedItems() { return lastSubmittedItems; }
     public static int getLastResolvedItemModels() { return lastResolvedItemModels; }
+    public static int getItemOverflow() { return itemOverflow; }
     public static long getInventoryContentRevision() { return ItemSnapshots.ITEMS.revision; }
     public static long getInventorySnapshotCopies() { return ItemSnapshots.ITEMS.snapshotCopies; }
 

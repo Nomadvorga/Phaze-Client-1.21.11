@@ -10,6 +10,7 @@ final class HudMath {
                 && mouseY >= y - distance && mouseY <= y + height + distance;
     }
     static float approachExp(float current, float target, float speed, float dt) {
+        if (Math.abs(target - current) < 0.001f) return target;
         return current + (target - current) * (1 - (float) Math.exp(-speed * dt));
     }
 }

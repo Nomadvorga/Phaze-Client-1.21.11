@@ -20,7 +20,7 @@ public final class HudEditorTestMixins {
 
     @Mixin(value = BatchedHudBuffer.class, remap = false)
     public abstract static class Batch {
-        @Inject(method = "openCapture", at = @At("RETURN"))
+        @Inject(method = "openCapture(J)Lvorga/phazeclient/api/system/hud/HudCapture;", at = @At("RETURN"))
         private void capture(CallbackInfoReturnable<HudCapture> cir) {
             if (cir.getReturnValue() != null) HudEditorProbe.capture(false);
         }
@@ -28,7 +28,7 @@ public final class HudEditorTestMixins {
 
     @Mixin(value = HudBuffer.class, remap = false)
     public abstract static class Child {
-        @Inject(method = "openCapture", at = @At("RETURN"))
+        @Inject(method = "openCapture(J)Lvorga/phazeclient/api/system/hud/HudCapture;", at = @At("RETURN"))
         private void capture(CallbackInfoReturnable<HudCapture> cir) {
             if (cir.getReturnValue() != null) HudEditorProbe.capture(true);
         }
@@ -53,6 +53,11 @@ public final class HudEditorTestMixins {
 
     @Mixin(value = Blur.class, remap = false)
     public abstract static class Masks {
+        @Inject(method = "renderCachedPanel", at = @At("HEAD"))
+        private void panel(CallbackInfoReturnable<Boolean> ci) {
+            if (HudEditorProbe.recording && HudBuffer.activeCaptureTarget >= 0) HudEditorProbe.blurMasks++;
+        }
+
         @Inject(method = {"renderCached", "renderCachedBatch"}, at = @At("HEAD"))
         private void mask(CallbackInfo ci) {
             if (HudEditorProbe.recording && HudBuffer.activeCaptureTarget >= 0) HudEditorProbe.blurMasks++;

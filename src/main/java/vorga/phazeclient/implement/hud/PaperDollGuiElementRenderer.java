@@ -15,7 +15,8 @@ public final class PaperDollGuiElementRenderer extends SpecialGuiElementRenderer
     public PaperDollGuiElementRenderer(VertexConsumerProvider.Immediate consumers) { super(consumers); }
     @Override public Class<PaperDollGuiElementState> getElementClass() { return PaperDollGuiElementState.class; }
     @Override public void render(PaperDollGuiElementState state, GuiRenderState guiState, int guiScale) {
-        if (state.x2() <= state.x1() || state.y2() <= state.y1() || state.scale() <= 0) return;
+        if (guiScale <= 0 || state.bounds() == null || state.x2() <= state.x1() || state.y2() <= state.y1()
+                || !Float.isFinite(state.scale()) || state.scale() <= 0) return;
         try (HudPassState saved = HudPassState.capture()) { super.render(state, guiState, guiScale); }
     }
     @Override protected void render(PaperDollGuiElementState state, MatrixStack matrices) {
@@ -27,13 +28,17 @@ public final class PaperDollGuiElementRenderer extends SpecialGuiElementRenderer
         state.cameraAngle().conjugate(camera.orientation).rotateY((float) Math.PI);
         matrices.translate(state.translation().x, state.translation().y, state.translation().z);
         matrices.multiply(state.rotation());
+        boolean previousDrawing = PaperDollRenderer.isDrawing();
         PaperDollRenderer.setDrawing(true);
         try {
-            for (PaperDollGuiElementState.Part part : state.parts()) {
-                entities.render(part.state(), camera, part.x(), part.y(), part.z(), matrices, dispatcher.getQueue());
+            var queue = dispatcher.getQueue();
+            var parts = state.parts();
+            for (int i = 0; i < parts.size(); i++) {
+                var part = parts.get(i);
+                entities.render(part.state(), camera, part.x(), part.y(), part.z(), matrices, queue);
             }
             dispatcher.render();
-        } finally { PaperDollRenderer.setDrawing(false); }
+        } finally { PaperDollRenderer.setDrawing(previousDrawing); }
     }
     @Override protected float getYOffset(int height, int guiScale) { return height / 2.0F; }
     @Override protected String getName() { return "phaze paper doll"; }

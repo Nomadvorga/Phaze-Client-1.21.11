@@ -13,7 +13,14 @@ public final class HudTextDraw {
     static final Map<String, Float> HUD_TEXT_WIDTH_CACHE = new LinkedHashMap<>(512, 0.75F, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Float> entry) { return size() > HUD_TEXT_WIDTH_CACHE_MAX; }
     };
-    public static void invalidateWidths() { HUD_TEXT_WIDTH_CACHE.clear(); }
+    private static long widthRevision;
+
+    static long widthRevision() { return widthRevision; }
+
+    public static void invalidateWidths() {
+        HUD_TEXT_WIDTH_CACHE.clear();
+        widthRevision++;
+    }
 
     static float getHudTextWidth(MinecraftClient client, String text, float textSize) {
         Float cached = HUD_TEXT_WIDTH_CACHE.get(text);

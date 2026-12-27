@@ -3,21 +3,27 @@ package vorga.phazeclient.implement.hud;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.scoreboard.ScoreboardDisplaySlot;
+import net.minecraft.scoreboard.ScoreboardEntry;
+import net.minecraft.scoreboard.Team;
+import net.minecraft.scoreboard.number.StyledNumberFormat;
 import net.minecraft.text.Text;
-import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.api.system.shape.implement.Blur;
 import vorga.phazeclient.implement.features.modules.hud.ScoreboardHud;
 import vorga.phazeclient.implement.features.modules.hud.ScoreboardSidebarEntry;
 import vorga.phazeclient.implement.features.modules.chat.NickHider;
 
-import static vorga.phazeclient.implement.hud.HudPaint.approachColorExp;
+import java.util.ArrayList;
+import java.util.Comparator;
 
 final class ScoreboardRenderer {
     private ScoreboardRenderer() {}
 
-    private static int scoreboardAnimatedTitleColor = 0;
-    private static int scoreboardAnimatedRowColor = 0;
-    private static boolean scoreboardBackgroundColorsInitialized = false;
+    private static final HudColorTransition HEADER = new HudColorTransition();
+    private static final int MAX_ROWS = 15;
+    private static final String[] PREVIEW = {"Quartz", "Birch", "Copper", "Amethyst"};
+    private static final ArrayList<ScoreboardEntry> VISIBLE = new ArrayList<>(MAX_ROWS);
+    private static final Comparator<ScoreboardEntry> ORDER = Comparator.comparingInt(ScoreboardEntry::value)
+            .reversed().thenComparing(ScoreboardEntry::owner, String.CASE_INSENSITIVE_ORDER);
 
     static void draw(
             DrawContext context,
@@ -31,79 +37,55 @@ final class ScoreboardRenderer {
 
         if (module.hideScoreboard.isValue() && !frame.chatEditing()) return;
         var scoreboard = client.world.getScoreboard();
-        var playerTeam = client.player == null ? null : scoreboard.getScoreHolderTeam(client.player.getNameForScoreboard());
+        var playerTeam = scoreboard.getScoreHolderTeam(client.player.getNameForScoreboard());
         var teamSlot = playerTeam == null ? null : ScoreboardDisplaySlot.fromFormatting(playerTeam.getColor());
         var objective = teamSlot == null ? null : scoreboard.getObjectiveForSlot(teamSlot);
         if (objective == null) objective = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
         if (objective == null && !frame.chatEditing()) return;
 
-        var entries = objective == null ? java.util.List.<net.minecraft.scoreboard.ScoreboardEntry>of()
-                : scoreboard.getScoreboardEntries(objective);
-        var filteredEntries = entries.stream()
-                .filter(entry -> !entry.hidden())
-                .sorted((a, b) -> {
-                    int byValue = Integer.compare(b.value(), a.value());
-                    if (byValue != 0) return byValue;
-                    return String.CASE_INSENSITIVE_ORDER.compare(a.owner(), b.owner());
-                })
-                .limit(15)
-                .toList();
-        boolean preview = filteredEntries.isEmpty();
+        VISIBLE.clear();
+        if (objective != null) {
+            for (ScoreboardEntry entry : scoreboard.getScoreboardEntries(objective)) {
+                if (!entry.hidden()) VISIBLE.add(entry);
+            }
+            VISIBLE.sort(ORDER);
+        }
+        boolean preview = VISIBLE.isEmpty();
         if (preview && !frame.chatEditing()) return;
 
         NickHider nickHider = NickHider.getInstance();
         boolean shouldHideNick = nickHider != null && nickHider.isEnabled();
-
-        var numberFormat = objective == null ? net.minecraft.scoreboard.number.StyledNumberFormat.RED
-                : objective.getNumberFormatOr(net.minecraft.scoreboard.number.StyledNumberFormat.RED);
-        var sidebarEntries = new java.util.ArrayList<ScoreboardSidebarEntry>();
-        for (var entry : filteredEntries) {
-            var team = scoreboard.getScoreHolderTeam(entry.owner());
-            var name = entry.name();
-            net.minecraft.text.Text decoratedName = net.minecraft.scoreboard.Team.decorateName(team, name);
-            if (shouldHideNick) {
-                decoratedName = nickHider.rewrite(decoratedName);
-            }
-            var formattedScore = entry.formatted(numberFormat);
-            int scoreWidth = client.textRenderer.getWidth(formattedScore);
-            boolean hasScore = module.showNumbers.isValue() && scoreWidth > 0;
-
-            sidebarEntries.add(new ScoreboardSidebarEntry(decoratedName, formattedScore, hasScore, scoreWidth));
-        }
-
-        if (preview) {
-            String[] names = {"Quartz", "Birch", "Copper", "Amethyst"};
-            for (int i = 0; i < names.length; i++) {
-                Text score = Text.literal(Integer.toString(names.length - i - 1)).withColor(0xFF5555);
-                sidebarEntries.add(new ScoreboardSidebarEntry(Text.literal(names[i]), score, module.showNumbers.isValue(),
-                        client.textRenderer.getWidth(score)));
-            }
-        }
+        boolean showNumbers = module.showNumbers.isValue(), showZeros = module.showZeros.isValue();
+        boolean showTitle = module.showTitle.isValue();
+        var numberFormat = preview ? StyledNumberFormat.RED : objective.getNumberFormatOr(StyledNumberFormat.RED);
+        int entryCount = preview ? PREVIEW.length : Math.min(MAX_ROWS, VISIBLE.size());
+        var sidebarEntries = new ScoreboardSidebarEntry[entryCount];
         Text title = preview ? Text.literal("Phaze Client") : objective.getDisplayName();
-        if (shouldHideNick) {
-            title = nickHider.rewrite(title);
-        }
-        int titleWidth = client.textRenderer.getWidth(title);
-        int maxContentWidth = module.showTitle.isValue() ? titleWidth : 0;
-        int scoreGap = client.textRenderer.getWidth(": ");
-        int entryCount = sidebarEntries.size();
-
-        for (var sidebarEntry : sidebarEntries) {
-            int textWidth = client.textRenderer.getWidth(sidebarEntry.name());
-            boolean hideZeroScore = sidebarEntry.hasScore()
-                    && module.showNumbers.isValue()
-                    && !module.showZeros.isValue()
-                    && isZeroScoreText(sidebarEntry.score());
-            int scoreWidth = (sidebarEntry.hasScore() && !hideZeroScore) ? sidebarEntry.scoreWidth() : 0;
-            if (scoreWidth > 0) {
-                maxContentWidth = Math.max(maxContentWidth, textWidth + scoreWidth + scoreGap);
-            } else {
-                maxContentWidth = Math.max(maxContentWidth, textWidth);
+        if (showTitle && shouldHideNick) title = nickHider.rewrite(title);
+        var font = client.textRenderer;
+        int titleWidth = showTitle ? font.getWidth(title) : 0;
+        int maxContentWidth = titleWidth;
+        int scoreGap = showNumbers ? font.getWidth(": ") : 0;
+        for (int i = 0; i < entryCount; i++) {
+            ScoreboardEntry entry = preview ? null : VISIBLE.get(i);
+            Text name = preview ? Text.literal(PREVIEW[i])
+                    : Team.decorateName(scoreboard.getScoreHolderTeam(entry.owner()), entry.name());
+            if (!preview && shouldHideNick) name = nickHider.rewrite(name);
+            Text score = null;
+            int scoreWidth = 0;
+            if (showNumbers) {
+                score = preview ? Text.literal(Integer.toString(entryCount - i - 1)).withColor(0xFF5555)
+                        : entry.formatted(numberFormat);
+                if (showZeros || !isZeroScoreText(score)) scoreWidth = font.getWidth(score);
             }
+            sidebarEntries[i] = new ScoreboardSidebarEntry(name, score, scoreWidth > 0, scoreWidth);
+            int width = font.getWidth(name) + (scoreWidth > 0 ? scoreWidth + scoreGap : 0);
+            maxContentWidth = Math.max(maxContentWidth, width);
         }
+        VISIBLE.clear();
 
         float baseWidth = maxContentWidth + 2;
-        int topInset = module.showTitle.isValue() ? 10 : 1;
+        int topInset = showTitle ? 10 : 1;
         float baseHeight = entryCount * 9.0f + topInset;
 
         boolean automatic = !module.isPositionInitialized();
@@ -117,102 +99,37 @@ final class ScoreboardRenderer {
 
         HudState origin = CustomHudRenderer.renderRectHud(context, client, module, "", frame, baseWidth, baseHeight);
 
-        float hudX = origin.x;
-        float hudY = origin.y;
-        float hudScale = module.getRenderHudScale();
-
-        int rightEdgeLocal = Math.round(baseWidth);
-        int textLeftLocal = 2;
-        int verticalPosLocal = entryCount * 9;
-
-        int targetTitleBgColor = module.headerColor.getColor();
-        int targetRowBgColor = module.shouldUseVanillaColors()
-                ? 0x50000000 : module.getResolvedBackgroundColor(client);
-
-        int titleBgColor;
-        int rowBgColor;
-        if (!scoreboardBackgroundColorsInitialized) {
-            scoreboardAnimatedTitleColor = targetTitleBgColor;
-            scoreboardAnimatedRowColor = targetRowBgColor;
-            scoreboardBackgroundColorsInitialized = true;
-        } else {
-            scoreboardAnimatedTitleColor = approachColorExp(scoreboardAnimatedTitleColor, targetTitleBgColor, 12.0f, frame.deltaSeconds());
-            scoreboardAnimatedRowColor = approachColorExp(scoreboardAnimatedRowColor, targetRowBgColor, 12.0f, frame.deltaSeconds());
-        }
-        titleBgColor = scoreboardAnimatedTitleColor;
-        rowBgColor = scoreboardAnimatedRowColor;
-
-        context.getMatrices().pushMatrix();
-        context.getMatrices().scale(frame.inverseGuiScale(), frame.inverseGuiScale());
-        context.getMatrices().pushMatrix();
-        context.getMatrices().translate(hudX, hudY);
-        context.getMatrices().scale(hudScale, hudScale);
-        context.getMatrices().translate(0.0f, topInset);
-
-        if (module.background.isValue()) {
-            int backgroundTopLocal = -topInset;
-            int backgroundBottomLocal = verticalPosLocal;
-
-            float blurRadius = Math.max(0.0f, module.backgroundBlurRadius.getValue());
-            if (blurRadius > 0.0f) {
-                float safeScale = Math.max(hudScale, 1.0f);
-                float normalizedBlurRadius = blurRadius;
-                float blurQuality = HudBackground.getOptimizedHudBlurQuality(normalizedBlurRadius);
-                float blurWidth = rightEdgeLocal;
-                float blurHeight = backgroundBottomLocal - backgroundTopLocal;
-                long blurStateKey = HudBackground.makeHudBlurStateKey(
-                        normalizedBlurRadius,
-                        safeScale,
-                        0.0f,
-                        backgroundTopLocal,
-                        blurWidth,
-                        blurHeight
-                );
-                Blur.INSTANCE.registerHudBlurState(origin.blurSlot, blurStateKey);
-                CustomHudRenderer.draw(context);
-                if (blurQuality > 0.0f && blurWidth > 1.5f && blurHeight > 1.5f) {
-                    Blur.INSTANCE.renderCached(ShapeProperties.create(context.getMatrices(),
-                                    0.0f, backgroundTopLocal, blurWidth, blurHeight)
-                            .round(0.0F)
-                            .softness(0.0f)
-                            .quality(blurQuality)
-                            .color(0xFFFFFFFF)
-                            .build());
+        float scale = module.getRenderHudScale();
+        int right = Math.round(baseWidth), bottom = entryCount * 9;
+        var matrices = context.getMatrices();
+        matrices.pushMatrix();
+        try {
+            matrices.scale(frame.inverseGuiScale(), frame.inverseGuiScale());
+            matrices.translate(origin.x, origin.y);
+            matrices.scale(scale, scale);
+            matrices.translate(0.0f, topInset);
+            if (module.background.isValue()) {
+                int header = showTitle ? HEADER.sample(module.headerColor.getColor(), frame.nowNs()) : 0;
+                int rows = origin.background.sample(module.shouldUseVanillaColors() ? 0x50000000
+                        : module.getResolvedBackgroundColor(client), frame.nowNs());
+                origin.animating |= (showTitle && HEADER.active()) || origin.background.active();
+                float quality = HudBackground.getOptimizedHudBlurQuality(module.backgroundBlurRadius.getValue());
+                if (quality > 0) {
+                    Blur.INSTANCE.renderCached(origin.shape(matrices, 0, -topInset, right, topInset + bottom, 0, quality));
                 }
-                renderScoreboardBackground(module, context, topInset, rightEdgeLocal, verticalPosLocal,
-                        titleBgColor, rowBgColor);
-            } else {
-                renderScoreboardBackground(module, context, topInset, rightEdgeLocal, verticalPosLocal,
-                        titleBgColor, rowBgColor);
+                renderScoreboardBackground(module, context, topInset, right, bottom, header, rows);
             }
-        }
-
-        if (module.showTitle.isValue()) {
-            int titleX = (rightEdgeLocal - titleWidth) / 2;
-            var textRenderer = client.textRenderer;
-            context.drawText(textRenderer, title, titleX, -topInset + 1, module.textColor.getColor(), module.textShadow.isValue());
-        }
-
-        for (int i = 0; i < entryCount; i++) {
-            var sidebarEntry = sidebarEntries.get(i);
-            int rowY = verticalPosLocal - (entryCount - i) * 9;
-
-            var textRenderer = client.textRenderer;
-            context.drawText(textRenderer, sidebarEntry.name(), textLeftLocal, rowY, module.textColor.getColor(), module.textShadow.isValue());
-
-            if (module.showNumbers.isValue() && sidebarEntry.hasScore()) {
-                if (!module.showZeros.isValue() && isZeroScoreText(sidebarEntry.score())) {
-                    continue;
-                }
-                float scoreWidth = sidebarEntry.scoreWidth();
-                float scoreX = rightEdgeLocal - scoreWidth;
-                context.drawText(textRenderer, sidebarEntry.score(), (int) scoreX, rowY, module.textColor.getColor(), module.textShadow.isValue());
+            int color = module.textColor.getColor();
+            boolean shadow = module.textShadow.isValue();
+            if (showTitle) context.drawText(font, title, (right - titleWidth) / 2, 1 - topInset, color, shadow);
+            for (int i = 0; i < entryCount; i++) {
+                var row = sidebarEntries[i];
+                context.drawText(font, row.name(), 2, i * 9, color, shadow);
+                if (row.hasScore()) context.drawText(font, row.score(), right - row.scoreWidth(), i * 9, color, shadow);
             }
+        } finally {
+            matrices.popMatrix();
         }
-
-        context.getMatrices().popMatrix();
-        context.getMatrices().popMatrix();
-
     }
 
     private static void renderScoreboardBackground(

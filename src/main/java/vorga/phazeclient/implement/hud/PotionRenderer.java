@@ -112,7 +112,8 @@ final class PotionRenderer {
                 int alpha = 255;
                 if (!sample && module.flashOnExpiry.isValue() && !effect.isInfinite()
                         && effect.getDuration() <= 20 * module.blinkDuration.getInt()) {
-                    alpha = (int) (162 + 93 * Math.sin(System.nanoTime() / 160_000_000.0));
+                    origin.animating = true;
+                    alpha = (int) (162 + 93 * Math.sin(frame.nowNs() / 160_000_000.0));
                 }
                 float timeWidth = getHudTextWidth(client, times[i], HUD_TEXT_SIZE);
                 float left = minimal ? centerX - timeWidth / 2 : reverse ? baseWidth - 23 - timeWidth : 23;

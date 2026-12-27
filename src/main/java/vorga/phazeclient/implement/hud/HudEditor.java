@@ -61,12 +61,7 @@ final class HudEditor {
 
     void updateCached(HudFrame frame) {
         if (!frame.chatEditing()) return;
-        // Refresh all targets first so alignment always uses the same frame's geometry.
-        for (HudState state : registry.inputOrder()) {
-            if (!state.valid) continue;
-            state.measure(frame.guiScale());
-            state.syncPosition(frame.guiScale());
-        }
+        // Hit-test the geometry actually visible in the cache. The active resize measures itself below.
         for (HudState state : registry.inputOrder()) {
             if (state.valid) update(state, frame);
         }

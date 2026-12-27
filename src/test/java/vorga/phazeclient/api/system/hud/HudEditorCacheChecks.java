@@ -43,7 +43,7 @@ public final class HudEditorCacheChecks {
             clock.reset();
             check(clock.due(start), "explicit invalidation is immediate");
 
-            for (int displayFps : new int[]{500, 1000, 2000}) {
+            for (int displayFps : new int[]{500, 770, 800, 1000, 2000}) {
                 clock.reset();
                 int count = 0;
                 for (int frame = 0; frame < displayFps * 2; frame++) {
@@ -85,6 +85,10 @@ public final class HudEditorCacheChecks {
                         "shared blur retains the 120 Hz minimum and any higher configured budget");
                 for (boolean blur : new boolean[]{false, true}) {
                     int expected = Math.max(configured, blur ? blurFps : 1);
+                    check(HudRefreshPolicy.batch(configured, blur, blurFps, true) == Math.max(120, expected),
+                            "live animation refreshes at 120 Hz or a higher blur rate");
+                    check(HudRefreshPolicy.edited(configured, blur, blurFps, true) == Math.max(120, expected),
+                            "isolated animations retain their cadence");
                     check(HudRefreshPolicy.edited(configured, blur, blurFps) == expected,
                             "selected backgrounds use settings, not mouse/display FPS");
                 }
@@ -127,13 +131,35 @@ public final class HudEditorCacheChecks {
     private static void dispatch() throws Exception {
         ClassNode hud = read("vorga/phazeclient/implement/hud/CustomHudRenderer");
         MethodNode frame = method(hud, "renderCustomHud");
-        int logic = index(frame, "run"), refresh = index(frame, "shouldRefresh"), blit = index(frame, "blit");
-        check(logic < refresh && refresh < blit, "live input runs before deciding whether to capture");
+        int sample = index(frame, "sampleFrame"), logic = index(frame, "updateCachedHudInteractions");
+        int refresh = index(frame, "shouldRefresh"), blit = index(frame, "blit");
+        check(sample < logic && logic < refresh && refresh < blit, "live input runs before deciding whether to capture");
         check(index(frame, "drawIsolatedHud") > blit && index(frame, "renderLiveHudEditor") > blit,
                 "selected replay and handles follow the shared cache");
+        List<MethodInsnNode> panels = calls(method(hud, "renderHudInternal"));
+        check(panels.getLast().name.equals("renderBufferedHud")
+                        && panels.get(panels.size() - 2).owner.endsWith("/KeystrokesHud"),
+                "idle keys and their blur keep the same top position as animated keys");
+        List<String> layers = calls(frame).stream().map(call -> call.name)
+                .filter(name -> name.equals("drawIsolatedHud") || name.equals("drawLive")).toList();
+        check(layers.equals(List.of("drawIsolatedHud", "drawLive", "drawIsolatedHud")),
+                "selected keys replay their blur first and other selected panels replay over the live keys");
         for (MethodInsnNode call : calls(frame)) if (call.name.equals("shouldRefresh")) {
-            check(call.getPrevious().getOpcode() == Opcodes.ICONST_0, "chat/mouse state never forces a capture");
+            check(call.desc.equals("(ZJ)Z") && call.getPrevious() instanceof MethodInsnNode now
+                    && now.name.equals("nowNs") && now.getPrevious().getPrevious().getOpcode() == Opcodes.ICONST_0,
+                    "chat/mouse state never forces a capture and the deadline uses the sampled clock");
         }
+        MethodNode sampleFrame = method(hud, "sampleFrame");
+        check(calls(sampleFrame).stream().filter(call -> call.name.equals("glfwGetMouseButton")).count() == 2
+                && calls(sampleFrame).stream().anyMatch(call -> call.name.equals("advance")),
+                "left and right buttons sampled once for clicks and live keys");
+        check(calls(method(hud, "renderHudInternal")).stream().noneMatch(call -> call.name.equals("glfwGetMouseButton")),
+                "captures never poll buttons a second time");
+        MethodNode capture = method(hud, "captureBatch");
+        check(index(capture, "beginCapture") < index(capture, "isCaptureActive")
+                        && index(capture, "isCaptureActive") < index(capture, "captureBaseFrameForBlur")
+                        && index(capture, "captureBaseFrameForBlur") < index(capture, "renderHudInternal"),
+                "only a successful batch capture samples the world before drawing its widgets");
         MethodNode input = method(hud, "updateCachedHudInteractions");
         check(calls(input).stream().noneMatch(call -> call.name.equals("invalidate") || call.name.startsWith("render")
                         || call.name.equals("drawItem") || call.name.equals("openCapture") || call.name.equals("computeLayout")),
@@ -168,11 +194,18 @@ public final class HudEditorCacheChecks {
             int width = frame[0], height = frame[1];
             for (float guiScale : new float[]{1, 2, 3, 4}) {
                 float x = width * 0.4F, y = height * 0.3F, scale = 1.5F * guiScale;
-                HudCachedTransform cached = HudCachedTransform.capture(x, y, 50 * scale, 60 * scale,
+                float left = x - 25 * scale;
+                HudCachedTransform local = HudCachedTransform.captureAnchored(x, left, y, 50 * scale, 60 * scale,
+                        scale, 4 * scale, width, height);
+                check(local != null && local.left() == Math.max(0, (int) Math.floor(left - 4 * scale))
+                                && local.right() == Math.min(width, (int) Math.ceil(left + 54 * scale)),
+                        "local model capture includes both sides of the center pivot");
+                close(local.mapX(x, x + 17, scale * 1.25F), x + 17, "model pivot follows drag and resize");
+                HudCachedTransform cached = HudCachedTransform.captureAnchored(x, left, y, 50 * scale, 60 * scale,
                         scale, Math.max(width, height), width, height);
                 check(cached != null && cached.left() == 0 && cached.top() == 0
                                 && cached.right() == width && cached.bottom() == height,
-                        "PaperDoll retains the full frame for wings, vehicles and held items");
+                        "unknown vehicle or cosmetic bounds retain full frame fallback");
                 close(cached.mapX(x - 80 * scale, x + 17, scale * 1.25F), x + 17 - 100 * scale,
                         "cosmetics outside the panel follow cached drag/scale");
             }
@@ -184,13 +217,19 @@ public final class HudEditorCacheChecks {
         check(hud.methods.stream().flatMap(m -> calls(m).stream()).noneMatch(c -> c.owner.endsWith("/KillStreakHud")),
                 "retired Kill Streak no longer participates in HUD rendering");
         MethodNode capture = method(hud, "captureEditedHudTransform");
+        check(index(capture, "capturePadding") < index(capture, "captureAnchored")
+                        && index(capture, "anchorX") < index(capture, "captureAnchored")
+                        && index(method(hud, "prepareBatchedHudBlit"), "capturePadding") < Integer.MAX_VALUE,
+                "model replay uses measured extents in both captures and a separate model pivot");
+        check(calls(method(hud, "capturePadding")).stream().anyMatch(c -> c.owner.endsWith("/PaperDollRenderer")
+                        && c.name.equals("capturePadding")), "native model renderer supplies crop padding");
         check(calls(capture).stream().anyMatch(c -> c.owner.equals("java/lang/Math") && c.name.equals("max")
-                        && c.desc.equals("(II)I")), "PaperDoll padding expands to the framebuffer dimensions");
+                        && c.desc.equals("(II)I")), "PaperDoll retains a full framebuffer fallback for unbounded models");
         ClassNode renderer = read("vorga/phazeclient/implement/hud/PaperDollRenderer");
         MethodNode draw = method(renderer, "draw");
         check(index(draw, "getScaledWidth") < index(draw, "addSpecialElement")
                         && index(draw, "getScaledHeight") < index(draw, "addSpecialElement"),
-                "native special-element texture covers the viewport before the outer drag crop");
+                "native model placement knows viewport dimensions before the outer drag crop");
         check(index(draw, "flush") < index(draw, "createNewRootLayer")
                         && index(draw, "createNewRootLayer") < index(draw, "addSpecialElement"),
                 "native PaperDoll submission follows prior HUD work on a new root layer");
@@ -236,7 +275,12 @@ public final class HudEditorCacheChecks {
         check(calls(method(read(HUD + "HudBuffer"), "abortAllCaptures")).stream().anyMatch(call -> call.owner.equals(HUD + "HudCapture") && call.name.equals("abortAll")),
                 "lifecycle aborts the stack in nesting order, not weak-set order");
         for (String name : List.of("HudBuffer", "BatchedHudBuffer")) {
-            MethodNode clock = method(read(HUD + name), name.equals("HudBuffer") ? "shouldUpdate" : "shouldRefresh");
+            ClassNode buffer = read(HUD + name);
+            MethodNode clock = buffer.methods.stream().filter(m -> m.name.equals(name.equals("HudBuffer") ? "shouldUpdate" : "shouldRefresh")
+                    && m.desc.endsWith("J)Z")).findFirst().orElseThrow();
+            check(buffer.methods.stream().flatMap(m -> calls(m).stream()).filter(c -> c.owner.equals(HUD + "HudAnimationRefreshClock")
+                    && c.name.equals("captured")).count() == 1, name + " advances only from the capture completion callback");
+            check(calls(clock).stream().noneMatch(c -> c.name.equals("nanoTime")), name + " uses the frame timestamp supplied by its caller");
             check(calls(clock).stream().anyMatch(call -> call.name.equals("getFramebufferWidth")), "resize invalidates " + name + " immediately");
         }
         MethodNode transformed = method(read(HUD + "HudBlit"), "drawTransformed");

@@ -24,6 +24,8 @@ public final class HudStateProbe {
         return new float[]{state.x, state.y, state.width, state.height};
     }
 
+    public static boolean localModelCapture() { return Float.isFinite(PaperDollRenderer.capturePadding(1)); }
+
     public static boolean valid(RectHudModule owner) { return CustomHudRenderer.stateFor(owner).valid; }
     public static float baseWidth(RectHudModule owner) { return CustomHudRenderer.stateFor(owner).baseWidth; }
     public static float baseHeight(RectHudModule owner) { return CustomHudRenderer.stateFor(owner).baseHeight; }

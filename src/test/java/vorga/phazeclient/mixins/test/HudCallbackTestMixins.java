@@ -35,7 +35,7 @@ public final class HudCallbackTestMixins {
     @Mixin(value = CustomHudRenderer.class, remap = false)
     public abstract static class Poll {
         // Fabric dispatches Minecraft callbacks without changing GLFW's physical button state.
-        @Redirect(method = {"mousePressed", "renderHudInternal"}, require = 3, allow = 3,
+        @Redirect(method = {"mousePressed", "sampleFrame"}, require = 3, allow = 3,
                 at = @At(value = "INVOKE", target = "Lorg/lwjgl/glfw/GLFW;glfwGetMouseButton(JI)I"))
         private static int phazeTest$button(long window, int button) {
             MinecraftClient client = MinecraftClient.getInstance();

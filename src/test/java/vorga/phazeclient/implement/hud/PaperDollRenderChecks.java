@@ -9,6 +9,7 @@ import net.minecraft.client.render.entity.state.EntityRenderState;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.client.render.state.CameraRenderState;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityPose;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.text.Text;
@@ -21,6 +22,7 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import vorga.phazeclient.implement.features.modules.hud.PaperDoll;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -37,6 +39,7 @@ public final class PaperDollRenderChecks {
         updatesIdleAndMovingStatesWithoutSharing();
         preservesPlayerFeatures();
         preservesFullFrameAndSubmissionOwnership();
+        boundsLocalTargetsWithoutMovingThePlayer();
         cameraOrientationUsesItsExistingQuaternion();
         livePathUsesTheOptimizedExtraction();
         System.out.println("PaperDoll render checks passed: " + checks);
@@ -120,7 +123,7 @@ public final class PaperDollRenderChecks {
         PaperDollGuiElementState state = new PaperDollGuiElementState(parts, rotation, angle, translation,
                 0, 0, 800, 450, 25, pose, clip);
         check(state.x1() == 0 && state.y1() == 0 && state.x2() == 800 && state.y2() == 450,
-                "full-frame capture remains independent of panel size and cosmetic width");
+                "the full-frame fallback remains independent of panel size and cosmetic width");
         check(state.bounds().equals(clip.intersection(new ScreenRect(0, 0, 800, 450).transform(pose))),
                 "native bounds still combine the original GUI transform and parent clip");
         parts.clear(); rotation.identity(); angle.identity(); translation.zero(); pose.identity();
@@ -128,6 +131,63 @@ public final class PaperDollRenderChecks {
                 "submitted group and translation own their copies");
         check(!state.rotation().equals(rotation) && !state.cameraAngle().equals(angle) && !state.pose().equals(pose),
                 "later GUI transforms cannot mutate a pending native submission");
+    }
+
+    private static void boundsLocalTargetsWithoutMovingThePlayer() {
+        PlayerEntityRenderState player = new PlayerEntityRenderState();
+        player.pose = EntityPose.STANDING;
+        player.baseScale = player.ageScale = 1;
+        var parts = List.of(new PaperDollGuiElementState.Part(player, 0, 0, 0));
+        Matrix3x2f identity = new Matrix3x2f();
+        for (float scale : new float[]{.5F, 1, 3, 6}) {
+            float size = PaperDoll.BASE_DOLL_SIZE * scale;
+            int side = PaperDollRenderer.targetSide(player, size);
+            check(side >= 4 * size + 4 && side < 4 * size + 20 && side % 16 == 0,
+                    "normal player coverage is bounded and rounded up to a stable texture size");
+            float padding = PaperDollRenderer.paddingUnits(side, size) * scale;
+            check(2 * padding + PaperDoll.panelWidth(scale) >= side + 3
+                            && 2 * padding + PaperDoll.BASE_HEIGHT * scale >= side + 3,
+                    "the HUD blit covers both axes of the centered native target plus rounding");
+            for (int width : new int[]{321, 1280}) {
+                int height = width * 9 / 16;
+                for (float x : new float[]{0, width * .5F + .375F, width}) {
+                    for (float y : new float[]{0, height * .5F + .125F, height}) {
+                        var state = PaperDollGuiElementState.place(parts, .3F, x, y, size, width, height, side, identity, null);
+                        check(state.x1() >= 0 && state.x2() <= width && state.y1() >= 0 && state.y2() <= height
+                                        && state.x2() - state.x1() == Math.min(width, side)
+                                        && state.y2() - state.y1() == Math.min(height, side),
+                                "moving across an edge never reallocates or exceeds the viewport");
+                        float px = (state.x1() + state.x2()) * .5F + state.translation().x * state.scale();
+                        float py = (state.y1() + state.y2()) * .5F + state.translation().y * state.scale();
+                        check(Math.abs(px - x) < .0001F && Math.abs(py - y) < .0001F && state.scale() == size,
+                                "native projection keeps the original subpixel feet position and pixel density");
+                    }
+                }
+            }
+        }
+        int empty = PaperDollRenderer.targetSide(player, 25);
+        player.pose = EntityPose.CROUCHING;
+        check(PaperDollRenderer.targetSide(player, 25) == empty, "sneak keeps the standing texture");
+        // The identity item transform offsets its vertices by (-.5, -.5, -.5).
+        player.rightHandItemState.newLayer().setVertices(() -> new Vector3f[]{new Vector3f(3.5F, .5F, .5F)});
+        check(PaperDollRenderer.targetSide(player, 25) >= 250, "outlying held-item vertices enlarge the target");
+        player.rightHandItemState.clear();
+        player.isGliding = true;
+        check(PaperDollRenderer.targetSide(player, 25) == PaperDollRenderer.FULL_FRAME, "flight uses full coverage");
+        player.isGliding = false;
+        player.hasVehicle = true;
+        check(PaperDollRenderer.targetSide(player, 25) == PaperDollRenderer.FULL_FRAME, "riders use full coverage");
+        check(PaperDollRenderer.targetSide(new TaggedPlayerState(), 25) == PaperDollRenderer.FULL_FRAME
+                        && PaperDollRenderer.targetSide(new EntityRenderState(), 25) == PaperDollRenderer.FULL_FRAME
+                        && Float.isInfinite(PaperDollRenderer.paddingUnits(PaperDollRenderer.FULL_FRAME, 25)),
+                "unknown renderers keep unrestricted HUD coverage");
+        var clip = new ScreenRect(0, 0, 10, 10);
+        var clipped = PaperDollGuiElementState.place(parts, 0, 400, 300, 25, 800, 600, empty, identity, clip);
+        check(clipped.bounds() == null, "fully clipped submissions can skip native rendering");
+        var full = PaperDollGuiElementState.place(parts, 0, 400, 300, 25, 800, 600,
+                PaperDollRenderer.FULL_FRAME, identity, clip);
+        check(full.bounds().equals(clip) && full.x1() == 0 && full.x2() == 800 && full.y1() == 0 && full.y2() == 600,
+                "unbounded submissions use the original viewport and parent scissor");
     }
 
     private static void cameraOrientationUsesItsExistingQuaternion() {
@@ -157,13 +217,17 @@ public final class PaperDollRenderChecks {
         check(calls(draw, "createNewRootLayer") == 1 && calls(draw, "addSpecialElement") == 1,
                 "the native top-layer compositor is retained");
         check(calls(draw, "getScaledWidth") == 1 && calls(draw, "getScaledHeight") == 1,
-                "capture dimensions still come from the full scaled window");
+                "the scaled window still caps capture dimensions");
+        check(calls(draw, "targetSide") == 1 && calls(draw, "place") == 1,
+                "production submissions use the bounded target and its local origin");
         check(calls(draw, "flush") == 1, "no additional per-frame GUI flush was introduced");
         ClassNode gui = read(PaperDollGuiElementRenderer.class);
         MethodNode render = gui.methods.stream().filter(value -> value.name.equals("render")
                 && value.desc.contains("MatrixStack;")).findFirst().orElseThrow();
         check(calls(render, "conjugate") == 1 && calls(render, "rotateY") == 1,
                 "the native renderer uses the verified camera transform");
+        check(calls(render, "getQueue") == 1 && calls(render, "iterator") == 0,
+                "native group rendering shares one queue and allocates no per-group iterator");
         check(java.util.Arrays.stream(render.instructions.toArray()).noneMatch(instruction ->
                         instruction instanceof MethodInsnNode call && call.name.equals("<init>")
                                 && call.owner.equals("org/joml/Quaternionf")),

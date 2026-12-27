@@ -2,6 +2,7 @@ package vorga.phazeclient.implement.hud;
 
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.api.system.shape.implement.Blur;
 import vorga.phazeclient.implement.features.modules.hud.KeystrokesHud;
@@ -10,47 +11,63 @@ import java.util.List;
 
 import static vorga.phazeclient.implement.hud.HudPaint.getClampedHudCornerRadius;
 
-/** The cached pass owns the blur, while the live pass redraws only the animated overlay. */
+/** Stable keys share the HUD capture. During input only their blur stays in the capture. */
 final class KeystrokesRenderer {
     private final HudClicks clicks;
     private final KeyOverlay overlay = new KeyOverlay();
     private KeyLayout keyLayout;
     private int keyLayoutSignature;
     private List<ShapeProperties> keyBlurRects;
+    private boolean capturedOverlay;
 
     private void prepareKeys(KeystrokesHud module) {
         int signature = KeyLayout.signature(module);
         if (keyLayout != null && signature == keyLayoutSignature) return;
         keyLayoutSignature = signature;
         keyLayout = KeyLayout.of(module);
-        keyBlurRects = keyLayout.boxes().stream()
-                .map(box -> createKeystrokeBlurRect(box.x(), box.y(), box.width(), box.height())).toList();
+        keyBlurRects = null;
     }
 
     KeystrokesRenderer(HudClicks clicks) { this.clicks = clicks; }
 
     void advance(MinecraftClient client, boolean left, boolean right, long now) {
-        overlay.advance(client, left, right, now);
+        KeystrokesHud module = KeystrokesHud.getInstance();
+        if (capturedOverlay && (!module.isEnabled() || CustomHudRenderer.hiddenWhileTyping(module))) {
+            BatchedHudBuffer.INSTANCE.invalidate();
+            capturedOverlay = false;
+        }
+        if (!module.isEnabled()) return;
+        prepareKeys(module);
+        boolean changed = overlay.advance(client, module, keyLayout, left, right, now, clicks);
+        // One fresh capture removes the old buttons before the first live frame. Further
+        // taps, release fades and CPS changes do not force the entire HUD to refresh.
+        if (capturedOverlay && (changed || overlay.isLive())) {
+            BatchedHudBuffer.INSTANCE.invalidate();
+        }
     }
 
     void drawPanel(DrawContext context, MinecraftClient client, KeystrokesHud module, HudFrame frame, boolean cached) {
-        prepareKeys(module);
+        capturedOverlay = false;
         if (keyLayout.boxes().isEmpty()) return;
         HudState origin = CustomHudRenderer.renderRectHud(context, client, module, "", frame, keyLayout.width(), keyLayout.height());
-        draw(context, client, module, origin, frame.inverseGuiScale(), true, !cached);
+        capturedOverlay = cached && !overlay.isLive() && CustomHudRenderer.isolatedHud() != origin;
+        draw(context, client, module, origin, frame.inverseGuiScale(), true, !cached || capturedOverlay);
     }
 
     void drawLive(DrawContext context, MinecraftClient client, float inverseGuiScale) {
+        if (capturedOverlay) return;
         KeystrokesHud module = KeystrokesHud.getInstance();
         if (!module.isEnabled() || CustomHudRenderer.hiddenWhileTyping(module)) return;
         HudState origin = CustomHudRenderer.stateFor(module);
         if (!origin.valid) return;
-        prepareKeys(module);
         if (!keyLayout.boxes().isEmpty()) draw(context, client, module, origin, inverseGuiScale, false, true);
     }
 
     private void draw(DrawContext context, MinecraftClient client, KeystrokesHud module, HudState origin,
                       float inverseGuiScale, boolean background, boolean keys) {
+        float quality = background && module.background.isValue()
+                ? HudBackground.getOptimizedHudBlurQuality(module.backgroundBlurRadius.getValue()) : 0;
+        if (!keys && quality <= 0) return;
         var matrices = context.getMatrices();
         matrices.pushMatrix();
         try {
@@ -58,34 +75,24 @@ final class KeystrokesRenderer {
             matrices.translate(origin.x, origin.y);
             float scale = module.getRenderHudScale();
             matrices.scale(scale, scale);
-            if (background) renderKeystrokeButtonBlur(context, module, scale);
-            if (keys) overlay.draw(context, client, module, keyLayout, module.background.isValue() ? origin.backgroundColor : 0,
-                    clicks.left(false), clicks.right());
+            if (quality > 0) renderKeystrokeButtonBlur(context, module, quality);
+            if (keys) overlay.draw(context, client, module, keyLayout, origin.backgroundColor);
         } finally {
             matrices.popMatrix();
         }
     }
 
-    private void renderKeystrokeButtonBlur(DrawContext context, KeystrokesHud module, float scale) {
-        if (!module.background.isValue()) {
-            return;
+    private void renderKeystrokeButtonBlur(DrawContext context, KeystrokesHud module, float blurQuality) {
+        if (keyBlurRects == null) {
+            keyBlurRects = keyLayout.boxes().stream()
+                    .map(box -> createKeystrokeBlurRect(box.x(), box.y(), box.width(), box.height())).toList();
         }
-        float blurRadius = Math.max(0.0f, module.backgroundBlurRadius.getValue());
-        if (blurRadius <= 0.0f) {
-            return;
-        }
-        float safeScale = Math.max(scale, 1.0f);
-        float blurQuality = HudBackground.getOptimizedHudBlurQuality(blurRadius);
-        if (blurQuality <= 0.0f) {
-            return;
-        }
-        long blurStateKey = HudBackground.makeHudBlurStateKey(blurRadius, safeScale, 0.0f, 0.0f, keyLayout.width(), keyLayout.height());
-        Blur.INSTANCE.registerHudBlurState(CustomHudRenderer.stateFor(module).blurSlot, blurStateKey ^ keyLayoutSignature);
-        for (ShapeProperties shape : keyBlurRects) {
+        float rounding = module.cornerRounding.getValue();
+        for (int i = 0; i < keyBlurRects.size(); i++) {
+            ShapeProperties shape = keyBlurRects.get(i);
             shape.setMatrix(context.getMatrices());
             shape.setQuality(blurQuality);
-            shape.getRound().set(getClampedHudCornerRadius(
-                    module.cornerRounding.getValue(), shape.getWidth(), shape.getHeight()));
+            shape.getRound().set(getClampedHudCornerRadius(rounding, shape.getWidth(), shape.getHeight()));
         }
         Blur.INSTANCE.renderCachedBatch(keyBlurRects);
     }

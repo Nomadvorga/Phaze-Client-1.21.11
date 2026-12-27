@@ -1,15 +1,24 @@
 package vorga.phazeclient.api.system.hud;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 public final class HudBlitRegions {
-    private final int width, height;
+    private int width, height;
+    private int[] edges = new int[64];
+    private int count, publishedCount;
+    private boolean changed;
     private final List<HudBlurPlanner.Rect> regions = new ArrayList<>();
+    private List<HudBlurPlanner.Rect> published = List.of();
 
-    public HudBlitRegions(int width, int height) {
+    public HudBlitRegions(int width, int height) { begin(width, height); }
+
+    /** Start collecting physical bounds. Only changed pixels require a new union and mesh. */
+    public void begin(int width, int height) {
         this.width = width;
         this.height = height;
+        count = 0;
     }
 
     public void add(float x, float y, float w, float h, float padding) {
@@ -18,6 +27,16 @@ public final class HudBlitRegions {
         int right = Math.min(width, (int) Math.ceil(x + w + padding));
         int bottom = Math.min(height, (int) Math.ceil(y + h + padding));
         if (right <= left || bottom <= top) return;
+        if (count == edges.length) edges = Arrays.copyOf(edges, count * 2);
+        if (!changed && (edges[count] != left || edges[count + 1] != top
+                || edges[count + 2] != right || edges[count + 3] != bottom)) changed = true;
+        edges[count++] = left;
+        edges[count++] = top;
+        edges[count++] = right;
+        edges[count++] = bottom;
+    }
+
+    private void merge(int left, int top, int right, int bottom) {
         for (int i = 0; i < regions.size();) {
             var other = regions.get(i);
             if (right >= other.x() && bottom >= other.y()
@@ -33,5 +52,13 @@ public final class HudBlitRegions {
         regions.add(new HudBlurPlanner.Rect(left, top, right - left, bottom - top));
     }
 
-    public List<HudBlurPlanner.Rect> snapshot() { return List.copyOf(regions); }
+    public List<HudBlurPlanner.Rect> snapshot() {
+        if (!changed && count == publishedCount) return published;
+        regions.clear();
+        for (int i = 0; i < count; i += 4) merge(edges[i], edges[i + 1], edges[i + 2], edges[i + 3]);
+        published = List.copyOf(regions);
+        publishedCount = count;
+        changed = false;
+        return published;
+    }
 }

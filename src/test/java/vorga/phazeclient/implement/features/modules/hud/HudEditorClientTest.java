@@ -285,9 +285,18 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             PaperDoll.getInstance().setStateSilent(true);
             BatchedHudBuffer.INSTANCE.invalidate();
             render(client, 2);
-            check(!(boolean) field(BatchedHudBuffer.class, "hasBlitRegions", BatchedHudBuffer.INSTANCE),
-                    "player model preserves full coverage for cosmetics and held items");
-            assertBatchReplay("player model fallback, GUI=" + guiScale);
+            assertBatchReplay("player model and neighbouring panels, GUI=" + guiScale);
+            disableModules();
+            HudOptimizer.getInstance().setStateSilent(true);
+            PaperDoll model = PaperDoll.getInstance();
+            model.setHudScale(0.5F);
+            model.setStateSilent(true);
+            BatchedHudBuffer.INSTANCE.invalidate();
+            render(client, 2);
+            check((boolean) field(BatchedHudBuffer.class, "hasBlitRegions", BatchedHudBuffer.INSTANCE)
+                            == HudStateProbe.localModelCapture(),
+                    "model replay follows the native renderer's local or full-frame bounds");
+            assertBatchReplay("isolated player model at minimum scale, GUI=" + guiScale);
         });
         System.out.println("HUD occupied coverage PASSED: all widgets, items, mixed scales, overlaps, blur and player model at GUI 1/2/3");
     }
@@ -345,7 +354,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
             check(HudEditorProbe.childCaptures == before.child() + 1, "the due child updates when the shared batch refreshes");
             check(selected.child() == HudEditorProbe.childFramebuffer, "child captures reuse a single allocation");
 
-            CpsHud.getInstance().backgroundPreset.setSelected("Vanilla");
+            // Keep the fill constant so an independent color transition cannot raise the static budget.
             CpsHud.getInstance().backgroundBlurRadius.setValue(0);
             for (int blurFps : new int[]{30, 180, 360}) for (boolean blur : new boolean[]{false, true}) {
                 HudOptimizer.getInstance().blurBackgroundFps.setValue(blurFps);

@@ -2,7 +2,7 @@ package vorga.phazeclient.implement.hud;
 
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.math.MathHelper;
-import vorga.phazeclient.api.system.hud.HudRoundedBackground;
+import vorga.phazeclient.api.system.hud.HudBlurBackground;
 import vorga.phazeclient.api.system.hud.HudBackgroundSettings;
 
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
@@ -14,55 +14,30 @@ final class HudPaint {
         return HudBackgroundSettings.cornerRadius(radius, width, height);
     }
     static void renderSolidHudBackground(DrawContext context, float x, float y, float width, float height, int color, float requestedRadius) {
-        float radius = getClampedHudCornerRadius(requestedRadius, width, height);
-        if (radius <= 0.01F) context.fill(Math.round(x), Math.round(y), Math.round(x + width), Math.round(y + height), color);
-        else HudRoundedBackground.draw(context, x, y, width, height, color, radius);
+        drawPanel(context, x, y, width, height, color, 0, 0, requestedRadius);
     }
+
+    static void drawPanel(DrawContext context, float x, float y, float width, float height,
+                          int fill, int border, float thickness, float requestedRadius) {
+        if (width <= 0 || height <= 0) return;
+        boolean stroke = thickness > 0 && border >>> 24 != 0;
+        if (!stroke && fill >>> 24 == 0) return;
+        float radius = getClampedHudCornerRadius(requestedRadius, width, height);
+        if (!stroke && radius <= 0.01f) {
+            context.fill(Math.round(x), Math.round(y), Math.round(x + width), Math.round(y + height), fill);
+            return;
+        }
+        HudBlurBackground.drawSolid(context, x, y, width, height, fill, border, thickness, radius);
+    }
+
     static void drawBorder(DrawContext ctx, RectHudModule panel, float x, float y, float width, float height) {
         if (panel.background.isValue() && panel.border.isValue()) {
             drawBorder(ctx, x, y, width, height, panel.borderColor.getColor(), panel.borderThickness.getValue(), panel.cornerRounding.getValue());
         }
     }
 
-    // Half-unit scanlines keep translucent corners from being painted twice.
     static void drawBorder(DrawContext ctx, float x, float y, float width, float height, int color, float thickness, float radius) {
-        int w = Math.round(2 * width), h = Math.round(2 * height);
-        int edge = Math.min(Math.min(w, h) / 2, Math.round(thickness * 2));
-        if (edge <= 0 || (color >>> 24) == 0) return;
-        int r = Math.min(Math.min(w, h) / 2, Math.round(2 * getClampedHudCornerRadius(radius, width, height)));
-        int cap = Math.max(r, edge);
-        var matrices = ctx.getMatrices();
-        matrices.pushMatrix();
-        matrices.translate(x, y);
-        matrices.scale(0.5f, 0.5f);
-        if (r == 0) {
-            ctx.fill(0, 0, w, edge, color);
-            ctx.fill(0, h - edge, w, h, color);
-        } else {
-            for (int line = 0; line < cap; line++) {
-                int outer = inset(r, line);
-                int inner = edge + inset(r - edge, line - edge);
-                for (int side = 0; side < 2; side++) {
-                    int row = side == 0 ? line : h - 1 - line;
-                    if (line < edge) ctx.fill(outer, row, w - outer, row + 1, color);
-                    else {
-                        ctx.fill(outer, row, inner, row + 1, color);
-                        ctx.fill(w - inner, row, w - outer, row + 1, color);
-                    }
-                }
-            }
-        }
-        if (h > 2 * cap) {
-            ctx.fill(0, cap, edge, h - cap, color);
-            ctx.fill(w - edge, cap, w, h - cap, color);
-        }
-        matrices.popMatrix();
-    }
-
-    private static int inset(int radius, int row) {
-        if (row < 0 || row >= radius) return 0;
-        double dy = radius - row - 0.5;
-        return radius - (int) Math.round(Math.sqrt(radius * radius - dy * dy));
+        drawPanel(ctx, x, y, width, height, 0, color, thickness, radius);
     }
 
     static void drawOutlineNoOverlap(DrawContext context, int x, int y, int width, int height, int color) {
@@ -90,16 +65,6 @@ final class HudPaint {
         for (int shift = 0; shift < 24; shift += 8) {
             int a = base >>> shift & 255, b = over >>> shift & 255;
             result |= MathHelper.clamp(Math.round((b * oa + a * ba * (1 - oa)) / out), 0, 255) << shift;
-        }
-        return result;
-    }
-    static int approachColorExp(int current, int target, float speed, float dt) {
-        if (current == target) return target;
-        float t = 1 - (float) Math.exp(-speed * dt);
-        int result = 0;
-        for (int shift = 0; shift <= 24; shift += 8) {
-            int a = current >>> shift & 255, b = target >>> shift & 255;
-            result |= MathHelper.clamp(Math.round(a + (b - a) * t), 0, 255) << shift;
         }
         return result;
     }
