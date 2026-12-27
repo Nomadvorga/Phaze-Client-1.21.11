@@ -11,15 +11,15 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import vorga.phazeclient.implement.features.modules.other.AucHelper;
-import vorga.phazeclient.implement.features.modules.other.AutoSwap;
-import vorga.phazeclient.implement.features.modules.other.Binds;
-import vorga.phazeclient.implement.features.modules.other.ChangeHand;
-import vorga.phazeclient.implement.features.modules.other.ChunkAnimator;
-import vorga.phazeclient.implement.features.modules.other.ElytraUtility;
-import vorga.phazeclient.implement.features.modules.other.FastSwap;
-import vorga.phazeclient.implement.features.modules.other.FreeLook;
-import vorga.phazeclient.implement.features.modules.other.Zoom;
+import vorga.phazeclient.implement.features.modules.integration.AucHelper;
+import vorga.phazeclient.implement.features.modules.inventory.AutoSwap;
+import vorga.phazeclient.implement.features.modules.input.Binds;
+import vorga.phazeclient.implement.features.modules.graphics.ChangeHand;
+import vorga.phazeclient.implement.features.modules.world.ChunkAnimator;
+import vorga.phazeclient.implement.features.modules.inventory.ElytraUtility;
+import vorga.phazeclient.implement.features.modules.inventory.FastSwap;
+import vorga.phazeclient.implement.features.modules.camera.FreeLook;
+import vorga.phazeclient.implement.features.modules.camera.Zoom;
 
 @Mixin(Keyboard.class)
 public abstract class KeyboardMixin {
@@ -51,7 +51,7 @@ public abstract class KeyboardMixin {
         if (action == GLFW.GLFW_PRESS && input.key() >= 0) {
             var client = net.minecraft.client.MinecraftClient.getInstance();
             if (client.currentScreen == null && client.player != null) {
-                vorga.phazeclient.implement.features.modules.other.ChatHelper.getInstance().onVisibilityKey(input.key());
+                vorga.phazeclient.implement.features.modules.chat.ChatHelper.getInstance().onVisibilityKey(input.key());
                 vorga.phazeclient.implement.features.modules.hud.NametagHud.getInstance().onKey(input.key());
             }
         }

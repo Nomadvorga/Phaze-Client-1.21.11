@@ -17,7 +17,7 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.*;
 import org.objectweb.asm.tree.analysis.Analyzer;
 import org.objectweb.asm.tree.analysis.SourceInterpreter;
-import vorga.phazeclient.implement.features.modules.other.HitRange;
+import vorga.phazeclient.implement.features.modules.overlay.HitRange;
 
 import java.io.InputStream;
 import java.lang.reflect.Constructor;
@@ -129,7 +129,7 @@ public final class WorldOverlayChecks {
             }
             restoresView |= call.owner.equals("vorga/phazeclient/api/system/hud/HudPassState") && call.name.equals("close");
             restoresProjection |= call.owner.equals("vorga/phazeclient/api/system/hud/HudPassState") && call.name.equals("close");
-            if (call.owner.equals("vorga/phazeclient/implement/features/modules/other/FTHelperRenderer")
+            if (call.owner.equals("vorga/phazeclient/implement/features/modules/integration/FTHelperRenderer")
                     && call.name.equals("renderHighlight")) helper = draw.instructions.indexOf(call);
             check(!(call.owner.equals("net/minecraft/client/util/math/MatrixStack") && call.name.equals("multiplyPositionMatrix")),
                     "late helper matrix does not bake the GPU view in a second time");
@@ -409,7 +409,7 @@ public final class WorldOverlayChecks {
     }
 
     private static void helperCoordinates() throws Exception {
-        ClassNode ft = read("vorga/phazeclient/implement/features/modules/other/FTHelperRenderer");
+        ClassNode ft = read("vorga/phazeclient/implement/features/modules/integration/FTHelperRenderer");
         MethodNode feet = method(ft, "drawCircleAtFeet");
         int subtractions = 0;
         for (AbstractInsnNode instruction : feet.instructions) if (instruction.getOpcode() == Opcodes.DSUB) subtractions++;
@@ -422,7 +422,7 @@ public final class WorldOverlayChecks {
         }
         check(renderPositions.equals(Set.of("lastRenderX", "lastRenderY", "lastRenderZ")), "FT helper uses the same tick-interpolated position as entity rendering");
 
-        Class<?> renderer = Class.forName("vorga.phazeclient.implement.features.modules.other.HolyWorldHelperRenderer");
+        Class<?> renderer = Class.forName("vorga.phazeclient.implement.features.modules.integration.HolyWorldHelperRenderer");
         Class<?> edgeType = Class.forName(renderer.getName() + "$Edge");
         Object edge = accessibleMethod(edgeType, "of", float.class, float.class, float.class, float.class, float.class, float.class)
                 .invoke(null, 0F, 0F, 0F, 1F, 0F, 0F);
@@ -442,7 +442,7 @@ public final class WorldOverlayChecks {
     }
 
     private static void originalProviders() throws Exception {
-        for (String name : new String[]{"implement/features/modules/other/ChunkBorders", "mixins/EntityRendererMixin",
+        for (String name : new String[]{"implement/features/modules/world/ChunkBorders", "mixins/EntityRendererMixin",
                 "mixins/EquipmentRendererMixin", "mixins/ArmorFeatureRendererMixin"}) {
             ClassNode node = read("vorga/phazeclient/" + name);
             for (MethodNode method : node.methods) {
@@ -453,7 +453,7 @@ public final class WorldOverlayChecks {
                 }
             }
         }
-        MethodNode borders = method(read("vorga/phazeclient/implement/features/modules/other/ChunkBorders"), "renderCustomChunkBorders");
+        MethodNode borders = method(read("vorga/phazeclient/implement/features/modules/world/ChunkBorders"), "renderCustomChunkBorders");
         check(calls(borders).stream().filter(call -> call.owner.equals("net/minecraft/client/render/RenderLayers")
                         && call.name.equals("lines")).count() == 3,
                 "all three Chunk Borders categories use the 1.21.11 vanilla line layer");
@@ -495,9 +495,9 @@ public final class WorldOverlayChecks {
     }
 
     private static void predictionDepth() throws Exception {
-        ClassNode renderer = read("vorga/phazeclient/implement/features/modules/other/PredictionsRenderer");
+        ClassNode renderer = read("vorga/phazeclient/implement/features/modules/trajectory/PredictionsRenderer");
         MethodNode render = renderer.methods.stream().filter(m -> m.name.equals("render")).findFirst().orElseThrow();
-        String batchName = "vorga/phazeclient/implement/features/modules/other/PredictionRenderBatch";
+        String batchName = "vorga/phazeclient/implement/features/modules/trajectory/PredictionRenderBatch";
         boolean held = false, live = false, batched = false;
         for (AbstractInsnNode instruction : render.instructions) {
             if (!(instruction instanceof MethodInsnNode call)) continue;
@@ -540,19 +540,19 @@ public final class WorldOverlayChecks {
     }
 
     private static void predictionMovement() throws Exception {
-        ClassNode renderer = read("vorga/phazeclient/implement/features/modules/other/PredictionsRenderer");
+        ClassNode renderer = read("vorga/phazeclient/implement/features/modules/trajectory/PredictionsRenderer");
         MethodNode collection = renderer.methods.stream().filter(m -> m.name.equals("collectHeldView")).findFirst().orElseThrow();
         boolean aimOnly = false, anchored = false;
         int movementLocal = -1;
         for (AbstractInsnNode instruction : collection.instructions) {
             if (!(instruction instanceof MethodInsnNode call)) continue;
-            if (call.owner.equals("vorga/phazeclient/implement/features/modules/other/HeldLaunchState")
+            if (call.owner.equals("vorga/phazeclient/implement/features/modules/trajectory/HeldLaunchState")
                     && call.name.equals("movement")) {
                 AbstractInsnNode next = call.getNext();
                 while (next != null && next.getOpcode() < 0) next = next.getNext();
                 if (next instanceof VarInsnNode store && store.getOpcode() == Opcodes.ASTORE) movementLocal = store.var;
             }
-            if (call.owner.equals("vorga/phazeclient/implement/features/modules/other/Predictions")
+            if (call.owner.equals("vorga/phazeclient/implement/features/modules/trajectory/Predictions")
                     && call.name.equals("initialMotionFor")) {
                 AbstractInsnNode ground = previousCode(call);
                 AbstractInsnNode movement = previousCode(ground);
@@ -560,7 +560,7 @@ public final class WorldOverlayChecks {
                         && movement instanceof FieldInsnNode field && field.getOpcode() == Opcodes.GETSTATIC
                         && field.owner.equals("net/minecraft/util/math/Vec3d") && field.name.equals("ZERO")) aimOnly = true;
             }
-            if (call.owner.equals("vorga/phazeclient/implement/features/modules/other/HeldLineAnchor")
+            if (call.owner.equals("vorga/phazeclient/implement/features/modules/trajectory/HeldLineAnchor")
                     && call.name.equals("updateForLaunch")) {
                 long vectors = java.util.Arrays.stream(org.objectweb.asm.Type.getArgumentTypes(call.desc))
                         .filter(type -> type.getDescriptor().equals("Lnet/minecraft/util/math/Vec3d;")).count();
@@ -598,7 +598,7 @@ public final class WorldOverlayChecks {
 
     private static void vanillaCosmetics() throws Exception {
         for (String name : new String[]{"implement/cosmetics/BlockbenchWingModel",
-                "implement/features/modules/other/WavyCapeRenderer", "implement/features/modules/other/ThreeDSkinsHelper"}) {
+                "implement/features/modules/appearance/WavyCapeRenderer", "implement/features/modules/appearance/ThreeDSkinsHelper"}) {
             ClassNode model = read("vorga/phazeclient/" + name);
             for (MethodNode method : model.methods) {
                 for (AbstractInsnNode instruction : method.instructions) {

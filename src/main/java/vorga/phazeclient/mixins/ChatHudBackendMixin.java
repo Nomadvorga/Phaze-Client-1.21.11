@@ -3,7 +3,7 @@ package vorga.phazeclient.mixins;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.text.OrderedText;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
-import vorga.phazeclient.implement.features.modules.other.ChatHelper;
+import vorga.phazeclient.implement.features.modules.chat.ChatHelper;
 import net.minecraft.client.gui.hud.MessageIndicator;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;

@@ -11,7 +11,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.math.MathHelper;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import vorga.phazeclient.implement.features.modules.other.HitRange;
+import vorga.phazeclient.implement.features.modules.overlay.HitRange;
 import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
 
 public final class HitRangeCircleRenderer {

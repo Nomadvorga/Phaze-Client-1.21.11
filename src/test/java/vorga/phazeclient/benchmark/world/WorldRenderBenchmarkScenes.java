@@ -38,10 +38,10 @@ import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.features.modules.hud.InventoryHud;
 import vorga.phazeclient.implement.features.modules.hud.InventoryHudTestWorkloads;
 import vorga.phazeclient.implement.features.modules.hud.PaperDoll;
-import vorga.phazeclient.implement.features.modules.other.HitRange;
-import vorga.phazeclient.implement.features.modules.other.HitboxCustomizer;
-import vorga.phazeclient.implement.features.modules.other.Predictions;
-import vorga.phazeclient.implement.features.modules.other.ShulkerPreview;
+import vorga.phazeclient.implement.features.modules.overlay.HitRange;
+import vorga.phazeclient.implement.features.modules.overlay.HitboxCustomizer;
+import vorga.phazeclient.implement.features.modules.trajectory.Predictions;
+import vorga.phazeclient.implement.features.modules.inventory.ShulkerPreview;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;

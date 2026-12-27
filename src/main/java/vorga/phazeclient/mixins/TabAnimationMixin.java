@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
 import vorga.phazeclient.implement.features.modules.hud.TabEditor;
-import vorga.phazeclient.implement.features.modules.other.Animations;
+import vorga.phazeclient.implement.features.modules.graphics.Animations;
 import vorga.phazeclient.implement.menu.MenuScreen;
 
 @Mixin(InGameHud.class)

@@ -33,7 +33,7 @@ import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.implement.features.modules.client.Theme;
-import vorga.phazeclient.implement.features.modules.other.Waypoints;
+import vorga.phazeclient.implement.features.modules.world.Waypoints;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;

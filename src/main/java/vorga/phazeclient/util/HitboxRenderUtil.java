@@ -5,7 +5,7 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.math.Box;
 import org.joml.Matrix4f;
-import vorga.phazeclient.implement.features.modules.other.HitboxCustomizer;
+import vorga.phazeclient.implement.features.modules.overlay.HitboxCustomizer;
 
 import java.awt.Color;
 

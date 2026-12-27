@@ -6,7 +6,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkSectionPos;
 import vorga.phazeclient.implement.features.modules.hud.CoordinatesHud;
-import vorga.phazeclient.implement.features.modules.other.StreamerMode;
+import vorga.phazeclient.implement.features.modules.chat.StreamerMode;
 
 import static vorga.phazeclient.implement.hud.HudInfoText.getBiomeColor;
 import static vorga.phazeclient.implement.hud.HudInfoText.getDirectionXSign;

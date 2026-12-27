@@ -22,14 +22,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import vorga.phazeclient.benchmark.world.WorldRenderBenchmarkProbe;
-import vorga.phazeclient.implement.features.modules.other.PredictionsRenderer;
-import vorga.phazeclient.implement.features.modules.other.ShulkerPreview;
+import vorga.phazeclient.implement.features.modules.trajectory.PredictionsRenderer;
+import vorga.phazeclient.implement.features.modules.inventory.ShulkerPreview;
 import vorga.phazeclient.implement.hitrange.HitRangeCircleRenderer;
 import vorga.phazeclient.implement.hud.CustomHudRenderer;
 import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
 import vorga.phazeclient.api.system.draw.GpuDraw;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
-import vorga.phazeclient.implement.features.modules.other.HitRange;
+import vorga.phazeclient.implement.features.modules.overlay.HitRange;
 
 public final class WorldRenderBenchmarkTestMixins {
     private WorldRenderBenchmarkTestMixins() { }
@@ -78,7 +78,7 @@ public final class WorldRenderBenchmarkTestMixins {
         }
     }
 
-    @Mixin(targets = "vorga.phazeclient.implement.features.modules.other.PredictionRenderBatch", remap = false)
+    @Mixin(targets = "vorga.phazeclient.implement.features.modules.trajectory.PredictionRenderBatch", remap = false)
     public abstract static class PredictionOutputs {
         @Unique private int phaze$emittedVertices;
         @Unique private int phaze$beforeLines, phaze$beforeSpheres;

@@ -14,7 +14,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.base.util.Lang;
-import vorga.phazeclient.implement.features.modules.other.TotemTracker;
+import vorga.phazeclient.implement.features.modules.overlay.TotemTracker;
 
 import java.lang.ref.WeakReference;
 import java.util.HashMap;

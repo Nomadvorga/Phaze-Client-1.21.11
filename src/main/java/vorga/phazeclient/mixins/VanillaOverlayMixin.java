@@ -17,9 +17,9 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.implement.features.modules.hud.PotionHud;
 import vorga.phazeclient.implement.features.modules.hud.ScoreboardHud;
-import vorga.phazeclient.implement.features.modules.other.Crosshair;
-import vorga.phazeclient.implement.features.modules.other.NickHider;
-import vorga.phazeclient.implement.features.modules.other.NoRender;
+import vorga.phazeclient.implement.features.modules.overlay.Crosshair;
+import vorga.phazeclient.implement.features.modules.chat.NickHider;
+import vorga.phazeclient.implement.features.modules.graphics.NoRender;
 import vorga.phazeclient.implement.menu.MenuScreen;
 
 @Mixin(InGameHud.class)

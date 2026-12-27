@@ -11,10 +11,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import vorga.phazeclient.implement.features.modules.other.AspectRatio;
-import vorga.phazeclient.implement.features.modules.other.ColorCorrection;
-import vorga.phazeclient.implement.features.modules.other.LowHealthWarning;
-import vorga.phazeclient.implement.features.modules.other.MotionBlur;
+import vorga.phazeclient.implement.features.modules.graphics.AspectRatio;
+import vorga.phazeclient.implement.features.modules.graphics.ColorCorrection;
+import vorga.phazeclient.implement.features.modules.feedback.LowHealthWarning;
+import vorga.phazeclient.implement.features.modules.graphics.MotionBlur;
 
 @Mixin(value = GameRenderer.class, priority = 1100)
 public abstract class GameRendererMixin {

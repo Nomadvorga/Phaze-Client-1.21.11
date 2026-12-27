@@ -18,7 +18,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.setting.implement.*;
-import vorga.phazeclient.implement.features.modules.other.StreamerMode;
+import vorga.phazeclient.implement.features.modules.chat.StreamerMode;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;

@@ -23,8 +23,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public final class FullLogChecks {
     private static final String SOURCE = "vorga.phazeclient.mixins.LogProbeFixture";
-    private static final String FEATURE = "vorga/phazeclient/implement/features/modules/other/HitColor";
-    private static final String CALLED_FEATURE = "vorga/phazeclient/implement/features/modules/other/FullLogProbeFeature";
+    private static final String FEATURE = "vorga/phazeclient/implement/features/modules/overlay/HitColor";
+    private static final String CALLED_FEATURE = "vorga/phazeclient/implement/features/modules/overlay/FullLogProbeFeature";
 
     public static void main(String[] args) throws Exception {
         Path sandbox = Files.createTempDirectory("phaze-full-log-check-");
@@ -694,7 +694,7 @@ public final class FullLogChecks {
         public static long wide() { return 42L; }
         public static double decimal() { return 1.25; }
         public static Object object() { return "okay"; }
-        public static long feature(long value) { return 3L + vorga.phazeclient.implement.features.modules.other.FullLogProbeFeature.add(value, 2L); }
+        public static long feature(long value) { return 3L + vorga.phazeclient.implement.features.modules.overlay.FullLogProbeFeature.add(value, 2L); }
         public static String untouched() { return "untouched"; }
         public static String caught() {
             try { throw new IllegalArgumentException("fixture-caught"); }

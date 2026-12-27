@@ -5,7 +5,7 @@ import net.minecraft.client.world.ClientWorld;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import vorga.phazeclient.implement.features.modules.other.TimeChanger;
+import vorga.phazeclient.implement.features.modules.world.TimeChanger;
 
 @Mixin(World.class)
 public abstract class ClientWorldTimeMixin {

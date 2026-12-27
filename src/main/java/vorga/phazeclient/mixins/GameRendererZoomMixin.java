@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import vorga.phazeclient.base.util.animation.Interpolation;
 import vorga.phazeclient.base.util.animation.Interpolations;
-import vorga.phazeclient.implement.features.modules.other.Zoom;
+import vorga.phazeclient.implement.features.modules.camera.Zoom;
 
 @Mixin(GameRenderer.class)
 public abstract class GameRendererZoomMixin {

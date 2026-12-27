@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import vorga.phazeclient.implement.features.modules.other.ChunkAnimator;
+import vorga.phazeclient.implement.features.modules.world.ChunkAnimator;
 
 @Mixin(BlockEntityRenderManager.class)
 public abstract class BlockEntityRenderDispatcherChunkAnimatorMixin {

@@ -17,7 +17,7 @@ import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import vorga.phazeclient.implement.features.modules.hud.WailaHud;
-import vorga.phazeclient.implement.features.modules.other.StreamerMode;
+import vorga.phazeclient.implement.features.modules.chat.StreamerMode;
 
 import java.lang.ref.WeakReference;
 import java.util.Locale;

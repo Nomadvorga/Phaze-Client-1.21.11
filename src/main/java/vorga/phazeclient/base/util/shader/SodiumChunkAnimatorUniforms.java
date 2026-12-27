@@ -4,7 +4,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderList;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.caffeinemc.mods.sodium.client.util.iterator.ByteIterator;
 import org.lwjgl.opengl.GL20;
-import vorga.phazeclient.implement.features.modules.other.ChunkAnimator;
+import vorga.phazeclient.implement.features.modules.world.ChunkAnimator;
 
 import java.util.Arrays;
 import java.util.HashMap;

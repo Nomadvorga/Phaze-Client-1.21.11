@@ -8,7 +8,7 @@ import net.minecraft.client.texture.PlayerSkinCache;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.item.ItemDisplayContext;
 import org.spongepowered.asm.mixin.Mixin;
-import vorga.phazeclient.implement.features.modules.other.ThreeDSkinsHelper;
+import vorga.phazeclient.implement.features.modules.appearance.ThreeDSkinsHelper;
 
 @Mixin(PlayerHeadModelRenderer.class)
 public abstract class ThreeDSkinsHeadItemMixin {

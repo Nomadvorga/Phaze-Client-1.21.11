@@ -13,7 +13,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.world.Difficulty;
 import org.lwjgl.opengl.GL11C;
-import vorga.phazeclient.implement.features.modules.other.HudOptimizer;
+import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
 import vorga.phazeclient.implement.hud.PaperDollRenderer;
 
 import java.util.Arrays;

@@ -21,11 +21,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.base.util.ServerUtil;
-import vorga.phazeclient.implement.features.modules.other.HealingHelper;
-import vorga.phazeclient.implement.features.modules.other.ItemHighlighter;
-import vorga.phazeclient.implement.features.modules.other.ItemScroller;
-import vorga.phazeclient.implement.features.modules.other.MaceIndicator;
-import vorga.phazeclient.implement.features.modules.other.ShulkerPreview;
+import vorga.phazeclient.implement.features.modules.feedback.HealingHelper;
+import vorga.phazeclient.implement.features.modules.overlay.ItemHighlighter;
+import vorga.phazeclient.implement.features.modules.inventory.ItemScroller;
+import vorga.phazeclient.implement.features.modules.overlay.MaceIndicator;
+import vorga.phazeclient.implement.features.modules.inventory.ShulkerPreview;
 
 import java.util.HashSet;
 import java.util.Set;

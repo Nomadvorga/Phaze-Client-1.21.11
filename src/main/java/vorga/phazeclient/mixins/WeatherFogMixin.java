@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.client.render.fog.AtmosphericFogModifier;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import vorga.phazeclient.implement.features.modules.other.WeatherChanger;
+import vorga.phazeclient.implement.features.modules.world.WeatherChanger;
 
 @Mixin(AtmosphericFogModifier.class)
 public abstract class WeatherFogMixin {

@@ -9,8 +9,8 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
-import vorga.phazeclient.implement.features.modules.other.Animations;
-import vorga.phazeclient.implement.features.modules.other.NoRender;
+import vorga.phazeclient.implement.features.modules.graphics.Animations;
+import vorga.phazeclient.implement.features.modules.graphics.NoRender;
 import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
 import vorga.phazeclient.implement.features.modules.hud.ScoreboardHud;
 

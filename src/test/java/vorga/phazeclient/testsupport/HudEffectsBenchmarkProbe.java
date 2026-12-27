@@ -4,7 +4,7 @@ import net.minecraft.client.MinecraftClient;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.api.system.shape.implement.Blur;
-import vorga.phazeclient.implement.features.modules.other.HudOptimizer;
+import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
 
 import java.util.ArrayList;
 import java.util.Arrays;

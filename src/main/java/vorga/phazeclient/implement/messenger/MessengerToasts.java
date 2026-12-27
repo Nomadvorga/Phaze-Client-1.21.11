@@ -12,7 +12,7 @@ import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.MessengerPrefs;
 import vorga.phazeclient.base.util.MessengerService;
 import vorga.phazeclient.base.util.SkinAvatarService;
-import vorga.phazeclient.implement.features.modules.other.PhazeSounds;
+import vorga.phazeclient.implement.features.modules.feedback.PhazeSounds;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuStyle;
 

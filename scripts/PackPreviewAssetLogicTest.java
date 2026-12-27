@@ -1,4 +1,4 @@
-package vorga.phazeclient.implement.features.modules.other;
+package vorga.phazeclient.implement.features.modules.packs;
 
 import com.sun.source.util.JavacTask;
 import javax.tools.Diagnostic;

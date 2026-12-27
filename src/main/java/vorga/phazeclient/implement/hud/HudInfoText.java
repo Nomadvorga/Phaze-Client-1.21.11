@@ -10,7 +10,7 @@ import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 import vorga.phazeclient.implement.features.modules.hud.SessionTimeHud;
 import vorga.phazeclient.implement.features.modules.hud.SprintHud;
 import vorga.phazeclient.implement.features.modules.hud.TimeHud;
-import vorga.phazeclient.implement.features.modules.other.AutoSprint;
+import vorga.phazeclient.implement.features.modules.input.AutoSprint;
 import java.util.Locale;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;

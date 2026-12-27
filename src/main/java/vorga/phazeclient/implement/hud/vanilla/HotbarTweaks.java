@@ -11,10 +11,10 @@ import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
 import vorga.phazeclient.api.system.hud.HotbarSelectionRenderer;
 import vorga.phazeclient.api.system.hud.HotbarSlideAnimation;
 import vorga.phazeclient.implement.features.modules.hud.Cooldowns;
-import vorga.phazeclient.implement.features.modules.other.Animations;
-import vorga.phazeclient.implement.features.modules.other.HealingHelper;
-import vorga.phazeclient.implement.features.modules.other.ItemHighlighter;
-import vorga.phazeclient.implement.features.modules.other.MaceIndicator;
+import vorga.phazeclient.implement.features.modules.graphics.Animations;
+import vorga.phazeclient.implement.features.modules.feedback.HealingHelper;
+import vorga.phazeclient.implement.features.modules.overlay.ItemHighlighter;
+import vorga.phazeclient.implement.features.modules.overlay.MaceIndicator;
 import java.util.function.DoubleUnaryOperator;
 
 public final class HotbarTweaks {

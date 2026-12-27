@@ -47,7 +47,7 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             context.waitFor(client -> client.player != null && client.world != null && client.getOverlay() == null);
             verifyPetVisibility(context);
             context.runOnClient(PortSmokeClientTest::verifyVisualWeather);
-            context.runOnClient(vorga.phazeclient.implement.features.modules.other.MentionHighlightChecks::run);
+            context.runOnClient(vorga.phazeclient.implement.features.modules.chat.MentionHighlightChecks::run);
             context.runOnClient(client -> {
                 Set<String> visuals = Set.of("glint_colorizer", "low_health_warning", "predictions",
                         "oldanimations", "hit_range", "hitboxcustomizer", "bossbar_tweaker", "paper_doll",
@@ -70,7 +70,7 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             context.waitTicks(80);
             System.out.println("Port smoke world screenshot: " + context.takeScreenshot("port-world"));
             context.runOnClient(client -> {
-                var overlay = vorga.phazeclient.implement.features.modules.other.BlockOverlay.getInstance();
+                var overlay = vorga.phazeclient.implement.features.modules.world.BlockOverlay.getInstance();
                 overlay.outlineColor.setColor(0xFFFF0000);
                 overlay.style.setSelected("Filled");
                 overlay.fillColor.setColor(0x6000FF00);
@@ -206,7 +206,7 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
     }
 
     private static void verifyVisualWeather(net.minecraft.client.MinecraftClient client) {
-        var weather = vorga.phazeclient.implement.features.modules.other.WeatherChanger.getInstance();
+        var weather = vorga.phazeclient.implement.features.modules.world.WeatherChanger.getInstance();
         boolean enabled = weather.isEnabled();
         String selected = weather.weatherType.getSelected();
         float rainDensity = weather.rainDensity.getValue(), snowDensity = weather.snowDensity.getValue();

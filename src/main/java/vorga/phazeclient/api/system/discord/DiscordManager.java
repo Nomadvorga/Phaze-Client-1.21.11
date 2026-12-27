@@ -5,7 +5,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.client.MinecraftClient;
 import vorga.phazeclient.api.system.discord.utils.DiscordRichPresence;
 import vorga.phazeclient.api.system.discord.utils.RPCButton;
-import vorga.phazeclient.implement.features.modules.other.DiscordRpc;
+import vorga.phazeclient.implement.features.modules.integration.DiscordRpc;
 
 import java.util.HashMap;
 import java.util.Locale;

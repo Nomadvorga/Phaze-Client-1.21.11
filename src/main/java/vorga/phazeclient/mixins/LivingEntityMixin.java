@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import vorga.phazeclient.implement.features.modules.hud.ComboCounterHud;
-import vorga.phazeclient.implement.features.modules.other.OldAnimations;
+import vorga.phazeclient.implement.features.modules.graphics.OldAnimations;
 
 @Mixin(LivingEntity.class)
 public class LivingEntityMixin {

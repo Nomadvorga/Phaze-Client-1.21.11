@@ -7,7 +7,7 @@ import net.minecraft.world.attribute.EnvironmentAttributes;
 import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import vorga.phazeclient.implement.features.modules.other.SkyCustomizer;
+import vorga.phazeclient.implement.features.modules.world.SkyCustomizer;
 
 @Mixin(targets = "net.irisshaders.iris.uniforms.CommonUniforms", remap = false)
 public abstract class IrisSkyColorUniformMixin {

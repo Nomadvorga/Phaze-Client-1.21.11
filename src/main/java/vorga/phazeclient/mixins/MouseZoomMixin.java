@@ -13,8 +13,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import vorga.phazeclient.implement.features.modules.other.FreeLook;
-import vorga.phazeclient.implement.features.modules.other.Zoom;
+import vorga.phazeclient.implement.features.modules.camera.FreeLook;
+import vorga.phazeclient.implement.features.modules.camera.Zoom;
 
 @Mixin(value = Mouse.class, priority = 500)
 public class MouseZoomMixin {

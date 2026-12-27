@@ -20,7 +20,10 @@ import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import vorga.phazeclient.api.system.draw.GpuDraw;
 import vorga.phazeclient.api.system.hud.HudPassState;
-import vorga.phazeclient.implement.features.modules.other.*;
+import vorga.phazeclient.implement.features.modules.integration.FTHelperRenderer;
+import vorga.phazeclient.implement.features.modules.integration.HolyWorldHelperRenderer;
+import vorga.phazeclient.implement.features.modules.overlay.HitRange;
+import vorga.phazeclient.implement.features.modules.trajectory.PredictionsRenderer;
 import vorga.phazeclient.implement.hitrange.HitRangeCircleRenderer;
 import vorga.phazeclient.mixins.RenderLayerSetupAccessor;
 

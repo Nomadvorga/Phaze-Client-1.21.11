@@ -28,7 +28,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import vorga.phazeclient.implement.features.modules.other.CustomFog;
+import vorga.phazeclient.implement.features.modules.world.CustomFog;
 
 @Mixin(FogRenderer.class)
 public abstract class FogRendererCustomFogMixin {

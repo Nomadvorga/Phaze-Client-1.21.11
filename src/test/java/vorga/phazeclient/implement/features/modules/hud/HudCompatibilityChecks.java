@@ -15,7 +15,7 @@ import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
-import vorga.phazeclient.implement.features.modules.other.TrapTimer;
+import vorga.phazeclient.implement.features.modules.overlay.TrapTimer;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -162,7 +162,7 @@ public final class HudCompatibilityChecks {
                 check(points.size() == 1 && "HEAD".equals(annotationValue((AnnotationNode) points.getFirst(), "value")),
                         "the shared replacement skips the unused vanilla text draws");
                 List<MethodInsnNode> customDraws = calls(method).stream().filter(call -> call.owner.equals(
-                        "vorga/phazeclient/implement/features/modules/other/BetterF3Renderer") && call.name.equals("render")).toList();
+                        "vorga/phazeclient/implement/features/modules/overlay/BetterF3Renderer") && call.name.equals("render")).toList();
                 check(customDraws.size() == 1, "the merged column hook contains exactly one custom text draw");
                 int drawIndex = method.instructions.indexOf(customDraws.getFirst());
                 boolean leftGuard = false;

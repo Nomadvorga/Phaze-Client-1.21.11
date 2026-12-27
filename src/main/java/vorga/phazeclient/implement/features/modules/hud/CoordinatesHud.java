@@ -11,7 +11,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.MultiSelectSetting
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
-import vorga.phazeclient.implement.features.modules.other.StreamerMode;
+import vorga.phazeclient.implement.features.modules.chat.StreamerMode;
 
 import java.util.LinkedHashMap;
 import java.util.Map;

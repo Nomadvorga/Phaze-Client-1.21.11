@@ -12,11 +12,11 @@ import vorga.phazeclient.base.util.RemoteRulesService;
 import vorga.phazeclient.base.util.ServerUtil;
 import vorga.phazeclient.implement.features.modules.hud.ComboCounterHud;
 import vorga.phazeclient.implement.features.modules.hud.PvpHealthHud;
-import vorga.phazeclient.implement.features.modules.other.ColorCorrection;
-import vorga.phazeclient.implement.features.modules.other.FreeLook;
-import vorga.phazeclient.implement.features.modules.other.LockSlot;
-import vorga.phazeclient.implement.features.modules.other.MouseClicker;
-import vorga.phazeclient.implement.features.modules.other.TotemTracker;
+import vorga.phazeclient.implement.features.modules.graphics.ColorCorrection;
+import vorga.phazeclient.implement.features.modules.camera.FreeLook;
+import vorga.phazeclient.implement.features.modules.inventory.LockSlot;
+import vorga.phazeclient.implement.features.modules.input.MouseClicker;
+import vorga.phazeclient.implement.features.modules.overlay.TotemTracker;
 
 @Mixin(ClientPlayerEntity.class)
 public class ClientPlayerEntityMixin {
@@ -40,11 +40,11 @@ public class ClientPlayerEntityMixin {
 
         TotemTracker.getInstance().pruneStaleEntries();
 
-        vorga.phazeclient.implement.features.modules.other.TrapTimer.getInstance().tick();
+        vorga.phazeclient.implement.features.modules.overlay.TrapTimer.getInstance().tick();
 
-        vorga.phazeclient.implement.features.modules.other.FTHelper.getInstance().tickTrackedSnowballs();
+        vorga.phazeclient.implement.features.modules.integration.FTHelper.getInstance().tickTrackedSnowballs();
 
-        vorga.phazeclient.implement.features.modules.other.Predictions.getInstance().tickTrails();
+        vorga.phazeclient.implement.features.modules.trajectory.Predictions.getInstance().tickTrails();
 
         net.minecraft.client.MinecraftClient mc =
                 net.minecraft.client.MinecraftClient.getInstance();

@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import vorga.phazeclient.implement.features.modules.other.NoRender;
+import vorga.phazeclient.implement.features.modules.graphics.NoRender;
 
 @Mixin(ParticleManager.class)
 public abstract class ParticleManagerNoRenderMixin {

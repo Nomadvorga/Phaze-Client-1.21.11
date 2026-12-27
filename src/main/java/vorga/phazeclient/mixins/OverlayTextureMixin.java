@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import vorga.phazeclient.implement.features.modules.other.HitColor;
+import vorga.phazeclient.implement.features.modules.overlay.HitColor;
 import vorga.phazeclient.implement.hitcolor.OverlayReloadListener;
 
 @Mixin(OverlayTexture.class)

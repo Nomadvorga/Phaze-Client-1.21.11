@@ -6,7 +6,7 @@ import net.minecraft.world.attribute.EnvironmentAttributeInterpolator;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import vorga.phazeclient.implement.features.modules.other.SkyCustomizer;
+import vorga.phazeclient.implement.features.modules.world.SkyCustomizer;
 
 @Mixin(value = EnvironmentAttributeInterpolator.class, priority = 1300)
 public abstract class ClientWorldSkyCustomizerMixin {

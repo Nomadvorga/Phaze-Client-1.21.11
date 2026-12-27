@@ -9,7 +9,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.*;
 import vorga.phazeclient.api.system.hud.HudBackgroundSettings;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
-import vorga.phazeclient.implement.features.modules.other.LowHealthWarning;
+import vorga.phazeclient.implement.features.modules.feedback.LowHealthWarning;
 
 import java.util.ArrayList;
 import java.util.Arrays;

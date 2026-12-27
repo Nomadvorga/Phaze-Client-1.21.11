@@ -27,10 +27,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import vorga.phazeclient.api.system.hud.HudBuffer;
 import vorga.phazeclient.implement.features.modules.hud.ReachHud;
-import vorga.phazeclient.implement.features.modules.other.FakeFps;
-import vorga.phazeclient.implement.features.modules.other.FastExp;
-import vorga.phazeclient.implement.features.modules.other.HitRange;
-import vorga.phazeclient.implement.features.modules.other.NoRender;
+import vorga.phazeclient.implement.features.modules.overlay.FakeFps;
+import vorga.phazeclient.implement.features.modules.inventory.FastExp;
+import vorga.phazeclient.implement.features.modules.overlay.HitRange;
+import vorga.phazeclient.implement.features.modules.graphics.NoRender;
 import vorga.phazeclient.implement.menu.MainMenuScreen;
 import vorga.phazeclient.implement.menu.MenuUiSettings;
 

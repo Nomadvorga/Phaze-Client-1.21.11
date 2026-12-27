@@ -5,7 +5,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import vorga.phazeclient.implement.features.modules.other.FakeFps;
+import vorga.phazeclient.implement.features.modules.overlay.FakeFps;
 
 @Mixin(targets = "me.flashyreese.mods.sodiumextra.client.FrameCounter")
 public class SodiumExtraFrameCounterMixin {

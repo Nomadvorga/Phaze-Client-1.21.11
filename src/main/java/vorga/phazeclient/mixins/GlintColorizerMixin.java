@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
-import vorga.phazeclient.implement.features.modules.other.GlintColorizer;
+import vorga.phazeclient.implement.features.modules.graphics.GlintColorizer;
 
 @Mixin(RenderLayer.class)
 public abstract class GlintColorizerMixin {

@@ -5,8 +5,8 @@ import net.minecraft.client.render.WeatherRendering;
 import net.minecraft.world.biome.Biome;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import vorga.phazeclient.implement.features.modules.other.NoRender;
-import vorga.phazeclient.implement.features.modules.other.WeatherChanger;
+import vorga.phazeclient.implement.features.modules.graphics.NoRender;
+import vorga.phazeclient.implement.features.modules.world.WeatherChanger;
 
 @Mixin(WeatherRendering.class)
 public abstract class WeatherVisualsMixin {

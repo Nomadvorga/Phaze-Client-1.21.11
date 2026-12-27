@@ -11,7 +11,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
-import vorga.phazeclient.implement.features.modules.other.NickHider;
+import vorga.phazeclient.implement.features.modules.chat.NickHider;
 import vorga.phazeclient.mixins.TeamViewTabAccessor;
 
 import java.lang.ref.WeakReference;

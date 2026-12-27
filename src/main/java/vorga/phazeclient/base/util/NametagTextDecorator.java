@@ -6,7 +6,7 @@ import net.minecraft.util.Formatting;
 import vorga.phazeclient.api.system.nametag.NametagBlurStorage;
 import vorga.phazeclient.implement.features.modules.hud.NametagHud;
 import vorga.phazeclient.implement.features.modules.hud.TotemCounterHud;
-import vorga.phazeclient.implement.features.modules.other.TotemTracker;
+import vorga.phazeclient.implement.features.modules.overlay.TotemTracker;
 
 public final class NametagTextDecorator {
 

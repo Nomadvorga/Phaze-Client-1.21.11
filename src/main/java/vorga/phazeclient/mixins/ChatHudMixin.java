@@ -27,11 +27,11 @@ import vorga.phazeclient.base.util.animation.Interpolation;
 import vorga.phazeclient.api.system.hud.ChatAnimationFrameAccess;
 import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
 import vorga.phazeclient.helpers.ChatScrollState;
-import vorga.phazeclient.implement.features.modules.other.Animations;
-import vorga.phazeclient.implement.features.modules.other.ChatHelper;
-import vorga.phazeclient.implement.features.modules.other.MentionHighlight;
-import vorga.phazeclient.implement.features.modules.other.NickHider;
-import vorga.phazeclient.implement.features.modules.other.Translator;
+import vorga.phazeclient.implement.features.modules.graphics.Animations;
+import vorga.phazeclient.implement.features.modules.chat.ChatHelper;
+import vorga.phazeclient.implement.features.modules.chat.MentionHighlight;
+import vorga.phazeclient.implement.features.modules.chat.NickHider;
+import vorga.phazeclient.implement.features.modules.chat.Translator;
 
 import java.util.List;
 

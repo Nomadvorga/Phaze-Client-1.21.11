@@ -64,7 +64,7 @@ public final class RenderBufferPathChecks {
     }
 
     private static void tntLabelsUseLateOverlay() throws Exception {
-        ClassNode countdown = readClass("vorga/phazeclient/implement/features/modules/other/TntCountdown");
+        ClassNode countdown = readClass("vorga/phazeclient/implement/features/modules/overlay/TntCountdown");
         MethodNode capture = method(countdown, "captureTimer");
         check(hasField(capture, "net/minecraft/client/render/entity/state/TntEntityRenderState", "x")
                         && hasField(capture, "net/minecraft/client/render/entity/state/TntEntityRenderState", "y")
@@ -74,14 +74,14 @@ public final class RenderBufferPathChecks {
 
         ClassNode entityMixin = readClass("vorga/phazeclient/mixins/TntEntityRendererMixin");
         MethodNode captureHook = method(entityMixin, "phaze$captureTntCountdown");
-        check(calls(captureHook, "vorga/phazeclient/implement/features/modules/other/TntCountdown", "captureTimer") == 1
+        check(calls(captureHook, "vorga/phazeclient/implement/features/modules/overlay/TntCountdown", "captureTimer") == 1
                         && injectionMethodContains(captureHook, "updateRenderState(")
                         && !injectionMethodContains(captureHook, "render(Lnet/minecraft/client/render/entity/state/TntEntityRenderState;"),
                 "TNT render state is captured before ordered entity commands rather than at renderer tail");
 
         MethodNode renderCaptured = method(countdown, "renderCapturedTimers");
         check(calls(renderCaptured, "vorga/phazeclient/api/system/render/WorldOverlayRenderer", "isRecording") == 1
-                        && calls(renderCaptured, "vorga/phazeclient/implement/features/modules/other/TntCountdown", "renderTimer") == 1,
+                        && calls(renderCaptured, "vorga/phazeclient/implement/features/modules/overlay/TntCountdown", "renderTimer") == 1,
                 "captured labels are recorded only while the late world overlay is active");
         MethodNode render = method(countdown, "renderTimer");
         check(calls(render, "net/minecraft/client/font/TextRenderer", "draw") == 1
@@ -91,7 +91,7 @@ public final class RenderBufferPathChecks {
                         && calls(render, "net/minecraft/client/render/command/OrderedRenderCommandQueue", "submitText") == 0,
                 "TNT glyphs use the see-through text layer instead of entity-depth text commands");
         check(calls(render, "net/minecraft/client/util/math/MatrixStack", "multiply") == 1
-                        && calls(render, "vorga/phazeclient/implement/features/modules/other/TntCountdown", "drawBackground") == 1,
+                        && calls(render, "vorga/phazeclient/implement/features/modules/overlay/TntCountdown", "drawBackground") == 1,
                 "labels billboard to the active camera and record their background in the late pass");
         check(opcodeCount(render, Opcodes.DSUB) == 3,
                 "captured world positions subtract the camera position exactly once on all axes");
@@ -109,8 +109,8 @@ public final class RenderBufferPathChecks {
         ClassNode worldMixin = readClass("vorga/phazeclient/mixins/TntCountdownWorldRendererMixin");
         MethodNode begin = method(worldMixin, "phaze$beginTntCountdownFrame");
         MethodNode end = method(worldMixin, "phaze$recordTntCountdownLabels");
-        check(calls(begin, "vorga/phazeclient/implement/features/modules/other/TntCountdown", "beginOverlayFrame") == 1
-                        && calls(end, "vorga/phazeclient/implement/features/modules/other/TntCountdown", "renderCapturedTimers") == 1,
+        check(calls(begin, "vorga/phazeclient/implement/features/modules/overlay/TntCountdown", "beginOverlayFrame") == 1
+                        && calls(end, "vorga/phazeclient/implement/features/modules/overlay/TntCountdown", "renderCapturedTimers") == 1,
                 "the WorldRenderer captures one frame and records TNT labels before the generic overlay draw");
         check(injectionAt(begin, "HEAD") && injectionAt(end, "TAIL"),
                 "TNT snapshots are cleared before extraction and labels enter the late pass after extraction");

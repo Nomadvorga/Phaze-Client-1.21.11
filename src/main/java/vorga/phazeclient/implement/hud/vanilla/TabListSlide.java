@@ -7,7 +7,7 @@ import net.minecraft.scoreboard.Scoreboard;
 import net.minecraft.scoreboard.ScoreboardDisplaySlot;
 import net.minecraft.scoreboard.ScoreboardObjective;
 import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
-import vorga.phazeclient.implement.features.modules.other.Animations;
+import vorga.phazeclient.implement.features.modules.graphics.Animations;
 import vorga.phazeclient.implement.features.modules.hud.TabEditor;
 
 public final class TabListSlide {

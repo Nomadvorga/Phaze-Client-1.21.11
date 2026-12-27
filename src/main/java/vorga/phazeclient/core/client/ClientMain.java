@@ -20,8 +20,8 @@ import vorga.phazeclient.implement.menu.MenuPanoramaRenderer;
 import vorga.phazeclient.implement.menu.MenuPanoramaRegistry;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.api.system.font.msdf.MsdfFonts;
-import vorga.phazeclient.implement.features.modules.other.MotionBlur;
-import vorga.phazeclient.implement.features.modules.other.ColorCorrection;
+import vorga.phazeclient.implement.features.modules.graphics.MotionBlur;
+import vorga.phazeclient.implement.features.modules.graphics.ColorCorrection;
 
 public class ClientMain implements ClientModInitializer {
 
@@ -86,8 +86,8 @@ public class ClientMain implements ClientModInitializer {
 
     private void onClientTick(MinecraftClient client) {
         if (!client.isWindowFocused()) {
-            vorga.phazeclient.implement.features.modules.other.Zoom.getInstance().deactivate();
-            vorga.phazeclient.implement.features.modules.other.FreeLook.getInstance().deactivate();
+            vorga.phazeclient.implement.features.modules.camera.Zoom.getInstance().deactivate();
+            vorga.phazeclient.implement.features.modules.camera.FreeLook.getInstance().deactivate();
         }
         vorga.phazeclient.implement.hud.CustomHudRenderer.tickPanels(client);
         vorga.phazeclient.implement.features.modules.hud.ComboCounterHud.getInstance().expireIfIdle();

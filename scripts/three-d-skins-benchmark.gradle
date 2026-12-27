@@ -6,7 +6,7 @@ gradle.projectsEvaluated {
         dependsOn project.tasks.named('testClasses')
         classpath = project.sourceSets.test.runtimeClasspath
         mainClass = 'vorga.phazeclient.test.HeadlessMinecraftChecks'
-        args 'vorga.phazeclient.implement.features.modules.other.ThreeDSkinsCpuBenchmark'
+        args 'vorga.phazeclient.implement.features.modules.appearance.ThreeDSkinsCpuBenchmark'
         minHeapSize = '512m'
         maxHeapSize = '1g'
         ['rounds', 'warmups', 'frames'].each { suffix ->

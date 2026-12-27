@@ -20,7 +20,7 @@ import java.util.Map;
 public final class AnimationsCursorScopeChecks {
     private static final String CURSOR = "vorga/phazeclient/api/system/cursor/CursorManager";
     private static final String MENU = "vorga/phazeclient/implement/menu/";
-    private static final String ANIMATIONS = "vorga/phazeclient/implement/features/modules/other/Animations";
+    private static final String ANIMATIONS = "vorga/phazeclient/implement/features/modules/graphics/Animations";
     private static int checks;
 
     public static void main(String[] args) throws Exception {

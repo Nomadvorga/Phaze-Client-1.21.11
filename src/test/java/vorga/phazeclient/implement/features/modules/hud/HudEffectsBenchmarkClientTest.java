@@ -29,7 +29,7 @@ import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.config.ConfigManager;
-import vorga.phazeclient.implement.features.modules.other.HudOptimizer;
+import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkData;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkData.Profile;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkProbe;

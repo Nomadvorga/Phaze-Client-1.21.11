@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
-import vorga.phazeclient.implement.features.modules.other.HitColor;
+import vorga.phazeclient.implement.features.modules.overlay.HitColor;
 import vorga.phazeclient.implement.hitcolor.OverlayRendered;
 
 @Mixin(EquipmentRenderer.class)

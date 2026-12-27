@@ -204,7 +204,7 @@ public final class ExamplePanelOptions extends Module {
 
 [ClientMain](../src/main/java/vorga/phazeclient/core/client/ClientMain.java) регистрирует стандартные назначения открытия меню и групповой метки. Изначально это правый Shift и G. `wasPressed()` выбирается в цикле, чтобы обработать накопившиеся нажатия. Проверяйте пользовательскую перенастройку и повтор клавиши. Обработчики [KeyboardMixin](../src/main/java/vorga/phazeclient/mixins/KeyboardMixin.java) и [MouseZoomMixin](../src/main/java/vorga/phazeclient/mixins/MouseZoomMixin.java) относятся к более низкому уровню. Для отдельных действий важны код устройства, идентификатор окна, момент нажатия и отпускания. Одно физическое действие не должно одновременно обрабатываться и новым событием Fabric, и оставленным старым перехватом.
 
-При переносе [Zoom](../src/main/java/vorga/phazeclient/implement/features/modules/other/Zoom.java) и [FreeLook](../src/main/java/vorga/phazeclient/implement/features/modules/other/FreeLook.java) проверяйте обе части жеста. Нажатие вне фокуса или при вводе текста не должно захватывать камеру. Отпускание после открытия экрана должно завершить захват. Отключение модуля, смена игрока и Alt+Tab способны заменить обычное отпускание. У FreeLook есть владелец состояния камеры. Восстановление предыдущего вида и снятие временного флага должны выполняться согласованно. Для автодействий после смерти или конца матча особенно важно, чтобы таймер не пережил переход на другой сервер.
+При переносе [Zoom](../src/main/java/vorga/phazeclient/implement/features/modules/camera/Zoom.java) и [FreeLook](../src/main/java/vorga/phazeclient/implement/features/modules/camera/FreeLook.java) проверяйте обе части жеста. Нажатие вне фокуса или при вводе текста не должно захватывать камеру. Отпускание после открытия экрана должно завершить захват. Отключение модуля, смена игрока и Alt+Tab способны заменить обычное отпускание. У FreeLook есть владелец состояния камеры. Восстановление предыдущего вида и снятие временного флага должны выполняться согласованно. Для автодействий после смерти или конца матча особенно важно, чтобы таймер не пережил переход на другой сервер.
 
 Практический прогон — удерживать клавишу, открыть экран, отпустить, вернуться, повторить с потерей фокуса и с выходом из мира. Сверить FOV, вид от лица, угол и первое нажатие после возврата. Затем проверить `verifyConnectionInput`, `verifyTimeChanger` и `verifyTpsHud`. Автотесты покрывают состояние и пограничные условия, проверка нативного фокуса требует реального окна.
 
@@ -212,7 +212,7 @@ public final class ExamplePanelOptions extends Module {
 
 ### Время мира и время интерфейса
 
-[ClientWorldTimeMixin](../src/main/java/vorga/phazeclient/mixins/ClientWorldTimeMixin.java) подключён к `World.getTimeOfDay` на возврате значения. Сначала проверяет, что получатель — `ClientWorld`. [TimeChanger.displayTime](../src/main/java/vorga/phazeclient/implement/features/modules/other/TimeChanger.java) для выключенной или запрещённой функции возвращает исходное число. Для включённой сохраняет начало текущих суток и прибавляет выбранное время по модулю 24 000. Например, при фактических 54 000 тиках выбор 12 000 даёт 60 000, а выбор 24 000 — 48 000. День остаётся тем же.
+[ClientWorldTimeMixin](../src/main/java/vorga/phazeclient/mixins/ClientWorldTimeMixin.java) подключён к `World.getTimeOfDay` на возврате значения. Сначала проверяет, что получатель — `ClientWorld`. [TimeChanger.displayTime](../src/main/java/vorga/phazeclient/implement/features/modules/world/TimeChanger.java) для выключенной или запрещённой функции возвращает исходное число. Для включённой сохраняет начало текущих суток и прибавляет выбранное время по модулю 24 000. Например, при фактических 54 000 тиках выбор 12 000 даёт 60 000, а выбор 24 000 — 48 000. День остаётся тем же.
 
 Это значение видят потребители клиентского getter, в том числе другие элементы интерфейса. Счётчик в свойствах мира продолжает идти. Не записывайте отображаемое значение обратно и не меняйте `ADVANCE_TIME` во встроенном сервере. Если другой порт инкрементирует время через этот же getter, заново найдите безопасную точку подмены. Значение игрового правила, изменённое когда-то старой версией, автоматически восстановить нельзя. Проверяйте его отдельно для конкретного сохранения.
 
@@ -220,9 +220,9 @@ public final class ExamplePanelOptions extends Module {
 
 ### Перевод сообщения в игровом чате
 
-[Translator](../src/main/java/vorga/phazeclient/implement/features/modules/other/Translator.java) работает с историей обычного игрового чата. Его жизненный цикл отличается от личных переписок Phaze. Две одинаковые строки, пришедшие подряд, имеют разную идентичность. Для завершения запроса ищется именно исходный объект `ChatHudLine` по ссылке. Если сообщение очищено, вытеснено, заменено или удалено, старый ответ пропускается. Визуальный список строк с переносами и история сообщений имеют разные размеры.
+[Translator](../src/main/java/vorga/phazeclient/implement/features/modules/chat/Translator.java) работает с историей обычного игрового чата. Его жизненный цикл отличается от личных переписок Phaze. Две одинаковые строки, пришедшие подряд, имеют разную идентичность. Для завершения запроса ищется именно исходный объект `ChatHudLine` по ссылке. Если сообщение очищено, вытеснено, заменено или удалено, старый ответ пропускается. Визуальный список строк с переносами и история сообщений имеют разные размеры.
 
-Параметры перевода снимаются до фонового запроса. [TranslationTransport](../src/main/java/vorga/phazeclient/implement/features/modules/other/TranslationTransport.java) работает с HTTP и JSON. При включённом переводе текст может отправляться выбранному внешнему поставщику. При возврате сверяются мир, поколение запроса, включённость модуля и актуальность параметров. Изменение настроек в процессе ожидания или переход в другой мир делает старый результат непригодным. Не печатайте URL с текстом или ключом доступа в журнал.
+Параметры перевода снимаются до фонового запроса. [TranslationTransport](../src/main/java/vorga/phazeclient/implement/features/modules/chat/TranslationTransport.java) работает с HTTP и JSON. При включённом переводе текст может отправляться выбранному внешнему поставщику. При возврате сверяются мир, поколение запроса, включённость модуля и актуальность параметров. Изменение настроек в процессе ожидания или переход в другой мир делает старый результат непригодным. Не печатайте URL с текстом или ключом доступа в журнал.
 
 Проверяйте два одинаковых длинных сообщения, очистку чата во время ожидания и смену языка до ответа. Убедитесь, что замена не захватывает строки соседа и не запускает перевод самой себя. Точки входа для отладки — [ChatHudMixin](../src/main/java/vorga/phazeclient/mixins/ChatHudMixin.java), [ChatHudAccessor](../src/main/java/vorga/phazeclient/mixins/ChatHudAccessor.java), `Translator.onIncomingChat`, `indexOfLine` и `verifyTranslator`.
 
@@ -232,7 +232,7 @@ public final class ExamplePanelOptions extends Module {
 
 ## 03. Настройки и дерево параметров модуля
 
-В [AutoRespawn](../src/main/java/vorga/phazeclient/implement/features/modules/other/AutoRespawn.java) флажок и текст называются `Command`. `get("Command")` найдёт первый, а `getConfigId()` различит `command_enabled` и `command_text`. Путь команды — `modules.auto_respawn.settings.command_text`.
+В [AutoRespawn](../src/main/java/vorga/phazeclient/implement/features/modules/input/AutoRespawn.java) флажок и текст называются `Command`. `get("Command")` найдёт первый, а `getConfigId()` различит `command_enabled` и `command_text`. Путь команды — `modules.auto_respawn.settings.command_text`.
 
 | Откуда брать имя | Для чего оно подходит |
 |---|---|
@@ -315,11 +315,11 @@ public final class ExamplePanelOptions extends Module {
 
 Для старых файлов важен порядок поиска.
 
-1. Проверяется `getConfigId()`. Если ключ отсутствует, старый формат дополнительно пробует исходную подпись. Для общего `Command` в AutoRespawn тип JSON определяет, какое значение удалось сохранить. Строка восстанавливает команду, логическое значение восстанавливает флажок. У [ChunkBorders](../src/main/java/vorga/phazeclient/implement/features/modules/other/ChunkBorders.java) единственная старая `Line Thickness` может стать начальным значением всех трёх толщин. При следующей записи используются `grid_thickness`, `inner_thickness` и `outer_thickness`. Восстановить уже затёртые разные значения невозможно.
+1. Проверяется `getConfigId()`. Если ключ отсутствует, старый формат дополнительно пробует исходную подпись. Для общего `Command` в AutoRespawn тип JSON определяет, какое значение удалось сохранить. Строка восстанавливает команду, логическое значение восстанавливает флажок. У [ChunkBorders](../src/main/java/vorga/phazeclient/implement/features/modules/world/ChunkBorders.java) единственная старая `Line Thickness` может стать начальным значением всех трёх толщин. При следующей записи используются `grid_thickness`, `inner_thickness` и `outer_thickness`. Восстановить уже затёртые разные значения невозможно.
 2. При отсутствии основного ключа таблица `ALIASES` сопоставляет `Message Animation` и `Message Animation Speed` со старыми `Chat Smooth Scroll` и `Chat Scroll Speed`. Это работает в обеих версиях. Отсутствующий параметр или JSON `null` пропускается. Лишние ключи не обходятся и при обычном сохранении заново собранного профиля обычно исчезают.
 3. Для старых текстовых значений `%%` превращается в пробел, `++` в `/`, затем `setSerializedText` может заменить прежний стандартный текст. В версии 2 работает обычный `setText`. Строка `C++ / 100%%` должна переживать запись и загрузку буквально. При ручном обновлении старого файла простая замена номера версии оставит внутри старые обозначения.
 
-Отдельные миграции выполняются до обхода параметров. [Theme](../src/main/java/vorga/phazeclient/implement/features/modules/client/Theme.java) инвертирует прежнее разрешение показывать чужую косметику при отсутствии нового запрета. [HudBackgroundSettings](../src/main/java/vorga/phazeclient/api/system/hud/HudBackgroundSettings.java) превращает `Gradient` в `Custom Color` с начальным цветом градиента. [LowHealthWarning](../src/main/java/vorga/phazeclient/implement/features/modules/other/LowHealthWarning.java) переносит интенсивность в альфа-канал цвета. [BossBarHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/BossBarHud.java) получает весь объект модуля в обоих файловых контейнерах, поскольку прежние `Scale` и `Y Offset` влияют на геометрию за пределами `settings`. При добавлении такой миграции отдельно проверьте буфер, где вызывается только `prepareFlat`.
+Отдельные миграции выполняются до обхода параметров. [Theme](../src/main/java/vorga/phazeclient/implement/features/modules/client/Theme.java) инвертирует прежнее разрешение показывать чужую косметику при отсутствии нового запрета. [HudBackgroundSettings](../src/main/java/vorga/phazeclient/api/system/hud/HudBackgroundSettings.java) превращает `Gradient` в `Custom Color` с начальным цветом градиента. [LowHealthWarning](../src/main/java/vorga/phazeclient/implement/features/modules/feedback/LowHealthWarning.java) переносит интенсивность в альфа-канал цвета. [BossBarHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/BossBarHud.java) получает весь объект модуля в обоих файловых контейнерах, поскольку прежние `Scale` и `Y Offset` влияют на геометрию за пределами `settings`. При добавлении такой миграции отдельно проверьте буфер, где вызывается только `prepareFlat`.
 
 [HudConfig](../src/main/java/vorga/phazeclient/implement/config/HudConfig.java) использует пиксельные `hud_x` и `hud_y` при наличии обеих пар размеров `hud_ref_w/h` и `hud_layout_w/h`. Если полного набора нет, приоритет получает пара `hud_x_ratio` и `hud_y_ratio`. Дальше возможны пиксельные координаты с опорным размером из модуля или `screen_w/h`, затем сброс при отсутствии позиции. Размер раскладки предварительно очищается. В конце восстанавливаются масштаб `hud_scale` и автоматическое размещение `hud_auto_position` с отдельными правилами Scoreboard и Boss Bar.
 
@@ -352,7 +352,7 @@ public final class ExamplePanelOptions extends Module {
 3. `resetDefaults` сбрасывает привязки в 0, значения параметров и геометрию, возвращает тему Blue, размытие 5 и стандартные параметры меню. При импорте часть локальных полей сохраняется. Подготовленные действия восстанавливают значения и только в конце меняют отличающиеся состояния модулей. Отсутствующий модуль получает `isEnabledByDefault()`. При создании копии через `createNewConfig` значения уже выставлены, поэтому сброс и повторное применение пропускаются.
 4. После успеха `select` обновляет имя и файл в памяти, очищаются признаки ожидающей записи. Если при применении возникло `RuntimeException`, менеджер пытается вернуть прежний маркер и применить предыдущий снимок без нового сброса. Ошибка самого отката прикрепляется к исходному исключению. Для созданного, но не принятого файла предпринимается удаление. Ошибки записи маркера и удаления фиксируются отдельно.
 
-[ConfigEffects](../src/main/java/vorga/phazeclient/implement/config/ConfigEffects.java) позволяет отложить необратимые действия до успешного завершения изменений. Например, [ChatHelper](../src/main/java/vorga/phazeclient/implement/features/modules/other/ChatHelper.java) передаёт один и тот же объект `trimHistory` в `afterApply`. Если история из 350 сообщений проходит через временный лимит 200 при сбросе, обрезка учитывает лишь итоговое значение. Вложенные применения на том же потоке делят `LinkedHashSet`, при исключении очередь отбрасывается вместе с действиями отката. Вне применения callback выполняется сразу. Сбой отложенного действия после успеха только журналируется. Любой прямой побочный эффект сеттера и работа на другом потоке остаются вне этой защиты.
+[ConfigEffects](../src/main/java/vorga/phazeclient/implement/config/ConfigEffects.java) позволяет отложить необратимые действия до успешного завершения изменений. Например, [ChatHelper](../src/main/java/vorga/phazeclient/implement/features/modules/chat/ChatHelper.java) передаёт один и тот же объект `trimHistory` в `afterApply`. Если история из 350 сообщений проходит через временный лимит 200 при сбросе, обрезка учитывает лишь итоговое значение. Вложенные применения на том же потоке делят `LinkedHashSet`, при исключении очередь отбрасывается вместе с действиями отката. Вне применения callback выполняется сразу. Сбой отложенного действия после успеха только журналируется. Любой прямой побочный эффект сеттера и работа на другом потоке остаются вне этой защиты.
 
 <a id="save"></a>
 
@@ -416,7 +416,7 @@ public final class ExamplePanelOptions extends Module {
 
 `changed` ставит в очередь запись. Поток `Phaze-Waypoints-Writer` копирует списки под блокировкой, пишет JSON вне неё и после проверки размера заменяет файл через `.tmp` без ротации `.bak`. При сбое возвращается `dirty`. Повтор возможен при следующем изменении и при остановке в [ClientMain](../src/main/java/vorga/phazeclient/core/client/ClientMain.java), где `flushPending` ждёт до пяти секунд.
 
-[Waypoints](../src/main/java/vorga/phazeclient/implement/features/modules/other/Waypoints.java) при переходе в состояние смерти с включённой функцией оставляет до пяти распознанных меток на мир. Признаки — нулевой `messageId`, локализованный префикс и время `HH:mm`. Смена языка влияет на распознавание. `ChatWorld.lastDeath` отдельно хранит последнюю позицию в памяти с проверкой сервера и подмира.
+[Waypoints](../src/main/java/vorga/phazeclient/implement/features/modules/world/Waypoints.java) при переходе в состояние смерти с включённой функцией оставляет до пяти распознанных меток на мир. Признаки — нулевой `messageId`, локализованный префикс и время `HH:mm`. Смена языка влияет на распознавание. `ChatWorld.lastDeath` отдельно хранит последнюю позицию в памяти с проверкой сервера и подмира.
 
 При пропаже точки сравните адрес, подмир, измерение и ключ в файле. Воспроизведите вход на два порта, удаление на одном и перезапуск по [verifyWaypoint](../src/test/java/vorga/phazeclient/implement/waypoints/WaypointChecks.java). Разбор адресов проверяет [verifyServerEndpoint](../src/test/java/vorga/phazeclient/base/util/ServerEndpointChecks.java), выбор измерения — [verifyWaypointEditor](../src/test/java/vorga/phazeclient/implement/menu/components/implement/other/WaypointEditorChecks.java).
 
@@ -773,7 +773,7 @@ public void paint(DrawContext ctx, MinecraftClient client, boolean editing) {
 
 ### Какая часть зависит от картинки
 
-[ThreeDSkins](../src/main/java/vorga/phazeclient/implement/features/modules/other/ThreeDSkins.java) задаёт параметры, [ThreeDSkinsHelper](../src/main/java/vorga/phazeclient/implement/features/modules/other/ThreeDSkinsHelper.java) связывает модель, текстуру и очередь, [ThreeDSkinsVoxelizer](../src/main/java/vorga/phazeclient/implement/features/modules/other/ThreeDSkinsVoxelizer.java) строит геометрию, [ThreeDSkinsMesh](../src/main/java/vorga/phazeclient/implement/features/modules/other/ThreeDSkinsMesh.java) хранит данные для повторного вывода. Отдельно проверьте [руки от первого лица](../src/main/java/vorga/phazeclient/mixins/ThreeDSkinsFirstPersonMixin.java), [голову](../src/main/java/vorga/phazeclient/mixins/ThreeDSkinsHeadMixin.java) и [голову как предмет](../src/main/java/vorga/phazeclient/mixins/ThreeDSkinsHeadItemMixin.java). По умолчанию расстояние перехода к плоскому слою равно 14 блокам. Сохранённый выбор игрока имеет приоритет.
+[ThreeDSkins](../src/main/java/vorga/phazeclient/implement/features/modules/appearance/ThreeDSkins.java) задаёт параметры, [ThreeDSkinsHelper](../src/main/java/vorga/phazeclient/implement/features/modules/appearance/ThreeDSkinsHelper.java) связывает модель, текстуру и очередь, [ThreeDSkinsVoxelizer](../src/main/java/vorga/phazeclient/implement/features/modules/appearance/ThreeDSkinsVoxelizer.java) строит геометрию, [ThreeDSkinsMesh](../src/main/java/vorga/phazeclient/implement/features/modules/appearance/ThreeDSkinsMesh.java) хранит данные для повторного вывода. Отдельно проверьте [руки от первого лица](../src/main/java/vorga/phazeclient/mixins/ThreeDSkinsFirstPersonMixin.java), [голову](../src/main/java/vorga/phazeclient/mixins/ThreeDSkinsHeadMixin.java) и [голову как предмет](../src/main/java/vorga/phazeclient/mixins/ThreeDSkinsHeadItemMixin.java). По умолчанию расстояние перехода к плоскому слою равно 14 блокам. Сохранённый выбор игрока имеет приоритет.
 
 В источнике 4096 значений прозрачности для обычного скина 64 × 64. Для геометрии различаются нулевая, частичная от 1 до 254 и полная непрозрачность 255. Перекраска при неизменных классах позволяет повторно использовать сетку. Переход через границу класса может поменять видимость стенки. Шесть плоскостей оболочки остаются текстурированными, боковые стенки открытых пикселей учитывают соседей и стыки. Увеличение глубины меняет масштаб позы. Перестановка совпадающих граней может поменять результат смешивания на шве.
 
@@ -1002,7 +1002,7 @@ node scripts/summarize-skin-layers.mjs
 
 [DiscordManager](../src/main/java/vorga/phazeclient/api/system/discord/DiscordManager.java) запускает фоновый поток Windows, который соединяется с настольным Discord через именованный канал [DiscordIpcClient](../src/main/java/vorga/phazeclient/api/system/discord/DiscordIpcClient.java). Соединение IPC возможно и при отключённом модуле. В этом случае `createPresence` возвращает пустую активность для снятия статуса. Чтение мира передаётся через `client.submit`, фоновый поток ждёт снимок до пяти секунд. Предпросмотр переиспользует контекст до пяти секунд при неизменных режиме и разрешениях. Вход в мир и выход сбрасывают контекст.
 
-[DiscordRpc](../src/main/java/vorga/phazeclient/implement/features/modules/other/DiscordRpc.java) задаёт отдельные шаблоны для меню, одиночной игры и сервера. По умолчанию подстановка имени и адреса сервера разрешена, подстановка имени сохранения и координат выключена. Проверка выполняется при сборе контекста и в [DiscordPresenceRenderer](../src/main/java/vorga/phazeclient/api/system/discord/DiscordPresenceRenderer.java) при подстановке. Запрет убирает соответствующие варианты и из подсказок. Введённый вручную текст и запасное значение шаблона остаются видимыми. При ужесточении приватности обновление сбрасывает ограничитель публикаций. Обычно между непустыми публикациями проходит минимум 5 секунд, одинаковый статус подавляется на 60 секунд.
+[DiscordRpc](../src/main/java/vorga/phazeclient/implement/features/modules/integration/DiscordRpc.java) задаёт отдельные шаблоны для меню, одиночной игры и сервера. По умолчанию подстановка имени и адреса сервера разрешена, подстановка имени сохранения и координат выключена. Проверка выполняется при сборе контекста и в [DiscordPresenceRenderer](../src/main/java/vorga/phazeclient/api/system/discord/DiscordPresenceRenderer.java) при подстановке. Запрет убирает соответствующие варианты и из подсказок. Введённый вручную текст и запасное значение шаблона остаются видимыми. При ужесточении приватности обновление сбрасывает ограничитель публикаций. Обычно между непустыми публикациями проходит минимум 5 секунд, одинаковый статус подавляется на 60 секунд.
 
 Для проверки предназначены `verifyDiscordTemplate`, `verifyDiscordPrivacy`, `verifyDiscordCoordinatePrivacy`, `verifyDiscordServerPrivacy`, `verifyDiscordWorldPrivacy`, `verifyDiscordIpc` и `verifyDiscordRpcLocalization`. Клиентский сценарий `runDiscordRpcSmoke -PdiscordRpcOnly` проверяет интеграцию в игре. Видимый статус в настоящем Discord стоит сверить отдельно после смены мира и выключения показа адреса.
 
@@ -1560,7 +1560,7 @@ $reports = Join-Path $PWD 'build/world-bench'
 **Две особенности первого этапа при переносе графики**
 
 - **Положение иконки в ячейке MSDF** ([`2789583d`](https://github.com/Nomadvorga/Phaze-Client-1.21.11/commit/2789583d4732df903ebd27bb864ebb67f610fa71)). У девяти значков HUD отступы с противоположных сторон отличались на 3–6 текселей. Если при верном положении панели значок всё ещё смещён, проверьте `centered_cell` в [генераторе](../scripts/build-ui-icons.py) и `atlasBounds` в [описании атласа](../src/main/resources/assets/phaze/msdf/ui_icons.json). Окно выборки сдвигается на половину разности отступов. Размер прямоугольника, пиксели PNG и `inkBounds` остаются прежними. Сдвиг ограничен половиной промежутка между ячейками, рисунок должен помещаться целиком. На другой версии пересчитайте границы для её атласа и запустите [проверку ресурсов](../scripts/verify-port-assets.mjs) командой `node scripts/verify-port-assets.mjs`.
-- **Пропуски в сетке Shulker Preview** ([`93903ca3`](https://github.com/Nomadvorga/Phaze-Client-1.21.11/commit/93903ca38a7a02300d245a672eb67c592855e55d)). Для содержимого «алмаз, пусто, алмаз» тест требовал расстояния 18 пикселей между предметами. В игре правильное расстояние равно 36 пикселям. Ошибка была в проверке. В [ModuleRenderParityClientTest.itemsInSlotOrder](../src/test/java/vorga/phazeclient/implement/features/modules/other/ModuleRenderParityClientTest.java) координаты считаются по исходному номеру ячейки от нуля. Для сетки из девяти колонок это `x = (slot % 9) * 18` и `y = (slot / 9) * 18` с целочисленным делением. Индекс в списке отрисованных предметов увеличивается только для занятых ячеек. При переносе проверьте пустую ячейку в начале, пропуск внутри строки и переход в следующий ряд.
+- **Пропуски в сетке Shulker Preview** ([`93903ca3`](https://github.com/Nomadvorga/Phaze-Client-1.21.11/commit/93903ca38a7a02300d245a672eb67c592855e55d)). Для содержимого «алмаз, пусто, алмаз» тест требовал расстояния 18 пикселей между предметами. В игре правильное расстояние равно 36 пикселям. Ошибка была в проверке. В [ModuleRenderParityClientTest.itemsInSlotOrder](../src/test/java/vorga/phazeclient/implement/features/modules/appearance/ModuleRenderParityClientTest.java) координаты считаются по исходному номеру ячейки от нуля. Для сетки из девяти колонок это `x = (slot % 9) * 18` и `y = (slot / 9) * 18` с целочисленным делением. Индекс в списке отрисованных предметов увеличивается только для занятых ячеек. При переносе проверьте пустую ячейку в начале, пропуск внутри строки и переход в следующий ряд.
 
 Исходные результаты двух пар запусков первого этапа и пояснения к ним сохранены в коммите [`aad12367`](https://github.com/Nomadvorga/Phaze-Client-1.21.11/commit/aad12367d687b946e607c5b840cb6587c721e40f). Для сравнения с последующими измерениями используйте [таблицы первого этапа](#earlier) и [условия стенда](#method).
 
@@ -1641,114 +1641,114 @@ $reports = Join-Path $PWD 'build/world-bench'
 
 | № регистрации | ID | Название | Категория | Класс |
 |---:|---|---|---|---|
-| 81 | `animations` | Animations | HUD | [Animations](../src/main/java/vorga/phazeclient/implement/features/modules/other/Animations.java) |
+| 81 | `animations` | Animations | HUD | [Animations](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/Animations.java) |
 | 19 | `armor_hud` | Armor | HUD | [ArmorHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/ArmorHud.java) |
-| 69 | `armor_notifier` | Armor Notifier | UTILITIES | [ArmorNotifier](../src/main/java/vorga/phazeclient/implement/features/modules/other/ArmorNotifier.java) |
-| 83 | `aspect_ratio` | Aspect Ratio | OTHER | [AspectRatio](../src/main/java/vorga/phazeclient/implement/features/modules/other/AspectRatio.java) |
-| 90 | `auc_helper` | Auc Helper | UTILITIES | [AucHelper](../src/main/java/vorga/phazeclient/implement/features/modules/other/AucHelper.java) |
+| 69 | `armor_notifier` | Armor Notifier | UTILITIES | [ArmorNotifier](../src/main/java/vorga/phazeclient/implement/features/modules/feedback/ArmorNotifier.java) |
+| 83 | `aspect_ratio` | Aspect Ratio | OTHER | [AspectRatio](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/AspectRatio.java) |
+| 90 | `auc_helper` | Auc Helper | UTILITIES | [AucHelper](../src/main/java/vorga/phazeclient/implement/features/modules/integration/AucHelper.java) |
 | 7 | `audio_subtitles_hud` | Audio Subtitles | HUD | [AudioSubtitlesHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/AudioSubtitlesHud.java) |
-| 84 | `auto_gg` | Auto GG | OTHER | [AutoGG](../src/main/java/vorga/phazeclient/implement/features/modules/other/AutoGG.java) |
-| 95 | `auto_respawn` | Auto Respawn | UTILITIES | [AutoRespawn](../src/main/java/vorga/phazeclient/implement/features/modules/other/AutoRespawn.java) |
-| 4 | `auto_sprint` | AutoSprint | UTILITIES | [AutoSprint](../src/main/java/vorga/phazeclient/implement/features/modules/other/AutoSprint.java) |
-| 50 | `autoswap` | Auto Swap | UTILITIES | [AutoSwap](../src/main/java/vorga/phazeclient/implement/features/modules/other/AutoSwap.java) |
-| 41 | `better_f3` | Better F3 | OTHER | [BetterF3](../src/main/java/vorga/phazeclient/implement/features/modules/other/BetterF3.java) |
-| 91 | `binds` | Binds | UTILITIES | [Binds](../src/main/java/vorga/phazeclient/implement/features/modules/other/Binds.java) |
-| 45 | `block_overlay` | Block Overlay | OTHER | [BlockOverlay](../src/main/java/vorga/phazeclient/implement/features/modules/other/BlockOverlay.java) |
+| 84 | `auto_gg` | Auto GG | OTHER | [AutoGG](../src/main/java/vorga/phazeclient/implement/features/modules/chat/AutoGG.java) |
+| 95 | `auto_respawn` | Auto Respawn | UTILITIES | [AutoRespawn](../src/main/java/vorga/phazeclient/implement/features/modules/input/AutoRespawn.java) |
+| 4 | `auto_sprint` | AutoSprint | UTILITIES | [AutoSprint](../src/main/java/vorga/phazeclient/implement/features/modules/input/AutoSprint.java) |
+| 50 | `autoswap` | Auto Swap | UTILITIES | [AutoSwap](../src/main/java/vorga/phazeclient/implement/features/modules/inventory/AutoSwap.java) |
+| 41 | `better_f3` | Better F3 | OTHER | [BetterF3](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/BetterF3.java) |
+| 91 | `binds` | Binds | UTILITIES | [Binds](../src/main/java/vorga/phazeclient/implement/features/modules/input/Binds.java) |
+| 45 | `block_overlay` | Block Overlay | OTHER | [BlockOverlay](../src/main/java/vorga/phazeclient/implement/features/modules/world/BlockOverlay.java) |
 | 103 | `bossbar_tweaker` | Boss Bar | HUD | [BossBarHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/BossBarHud.java) |
-| 87 | `changehand` | Change Hand | OTHER | [ChangeHand](../src/main/java/vorga/phazeclient/implement/features/modules/other/ChangeHand.java) |
-| 70 | `chat_helper` | Chat Helper | OTHER | [ChatHelper](../src/main/java/vorga/phazeclient/implement/features/modules/other/ChatHelper.java) |
-| 97 | `chunk_animator` | World Animator | OTHER | [ChunkAnimator](../src/main/java/vorga/phazeclient/implement/features/modules/other/ChunkAnimator.java) |
-| 104 | `chunk_borders` | Toggle Chunk Borders | OTHER | [ChunkBorders](../src/main/java/vorga/phazeclient/implement/features/modules/other/ChunkBorders.java) |
-| 66 | `color_correction` | Color Correction | OTHER | [ColorCorrection](../src/main/java/vorga/phazeclient/implement/features/modules/other/ColorCorrection.java) |
+| 87 | `changehand` | Change Hand | OTHER | [ChangeHand](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/ChangeHand.java) |
+| 70 | `chat_helper` | Chat Helper | OTHER | [ChatHelper](../src/main/java/vorga/phazeclient/implement/features/modules/chat/ChatHelper.java) |
+| 97 | `chunk_animator` | World Animator | OTHER | [ChunkAnimator](../src/main/java/vorga/phazeclient/implement/features/modules/world/ChunkAnimator.java) |
+| 104 | `chunk_borders` | Toggle Chunk Borders | OTHER | [ChunkBorders](../src/main/java/vorga/phazeclient/implement/features/modules/world/ChunkBorders.java) |
+| 66 | `color_correction` | Color Correction | OTHER | [ColorCorrection](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/ColorCorrection.java) |
 | 32 | `combo_counter_hud` | Combo Counter | HUD | [ComboCounterHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/ComboCounterHud.java) |
 | 64 | `consumable` | Consumable | HUD | [Consumable](../src/main/java/vorga/phazeclient/implement/features/modules/hud/Consumable.java) |
 | 33 | `cooldowns` | Cooldowns | HUD | [Cooldowns](../src/main/java/vorga/phazeclient/implement/features/modules/hud/Cooldowns.java) |
 | 21 | `coordinates_hud` | Coordinates | HUD | [CoordinatesHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/CoordinatesHud.java) |
 | 17 | `cps_hud` | CPS | HUD | [CpsHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/CpsHud.java) |
-| 46 | `crosshair` | Crosshair | OTHER | [Crosshair](../src/main/java/vorga/phazeclient/implement/features/modules/other/Crosshair.java) |
-| 94 | `custom_fog` | Custom Fog | OTHER | [CustomFog](../src/main/java/vorga/phazeclient/implement/features/modules/other/CustomFog.java) |
+| 46 | `crosshair` | Crosshair | OTHER | [Crosshair](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/Crosshair.java) |
+| 94 | `custom_fog` | Custom Fog | OTHER | [CustomFog](../src/main/java/vorga/phazeclient/implement/features/modules/world/CustomFog.java) |
 | 26 | `day_counter_hud` | Day Counter | HUD | [DayCounterHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/DayCounterHud.java) |
-| 47 | `death_coords` | Death Coords | OTHER | [DeathCoords](../src/main/java/vorga/phazeclient/implement/features/modules/other/DeathCoords.java) |
+| 47 | `death_coords` | Death Coords | OTHER | [DeathCoords](../src/main/java/vorga/phazeclient/implement/features/modules/chat/DeathCoords.java) |
 | 25 | `direction_hud` | Direction | HUD | [DirectionHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/DirectionHud.java) |
-| 48 | `discord_rpc` | Discord RPC | OTHER | [DiscordRpc](../src/main/java/vorga/phazeclient/implement/features/modules/other/DiscordRpc.java) |
-| 58 | `elytrautility` | Elytra Swap | UTILITIES | [ElytraUtility](../src/main/java/vorga/phazeclient/implement/features/modules/other/ElytraUtility.java) |
-| 39 | `fake_fps` | Fake FPS | OTHER | [FakeFps](../src/main/java/vorga/phazeclient/implement/features/modules/other/FakeFps.java) |
-| 67 | `fast_exp` | Fast Exp | UTILITIES | [FastExp](../src/main/java/vorga/phazeclient/implement/features/modules/other/FastExp.java) |
-| 51 | `fast_swap` | Fast Swap | UTILITIES | [FastSwap](../src/main/java/vorga/phazeclient/implement/features/modules/other/FastSwap.java) |
+| 48 | `discord_rpc` | Discord RPC | OTHER | [DiscordRpc](../src/main/java/vorga/phazeclient/implement/features/modules/integration/DiscordRpc.java) |
+| 58 | `elytrautility` | Elytra Swap | UTILITIES | [ElytraUtility](../src/main/java/vorga/phazeclient/implement/features/modules/inventory/ElytraUtility.java) |
+| 39 | `fake_fps` | Fake FPS | OTHER | [FakeFps](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/FakeFps.java) |
+| 67 | `fast_exp` | Fast Exp | UTILITIES | [FastExp](../src/main/java/vorga/phazeclient/implement/features/modules/inventory/FastExp.java) |
+| 51 | `fast_swap` | Fast Swap | UTILITIES | [FastSwap](../src/main/java/vorga/phazeclient/implement/features/modules/inventory/FastSwap.java) |
 | 16 | `fps_hud` | FPS | HUD | [FpsHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/FpsHud.java) |
-| 54 | `freelook` | Free Look | UTILITIES | [FreeLook](../src/main/java/vorga/phazeclient/implement/features/modules/other/FreeLook.java) |
-| 71 | `ft_helper` | FT Helper | UTILITIES | [FTHelper](../src/main/java/vorga/phazeclient/implement/features/modules/other/FTHelper.java) |
-| 82 | `full_bright` | Full Bright | OTHER | [Bright](../src/main/java/vorga/phazeclient/implement/features/modules/other/Bright.java) |
-| 107 | `glint_colorizer` | Custom Glint | OTHER | [GlintColorizer](../src/main/java/vorga/phazeclient/implement/features/modules/other/GlintColorizer.java) |
-| 79 | `healing_helper` | Healing Helper | UTILITIES | [HealingHelper](../src/main/java/vorga/phazeclient/implement/features/modules/other/HealingHelper.java) |
-| 60 | `health_indicator` | Health Indicator | OTHER | [HealthIndicator](../src/main/java/vorga/phazeclient/implement/features/modules/other/HealthIndicator.java) |
-| 89 | `hit_range` | Hit Range | OTHER | [HitRange](../src/main/java/vorga/phazeclient/implement/features/modules/other/HitRange.java) |
-| 55 | `hitboxcustomizer` | Hitbox Customizer | OTHER | [HitboxCustomizer](../src/main/java/vorga/phazeclient/implement/features/modules/other/HitboxCustomizer.java) |
-| 38 | `hitcolor` | HitColor | OTHER | [HitColor](../src/main/java/vorga/phazeclient/implement/features/modules/other/HitColor.java) |
-| 72 | `holyworld_helper` | HolyWorld Helper | UTILITIES | [HolyWorldHelper](../src/main/java/vorga/phazeclient/implement/features/modules/other/HolyWorldHelper.java) |
+| 54 | `freelook` | Free Look | UTILITIES | [FreeLook](../src/main/java/vorga/phazeclient/implement/features/modules/camera/FreeLook.java) |
+| 71 | `ft_helper` | FT Helper | UTILITIES | [FTHelper](../src/main/java/vorga/phazeclient/implement/features/modules/integration/FTHelper.java) |
+| 82 | `full_bright` | Full Bright | OTHER | [Bright](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/Bright.java) |
+| 107 | `glint_colorizer` | Custom Glint | OTHER | [GlintColorizer](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/GlintColorizer.java) |
+| 79 | `healing_helper` | Healing Helper | UTILITIES | [HealingHelper](../src/main/java/vorga/phazeclient/implement/features/modules/feedback/HealingHelper.java) |
+| 60 | `health_indicator` | Health Indicator | OTHER | [HealthIndicator](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/HealthIndicator.java) |
+| 89 | `hit_range` | Hit Range | OTHER | [HitRange](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/HitRange.java) |
+| 55 | `hitboxcustomizer` | Hitbox Customizer | OTHER | [HitboxCustomizer](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/HitboxCustomizer.java) |
+| 38 | `hitcolor` | HitColor | OTHER | [HitColor](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/HitColor.java) |
+| 72 | `holyworld_helper` | HolyWorld Helper | UTILITIES | [HolyWorldHelper](../src/main/java/vorga/phazeclient/implement/features/modules/integration/HolyWorldHelper.java) |
 | 10 | `horse_stats_hud` | Horse Stats | HUD | [HorseStatsHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/HorseStatsHud.java) |
-| 53 | `hudoptimizer` | HUD Optimizer | HUD | [HudOptimizer](../src/main/java/vorga/phazeclient/implement/features/modules/other/HudOptimizer.java) |
+| 53 | `hudoptimizer` | HUD Optimizer | HUD | [HudOptimizer](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/HudOptimizer.java) |
 | 42 | `inventory_hud` | Inventory | HUD | [InventoryHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/InventoryHud.java) |
-| 75 | `item_highlighter` | Item Highlighter | UTILITIES | [ItemHighlighter](../src/main/java/vorga/phazeclient/implement/features/modules/other/ItemHighlighter.java) |
-| 65 | `item_physics` | Item Physics | OTHER | [ItemPhysics](../src/main/java/vorga/phazeclient/implement/features/modules/other/ItemPhysics.java) |
-| 68 | `item_pickup_logger` | Item Pickup Logger | UTILITIES | [ItemPickupLogger](../src/main/java/vorga/phazeclient/implement/features/modules/other/ItemPickupLogger.java) |
-| 85 | `item_scroller` | Item Scroller | UTILITIES | [ItemScroller](../src/main/java/vorga/phazeclient/implement/features/modules/other/ItemScroller.java) |
+| 75 | `item_highlighter` | Item Highlighter | UTILITIES | [ItemHighlighter](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/ItemHighlighter.java) |
+| 65 | `item_physics` | Item Physics | OTHER | [ItemPhysics](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/ItemPhysics.java) |
+| 68 | `item_pickup_logger` | Item Pickup Logger | UTILITIES | [ItemPickupLogger](../src/main/java/vorga/phazeclient/implement/features/modules/chat/ItemPickupLogger.java) |
+| 85 | `item_scroller` | Item Scroller | UTILITIES | [ItemScroller](../src/main/java/vorga/phazeclient/implement/features/modules/inventory/ItemScroller.java) |
 | 5 | `item_tracker_hud` | Item Tracker | HUD | [ItemTrackerHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/ItemTrackerHud.java) |
 | 23 | `keystrokes_hud` | Keystrokes | HUD | [KeystrokesHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/KeystrokesHud.java) |
-| 100 | `kill_sounds` | Kill Sounds | OTHER | [KillSounds](../src/main/java/vorga/phazeclient/implement/features/modules/other/KillSounds.java) |
-| 56 | `lockslot` | Lock Slot | UTILITIES | [LockSlot](../src/main/java/vorga/phazeclient/implement/features/modules/other/LockSlot.java) |
-| 101 | `low_health_warning` | Low HP Warning | OTHER | [LowHealthWarning](../src/main/java/vorga/phazeclient/implement/features/modules/other/LowHealthWarning.java) |
-| 96 | `mace_indicator` | Mace Indicator | UTILITIES | [MaceIndicator](../src/main/java/vorga/phazeclient/implement/features/modules/other/MaceIndicator.java) |
+| 100 | `kill_sounds` | Kill Sounds | OTHER | [KillSounds](../src/main/java/vorga/phazeclient/implement/features/modules/feedback/KillSounds.java) |
+| 56 | `lockslot` | Lock Slot | UTILITIES | [LockSlot](../src/main/java/vorga/phazeclient/implement/features/modules/inventory/LockSlot.java) |
+| 101 | `low_health_warning` | Low HP Warning | OTHER | [LowHealthWarning](../src/main/java/vorga/phazeclient/implement/features/modules/feedback/LowHealthWarning.java) |
+| 96 | `mace_indicator` | Mace Indicator | UTILITIES | [MaceIndicator](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/MaceIndicator.java) |
 | 11 | `markers_hud` | Markers | HUD | [MarkersHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/MarkersHud.java) |
 | 31 | `memory_hud` | Memory HUD | HUD | [MemoryHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/MemoryHud.java) |
-| 92 | `mention_highlight` | Mention Highlight | UTILITIES | [MentionHighlight](../src/main/java/vorga/phazeclient/implement/features/modules/other/MentionHighlight.java) |
+| 92 | `mention_highlight` | Mention Highlight | UTILITIES | [MentionHighlight](../src/main/java/vorga/phazeclient/implement/features/modules/chat/MentionHighlight.java) |
 | 6 | `minimap_hud` | Minimap | HUD | [MinimapHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/MinimapHud.java) |
-| 59 | `motion_blur` | Motion Blur | OTHER | [MotionBlur](../src/main/java/vorga/phazeclient/implement/features/modules/other/MotionBlur.java) |
-| 57 | `mouseclicker` | Tape Mouse | UTILITIES | [MouseClicker](../src/main/java/vorga/phazeclient/implement/features/modules/other/MouseClicker.java) |
+| 59 | `motion_blur` | Motion Blur | OTHER | [MotionBlur](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/MotionBlur.java) |
+| 57 | `mouseclicker` | Tape Mouse | UTILITIES | [MouseClicker](../src/main/java/vorga/phazeclient/implement/features/modules/input/MouseClicker.java) |
 | 35 | `movement_speed_hud` | Movement Speed | HUD | [MovementSpeedHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/MovementSpeedHud.java) |
 | 28 | `nametag_hud` | Nametag | HUD | [NametagHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/NametagHud.java) |
-| 77 | `nick_hider` | Nick Hider | UTILITIES | [NickHider](../src/main/java/vorga/phazeclient/implement/features/modules/other/NickHider.java) |
-| 62 | `no_fluid` | No Fluid | UTILITIES | [NoFluid](../src/main/java/vorga/phazeclient/implement/features/modules/other/NoFluid.java) |
-| 86 | `no_render` | Render Tweaks | OTHER | [NoRender](../src/main/java/vorga/phazeclient/implement/features/modules/other/NoRender.java) |
-| 88 | `oldanimations` | Old Animations | OTHER | [OldAnimations](../src/main/java/vorga/phazeclient/implement/features/modules/other/OldAnimations.java) |
+| 77 | `nick_hider` | Nick Hider | UTILITIES | [NickHider](../src/main/java/vorga/phazeclient/implement/features/modules/chat/NickHider.java) |
+| 62 | `no_fluid` | No Fluid | UTILITIES | [NoFluid](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/NoFluid.java) |
+| 86 | `no_render` | Render Tweaks | OTHER | [NoRender](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/NoRender.java) |
+| 88 | `oldanimations` | Old Animations | OTHER | [OldAnimations](../src/main/java/vorga/phazeclient/implement/features/modules/graphics/OldAnimations.java) |
 | 102 | `pack_display_hud` | Pack Display | HUD | [PackDisplayHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/PackDisplayHud.java) |
-| 106 | `pack_organizer` | Pack Organizer | OTHER | [PackOrganizer](../src/main/java/vorga/phazeclient/implement/features/modules/other/PackOrganizer.java) |
+| 106 | `pack_organizer` | Pack Organizer | OTHER | [PackOrganizer](../src/main/java/vorga/phazeclient/implement/features/modules/packs/PackOrganizer.java) |
 | 43 | `paper_doll` | PaperDoll | HUD | [PaperDoll](../src/main/java/vorga/phazeclient/implement/features/modules/hud/PaperDoll.java) |
-| 74 | `pickaxe_notifier` | Pickaxe Notifier | UTILITIES | [PickaxeNotifier](../src/main/java/vorga/phazeclient/implement/features/modules/other/PickaxeNotifier.java) |
+| 74 | `pickaxe_notifier` | Pickaxe Notifier | UTILITIES | [PickaxeNotifier](../src/main/java/vorga/phazeclient/implement/features/modules/inventory/PickaxeNotifier.java) |
 | 22 | `ping_hud` | Ping | HUD | [PingHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/PingHud.java) |
 | 24 | `potion_hud` | Potions | HUD | [PotionHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/PotionHud.java) |
-| 76 | `predictions` | Predictions | UTILITIES | [Predictions](../src/main/java/vorga/phazeclient/implement/features/modules/other/Predictions.java) |
+| 76 | `predictions` | Predictions | UTILITIES | [Predictions](../src/main/java/vorga/phazeclient/implement/features/modules/trajectory/Predictions.java) |
 | 13 | `pvp_health_hud` | PvP Health | HUD | [PvpHealthHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/PvpHealthHud.java) |
 | 14 | `pvp_melee_hud` | PvP Melee | HUD | [PvpMeleeHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/PvpMeleeHud.java) |
 | 15 | `pvp_projectile_hud` | PvP Projectiles | HUD | [PvpProjectileHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/PvpProjectileHud.java) |
 | 18 | `reach_hud` | Reach HUD | HUD | [ReachHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/ReachHud.java) |
-| 37 | `saturation` | Saturation | HUD | [Saturation](../src/main/java/vorga/phazeclient/implement/features/modules/other/Saturation.java) |
+| 37 | `saturation` | Saturation | HUD | [Saturation](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/Saturation.java) |
 | 98 | `scoreboard_hud` | Scoreboard | HUD | [ScoreboardHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/ScoreboardHud.java) |
 | 34 | `server_address_hud` | Server Address | HUD | [ServerAddressHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/ServerAddressHud.java) |
 | 30 | `session_time_hud` | Session Time | HUD | [SessionTimeHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/SessionTimeHud.java) |
-| 52 | `shifttap` | Shift Tap | UTILITIES | [ShiftTap](../src/main/java/vorga/phazeclient/implement/features/modules/other/ShiftTap.java) |
-| 80 | `shulker_preview` | Shulker Preview | UTILITIES | [ShulkerPreview](../src/main/java/vorga/phazeclient/implement/features/modules/other/ShulkerPreview.java) |
-| 93 | `sky_customizer` | Sky Customizer | OTHER | [SkyCustomizer](../src/main/java/vorga/phazeclient/implement/features/modules/other/SkyCustomizer.java) |
-| 40 | `smooth_camera` | Smooth Camera | OTHER | [SmoothCamera](../src/main/java/vorga/phazeclient/implement/features/modules/other/SmoothCamera.java) |
+| 52 | `shifttap` | Shift Tap | UTILITIES | [ShiftTap](../src/main/java/vorga/phazeclient/implement/features/modules/input/ShiftTap.java) |
+| 80 | `shulker_preview` | Shulker Preview | UTILITIES | [ShulkerPreview](../src/main/java/vorga/phazeclient/implement/features/modules/inventory/ShulkerPreview.java) |
+| 93 | `sky_customizer` | Sky Customizer | OTHER | [SkyCustomizer](../src/main/java/vorga/phazeclient/implement/features/modules/world/SkyCustomizer.java) |
+| 40 | `smooth_camera` | Smooth Camera | OTHER | [SmoothCamera](../src/main/java/vorga/phazeclient/implement/features/modules/camera/SmoothCamera.java) |
 | 20 | `sprint_hud` | Sprint HUD | HUD | [SprintHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/SprintHud.java) |
-| 78 | `streamer_mode` | Streamer Mode | OTHER | [StreamerMode](../src/main/java/vorga/phazeclient/implement/features/modules/other/StreamerMode.java) |
+| 78 | `streamer_mode` | Streamer Mode | OTHER | [StreamerMode](../src/main/java/vorga/phazeclient/implement/features/modules/chat/StreamerMode.java) |
 | 27 | `tab_hud` | Tab Editor | HUD | [TabEditor](../src/main/java/vorga/phazeclient/implement/features/modules/hud/TabEditor.java) |
 | 12 | `team_view_hud` | Team View | HUD | [TeamViewHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/TeamViewHud.java) |
 | 1 | `themes` | Settings | OTHER | [Theme](../src/main/java/vorga/phazeclient/implement/features/modules/client/Theme.java) |
-| 108 | `three_d_skins` | 3D Skins | OTHER | [ThreeDSkins](../src/main/java/vorga/phazeclient/implement/features/modules/other/ThreeDSkins.java) |
-| 2 | `time_changer` | Time Changer | OTHER | [TimeChanger](../src/main/java/vorga/phazeclient/implement/features/modules/other/TimeChanger.java) |
+| 108 | `three_d_skins` | 3D Skins | OTHER | [ThreeDSkins](../src/main/java/vorga/phazeclient/implement/features/modules/appearance/ThreeDSkins.java) |
+| 2 | `time_changer` | Time Changer | OTHER | [TimeChanger](../src/main/java/vorga/phazeclient/implement/features/modules/world/TimeChanger.java) |
 | 29 | `time_hud` | Time | HUD | [TimeHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/TimeHud.java) |
 | 8 | `titles_hud` | Titles | HUD | [TitlesHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/TitlesHud.java) |
-| 99 | `tnt_countdown` | TNT Countdown | OTHER | [TntCountdown](../src/main/java/vorga/phazeclient/implement/features/modules/other/TntCountdown.java) |
+| 99 | `tnt_countdown` | TNT Countdown | OTHER | [TntCountdown](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/TntCountdown.java) |
 | 9 | `totem_counter_hud` | Totem Counter | HUD | [TotemCounterHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/TotemCounterHud.java) |
-| 63 | `totem_tracker` | Totem Tracker | UTILITIES | [TotemTracker](../src/main/java/vorga/phazeclient/implement/features/modules/other/TotemTracker.java) |
+| 63 | `totem_tracker` | Totem Tracker | UTILITIES | [TotemTracker](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/TotemTracker.java) |
 | 44 | `tps_hud` | TPS | HUD | [TpsHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/TpsHud.java) |
-| 61 | `translator` | Translator | OTHER | [Translator](../src/main/java/vorga/phazeclient/implement/features/modules/other/Translator.java) |
-| 73 | `trap_timer` | Trap Timer | UTILITIES | [TrapTimer](../src/main/java/vorga/phazeclient/implement/features/modules/other/TrapTimer.java) |
+| 61 | `translator` | Translator | OTHER | [Translator](../src/main/java/vorga/phazeclient/implement/features/modules/chat/Translator.java) |
+| 73 | `trap_timer` | Trap Timer | UTILITIES | [TrapTimer](../src/main/java/vorga/phazeclient/implement/features/modules/overlay/TrapTimer.java) |
 | 36 | `waila_hud` | Waila | HUD | [WailaHud](../src/main/java/vorga/phazeclient/implement/features/modules/hud/WailaHud.java) |
-| 109 | `wave_capes` | Wave Capes | OTHER | [WaveCapes](../src/main/java/vorga/phazeclient/implement/features/modules/other/WaveCapes.java) |
-| 105 | `waypoints` | Waypoints | OTHER | [Waypoints](../src/main/java/vorga/phazeclient/implement/features/modules/other/Waypoints.java) |
-| 3 | `weather_changer` | Weather Changer | OTHER | [WeatherChanger](../src/main/java/vorga/phazeclient/implement/features/modules/other/WeatherChanger.java) |
-| 49 | `zoom` | Zoom | OTHER | [Zoom](../src/main/java/vorga/phazeclient/implement/features/modules/other/Zoom.java) |
+| 109 | `wave_capes` | Wave Capes | OTHER | [WaveCapes](../src/main/java/vorga/phazeclient/implement/features/modules/appearance/WaveCapes.java) |
+| 105 | `waypoints` | Waypoints | OTHER | [Waypoints](../src/main/java/vorga/phazeclient/implement/features/modules/world/Waypoints.java) |
+| 3 | `weather_changer` | Weather Changer | OTHER | [WeatherChanger](../src/main/java/vorga/phazeclient/implement/features/modules/world/WeatherChanger.java) |
+| 49 | `zoom` | Zoom | OTHER | [Zoom](../src/main/java/vorga/phazeclient/implement/features/modules/camera/Zoom.java) |
 
 [↑ В начало](#top) · [К задачам](#tasks) · [К оглавлению](#contents)

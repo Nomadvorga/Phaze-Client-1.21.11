@@ -11,11 +11,11 @@ import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.implement.config.ConfigManager;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.hud.TpsHud;
-import vorga.phazeclient.implement.features.modules.other.AutoGG;
-import vorga.phazeclient.implement.features.modules.other.AutoRespawn;
-import vorga.phazeclient.implement.features.modules.other.FreeLook;
-import vorga.phazeclient.implement.features.modules.other.Translator;
-import vorga.phazeclient.implement.features.modules.other.Zoom;
+import vorga.phazeclient.implement.features.modules.chat.AutoGG;
+import vorga.phazeclient.implement.features.modules.input.AutoRespawn;
+import vorga.phazeclient.implement.features.modules.camera.FreeLook;
+import vorga.phazeclient.implement.features.modules.chat.Translator;
+import vorga.phazeclient.implement.features.modules.camera.Zoom;
 
 @Getter
 public class Main implements ModInitializer {

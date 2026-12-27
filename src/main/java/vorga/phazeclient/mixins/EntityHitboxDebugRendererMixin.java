@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import vorga.phazeclient.api.system.render.Render3DUtil;
 import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
-import vorga.phazeclient.implement.features.modules.other.HitboxCustomizer;
+import vorga.phazeclient.implement.features.modules.overlay.HitboxCustomizer;
 import vorga.phazeclient.util.HitboxRenderStats;
 
 @Mixin(EntityHitboxDebugRenderer.class)

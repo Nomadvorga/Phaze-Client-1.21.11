@@ -7,7 +7,7 @@ import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
 import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
 import vorga.phazeclient.api.system.hud.HudRenderLifecycle;
 import vorga.phazeclient.api.system.snapshot.CardSnapshotCache;
-import vorga.phazeclient.implement.features.modules.other.PackPreviewRenderer;
+import vorga.phazeclient.implement.features.modules.packs.PackPreviewRenderer;
 
 public final class ClientRenderResources {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeRenderResources");

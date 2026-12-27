@@ -247,9 +247,9 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
         result.put("mods", FabricLoader.getInstance().getAllMods().stream().map(mod -> mod.getMetadata().getId() + "@"
                 + mod.getMetadata().getVersion().getFriendlyString()).sorted().toList());
         Map<String, String> classes = new LinkedHashMap<>();
-        for (String name : List.of("vorga/phazeclient/implement/features/modules/other/PredictionsRenderer.class",
+        for (String name : List.of("vorga/phazeclient/implement/features/modules/trajectory/PredictionsRenderer.class",
                 "vorga/phazeclient/implement/hitrange/HitRangeCircleRenderer.class", "vorga/phazeclient/implement/hud/PaperDollRenderer.class",
-                "vorga/phazeclient/implement/hud/CustomHudRenderer.class", "vorga/phazeclient/implement/features/modules/other/ShulkerPreview.class")) {
+                "vorga/phazeclient/implement/hud/CustomHudRenderer.class", "vorga/phazeclient/implement/features/modules/inventory/ShulkerPreview.class")) {
             try (InputStream in = WorldRenderBenchmarkClientTest.class.getClassLoader().getResourceAsStream(name)) {
                 classes.put(name, in == null ? "missing" : sha256(in.readAllBytes()));
             } catch (IOException e) { throw new AssertionError("cannot hash loaded benchmark target", e); }

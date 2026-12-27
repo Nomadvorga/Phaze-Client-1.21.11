@@ -29,8 +29,8 @@ import vorga.phazeclient.base.util.PhazeBadgeUtil;
 import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
 import vorga.phazeclient.implement.features.modules.hud.TabEditor;
 import vorga.phazeclient.implement.features.modules.hud.TotemCounterHud;
-import vorga.phazeclient.implement.features.modules.other.Animations;
-import vorga.phazeclient.implement.features.modules.other.NickHider;
+import vorga.phazeclient.implement.features.modules.graphics.Animations;
+import vorga.phazeclient.implement.features.modules.chat.NickHider;
 
 import java.util.Collection;
 import java.util.List;

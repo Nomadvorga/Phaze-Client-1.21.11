@@ -8,7 +8,7 @@ import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.api.system.shape.implement.Blur;
 import vorga.phazeclient.implement.features.modules.hud.ScoreboardHud;
 import vorga.phazeclient.implement.features.modules.hud.ScoreboardSidebarEntry;
-import vorga.phazeclient.implement.features.modules.other.NickHider;
+import vorga.phazeclient.implement.features.modules.chat.NickHider;
 
 import static vorga.phazeclient.implement.hud.HudPaint.approachColorExp;
 

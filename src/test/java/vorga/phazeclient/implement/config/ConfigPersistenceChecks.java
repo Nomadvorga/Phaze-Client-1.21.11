@@ -15,13 +15,13 @@ import vorga.phazeclient.implement.features.modules.hud.ArmorHud;
 import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.cosmetics.CosmeticsState.CosmeticType;
-import vorga.phazeclient.implement.features.modules.other.DiscordRpc;
-import vorga.phazeclient.implement.features.modules.other.Translator;
-import vorga.phazeclient.implement.features.modules.other.ColorCorrection;
-import vorga.phazeclient.implement.features.modules.other.FTHelper;
-import vorga.phazeclient.implement.features.modules.other.HolyWorldHelper;
-import vorga.phazeclient.implement.features.modules.other.AutoRespawn;
-import vorga.phazeclient.implement.features.modules.other.ChunkBorders;
+import vorga.phazeclient.implement.features.modules.integration.DiscordRpc;
+import vorga.phazeclient.implement.features.modules.chat.Translator;
+import vorga.phazeclient.implement.features.modules.graphics.ColorCorrection;
+import vorga.phazeclient.implement.features.modules.integration.FTHelper;
+import vorga.phazeclient.implement.features.modules.integration.HolyWorldHelper;
+import vorga.phazeclient.implement.features.modules.input.AutoRespawn;
+import vorga.phazeclient.implement.features.modules.world.ChunkBorders;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -489,7 +489,7 @@ public final class ConfigPersistenceChecks {
                 "the committed shorter limit is applied once");
         history.extended.setValue(false);
         check(history.lines == 100 && history.trims == 3, "direct setting changes still take effect immediately");
-        var chat = bytecode("vorga/phazeclient/implement/features/modules/other/ChatHelper");
+        var chat = bytecode("vorga/phazeclient/implement/features/modules/chat/ChatHelper");
         check(chat.methods.stream().flatMap(m -> calls(m.instructions.toArray()).stream()).anyMatch(call ->
                         call.owner.equals("vorga/phazeclient/implement/config/ConfigEffects") && call.name.equals("afterApply")),
                 "ChatHelper routes history updates through the transaction used by the behavioral probe");

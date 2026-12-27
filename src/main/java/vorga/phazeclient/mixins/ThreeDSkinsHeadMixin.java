@@ -14,7 +14,7 @@ import net.minecraft.client.util.math.MatrixStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import vorga.phazeclient.implement.features.modules.other.ThreeDSkinsHelper;
+import vorga.phazeclient.implement.features.modules.appearance.ThreeDSkinsHelper;
 
 @Mixin(SkullBlockEntityRenderer.class)
 public abstract class ThreeDSkinsHeadMixin {
@@ -25,7 +25,7 @@ public abstract class ThreeDSkinsHeadMixin {
                                    MatrixStack matrices, OrderedRenderCommandQueue queue,
                                    net.minecraft.client.render.state.CameraRenderState camera, Operation<Void> original) {
         var player = net.minecraft.client.MinecraftClient.getInstance().player;
-        double distance = vorga.phazeclient.implement.features.modules.other.ThreeDSkins.getInstance().maxDistance.getValue();
+        double distance = vorga.phazeclient.implement.features.modules.appearance.ThreeDSkins.getInstance().maxDistance.getValue();
         boolean previous = ThreeDSkinsHelper.setHeadRenderActive(state.skullType == net.minecraft.block.SkullBlock.Type.PLAYER
                 && (player == null || state.pos == null || state.pos.getSquaredDistance(player.getBlockPos()) < distance * distance));
         try { original.call(state, matrices, queue, camera); }

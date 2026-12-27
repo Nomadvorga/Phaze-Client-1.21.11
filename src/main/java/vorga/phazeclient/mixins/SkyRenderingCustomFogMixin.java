@@ -14,8 +14,8 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import vorga.phazeclient.implement.features.modules.other.CustomFog;
-import vorga.phazeclient.implement.features.modules.other.WeatherChanger;
+import vorga.phazeclient.implement.features.modules.world.CustomFog;
+import vorga.phazeclient.implement.features.modules.world.WeatherChanger;
 
 @Mixin(SkyRendering.class)
 public class SkyRenderingCustomFogMixin {

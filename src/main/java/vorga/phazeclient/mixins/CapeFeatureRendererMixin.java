@@ -21,8 +21,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.implement.cosmetics.CosmeticsRenderer;
 import vorga.phazeclient.implement.cosmetics.CosmeticsState;
-import vorga.phazeclient.implement.features.modules.other.WaveCapes;
-import vorga.phazeclient.implement.features.modules.other.WavyCapeRenderer;
+import vorga.phazeclient.implement.features.modules.appearance.WaveCapes;
+import vorga.phazeclient.implement.features.modules.appearance.WavyCapeRenderer;
 
 @Mixin(CapeFeatureRenderer.class)
 public abstract class CapeFeatureRendererMixin

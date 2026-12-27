@@ -41,7 +41,7 @@ public final class DiscordRpcLocalizationChecks {
 
     private static void descriptions(Path root) throws IOException {
         String moduleSource = Files.readString(root.resolve(
-                "src/main/java/vorga/phazeclient/implement/features/modules/other/DiscordRpc.java"));
+                "src/main/java/vorga/phazeclient/implement/features/modules/integration/DiscordRpc.java"));
         Map<String, String> descriptions = Map.of(
                 "Discord Rich Presence: separate menu, singleplayer and server templates",
                 "Discord Rich Presence: отдельные шаблоны для меню, одиночной игры и сервера",

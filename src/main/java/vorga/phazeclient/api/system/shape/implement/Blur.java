@@ -1,6 +1,6 @@
 package vorga.phazeclient.api.system.shape.implement;
 
-import vorga.phazeclient.implement.features.modules.other.HudOptimizer;
+import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
 import vorga.phazeclient.base.util.render.GuiMatrix;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;

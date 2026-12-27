@@ -13,11 +13,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import vorga.phazeclient.implement.features.modules.hud.ReachHud;
-import vorga.phazeclient.implement.features.modules.other.AutoGG;
-import vorga.phazeclient.implement.features.modules.other.ChangeHand;
-import vorga.phazeclient.implement.features.modules.other.HealthIndicator;
-import vorga.phazeclient.implement.features.modules.other.LockSlot;
-import vorga.phazeclient.implement.features.modules.other.ShiftTap;
+import vorga.phazeclient.implement.features.modules.chat.AutoGG;
+import vorga.phazeclient.implement.features.modules.graphics.ChangeHand;
+import vorga.phazeclient.implement.features.modules.overlay.HealthIndicator;
+import vorga.phazeclient.implement.features.modules.inventory.LockSlot;
+import vorga.phazeclient.implement.features.modules.input.ShiftTap;
 
 @Mixin(ClientPlayerInteractionManager.class)
 public class ClientPlayerInteractionManagerMixin {
@@ -51,8 +51,8 @@ public class ClientPlayerInteractionManagerMixin {
     @Inject(method = "interactItem", at = @At("HEAD"))
     private void phaze$onInteractItem(PlayerEntity player, Hand hand, CallbackInfoReturnable<ActionResult> cir) {
 
-        vorga.phazeclient.implement.features.modules.other.TrapTimer trapTimer =
-                vorga.phazeclient.implement.features.modules.other.TrapTimer.getInstance();
+        vorga.phazeclient.implement.features.modules.overlay.TrapTimer trapTimer =
+                vorga.phazeclient.implement.features.modules.overlay.TrapTimer.getInstance();
         if (trapTimer != null) {
             trapTimer.onItemUse(player, hand);
         }
@@ -60,8 +60,8 @@ public class ClientPlayerInteractionManagerMixin {
 
     @Inject(method = "attackBlock", at = @At("HEAD"))
     private void phaze$onAttackBlock(net.minecraft.util.math.BlockPos pos, net.minecraft.util.math.Direction direction, CallbackInfoReturnable<Boolean> cir) {
-        vorga.phazeclient.implement.features.modules.other.PickaxeNotifier notifications =
-                vorga.phazeclient.implement.features.modules.other.PickaxeNotifier.getInstance();
+        vorga.phazeclient.implement.features.modules.inventory.PickaxeNotifier notifications =
+                vorga.phazeclient.implement.features.modules.inventory.PickaxeNotifier.getInstance();
         if (notifications != null) {
             notifications.onAttackBlock();
         }

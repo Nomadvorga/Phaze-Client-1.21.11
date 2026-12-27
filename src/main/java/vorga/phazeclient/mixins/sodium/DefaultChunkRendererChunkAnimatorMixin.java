@@ -39,7 +39,7 @@ public abstract class DefaultChunkRendererChunkAnimatorMixin {
     }
 
     private static boolean phaze$packAnimData(
-            vorga.phazeclient.implement.features.modules.other.ChunkAnimator animator, RenderRegion region,
+            vorga.phazeclient.implement.features.modules.world.ChunkAnimator animator, RenderRegion region,
             int slotCount, int mode, float[] vec4) {
         phaze$fillIdentity(vec4);
         if (mode == 1) {

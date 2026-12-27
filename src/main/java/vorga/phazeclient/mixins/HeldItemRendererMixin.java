@@ -24,9 +24,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import vorga.phazeclient.implement.features.modules.other.ChangeHand;
-import vorga.phazeclient.implement.features.modules.other.NoRender;
-import vorga.phazeclient.implement.features.modules.other.OldAnimations;
+import vorga.phazeclient.implement.features.modules.graphics.ChangeHand;
+import vorga.phazeclient.implement.features.modules.graphics.NoRender;
+import vorga.phazeclient.implement.features.modules.graphics.OldAnimations;
 
 @Mixin(HeldItemRenderer.class)
 public abstract class HeldItemRendererMixin {

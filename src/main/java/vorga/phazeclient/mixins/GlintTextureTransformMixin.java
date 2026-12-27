@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import vorga.phazeclient.base.util.render.GlintTextureClock;
-import vorga.phazeclient.implement.features.modules.other.GlintColorizer;
+import vorga.phazeclient.implement.features.modules.graphics.GlintColorizer;
 
 @Mixin(TextureTransform.class)
 public abstract class GlintTextureTransformMixin {

@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import vorga.phazeclient.implement.features.modules.other.ChatHelper;
+import vorga.phazeclient.implement.features.modules.chat.ChatHelper;
 
 import java.io.File;
 import java.util.function.Consumer;

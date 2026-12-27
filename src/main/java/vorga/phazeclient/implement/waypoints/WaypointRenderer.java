@@ -17,7 +17,7 @@ import vorga.phazeclient.api.system.render.Render3DUtil;
 import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
 import vorga.phazeclient.base.util.MessengerPrefs;
 import vorga.phazeclient.base.util.MessengerService;
-import vorga.phazeclient.implement.features.modules.other.Waypoints;
+import vorga.phazeclient.implement.features.modules.world.Waypoints;
 import vorga.phazeclient.implement.messenger.ChatWorld;
 
 import java.util.ArrayList;

@@ -10,7 +10,7 @@ import net.minecraft.client.network.OtherClientPlayerEntity;
 import net.minecraft.util.hit.EntityHitResult;
 import com.mojang.authlib.GameProfile;
 import java.util.UUID;
-import vorga.phazeclient.implement.features.modules.other.BetterF3;
+import vorga.phazeclient.implement.features.modules.overlay.BetterF3;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.world.WorldCreator;
 import net.minecraft.client.render.RenderTickCounter;
@@ -24,16 +24,16 @@ import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
-import vorga.phazeclient.implement.features.modules.other.HealthIndicator;
-import vorga.phazeclient.implement.features.modules.other.ShulkerPreview;
-import vorga.phazeclient.implement.features.modules.other.TntCountdown;
+import vorga.phazeclient.implement.features.modules.overlay.HealthIndicator;
+import vorga.phazeclient.implement.features.modules.inventory.ShulkerPreview;
+import vorga.phazeclient.implement.features.modules.overlay.TntCountdown;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import net.minecraft.util.Identifier;
-import vorga.phazeclient.implement.features.modules.other.HudOptimizer;
-import vorga.phazeclient.implement.features.modules.other.Waypoints;
+import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
+import vorga.phazeclient.implement.features.modules.world.Waypoints;
 import vorga.phazeclient.implement.messenger.ChatWorld;
 import vorga.phazeclient.implement.waypoints.Waypoint;
 import vorga.phazeclient.implement.waypoints.WaypointRenderer;
@@ -186,8 +186,8 @@ public final class HudScaleClientTest implements FabricClientGameTest {
                         CoordinatesHud.getInstance(), PotionHud.getInstance(), TimeHud.getInstance(),
                         SessionTimeHud.getInstance(), MemoryHud.getInstance(), ComboCounterHud.getInstance(),
                         PackDisplayHud.getInstance(), DayCounterHud.getInstance(), InventoryHud.getInstance(),
-                        vorga.phazeclient.implement.features.modules.other.HealthIndicator.getInstance(),
-                        vorga.phazeclient.implement.features.modules.other.TrapTimer.getInstance())) {
+                        vorga.phazeclient.implement.features.modules.overlay.HealthIndicator.getInstance(),
+                        vorga.phazeclient.implement.features.modules.overlay.TrapTimer.getInstance())) {
                     hud.resetHudTransform();
                     hud.setStateSilent(true);
                 }

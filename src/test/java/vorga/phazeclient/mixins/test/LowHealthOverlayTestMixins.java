@@ -15,8 +15,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import vorga.phazeclient.implement.features.modules.other.LowHealthOverlayProbe;
-import vorga.phazeclient.implement.features.modules.other.LowHealthWarning;
+import vorga.phazeclient.implement.features.modules.feedback.LowHealthOverlayProbe;
+import vorga.phazeclient.implement.features.modules.feedback.LowHealthWarning;
 
 
 public final class LowHealthOverlayTestMixins {

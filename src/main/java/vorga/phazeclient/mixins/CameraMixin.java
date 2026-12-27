@@ -15,11 +15,11 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
-import vorga.phazeclient.implement.features.modules.other.Animations;
-import vorga.phazeclient.implement.features.modules.other.FreeLook;
-import vorga.phazeclient.implement.features.modules.other.NoFluid;
-import vorga.phazeclient.implement.features.modules.other.OldAnimations;
-import vorga.phazeclient.implement.features.modules.other.SmoothCamera;
+import vorga.phazeclient.implement.features.modules.graphics.Animations;
+import vorga.phazeclient.implement.features.modules.camera.FreeLook;
+import vorga.phazeclient.implement.features.modules.graphics.NoFluid;
+import vorga.phazeclient.implement.features.modules.graphics.OldAnimations;
+import vorga.phazeclient.implement.features.modules.camera.SmoothCamera;
 
 @Mixin(Camera.class)
 public abstract class CameraMixin {

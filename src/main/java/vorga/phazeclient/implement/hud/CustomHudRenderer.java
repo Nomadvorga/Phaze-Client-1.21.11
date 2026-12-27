@@ -50,10 +50,10 @@ import vorga.phazeclient.implement.features.modules.hud.SprintHud;
 import vorga.phazeclient.implement.features.modules.hud.TimeHud;
 import vorga.phazeclient.implement.features.modules.hud.TpsHud;
 import vorga.phazeclient.implement.features.modules.hud.WailaHud;
-import vorga.phazeclient.implement.features.modules.other.HealthIndicator;
-import vorga.phazeclient.implement.features.modules.other.HudOptimizer;
-import vorga.phazeclient.implement.features.modules.other.TrapTimer;
-import vorga.phazeclient.implement.features.modules.other.Zoom;
+import vorga.phazeclient.implement.features.modules.overlay.HealthIndicator;
+import vorga.phazeclient.implement.features.modules.overlay.HudOptimizer;
+import vorga.phazeclient.implement.features.modules.overlay.TrapTimer;
+import vorga.phazeclient.implement.features.modules.camera.Zoom;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.settings.ScaleSnapOverlay;
 

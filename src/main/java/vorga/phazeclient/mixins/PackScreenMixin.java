@@ -16,9 +16,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.base.util.Lang;
-import vorga.phazeclient.implement.features.modules.other.PackOrganizer;
-import vorga.phazeclient.implement.features.modules.other.PackPreviewRenderer;
-import vorga.phazeclient.implement.features.modules.other.PackSearch;
+import vorga.phazeclient.implement.features.modules.packs.PackOrganizer;
+import vorga.phazeclient.implement.features.modules.packs.PackPreviewRenderer;
+import vorga.phazeclient.implement.features.modules.packs.PackSearch;
 
 import java.util.function.Predicate;
 import java.util.stream.Stream;

@@ -13,7 +13,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
 import vorga.phazeclient.api.system.discord.utils.DiscordRichPresence;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.core.Main;
-import vorga.phazeclient.implement.features.modules.other.DiscordRpc;
+import vorga.phazeclient.implement.features.modules.integration.DiscordRpc;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.settings.TextComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.select.SelectComponent;

@@ -280,8 +280,8 @@ tasks.register('verifyPackPreviewAssetLogic', JavaExec) {
     description = 'Checks deterministic preview selection and straight-alpha composition without a game'
     dependsOn 'testClasses'
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'vorga.phazeclient.implement.features.modules.other.PackPreviewAssetLogicTest'
-    args file('src/main/java/vorga/phazeclient/implement/features/modules/other/PackPreviewAssets.java').absolutePath
+    mainClass = 'vorga.phazeclient.implement.features.modules.packs.PackPreviewAssetLogicTest'
+    args file('src/main/java/vorga/phazeclient/implement/features/modules/packs/PackPreviewAssets.java').absolutePath
 }
 tasks.named('check') { dependsOn 'verifyPackPreviewAssetLogic' }
 
@@ -378,7 +378,7 @@ tasks.register('benchmarkPredictionCpu', JavaExec) {
     dependsOn 'testClasses'
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vorga.phazeclient.test.HeadlessMinecraftChecks'
-    args 'vorga.phazeclient.implement.features.modules.other.PredictionPerformanceBench'
+    args 'vorga.phazeclient.implement.features.modules.trajectory.PredictionPerformanceBench'
     if (project.hasProperty('predictionBaseline')) {
         systemProperty 'phaze.prediction.baseline', project.property('predictionBaseline')
     }

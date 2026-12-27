@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.implement.features.modules.hud.MarkersHud;
 import vorga.phazeclient.implement.features.modules.hud.ScoreboardHud;
-import vorga.phazeclient.implement.features.modules.other.BetterF3Renderer;
+import vorga.phazeclient.implement.features.modules.overlay.BetterF3Renderer;
 import vorga.phazeclient.implement.hud.CustomHudRenderer;
 import vorga.phazeclient.implement.hud.vanilla.HotbarTweaks;
 import vorga.phazeclient.implement.messenger.MessengerToasts;

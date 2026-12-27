@@ -5,8 +5,8 @@ import net.minecraft.client.input.KeyboardInput;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Slice;
-import vorga.phazeclient.implement.features.modules.other.AutoSprint;
-import vorga.phazeclient.implement.features.modules.other.ShiftTap;
+import vorga.phazeclient.implement.features.modules.input.AutoSprint;
+import vorga.phazeclient.implement.features.modules.input.ShiftTap;
 
 @Mixin(KeyboardInput.class)
 public abstract class KeyboardInputSprintMixin {
