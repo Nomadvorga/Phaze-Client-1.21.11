@@ -34,9 +34,8 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
             int.class, float.class, float.class, float.class);
     private static final Method DRAW_CARD = method("drawChatCard", DrawContext.class,
             float.class, float.class, float.class, float.class, float.class);
-    private static final Method MESSAGE_VIEW = method("view", MessengerService.Message.class);
     private static final Method ATTACHMENT = method("renderAttachment", DrawContext.class,
-            MESSAGE_VIEW.getReturnType(), float.class, float.class, float.class, int.class, int.class);
+            MessageTimeline.Row.class, float.class, float.class, float.class, int.class, int.class);
     private static final Method INPUT = method("renderInput", DrawContext.class,
             float.class, float.class, float.class, int.class, int.class);
     private static final MessengerService.Message WAYPOINT = new MessengerService.Message(7654321L, 1L,
@@ -67,8 +66,7 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
             RenderSystem.setProjectionMatrix(ClientGpu.orthoYDown(logicalWidth, logicalHeight), ProjectionType.ORTHOGRAPHIC);
             RenderSystem.getModelViewStack().identity();
             RenderSystem.disableScissorForRenderTypeDraws();
-            MessengerViewComponent view = new MessengerViewComponent();
-            set(view, "service", offline);
+            MessengerViewComponent view = new MessengerViewComponent(offline);
             float fit = Math.min(1.25F, Math.min((logicalWidth - 14.0F) / 200.0F, (logicalHeight - 14.0F) / 128.0F));
             check(fit > 0.0F, "the client framebuffer has room for the fixture");
             for (float menuScale : new float[]{fit, fit * 0.73F}) {
@@ -226,7 +224,7 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
         },
         WAYPOINT_CARD {
             @Override void draw(MessengerViewComponent view, DrawContext context, float edge) {
-                Object messageView = invoke(MESSAGE_VIEW, view, WAYPOINT);
+                MessageTimeline.Row messageView = new MessageTimeline.Row(WAYPOINT, false, java.util.List.of());
                 invoke(ATTACHMENT, view, context, messageView, LEFT + 8.0F, edge - 13.0F,
                         WIDTH - 16.0F, Integer.MIN_VALUE, Integer.MIN_VALUE);
             }

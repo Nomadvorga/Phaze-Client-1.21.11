@@ -8,6 +8,7 @@ import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.MessengerService;
 import vorga.phazeclient.implement.messenger.ChatWorld;
 import vorga.phazeclient.implement.messenger.MessageStore;
+import vorga.phazeclient.implement.messenger.MessengerPayloads;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -53,6 +54,7 @@ public final class MessengerChecks {
         System.setProperty("phaze.rules.api", "http://127.0.0.1:" + server.getAddress().getPort());
         try {
             composer();
+            timeline();
             mentions();
             actionOwnership();
             historyMerge();
@@ -390,9 +392,47 @@ public final class MessengerChecks {
                 "a deleted card leaves the chat and the world");
     }
 
-    private static void pointCardServerNames() throws Exception {
-        java.lang.reflect.Method parse = MessengerService.class.getDeclaredMethod("attachmentOf", com.google.gson.JsonElement.class);
-        parse.setAccessible(true);
+    private static void timeline() {
+        AtomicInteger measurements = new AtomicInteger();
+        MessageTimeline layout = new MessageTimeline((text, size) -> {
+            measurements.incrementAndGet();
+            return text.codePointCount(0, text.length()) * 5.0F;
+        });
+        var first = new MessengerService.Message(1, 1, "a", "A", "one", null, 1);
+        var second = new MessengerService.Message(2, 2, "b", "B", "two", null, 2);
+        var third = new MessengerService.Message(3, 3, "b", "B", "three", null, 3);
+        var fourth = new MessengerService.Message(4, 4, "a", "A", "four", null, 4);
+        var rows = List.of(first, second, third);
+        List<MessengerService.Friend> visible = List.of();
+        layout.layout("chat", rows, visible, 100, "hidden", 0, 22);
+        check(layout.size() == 3 && layout.top() == -44, "new chat begins at the last row");
+        layout.scrollBy(1);
+        int measured = measurements.get();
+        layout.layout("chat", rows, visible, 100, "hidden", 0, 22);
+        check(layout.top() == -22 && measurements.get() == measured, "scroll reuses wrapping and row heights");
+        var tail = layout.row(2);
+        var next = List.of(second, third, fourth);
+        check(!layout.matches("chat", next, visible, 100, "hidden"), "a changed history cannot receive a stale click");
+        layout.layout("chat", next, visible, 100, "hidden", 0, 22);
+        check(layout.top() == 0 && layout.row(1) == tail && measurements.get() == measured + 1,
+                "evicting an old row preserves the reader position and measures only the new row");
+        var blocked = List.of(new MessengerService.Friend("b", "B", 0));
+        layout.layout("chat", next, blocked, 100, "hidden", 0, 22);
+        check(layout.row(0).hidden && layout.row(0).lines.equals(List.of("hidden")), "muting refreshes cached text");
+        layout.layout("chat", next, blocked, 100, "скрыто", 0, 22);
+        check(layout.row(0).lines.equals(List.of("скрыто")), "language changes refresh hidden messages");
+        layout.layout("other", next, visible, 100, "hidden", 0, 22);
+        check(layout.top() == -44 && !layout.row(0).hidden, "a different chat starts with its own scroll and block state");
+        layout.reset();
+        check(layout.size() == 0 && !layout.matches("other", next, visible, 100, "hidden"), "closed chat clears hits");
+        check(MessengerAttachments.itemAt(12, 45, 0, 100) == -1 && MessengerAttachments.itemAt(1, 48, 0, 100) == -1,
+                "attachment popup padding cannot send a waypoint");
+        check(MessengerAttachments.itemAt(9, 46, 0, 100) == 0 && MessengerAttachments.itemAt(9, 62, 0, 100) == 1
+                        && MessengerAttachments.itemAt(9, 78, 0, 100) == 2 && MessengerAttachments.itemAt(9, 94, 0, 100) == -1,
+                "attachment item bounds match all three rendered rows");
+    }
+
+    private static void pointCardServerNames() {
         String host = "mc.example.net";
         String key = ChatWorld.keyOf(host);
         var death = new ChatWorld.Point(key, "A", "minecraft:the_nether", 1, 2, 3);
@@ -402,18 +442,18 @@ public final class MessengerChecks {
         var plain = new ChatWorld.Point(key, null, "minecraft:overworld", 1, 2, 3);
         check(plain.matchesWorld(key, null) && !plain.matchesWorld(key, "A"), "servers without realms still match");
         String base = "{\"type\":\"waypoint\",\"dimension\":\"minecraft:overworld\",\"x\":1,\"y\":2,\"z\":3,";
-        MessengerService.Attachment named = (MessengerService.Attachment) parse.invoke(null, com.google.gson.JsonParser.parseString(
+        MessengerService.Attachment named = MessengerPayloads.attachmentOf(JsonParser.parseString(
                 base + "\"serverKey\":\"" + key + "\",\"server\":\"" + host + "\",\"color\":9366475,\"display\":5}"));
         check(named != null && host.equals(named.server()) && named.color() == 9366475 && named.display() == 5,
                 "a named, styled card keeps its server, colour and switches");
-        MessengerService.Attachment spoofed = (MessengerService.Attachment) parse.invoke(null, com.google.gson.JsonParser.parseString(
+        MessengerService.Attachment spoofed = MessengerPayloads.attachmentOf(JsonParser.parseString(
                 base + "\"serverKey\":\"" + "a".repeat(64) + "\",\"server\":\"" + host + "\",\"color\":99999999,\"display\":40}"));
         check(spoofed != null && spoofed.server() == null && spoofed.color() == -1 && spoofed.display() == -1,
                 "a server name that is not the card's server, and out-of-range styles, are dropped");
-        MessengerService.Attachment malformed = (MessengerService.Attachment) parse.invoke(null, com.google.gson.JsonParser.parseString(
+        MessengerService.Attachment malformed = MessengerPayloads.attachmentOf(JsonParser.parseString(
                 base + "\"serverKey\":\"" + key + "\",\"server\":{\"x\":1}}"));
         check(malformed != null && malformed.server() == null, "a non-text server name is ignored");
-        MessengerService.Attachment missing = (MessengerService.Attachment) parse.invoke(null, com.google.gson.JsonParser.parseString(
+        MessengerService.Attachment missing = MessengerPayloads.attachmentOf(JsonParser.parseString(
                 "{\"type\":\"waypoint\",\"serverKey\":\"" + key + "\"}"));
         check(missing == null, "a card without coordinates is dropped instead of throwing");
     }

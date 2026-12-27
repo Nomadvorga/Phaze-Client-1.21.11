@@ -19,6 +19,7 @@ final class MessengerActions {
     final Channel nick = new Channel();
     final Channel navigation = new Channel();
     final Channel profile = new Channel();
+    final Channel point = new Channel();
     final Channel group = new Channel();
     final Channel feedback = new Channel();
 
@@ -84,6 +85,7 @@ final class MessengerActions {
         form.drain();
         nick.drain();
         profile.drain();
+        point.drain();
         feedback.drain();
     }
 
@@ -94,6 +96,7 @@ final class MessengerActions {
         form.detach();
         nick.detach();
         profile.detach();
+        point.detach();
         feedback.detach();
     }
 

@@ -36,6 +36,8 @@ public final class MessengerConsistencyChecks {
         System.setProperty("phaze.rules.api", "http://127.0.0.1");
         readCoalescing();
         readRecovery();
+        staleTeammates();
+        stoppedActions();
         directConversationOwnership();
         privacyWrites();
         groupFailures();
@@ -65,6 +67,60 @@ public final class MessengerConsistencyChecks {
         receipts.forget(CHAT);
         tasks.remove().run();
         require(sent.size() == 2, "a removed group discards queued reads");
+    }
+
+    private static void staleTeammates() throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        try {
+            drain(service);
+            api.snapshot = () -> new HttpResult(200, """
+                    {"friends":[],"requests":[],"blocked":[],"blockedBy":[],"groups":[%s],"groupInvites":[],
+                     "conversations":[],"global":{"messages":[]},"messages":{}}
+                    """.formatted(GROUP));
+            require(service.bootstrap(), "group fixture bootstrapped");
+            api.teammates = () -> {
+                entered.countDown();
+                await(release);
+                return new HttpResult(200, "{\"usernames\":[\"Old\"]}");
+            };
+            service.refreshTeammatesAsync();
+            await(entered);
+            service.refreshTeammatesAsync();
+            service.clearTeammates();
+            release.countDown();
+            drain(service);
+            require(service.getTeammates().isEmpty() && api.teamReads.get() == 1,
+                    "world exit discards stale responses and in-flight refreshes coalesce");
+            api.teammates = () -> new HttpResult(200, "{\"usernames\":[\"New\"]}");
+            service.refreshTeammatesAsync();
+            drain(service);
+            require(service.getTeammates().equals(java.util.Set.of("new")), "new world can refresh independently");
+        } finally {
+            release.countDown();
+            service.stop();
+        }
+    }
+
+    private static void stoppedActions() {
+        MessengerService service = new MessengerService(new Api());
+        AtomicInteger failures = new AtomicInteger();
+        java.util.function.Consumer<Boolean> callback = success -> {
+            require(Boolean.FALSE.equals(success), "unavailable action cannot report success");
+            failures.incrementAndGet();
+        };
+        service.unblockUser(" ", callback);
+        service.stop();
+        service.unblockUser("bob", callback);
+        service.cancelFriendRequest(1L, callback);
+        service.declineFriendRequest(2L, callback);
+        service.selectConversation(CHAT);
+        service.refreshRequestsAsync();
+        service.acceptFriendRequest(3L);
+        service.blockUser("bob");
+        service.stop();
+        require(failures.get() == 4, "invalid or stopped actions release each pending UI exactly once");
     }
 
     private static void readRecovery() throws Exception {
@@ -271,6 +327,8 @@ public final class MessengerConsistencyChecks {
     }
 
     private static final class Api implements MessengerSession.Transport {
+        final AtomicInteger teamReads = new AtomicInteger();
+        Supplier<HttpResult> teammates;
         Supplier<HttpResult> snapshot = () -> SHARING;
         HttpResult direct = new HttpResult(201, "{\"conversationId\":\"" + CHAT + "\"}");
         final Queue<Supplier<HttpResult>> privacy = new ConcurrentLinkedQueue<>();
@@ -296,6 +354,10 @@ public final class MessengerConsistencyChecks {
                         {"conversations":[{"id":"%s","participant":{"id":"bob","username":"Bob"},
                          "lastMessage":null,"unreadCount":2}]}
                         """.formatted(CHAT));
+                case "GET /api/chat/teammates" -> {
+                    teamReads.incrementAndGet();
+                    yield teammates.get();
+                }
                 case "POST /api/chat/me/privacy" -> privacy.remove().get();
                 case "GET /api/chat/bootstrap?history=none" -> {
                     snapshotReads.incrementAndGet();

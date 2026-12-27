@@ -2,7 +2,6 @@ package vorga.phazeclient.implement.menu.components.implement.other;
 
 import vorga.phazeclient.implement.menu.TextInput;
 
-import com.google.gson.JsonObject;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.Identifier;
@@ -24,7 +23,6 @@ import vorga.phazeclient.base.util.ServerUtil;
 import vorga.phazeclient.base.util.SkinAvatarService;
 import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.core.Main;
-import vorga.phazeclient.implement.config.ConfigManager;
 import vorga.phazeclient.implement.menu.MenuLayout;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuStyle;
@@ -33,12 +31,7 @@ import vorga.phazeclient.implement.menu.components.AbstractComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.SettingLabel;
 import vorga.phazeclient.implement.messenger.ChatWorld;
-import vorga.phazeclient.implement.waypoints.Waypoint;
-import vorga.phazeclient.implement.waypoints.WaypointStore;
 
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,8 +41,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 
+import static vorga.phazeclient.implement.menu.components.implement.other.MessengerAttachments.*;
+import static vorga.phazeclient.implement.menu.components.implement.other.MessageTimeline.*;
 import static vorga.phazeclient.implement.menu.components.implement.other.MessageComposer.MENTION_NAME_MAX;
 import static vorga.phazeclient.implement.menu.components.implement.other.MessageComposer.isNameChar;
 import static vorga.phazeclient.implement.menu.components.implement.other.MessengerFeedback.*;
@@ -69,15 +63,6 @@ public final class MessengerViewComponent extends AbstractComponent {
     private static final float NAV_TOP_OFFSET = PROFILE_HEIGHT + 9.0F;
     private static final float FRIEND_PREVIEW_TOP_OFFSET = NAV_TOP_OFFSET
             + Section.values().length * NAV_HEIGHT - NAV_GAP + 16.0F;
-    private static final float MESSAGE_ROW = 22.0F;
-    private static final float MESSAGE_AVATAR_SIZE = 17.0F;
-    private static final float MESSAGE_TEXT_X = 22.0F;
-    private static final float MESSAGE_TEXT_TOP = 11.0F;
-    private static final float MESSAGE_TEXT_SIZE = 6.0F;
-    private static final float MESSAGE_LINE_STEP = 8.0F;
-    private static final float MESSAGE_ROW_GAP = MESSAGE_ROW - MESSAGE_TEXT_TOP - MESSAGE_LINE_STEP;
-    private static final float MESSAGE_TEXT_RIGHT_INSET = 2.0F;
-    private static final int WRAP_CACHE_LIMIT = 512;
     private static final float COMPACT_FRIEND_ROW = 18.0F;
     private static final float COMPACT_FRIEND_STEP = 20.0F;
     private static final float COMPACT_FRIEND_HEADER = 11.0F;
@@ -129,11 +114,7 @@ public final class MessengerViewComponent extends AbstractComponent {
     private static final float UNREAD_DIGIT_LIFT = -0.45F;
     private static final float ADD_BUTTON_WIDTH = 52.0F;
     private static final float ADD_ROW_RESERVE = MessengerTextField.HEIGHT + 11.0F;
-    private static final float ATTACH_HEIGHT = 26.0F;
-    private static final float ATTACH_BUTTON_HEIGHT = 14.0F;
     private static final float ATTACH_ICON_SIZE = 10.0F;
-    private static final float ATTACH_MENU_ROW = 16.0F;
-    private static final float ATTACH_MENU_WIDTH = 100.0F;
     private static final float PICK_CHECK_SIZE = 12.0F;
     private static final float FORM_BUTTON_HEIGHT = 18.0F;
     private static final float MEMBER_ROW = 18.0F;
@@ -144,10 +125,9 @@ public final class MessengerViewComponent extends AbstractComponent {
     private static final float SWITCH_HEIGHT = 10.0F;
     private static final float LIST_SCROLL_STEP = 24.0F;
     private static final int HOVER_MS = 170;
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm")
-            .withZone(ZoneId.systemDefault());
 
-    private final MessengerService service = MessengerService.getInstance();
+    private final MessengerService service;
+    private final MessengerAttachments attachments;
     private final SkinAvatarService skins = SkinAvatarService.getInstance();
     private final Animation pageAnimation = new DecelerateAnimation().setMs(180).setValue(1);
     private boolean open;
@@ -157,29 +137,25 @@ public final class MessengerViewComponent extends AbstractComponent {
     private final MessageComposer composer = new MessageComposer();
     private boolean inputFocused;
     private boolean draggingSelection;
-    private double scroll;
-    private String scrollListKey;
-    private float scrollListHeight;
+    private final MessageTimeline timeline = new MessageTimeline(MessengerViewComponent::renderedTextWidth);
     private double listScroll;
     private double membersScroll;
     private double friendsScroll;
-    private final Map<Long, WrappedText> wrapCache = boundedCache(WRAP_CACHE_LIMIT);
-    private final Map<Long, MessageView> viewCache = boundedCache(WRAP_CACHE_LIMIT);
     private final Map<String, String> memberKeys = boundedCache(256);
     private String selectedFriendId;
     private String selectedProfileId;
     private String selectedProfileUsername;
     private String selectedConversationId;
     private String selectedGroupId;
-    private final MessengerActions actions = new MessengerActions(service::getStatus);
+    private final MessengerActions actions;
     private volatile ActionMessage actionMessage;
-    private volatile ActionMessage inputNotice;
+    private ActionMessage inputNotice;
     private boolean attachOpen;
 
     private static final int MENTION_COLOR = 0xFF5AA9FF;
     private static final float MENTION_ROW = 14.0F;
     private static final float MENTION_MENU_WIDTH = 120.0F;
-    private final MessengerMentions mentions = new MessengerMentions(this::collectMentions, service::isSelf);
+    private final MessengerMentions mentions;
     private boolean editingNote;
     private float listClipTop;
     private float listClipBottom;
@@ -190,20 +166,8 @@ public final class MessengerViewComponent extends AbstractComponent {
     private final MessengerTextField noteField = new MessengerTextField(MessengerPrefs.NOTE_MAX, codePoint -> true);
     private static final float ACTION_MESSAGE_SIZE = 5.2F;
     private static final int ADMIN_NAME_COLOR = 0xFFFF4F4F;
-    private static final int DEATH_POINT_COLOR = 0xFFFF6B6B;
 
-    private record WrappedText(String text, float width, List<String> lines) {}
-
-    private static final class MessageView {
-        MessengerService.Message message;
-        String avatarKey, senderKey, attachmentKey, time;
-        float cardTextWidth = -1.0F;
-        String cardLanguage, cardTitle, cardDetail;
-        String actionLabel;
-        float actionWidth;
-    }
     private record DetailButton(String key, String label, int style, Runnable action) {}
-    private record AttachAction(String label, boolean enabled) {}
 
     private static final int STYLE_NORMAL = 0;
     private static final int STYLE_ACTIVE = 1;
@@ -224,6 +188,14 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     public MessengerViewComponent() {
+        this(MessengerService.getInstance());
+    }
+
+    MessengerViewComponent(MessengerService service) {
+        this.service = service;
+        actions = new MessengerActions(service::getStatus);
+        attachments = new MessengerAttachments(service, composer, actions.point, this::openConversationId, this::showInputNotice);
+        mentions = new MessengerMentions(this::collectMentions, service::isSelf);
         pageAnimation.setDirectionAndFinish(Direction.BACKWARDS);
     }
 
@@ -257,6 +229,7 @@ public final class MessengerViewComponent extends AbstractComponent {
 
     public void close() {
         open = false;
+        inputNotice = null;
         pageAnimation.setDirectionAndFinish(Direction.BACKWARDS);
         composer.reset();
         inputFocused = false;
@@ -635,6 +608,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                                       float contentW, float listBottom, int mouseX, int mouseY) {
         List<MessengerService.Message> list = service.getGlobalMessages();
         if (list.isEmpty()) {
+            timeline.reset();
             drawEmptyState(context, Lang.t("messenger.empty_global"), contentX, listTop, contentW, listBottom);
             return;
         }
@@ -646,6 +620,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                                             int mouseX, int mouseY) {
         List<MessengerService.Message> list = service.getMessages(conversationId);
         if (list.isEmpty()) {
+            timeline.reset();
             drawEmptyState(context, Lang.t(group ? "messenger.group_no_messages" : "messenger.empty_direct"),
                     contentX, listTop, contentW, listBottom);
             return;
@@ -657,93 +632,29 @@ public final class MessengerViewComponent extends AbstractComponent {
                                    float contentX, float listTop, float contentW, float listBottom,
                                    int mouseX, int mouseY) {
         float rowW = contentW - 6.0F;
-        float total = messageListHeight(list, rowW);
         String key = section == Section.GLOBAL ? MessengerService.GLOBAL_CONVERSATION_ID : openConversationId();
-        if (key != null && key.equals(scrollListKey) && scroll > 0.0D && total > scrollListHeight) {
-            scroll += total - scrollListHeight;
-        }
-        scrollListKey = key;
-        scrollListHeight = total;
-        scroll = clampScroll(scroll, total, listBottom - listTop);
-        float rowY = listBottom - total + (float) scroll;
-        for (MessengerService.Message message : list) {
-            float height = messageHeight(message, rowW);
-            if (rowY + height >= listTop && rowY <= listBottom) {
-                renderMessage(context, message, contentX + 3.0F, rowY, rowW, mouseX, mouseY);
+        timeline.layout(key, list, mutedUsers(), rowW, hiddenMessageText(), listTop, listBottom);
+        float rowY = timeline.top();
+        for (int i = 0; i < timeline.size() && rowY <= listBottom; i++) {
+            MessageTimeline.Row row = timeline.row(i);
+            if (rowY + row.height >= listTop) {
+                renderMessage(context, row, contentX + 3.0F, rowY, rowW, mouseX, mouseY);
             }
-            rowY += height;
+            rowY += row.height;
         }
     }
 
-    private static double clampScroll(double value, float total, float available) {
-        return Math.max(0.0D, Math.min(Math.max(0.0D, total - available), value));
+    private List<MessengerService.Friend> mutedUsers() {
+        return section == Section.GROUPS ? service.getBlocked() : List.of();
     }
 
-    private float messageListHeight(List<MessengerService.Message> list, float rowW) {
-        float total = 0.0F;
-        for (MessengerService.Message message : list) total += messageHeight(message, rowW);
-        return total;
-    }
-
-    private float messageHeight(MessengerService.Message message, float rowW) {
-        if (hasCard(message)) return MESSAGE_TEXT_TOP + ATTACH_HEIGHT + MESSAGE_ROW_GAP + 2.0F;
-        return MESSAGE_TEXT_TOP + wrappedLines(message, rowW).size() * MESSAGE_LINE_STEP + MESSAGE_ROW_GAP;
-    }
-
-    private boolean hasCard(MessengerService.Message message) {
-        return message.attachment() != null && !isHiddenMessage(message);
+    private String hiddenMessageText() {
+        return section == Section.GROUPS ? Lang.t("messenger.hidden_message") : "";
     }
 
     private boolean isHiddenMessage(MessengerService.Message message) {
         return section == Section.GROUPS && service.isBlocked(message.senderId());
     }
-
-    private String displayText(MessengerService.Message message) {
-        return isHiddenMessage(message) ? Lang.t("messenger.hidden_message") : message.text();
-    }
-
-    private List<String> wrappedLines(MessengerService.Message message, float rowW) {
-        float width = Math.max(30.0F, rowW - MESSAGE_TEXT_X - MESSAGE_TEXT_RIGHT_INSET);
-        String text = displayText(message);
-        WrappedText cached = wrapCache.get(message.id());
-        if (cached != null && cached.width() == width && cached.text().equals(text)) return cached.lines();
-        List<String> lines = wrapText(text, width, MESSAGE_TEXT_SIZE);
-        wrapCache.put(message.id(), new WrappedText(text, width, lines));
-        return lines;
-    }
-
-    private static List<String> wrapText(String text, float width, float size) {
-        String value = text == null ? "" : text.replace('\r', ' ').replace('\n', ' ');
-        List<String> lines = new ArrayList<>();
-        StringBuilder line = new StringBuilder();
-        for (String word : value.split(" ", -1)) {
-            String candidate = line.isEmpty() ? word : line + " " + word;
-            if (renderedTextWidth(candidate, size) <= width) {
-                line.setLength(0);
-                line.append(candidate);
-                continue;
-            }
-            if (!line.isEmpty()) {
-                lines.add(line.toString());
-                line.setLength(0);
-            }
-            String rest = word;
-            while (!rest.isEmpty() && renderedTextWidth(rest, size) > width) {
-                int end = rest.offsetByCodePoints(0, 1);
-                while (end < rest.length()) {
-                    int next = rest.offsetByCodePoints(end, 1);
-                    if (renderedTextWidth(rest.substring(0, next), size) > width) break;
-                    end = next;
-                }
-                lines.add(rest.substring(0, end));
-                rest = rest.substring(end);
-            }
-            line.append(rest);
-        }
-        if (!line.isEmpty() || lines.isEmpty()) lines.add(line.toString());
-        return List.copyOf(lines);
-    }
-
 
     private boolean insideList(double mouseX, double mouseY, float boxX, float boxY, float boxW, float boxH) {
         return mouseY >= listClipTop && mouseY <= listClipBottom && inside(mouseX, mouseY, boxX, boxY, boxW, boxH);
@@ -1068,10 +979,10 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
 
-    private void renderMessage(DrawContext context, MessengerService.Message message, float rowX,
+    private void renderMessage(DrawContext context, MessageTimeline.Row view, float rowX,
                                float rowY, float rowW, int mouseX, int mouseY) {
-        boolean hidden = isHiddenMessage(message);
-        MessageView view = view(message);
+        boolean hidden = view.hidden;
+        MessengerService.Message message = view.message;
         float avatarHover = animatedHover(view.avatarKey,
                 insideList(mouseX, mouseY, rowX, rowY + 1.0F, MESSAGE_AVATAR_SIZE, MESSAGE_AVATAR_SIZE));
         if (hidden) {
@@ -1093,34 +1004,21 @@ public final class MessengerViewComponent extends AbstractComponent {
                 insideList(mouseX, mouseY, rowX + MESSAGE_TEXT_X, rowY, Math.max(1.0F, rowW - 52.0F), 10.0F));
         drawText(context, view.time, rowX + rowW - 23.0F, rowY + 2.0F,
                 5.0F, MenuStyle.TEXT_MUTED, false);
-        if (hasCard(message)) {
+        if (view.card()) {
             renderAttachment(context, view, rowX + MESSAGE_TEXT_X, rowY + MESSAGE_TEXT_TOP,
                     rowW - MESSAGE_TEXT_X - MESSAGE_TEXT_RIGHT_INSET, mouseX, mouseY);
             return;
         }
         float lineY = rowY + MESSAGE_TEXT_TOP;
         int textColor = hidden ? MenuStyle.TEXT_MUTED : MenuStyle.TEXT_PRIMARY;
-        for (String line : wrappedLines(message, rowW)) {
+        for (String line : view.lines) {
             if (hidden) drawText(context, line, rowX + MESSAGE_TEXT_X, lineY, MESSAGE_TEXT_SIZE, textColor, false);
             else drawMentionText(context, line, rowX + MESSAGE_TEXT_X, lineY, MESSAGE_TEXT_SIZE, textColor);
             lineY += MESSAGE_LINE_STEP;
         }
     }
 
-    private MessageView view(MessengerService.Message message) {
-        MessageView view = viewCache.get(message.id());
-        if (view != null && view.message == message) return view;
-        view = new MessageView();
-        view.message = message;
-        view.avatarKey = "message-avatar:" + message.id();
-        view.senderKey = "sender:" + message.senderId();
-        view.attachmentKey = "attachment:" + message.id();
-        view.time = formatTime(message.createdAt());
-        viewCache.put(message.id(), view);
-        return view;
-    }
-
-    private void renderAttachment(DrawContext context, MessageView view, float cardX, float cardY,
+    private void renderAttachment(DrawContext context, MessageTimeline.Row view, float cardX, float cardY,
                                   float cardW, int mouseX, int mouseY) {
         MessengerService.Message message = view.message;
         MessengerService.Attachment attachment = message.attachment();
@@ -1130,7 +1028,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         float iconCenterX = cardX + 6.0F + ATTACH_ICON_SIZE / 2.0F + 1.0F;
         UiMsdfIconAtlas.renderIconInkFitted(context, icon, iconCenterX, cardY + ATTACH_HEIGHT / 2.0F,
                 ATTACH_ICON_SIZE, ATTACH_ICON_SIZE, applyGlobalAlpha(MenuStyle.TEXT_PRIMARY));
-        AttachAction action = attachmentAction(message);
+        AttachAction action = attachments.attachmentAction(message);
         float[] button = attachmentButton(view, action.label(), cardX, cardY, cardW);
         float textX = cardX + 6.0F + ATTACH_ICON_SIZE + 7.0F;
         float textW = Math.max(20.0F, button[0] - 6.0F - textX);
@@ -1151,90 +1049,6 @@ public final class MessengerViewComponent extends AbstractComponent {
         drawCentered(context, action.label(), button[0], button[1], button[2], button[3], 4.8F,
                 action.enabled() ? MenuStyle.TEXT_PRIMARY : MenuStyle.TEXT_MUTED, true);
     }
-
-    private String attachmentDetail(MessengerService.Attachment attachment) {
-        if ("config".equals(attachment.type())) return Lang.t("messenger.config_card") + " · " + attachment.configId();
-        String detail = attachment.x() + " " + attachment.y() + " " + attachment.z();
-        String dimension = dimensionLabel(attachment.dimension());
-        if (dimension != null) detail = detail + " · " + dimension;
-        String where = ChatWorld.label(attachment.server(), attachment.realm());
-        return where == null ? detail : detail + " · " + where;
-    }
-
-    private static String dimensionLabel(String dimension) {
-        return switch (dimension) {
-            case "minecraft:overworld" -> Lang.t("messenger.dim_overworld");
-            case "minecraft:the_nether" -> Lang.t("messenger.dim_nether");
-            case "minecraft:the_end" -> Lang.t("messenger.dim_end");
-            default -> null;
-        };
-    }
-
-    private AttachAction attachmentAction(MessengerService.Message message) {
-        MessengerService.Attachment attachment = message.attachment();
-        if ("config".equals(attachment.type())) return new AttachAction(Lang.t("messenger.config_apply"), true);
-        if (attachment.serverKey() == null || attachment.dimension() == null) {
-            return new AttachAction(Lang.t("messenger.point_elsewhere"), false);
-        }
-        if (isMe(message.senderId())) return new AttachAction(Lang.t("messenger.point_edit"), true);
-        boolean hidden = MessengerPrefs.get().isPointHidden(message.id());
-        return new AttachAction(Lang.t(hidden ? "messenger.point_show" : "messenger.point_hide"), true);
-    }
-
-    private float[] attachmentButton(MessengerService.Message message, float cardX, float cardY, float cardW) {
-        return attachmentButton(view(message), attachmentAction(message).label(), cardX, cardY, cardW);
-    }
-
-    private float[] attachmentButton(MessageView view, String label, float cardX, float cardY, float cardW) {
-        if (!label.equals(view.actionLabel)) {
-            view.actionLabel = label;
-            view.actionWidth = Math.max(44.0F, MsdfFonts.bold().getWidth(label, 4.8F) + 14.0F);
-        }
-        float w = view.actionWidth;
-        float inset = (ATTACH_HEIGHT - ATTACH_BUTTON_HEIGHT) / 2.0F;
-        return new float[]{cardX + cardW - inset - w, cardY + inset, w, ATTACH_BUTTON_HEIGHT};
-    }
-
-    private void runAttachment(MessengerService.Message message) {
-        MessengerService.Attachment attachment = message.attachment();
-        if ("config".equals(attachment.type())) {
-            MenuScreen.INSTANCE.openConfigImportModal(attachment.configId());
-            return;
-        }
-        String world = attachment.serverKey();
-        if (!WaypointStore.isValidWorldKey(world) || !WaypointStore.isValidDimension(attachment.dimension())) return;
-        if (!isMe(message.senderId())) {
-            MessengerPrefs prefs = MessengerPrefs.get();
-            prefs.setPointHidden(message.id(), !prefs.isPointHidden(message.id()));
-            return;
-        }
-        String conversationId = openConversationId();
-        if (conversationId == null) return;
-        boolean death = "death".equals(attachment.type());
-        int color = attachment.color() >= 0 ? 0xFF000000 | attachment.color()
-                : death ? DEATH_POINT_COLOR : WaypointEditorModal.defaultColor();
-        Waypoint card = new Waypoint(0L, WaypointStore.cleanName(message.text()), attachment.dimension(),
-                attachment.x() + 0.5D, attachment.y(), attachment.z() + 0.5D, color, true, true, true, true,
-                message.createdAt(), message.id());
-        if (attachment.display() >= 0) card = card.withDisplayBits(attachment.display());
-        String originalServer = attachment.server();
-        MenuScreen.INSTANCE.openWaypointCardEditor(world, attachment.realm(), card,
-                ChatWorld.label(originalServer, attachment.realm()),
-                (serverKey, realm, edited) -> {
-                    String name = serverKey.equals(world) ? originalServer : ChatWorld.nameableHost();
-                    ChatWorld.Point point = new ChatWorld.Point(serverKey, realm, edited.dimension(),
-                            edited.blockX(), edited.blockY(), edited.blockZ());
-                    service.editPoint(conversationId, message.id(), edited.name(),
-                            ChatWorld.attachment(attachment.type(), point, edited.color() & 0xFFFFFF, edited.displayBits(), name),
-                            ok -> {
-                                if (!ok) showInputNotice(pointErrorFor(service.getStatus()));
-                            });
-                },
-                () -> service.deletePoint(conversationId, message.id(), ok -> {
-                    if (!ok) showInputNotice(pointErrorFor(service.getStatus()));
-                }));
-    }
-
 
     private float inputBoxX(float contentX) {
         return contentX + (conversationOpen() ? INPUT_HEIGHT + GAP : 0.0F);
@@ -1319,15 +1133,6 @@ public final class MessengerViewComponent extends AbstractComponent {
                 enabled ? MenuStyle.CHIP_ACTIVE : MenuStyle.PANEL_ROW, MenuStyle.BORDER_LIGHT, hover);
         drawCentered(context, remaining > 0L ? String.format("%.1f", remaining / 1000.0D) : (composer.pending() ? "..." : Lang.t("messenger.send")), sendX, inputY, SEND_WIDTH, INPUT_HEIGHT,
                 5.8F, enabled ? MenuStyle.TEXT_PRIMARY : MenuStyle.TEXT_MUTED, true);
-    }
-
-    private String[] attachLabels() {
-        return new String[]{Lang.t("messenger.attach_here"), Lang.t("messenger.attach_death"), Lang.t("messenger.attach_config")};
-    }
-
-    private boolean[] attachEnabled() {
-        boolean idle = composer.idle(System.currentTimeMillis());
-        return new boolean[]{idle && ChatWorld.here() != null, idle && ChatWorld.lastDeath() != null, idle};
     }
 
     private boolean mentionMenuVisible() {
@@ -1436,18 +1241,13 @@ public final class MessengerViewComponent extends AbstractComponent {
         if (segment < text.length()) drawText(context, text.substring(segment), drawX, textY, size, color, false);
     }
 
-    private static float[] attachMenuRect(float contentX, float inputY) {
-        float h = ATTACH_MENU_ROW * 3.0F + 4.0F;
-        return new float[]{contentX, inputY - 4.0F - h, ATTACH_MENU_WIDTH, h};
-    }
-
     private void renderAttachMenu(DrawContext context, float contentX, float inputY, int mouseX, int mouseY) {
         float[] menu = attachMenuRect(contentX, inputY);
         float innerAlpha = ((MenuStyle.CARD_INNER >>> 24) & 0xFF) / 255.0F;
         int solid = 0xFF000000 | (MenuStyle.mix(MenuStyle.PANEL_BG, MenuStyle.CARD_INNER, innerAlpha) & 0x00FFFFFF);
         drawSurface(context, menu[0], menu[1], menu[2], menu[3], solid, MenuStyle.BORDER_LIGHT);
         String[] labels = attachLabels();
-        boolean[] enabled = attachEnabled();
+        boolean[] enabled = attachments.enabled();
         Identifier[] icons = {POINT_ICON, DEATH_ICON, CONFIG_ICON};
         for (int index = 0; index < 3; index++) {
             float rowY = menu[1] + 2.0F + index * ATTACH_MENU_ROW;
@@ -1464,65 +1264,14 @@ public final class MessengerViewComponent extends AbstractComponent {
     }
 
     private boolean clickAttachMenu(double mouseX, double mouseY, float contentX, float inputY) {
-        float[] menu = attachMenuRect(contentX, inputY);
-        if (!inside(mouseX, mouseY, menu[0], menu[1], menu[2], menu[3])) return false;
-        int index = (int) ((mouseY - menu[1] - 2.0F) / ATTACH_MENU_ROW);
-        boolean[] enabled = attachEnabled();
-        if (index < 0 || index > 2 || !enabled[index]) return true;
+        int index = MessengerAttachments.itemAt(mouseX, mouseY, contentX, inputY);
+        if (index == MessengerAttachments.OUTSIDE) return false;
+        if (index < 0 || !attachments.enabled()[index]) return true;
         attachOpen = false;
         String conversationId = openConversationId();
-        if (conversationId == null) return true;
-        String input = composer.text();
-        String caption = input.isBlank() ? attachLabels()[index] : input.strip();
-        if (index == 0) {
-            String serverKey = ChatWorld.serverKey();
-            if (serverKey == null || ChatWorld.here() == null) return true;
-            MenuScreen.INSTANCE.openWaypointSender(WaypointEditorModal.draftHere(input.isBlank() ? "" : caption), (key, realm, waypoint) -> {
-                if (!composer.idle(System.currentTimeMillis()) || !conversationId.equals(openConversationId())
-                        || !serverKey.equals(key) || !serverKey.equals(ChatWorld.serverKey())) return;
-                ChatWorld.Point point = new ChatWorld.Point(serverKey, realm, waypoint.dimension(),
-                        waypoint.blockX(), waypoint.blockY(), waypoint.blockZ());
-                service.sendWithAttachment(conversationId, waypoint.name(),
-                        ChatWorld.attachment("waypoint", point, waypoint.color() & 0xFFFFFF, waypoint.displayBits()),
-                        composer.beginSend());
-            });
-            return true;
-        }
-        if (index == 1) {
-            ChatWorld.Point point = ChatWorld.lastDeath();
-            if (point == null) return true;
-            service.sendWithAttachment(conversationId, caption, ChatWorld.attachment("death", point), composer.beginSend());
-            return true;
-        }
-        String payload;
-        try {
-            payload = ConfigManager.getInstance().exportCurrentToString();
-        } catch (RuntimeException failed) {
-            showInputNotice(Lang.t("messenger.error_action"));
-            return true;
-        }
-        String configName = ConfigManager.getInstance().getCurrentConfigName();
-        MessengerService.ChatUser user = service.getCurrentUser();
-        String author = user == null ? null : user.username();
-        String label = input.isBlank() ? (configName == null || configName.isBlank() ? caption : configName) : caption;
-        MessageComposer.Pending attempt = composer.beginSend();
-        CompletableFuture.supplyAsync(() -> ConfigShareApi.upload(payload, author, null, configName))
-                .thenAccept(id -> {
-                    if (id == null || !id.matches("^[a-z0-9_]{1,5}-[a-z0-9]{4}-[a-z0-9]{4}$")) {
-                        attempt.uploadFailed();
-                        return;
-                    }
-                    JsonObject attachment = new JsonObject();
-                    attachment.addProperty("type", "config");
-                    attachment.addProperty("configId", id);
-                    service.sendWithAttachment(conversationId, label, attachment, attempt);
-                }).exceptionally(failure -> {
-                    attempt.uploadFailed();
-                    return null;
-                });
+        if (conversationId != null && canContactRecipient()) attachments.send(index, conversationId);
         return true;
     }
-
 
     private void openForm(Form next) {
         form = next;
@@ -1987,7 +1736,7 @@ public final class MessengerViewComponent extends AbstractComponent {
             selectedGroupId = null;
             inputFocused = false;
             attachOpen = false;
-            scroll = 0.0D;
+            resetConversationView();
             composer.reset();
             actionMessage = null;
             service.selectConversation(id);
@@ -2199,7 +1948,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         selectedGroupId = groupId;
         inputFocused = false;
         composer.reset();
-        scroll = 0.0D;
+        resetConversationView();
         membersScroll = 0.0D;
         attachOpen = false;
         actionMessage = null;
@@ -2213,37 +1962,48 @@ public final class MessengerViewComponent extends AbstractComponent {
         selectedGroupId = null;
         clearProfile();
         composer.reset();
-        scroll = 0.0D;
+        resetConversationView();
         attachOpen = false;
         actionMessage = null;
         service.clearError();
         service.selectConversation(null);
     }
 
+    private void resetConversationView() {
+        timeline.reset();
+        inputNotice = null;
+        actions.point.detach();
+    }
+
     private MessengerService.Message messageAt(double mouseX, double mouseY, float contentX, float listTop,
                                                float contentW, float listBottom, boolean attachmentButton) {
-        List<MessengerService.Message> list = section == Section.GLOBAL
-                ? service.getGlobalMessages() : service.getMessages(openConversationId());
-        float rowW = contentW - 6.0F;
-        float total = messageListHeight(list, rowW);
-        float rowY = listBottom - total + (float) clampScroll(scroll, total, listBottom - listTop);
-        float rowX = contentX + 3.0F;
         if (mouseY < listTop || mouseY > listBottom) return null;
-        for (MessengerService.Message message : list) {
-            if (attachmentButton) {
-                if (hasCard(message) && attachmentAction(message).enabled()) {
-                    float[] button = attachmentButton(message, rowX + MESSAGE_TEXT_X, rowY + MESSAGE_TEXT_TOP,
+        String key = section == Section.GLOBAL ? MessengerService.GLOBAL_CONVERSATION_ID : openConversationId();
+        float rowW = contentW - 6.0F;
+        if (key == null || !timeline.matches(key, service.getMessages(key), mutedUsers(), rowW, hiddenMessageText())) {
+            // A stream event changed the list after drawing. Never apply a click to a different message.
+            return null;
+        }
+        float rowY = timeline.top();
+        float rowX = contentX + 3.0F;
+        for (int i = 0; i < timeline.size() && rowY <= mouseY; i++) {
+            MessageTimeline.Row row = timeline.row(i);
+            if (mouseY <= rowY + row.height) {
+                if (attachmentButton && row.card()) {
+                    AttachAction action = attachments.attachmentAction(row.message);
+                    if (!action.enabled()) return null;
+                    float[] button = attachmentButton(row, action.label(), rowX + MESSAGE_TEXT_X, rowY + MESSAGE_TEXT_TOP,
                             rowW - MESSAGE_TEXT_X - MESSAGE_TEXT_RIGHT_INSET);
-                    if (inside(mouseX, mouseY, button[0], button[1], button[2], button[3])) return message;
+                    if (inside(mouseX, mouseY, button[0], button[1], button[2], button[3])) return row.message;
+                } else if (!attachmentButton && inside(mouseX, mouseY, rowX, rowY + 1.0F, MESSAGE_AVATAR_SIZE, MESSAGE_AVATAR_SIZE)) {
+                    return row.message;
                 }
-            } else if (inside(mouseX, mouseY, rowX, rowY + 1.0F, MESSAGE_AVATAR_SIZE, MESSAGE_AVATAR_SIZE)) {
-                return message;
+                return null;
             }
-            rowY += messageHeight(message, rowW);
+            rowY += row.height;
         }
         return null;
     }
-
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
@@ -2295,7 +2055,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                 boolean same = section == item && form == Form.NONE;
                 section = item;
                 closeForm();
-                scroll = 0.0D;
+                resetConversationView();
                 listScroll = 0.0D;
                 service.clearError();
                 inputFocused = false;
@@ -2374,7 +2134,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         if (hasInput) {
             MessengerService.Message card = messageAt(mouseX, mouseY, contentX, listTop, contentW, listBottom, true);
             if (card != null) {
-                runAttachment(card);
+                attachments.runAttachment(card);
                 return true;
             }
             MessengerService.Message message = messageAt(mouseX, mouseY, contentX, listTop, contentW, listBottom, false);
@@ -2418,7 +2178,7 @@ public final class MessengerViewComponent extends AbstractComponent {
                 selectProfile(conversation.participantId(), conversation.username());
                 inputFocused = false;
                 composer.reset();
-                scroll = 0.0D;
+                resetConversationView();
                 service.clearError();
                 service.selectConversation(selectedConversationId);
                 return true;
@@ -2626,7 +2386,7 @@ public final class MessengerViewComponent extends AbstractComponent {
             return true;
         }
         if (form == Form.NONE && (section == Section.GLOBAL || conversationOpen())) {
-            scroll = Math.max(0.0D, scroll + amount * MESSAGE_ROW);
+            timeline.scrollBy(amount);
             return true;
         }
         listScroll = Math.max(0.0D, listScroll - amount * LIST_SCROLL_STEP);
@@ -2759,21 +2519,26 @@ public final class MessengerViewComponent extends AbstractComponent {
 
     private void submit() {
         if (!canEditInput() || !composer.canSend(System.currentTimeMillis())) return;
-        MessengerService.Conversation direct = section == Section.DIRECT ? selectedConversation() : null;
-        if (direct != null && service.isBlockedBy(direct.participantId())) {
-            service.reportBlocked(MessengerService.BLOCKED_BY_RECIPIENT);
-            return;
-        }
-        if (direct != null && isBlocked(direct.participantId())) {
-            service.reportBlocked(MessengerService.RECIPIENT_BLOCKED);
-            return;
-        }
+        if (!canContactRecipient()) return;
         String conversationId = openConversationId();
         if (conversationOpen() && conversationId != null) {
             service.send(conversationId, composer.text(), composer.beginSend());
         } else if (section == Section.GLOBAL) {
             service.sendGlobal(composer.text(), composer.beginSend());
         }
+    }
+
+    private boolean canContactRecipient() {
+        MessengerService.Conversation direct = section == Section.DIRECT ? selectedConversation() : null;
+        if (direct != null && service.isBlockedBy(direct.participantId())) {
+            service.reportBlocked(MessengerService.BLOCKED_BY_RECIPIENT);
+            return false;
+        }
+        if (direct != null && isBlocked(direct.participantId())) {
+            service.reportBlocked(MessengerService.RECIPIENT_BLOCKED);
+            return false;
+        }
+        return true;
     }
 
     private boolean canEditInput() {
@@ -2879,7 +2644,7 @@ public final class MessengerViewComponent extends AbstractComponent {
         String value = text == null ? "" : text.replace('\r', ' ').replace('\n', ' ');
         if (renderedTextWidth(value, size) <= width) return value;
         while (value.length() > 1 && renderedTextWidth(value + ellipsis, size) > width) {
-            value = value.substring(0, value.length() - 1);
+            value = value.substring(0, value.offsetByCodePoints(value.length(), -1));
         }
         return value + ellipsis;
     }
@@ -3022,7 +2787,4 @@ public final class MessengerViewComponent extends AbstractComponent {
         return value.length() <= max ? value : value.substring(0, Math.max(1, max - 1)) + "…";
     }
 
-    private static String formatTime(long timestamp) {
-        return TIME.format(Instant.ofEpochMilli(timestamp));
-    }
 }
