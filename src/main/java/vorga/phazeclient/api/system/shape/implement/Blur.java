@@ -48,11 +48,8 @@ public class Blur implements Shape {
 
     public static boolean hudImmediateDrawsSuppressed = false;
     private static final float HUD_GAUSSIAN_STRENGTH_MULTIPLIER = 2.5F;
-    private static final int MAX_PREPARED_HUD_KAWASE_REGIONS = 32;
     private static final float HUD_FINE_KAWASE_THRESHOLD = 8.0F;
 
-    private static final long NAMETAG_BLUR_REFRESH_INTERVAL_NS = 16_666_667L;
-    static final int HUD_BLUR_CACHE_SLOTS = 4;
     private static final int INITIAL_HUD_BLUR_STATES = 64;
 
     private static final RenderPipeline COPY_PIPELINE = RenderPipeline.builder()
@@ -130,19 +127,9 @@ public class Blur implements Shape {
     private boolean cachedFramePrepared = false;
     private boolean hudBatchMode = false;
     private boolean forceHudRefresh = true;
-    private double lastPlayerX = Double.NaN;
-    private double lastPlayerY = Double.NaN;
-    private double lastPlayerZ = Double.NaN;
-    private long lastSpeedCheckTime = 0L;
-    private float cachedPlayerSpeed = 0.0f;
-    private boolean worldSpaceSpeedPrepared = false;
+    private final NametagBlurState nametags = new NametagBlurState();
     private long[] hudStateKeys = new long[INITIAL_HUD_BLUR_STATES];
     private boolean[] hudStateInitialized = new boolean[INITIAL_HUD_BLUR_STATES];
-    private int lastWorldCaptureWidth = -1;
-    private int lastWorldCaptureHeight = -1;
-    private boolean worldSpaceFramePrepared = false;
-    private boolean nametagBlurWasActive = false;
-    private long lastNametagBlurRefreshNs = 0L;
     private boolean hudInputValid = false;
     private long hudInputRevision = 0L;
     private long hudHalfInputRevision = Long.MIN_VALUE;
@@ -216,7 +203,12 @@ public class Blur implements Shape {
 
     public void cleanup() {
         RenderSystem.assertOnRenderThread();
-        vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+        Throwable failure = null;
+        try {
+            vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+        } catch (RuntimeException | Error problem) {
+            failure = problem;
+        }
         List<Framebuffer> released = targets.detach();
 
         List<GpuBuffer> buffers = new ArrayList<>();
@@ -227,12 +219,7 @@ public class Blur implements Shape {
 
         hudBatchMode = false;
         forceHudRefresh = true;
-        lastPlayerX = lastPlayerY = lastPlayerZ = Double.NaN;
-        lastSpeedCheckTime = 0L;
-        cachedPlayerSpeed = 0;
-        worldSpaceSpeedPrepared = worldSpaceFramePrepared = nametagBlurWasActive = false;
-        lastWorldCaptureWidth = lastWorldCaptureHeight = -1;
-        lastNametagBlurRefreshNs = 0L;
+        nametags.reset();
         hudInputRevision = 0L;
         stableHudCapturePoint = false;
         invalidateSnapshots();
@@ -241,14 +228,14 @@ public class Blur implements Shape {
         java.util.Arrays.fill(hudStateKeys, 0L);
         java.util.Arrays.fill(hudStateInitialized, false);
 
-        Throwable failure = BlurFramebuffers.delete(released, null);
+        failure = BlurFramebuffers.delete(released, failure);
 
         for (GpuBuffer buffer : buffers) {
             if (buffer == null) continue;
             try { buffer.close(); }
             catch (RuntimeException | Error problem) {
                 if (failure == null) failure = problem;
-                else failure.addSuppressed(problem);
+                else if (failure != problem) failure.addSuppressed(problem);
             }
         }
         if (failure instanceof Error error) throw error;
@@ -495,22 +482,11 @@ public class Blur implements Shape {
         int framebufferWidth = Math.max(1, client.getWindow().getFramebufferWidth());
         int framebufferHeight = Math.max(1, client.getWindow().getFramebufferHeight());
 
-        if (!worldSpaceFramePrepared
-                || framebufferWidth != lastWorldCaptureWidth
-                || framebufferHeight != lastWorldCaptureHeight) {
-            long now = System.nanoTime();
-            boolean refresh = !nametagBlurWasActive
-                    || framebufferWidth != lastWorldCaptureWidth
-                    || framebufferHeight != lastWorldCaptureHeight
-                    || now - lastNametagBlurRefreshNs >= NAMETAG_BLUR_REFRESH_INTERVAL_NS;
-            nametagBlurWasActive = true;
-            if (refresh) {
-                captureFramebufferInput(client, targets.nametagInput);
-                lastNametagBlurRefreshNs = now;
-                lastWorldCaptureWidth = framebufferWidth;
-                lastWorldCaptureHeight = framebufferHeight;
-            }
-            worldSpaceFramePrepared = true;
+        if (nametags.prepared(framebufferWidth, framebufferHeight)) return;
+        long now = System.nanoTime();
+        if (nametags.needsCapture(framebufferWidth, framebufferHeight, now)) {
+            captureFramebufferInput(client, targets.nametagInput);
+            nametags.captured(framebufferWidth, framebufferHeight, now);
         }
     }
 
@@ -524,11 +500,8 @@ public class Blur implements Shape {
     }
 
     public void beginWorldSpaceFrame(boolean enabled) {
-        worldSpaceFramePrepared = false;
-        worldSpaceSpeedPrepared = false;
-        if (!enabled) {
-            nametagBlurWasActive = false;
-        }
+        MinecraftClient client = enabled ? MinecraftClient.getInstance() : null;
+        nametags.begin(client == null ? null : client.player);
     }
 
     public void renderCachedBatch(List<ShapeProperties> shapes) {
@@ -735,8 +708,7 @@ public class Blur implements Shape {
             }
             // Revoke all previous captures even when a driver fails halfway through resizing.
             invalidateSnapshots();
-            worldSpaceFramePrepared = nametagBlurWasActive = false;
-            lastWorldCaptureWidth = lastWorldCaptureHeight = -1;
+            nametags.invalidateCapture();
             targets.resize(framebufferWidth, framebufferHeight);
         }
 
@@ -917,7 +889,7 @@ public class Blur implements Shape {
         BlurRegion write = hudWriteRegion(region);
         int index = hudBlurCache.select(2, radius, region, write, hudInputRevision);
         Framebuffer target = targets.acquireHudBlurSlot(index);
-        if (hudBlurCache.selectedPrepared) return target;
+        if (hudBlurCache.selectedPrepared()) return target;
         ensureHudHalfInput();
         hudBlurCache.discardOverlapping(index, write);
         hudPasses.run(target, radius, List.of(plannerRect(region)));
@@ -1139,39 +1111,9 @@ public class Blur implements Shape {
         if (client == null || client.player == null) {
             return 0.0f;
         }
-        if (worldSpaceSpeedPrepared) {
-            return cachedPlayerSpeed;
-        }
-        worldSpaceSpeedPrepared = true;
-
-        var playerPos = client.player.getEntityPos();
-        long currentTime = System.currentTimeMillis();
-
-        if (Double.isNaN(lastPlayerX)) {
-            lastPlayerX = playerPos.x;
-            lastPlayerY = playerPos.y;
-            lastPlayerZ = playerPos.z;
-            lastSpeedCheckTime = currentTime;
-            return 0.0f;
-        }
-
-        double deltaTime = (currentTime - lastSpeedCheckTime) / 1000.0;
-        if (deltaTime < 0.05) {
-            return cachedPlayerSpeed;
-        }
-
-        double dx = playerPos.x - lastPlayerX;
-        double dy = playerPos.y - lastPlayerY;
-        double dz = playerPos.z - lastPlayerZ;
-        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        cachedPlayerSpeed = (float) (distance / deltaTime);
-
-        lastPlayerX = playerPos.x;
-        lastPlayerY = playerPos.y;
-        lastPlayerZ = playerPos.z;
-        lastSpeedCheckTime = currentTime;
-
-        return cachedPlayerSpeed;
+        if (nametags.speedPrepared()) return nametags.speed();
+        var pos = client.player.getEntityPos();
+        return nametags.sample(pos.x, pos.y, pos.z, System.nanoTime());
     }
 
     private BlurRegion computeHudGaussianRegion(MinecraftClient client, ShapeProperties shape, float blurRadius) {
@@ -1208,108 +1150,13 @@ public class Blur implements Shape {
     }
 
     record BlurRegion(int x, int y, int width, int height) {
-        private boolean contains(BlurRegion other) {
+        boolean contains(BlurRegion other) {
             return other.x >= x && other.y >= y
                     && other.x + other.width <= x + width && other.y + other.height <= y + height;
         }
-        private boolean intersects(BlurRegion other) {
+        boolean intersects(BlurRegion other) {
             return x < other.x + other.width && other.x < x + width
                     && y < other.y + other.height && other.y < y + height;
-        }
-    }
-
-    private static final class HudBlurCache {
-        private final BlurRegion[][] regions = new BlurRegion[HUD_BLUR_CACHE_SLOTS][MAX_PREPARED_HUD_KAWASE_REGIONS];
-        private final BlurRegion[][] writes = new BlurRegion[HUD_BLUR_CACHE_SLOTS][MAX_PREPARED_HUD_KAWASE_REGIONS];
-        private final int[][] modes = new int[HUD_BLUR_CACHE_SLOTS][MAX_PREPARED_HUD_KAWASE_REGIONS];
-        private final float[][] radii = new float[HUD_BLUR_CACHE_SLOTS][MAX_PREPARED_HUD_KAWASE_REGIONS];
-        private final int[] counts = new int[HUD_BLUR_CACHE_SLOTS];
-        private final long[] lastUse = new long[HUD_BLUR_CACHE_SLOTS];
-        private long revision = Long.MIN_VALUE;
-        private long sequence;
-        private boolean selectedPrepared;
-
-        private void invalidate() {
-            revision = Long.MIN_VALUE;
-            selectedPrepared = false;
-            java.util.Arrays.fill(counts, 0);
-            for (BlurRegion[] slot : regions) java.util.Arrays.fill(slot, null);
-            for (BlurRegion[] slot : writes) java.util.Arrays.fill(slot, null);
-        }
-
-        private boolean contains(int slot, int mode, float radius, BlurRegion region) {
-            for (int i = 0; i < counts[slot]; i++) {
-                if (modes[slot][i] == mode && Float.floatToIntBits(radii[slot][i]) == Float.floatToIntBits(radius)
-                        && regions[slot][i].contains(region)) return true;
-            }
-            return false;
-        }
-
-        private boolean hasPrepared(int mode, float radius, BlurRegion region, long sourceRevision) {
-            if (revision != sourceRevision) return false;
-            for (int slot = 0; slot < regions.length; slot++) {
-                if (contains(slot, mode, radius, region)) return true;
-            }
-            return false;
-        }
-
-        private int select(int mode, float radius, BlurRegion region, BlurRegion write, long sourceRevision) {
-            selectedPrepared = false;
-            if (revision != sourceRevision) {
-                invalidate();
-                revision = sourceRevision;
-            }
-            int best = 0, bestOverlaps = Integer.MAX_VALUE;
-            for (int slot = 0; slot < regions.length; slot++) {
-                if (contains(slot, mode, radius, region)) {
-                    selectedPrepared = true;
-                    lastUse[slot] = ++sequence;
-                    return slot;
-                }
-                int overlaps = 0;
-                for (int i = 0; i < counts[slot]; i++) {
-                    if (write.intersects(writes[slot][i])) overlaps++;
-                }
-                if (overlaps == 0 && counts[slot] == regions[slot].length) overlaps = 1;
-                if (overlaps < bestOverlaps || (overlaps == bestOverlaps
-                        && (overlaps == 0 ? counts[slot] > counts[best] : lastUse[slot] < lastUse[best]))) {
-                    best = slot;
-                    bestOverlaps = overlaps;
-                }
-            }
-            lastUse[best] = ++sequence;
-            return best;
-        }
-
-        private void discardOverlapping(int slot, BlurRegion write) {
-            int kept = 0;
-            for (int i = 0; i < counts[slot]; i++) {
-                if (write.intersects(writes[slot][i])) continue;
-                regions[slot][kept] = regions[slot][i];
-                writes[slot][kept] = writes[slot][i];
-                modes[slot][kept] = modes[slot][i];
-                radii[slot][kept++] = radii[slot][i];
-            }
-            if (kept < counts[slot]) {
-                java.util.Arrays.fill(regions[slot], kept, counts[slot], null);
-                java.util.Arrays.fill(writes[slot], kept, counts[slot], null);
-            }
-            counts[slot] = kept;
-        }
-
-        private void remember(int slot, int mode, float radius, BlurRegion region, BlurRegion write) {
-            int kept = counts[slot];
-            if (kept == regions[slot].length) {
-                System.arraycopy(regions[slot], 1, regions[slot], 0, --kept);
-                System.arraycopy(writes[slot], 1, writes[slot], 0, kept);
-                System.arraycopy(modes[slot], 1, modes[slot], 0, kept);
-                System.arraycopy(radii[slot], 1, radii[slot], 0, kept);
-            }
-            regions[slot][kept] = region;
-            writes[slot][kept] = write;
-            modes[slot][kept] = mode;
-            radii[slot][kept++] = radius;
-            counts[slot] = kept;
         }
     }
 

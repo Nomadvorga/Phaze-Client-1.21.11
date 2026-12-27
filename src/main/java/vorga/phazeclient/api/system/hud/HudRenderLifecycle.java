@@ -36,7 +36,7 @@ public final class HudRenderLifecycle {
             try { step.run(); }
             catch (RuntimeException | Error problem) {
                 if (failure == null) failure = problem;
-                else failure.addSuppressed(problem);
+                else if (failure != problem) failure.addSuppressed(problem);
             }
         }
         if (failure instanceof Error error) throw error;

@@ -25,7 +25,7 @@ final class BlurFramebuffers {
     Framebuffer quarterB;
     Framebuffer menuOverlayInput;
     private final MenuBlurSlot[] menuBlurSlots = new MenuBlurSlot[MenuBlurCache.CAPACITY];
-    private final Framebuffer[] hudBlurSlots = new Framebuffer[Blur.HUD_BLUR_CACHE_SLOTS];
+    private final Framebuffer[] hudBlurSlots = new Framebuffer[HudBlurCache.SLOT_COUNT];
 
     boolean needsResize(int width, int height) {
         return input == null || input.textureWidth != width || input.textureHeight != height;

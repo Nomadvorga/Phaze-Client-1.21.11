@@ -95,7 +95,7 @@ final class HudKawasePasses {
             try { plan.close(); }
             catch (RuntimeException | Error problem) {
                 if (failure == null) failure = problem;
-                else failure.addSuppressed(problem);
+                else if (failure != problem) failure.addSuppressed(problem);
             }
         }
         if (failure instanceof Error error) throw error;
@@ -111,7 +111,7 @@ final class HudKawasePasses {
             try {
                 for (int i = 0; i < passes.length; i++) passes[i] = new CachedHudBlurPass(plan.passes.get(i));
             } catch (RuntimeException | Error failure) {
-                try { close(); } catch (RuntimeException | Error cleanup) { failure.addSuppressed(cleanup); }
+                try { close(); } catch (RuntimeException | Error cleanup) { if (failure != cleanup) failure.addSuppressed(cleanup); }
                 throw failure;
             }
         }
@@ -128,7 +128,7 @@ final class HudKawasePasses {
                     try { buffer.close(); }
                     catch (RuntimeException | Error problem) {
                         if (failure == null) failure = problem;
-                        else failure.addSuppressed(problem);
+                        else if (failure != problem) failure.addSuppressed(problem);
                     }
                 }
             }
@@ -155,7 +155,7 @@ final class HudKawasePasses {
                 vertices = createdVertices;
             } catch (RuntimeException | Error failure) {
                 if (createdVertices != null) {
-                    try { createdVertices.close(); } catch (RuntimeException | Error cleanup) { failure.addSuppressed(cleanup); }
+                    try { createdVertices.close(); } catch (RuntimeException | Error cleanup) { if (failure != cleanup) failure.addSuppressed(cleanup); }
                 }
                 throw failure;
             }

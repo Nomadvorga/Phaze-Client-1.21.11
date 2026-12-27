@@ -10,6 +10,8 @@ public final class BlurFramebuffersChecks {
     private static int checks;
 
     public static void main(String[] args) {
+        cache();
+        nametags();
         BlurFramebuffers targets = new BlurFramebuffers();
         List<Probe> allocated = install(targets);
         RuntimeException resize = new IllegalStateException("injected resize");
@@ -41,6 +43,55 @@ public final class BlurFramebuffersChecks {
         check(BlurFramebuffers.delete(targets.detach(), null) == null, "repeated cleanup is harmless");
         for (Probe probe : replacement) check(probe.deletes == 1, "no double release");
         System.out.println("Blur framebuffer lifecycle checks passed: " + checks);
+    }
+
+    private static void nametags() {
+        NametagBlurState state = new NametagBlurState();
+        Object player = new Object();
+        state.begin(player);
+        check(state.needsCapture(100, 50, -10L), "first capture");
+        check(state.needsCapture(100, 50, -9L), "failed capture must retry");
+        state.captured(100, 50, -9L);
+        check(!state.needsCapture(100, 50, 20_000_000L), "one capture per frame");
+        check(state.sample(0, 0, 0, -1L) == 0, "first sample establishes baseline");
+        state.begin(player);
+        check(!state.needsCapture(100, 50, 10L), "reuse captured pixels within interval");
+        check(state.needsCapture(101, 50, 10L), "resize always refreshes");
+        check(state.sample(1, 0, 0, 1L) == 0, "wait for full sampling interval");
+        state.begin(player);
+        check(state.needsCapture(100, 50, 16_666_658L), "refresh at interval boundary");
+        check(state.sample(1, 0, 0, 49_999_999L) == 20, "monotonic player speed in blocks per second");
+        check(state.sample(100, 0, 0, 149_999_999L) == 20, "same frame shares one speed");
+        state.begin(new Object());
+        check(state.sample(500, 0, 0, 249_999_999L) == 0, "new player cannot inherit movement");
+        state.captured(100, 50, 249_999_999L);
+        state.begin(null);
+        check(state.needsCapture(100, 50, 250_000_000L), "disable revokes old pixels");
+    }
+
+    private static void cache() {
+        HudBlurCache cache = new HudBlurCache();
+        Blur.BlurRegion region = new Blur.BlurRegion(10, 10, 20, 20), write = new Blur.BlurRegion(6, 6, 28, 28);
+        int slot = cache.select(2, 12.0F, region, write, 1L);
+        cache.remember(slot, 2, 12.0F, region, write);
+        check(cache.hasPrepared(2, 12.0F, region, 1L), "prepared region hit");
+        check(!cache.hasPrepared(2, 12.001F, region, 1L), "radius change cannot read a stale blur");
+        check(!cache.hasPrepared(2, 12.0F, region, 2L), "new world source cannot reuse old pixels");
+        Blur.BlurRegion moved = new Blur.BlurRegion(11, 10, 20, 20);
+        check(!cache.hasPrepared(2, 12.0F, moved, 1L), "moving and growing HUD falls back to live preparation");
+        Blur.BlurRegion neighbour = new Blur.BlurRegion(31, 6, 5, 5);
+        cache.discardOverlapping(slot, neighbour);
+        check(!cache.hasPrepared(2, 12.0F, region, 1L), "overlapping half-resolution guard invalidates metadata");
+        for (int i = 0; i < 17; i++) {
+            Blur.BlurRegion part = new Blur.BlurRegion(i * 2, 0, 20, 20);
+            cache.remember(slot, 2, 24.0F, part, part);
+        }
+        for (int i = 0; i < 17; i++) {
+            Blur.BlurRegion part = new Blur.BlurRegion(i * 2, 0, 20, 20);
+            check(cache.hasPrepared(2, 24.0F, part, 1L), "overlapping same-radius group retains every prepared region");
+        }
+        cache.select(2, 12.0F, region, write, 2L);
+        check(!cache.hasPrepared(2, 24.0F, new Blur.BlurRegion(0, 0, 20, 20), 1L), "source revision invalidates all regions");
     }
 
     private static List<Probe> install(BlurFramebuffers targets) {
