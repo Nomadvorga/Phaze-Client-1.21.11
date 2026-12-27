@@ -7,6 +7,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 
 public final class MemoryHud extends RectHudModule {
     private static final MemoryHud INSTANCE = new MemoryHud();
+    private final MemoryHudLabel label = new MemoryHudLabel();
 
     public static MemoryHud getInstance() {
         return INSTANCE;
@@ -39,30 +40,19 @@ public final class MemoryHud extends RectHudModule {
 
     public String getMemoryText() {
         Runtime runtime = Runtime.getRuntime();
-        long totalMemory = runtime.totalMemory();
-        long freeMemory = runtime.freeMemory();
-        long usedMemory = totalMemory - freeMemory;
-        long maxMemory = runtime.maxMemory();
-
-        String mode = displayMode.getSelected();
-
-        String value;
-        if (mode.equals("Percentage")) {
-            double percentage = (usedMemory * 100.0) / maxMemory;
-            value = String.format("%.1f%%", percentage);
-        } else if (mode.equals("Megabytes")) {
-            value = String.format("%d/%d MB", usedMemory / (1024 * 1024), maxMemory / (1024 * 1024));
-        } else {
-            value = String.format("%.2f/%.2f GB", usedMemory / (1024.0 * 1024 * 1024), maxMemory / (1024.0 * 1024 * 1024));
-        }
-        return reverseOrder.isValue() ? value + " Mem" : "Mem: " + value;
+        return label.sample(runtime.totalMemory() - runtime.freeMemory(), runtime.maxMemory(),
+                displayMode.getSelected(), reverseOrder.isValue());
     }
 
+    /** The renderer requests the color after the text. Keep both on the same heap sample. */
     public int getMemoryColor() {
         if (!colorBasedOnUsage.isValue()) return textColor.getColor();
-        Runtime runtime = Runtime.getRuntime();
-        double used = (runtime.totalMemory() - runtime.freeMemory()) * 100.0 / runtime.maxMemory();
-        return (used < 50 ? lowUsageColor : used < 75 ? mediumUsageColor : highUsageColor).getColor();
+        if (label.usage() == null) getMemoryText();
+        return switch (label.usage()) {
+            case LOW -> lowUsageColor.getColor();
+            case MEDIUM -> mediumUsageColor.getColor();
+            case HIGH -> highUsageColor.getColor();
+        };
     }
 
     @Override
