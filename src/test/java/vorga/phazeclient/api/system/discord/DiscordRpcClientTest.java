@@ -109,20 +109,37 @@ public final class DiscordRpcClientTest implements FabricClientGameTest {
             assertNativeRows(rpc.detailsTemplate, rpc.stateTemplate);
             check(!rpc.templateContext.isSaveToConfig(), "The editing context is UI-only");
             String previousLocale = Lang.getActive();
+            boolean previousServer = rpc.showServerName.isValue();
             try {
                 for (String locale : new String[]{Lang.EN, Lang.RU}) {
                     Lang.setActive(locale);
-                    for (TextSetting field : new TextSetting[]{rpc.detailsTemplate, rpc.stateTemplate,
-                            rpc.singleplayerDetails, rpc.singleplayerState, rpc.menuDetails, rpc.menuState}) {
-                        String description = field.getDescription();
-                        for (String token : DiscordPresenceRenderer.TOKENS) {
-                            check(description.contains(token), locale + " tooltip lists " + token);
+                    for (int mask = 0; mask < 8; mask++) {
+                        boolean server = (mask & 1) != 0, world = (mask & 2) != 0, position = (mask & 4) != 0;
+                        rpc.showServerName.setValue(server);
+                        rpc.showWorldName.setValue(world);
+                        rpc.showCoordinates.setValue(position);
+                        for (TextSetting field : new TextSetting[]{rpc.detailsTemplate, rpc.stateTemplate,
+                                rpc.singleplayerDetails, rpc.singleplayerState, rpc.menuDetails, rpc.menuState}) {
+                            String description = field.getDescription();
+                            for (String token : DiscordPresenceRenderer.TOKENS) {
+                                boolean allowed = switch (token) {
+                                    case "{server}", "{server_name}" -> server;
+                                    case "{world_name}" -> world;
+                                    case "{x}", "{y}", "{z}" -> position;
+                                    default -> true;
+                                };
+                                check(description.contains(token) == allowed, locale + " tooltip privacy " + mask + " / " + token);
+                                check(field.getTabCompletions().contains(token) == allowed, locale + " Tab privacy " + mask + " / " + token);
+                            }
+                            String completion = Lang.RU.equals(locale) ? "Tab внутри {}" : "Tab inside {}";
+                            check(description.contains(completion), locale + " field tooltip explains completion");
                         }
-                        String completion = Lang.RU.equals(locale) ? "Tab внутри {}" : "Tab inside {}";
-                        check(description.contains(completion), locale + " field tooltip explains completion");
                     }
                 }
             } finally {
+                rpc.showServerName.setValue(previousServer);
+                rpc.showWorldName.setValue(false);
+                rpc.showCoordinates.setValue(false);
                 Lang.setActive(previousLocale);
             }
             focus(rpc.detailsTemplate);
@@ -156,27 +173,45 @@ public final class DiscordRpcClientTest implements FabricClientGameTest {
             rpc.detailsTemplate.setText("");
         });
         context.waitTicks(4);
-        context.runOnClient(client -> {
-            focus(rpc.detailsTemplate);
-            type("{}");
-            for (String token : DiscordPresenceRenderer.TOKENS) {
-                MenuScreen.INSTANCE.getModuleDetailComponent().keyPressed(GLFW.GLFW_KEY_TAB, 0, 0);
-                check(rpc.detailsTemplate.getText().equals(token), "Tab cycles through " + token + " in the native field");
-            }
-            MenuScreen.INSTANCE.getModuleDetailComponent().keyPressed(GLFW.GLFW_KEY_LEFT_SHIFT, 0, GLFW.GLFW_MOD_SHIFT);
-            for (int i = DiscordPresenceRenderer.TOKENS.size() - 2; i >= 0; i--) {
+        boolean showServer = context.computeOnClient(client -> rpc.showServerName.isValue());
+        for (boolean optIn : new boolean[]{false, true}) {
+            context.runOnClient(client -> {
+                rpc.showServerName.setValue(optIn);
+                rpc.showWorldName.setValue(optIn);
+                rpc.showCoordinates.setValue(optIn);
+                rpc.detailsTemplate.setText("");
+            });
+            context.waitTicks(4);
+            context.runOnClient(client -> {
+                var allowed = optIn ? DiscordPresenceRenderer.TOKENS :
+                        new DiscordPresenceRenderer.Privacy(false, false, false).availableTokens();
+                focus(rpc.detailsTemplate);
+                type("{}");
+                for (String token : allowed) {
+                    MenuScreen.INSTANCE.getModuleDetailComponent().keyPressed(GLFW.GLFW_KEY_TAB, 0, 0);
+                    check(rpc.detailsTemplate.getText().equals(token), "Tab cycles through " + token + " in the native field");
+                }
+                MenuScreen.INSTANCE.getModuleDetailComponent().keyPressed(GLFW.GLFW_KEY_LEFT_SHIFT, 0, GLFW.GLFW_MOD_SHIFT);
+                for (int i = allowed.size() - 2; i >= 0; i--) {
+                    MenuScreen.INSTANCE.getModuleDetailComponent().keyPressed(GLFW.GLFW_KEY_TAB, 0, GLFW.GLFW_MOD_SHIFT);
+                    check(rpc.detailsTemplate.getText().equals(allowed.get(i)), "Shift+Tab cycles backwards");
+                }
+                MenuScreen.INSTANCE.getModuleDetailComponent().keyPressed(GLFW.GLFW_KEY_RIGHT_SHIFT, 0, GLFW.GLFW_MOD_SHIFT);
                 MenuScreen.INSTANCE.getModuleDetailComponent().keyPressed(GLFW.GLFW_KEY_TAB, 0, GLFW.GLFW_MOD_SHIFT);
-                check(rpc.detailsTemplate.getText().equals(DiscordPresenceRenderer.TOKENS.get(i)), "Shift+Tab cycles backwards");
-            }
-            MenuScreen.INSTANCE.getModuleDetailComponent().keyPressed(GLFW.GLFW_KEY_RIGHT_SHIFT, 0, GLFW.GLFW_MOD_SHIFT);
-            MenuScreen.INSTANCE.getModuleDetailComponent().keyPressed(GLFW.GLFW_KEY_TAB, 0, GLFW.GLFW_MOD_SHIFT);
-            check(rpc.detailsTemplate.getText().equals(DiscordPresenceRenderer.TOKENS.getLast()),
-                    "Pressing Right Shift preserves completion and reverse wraparound");
-            MenuScreen.INSTANCE.getModuleDetailComponent().keyPressed(GLFW.GLFW_KEY_TAB, 0, 0);
-            check(rpc.detailsTemplate.getText().equals(DiscordPresenceRenderer.TOKENS.getFirst()),
-                    "Releasing Shift resumes forward completion");
-            check(!rpc.showWorldName.isValue() && !rpc.showCoordinates.isValue(), "Completing private variable names never enables privacy flags");
-            field(rpc.detailsTemplate).clearFocus();
+                check(rpc.detailsTemplate.getText().equals(allowed.getLast()),
+                        "Pressing Right Shift preserves completion and reverse wraparound");
+                MenuScreen.INSTANCE.getModuleDetailComponent().keyPressed(GLFW.GLFW_KEY_TAB, 0, 0);
+                check(rpc.detailsTemplate.getText().equals(allowed.getFirst()),
+                        "Releasing Shift resumes forward completion");
+                check(rpc.showWorldName.isValue() == optIn && rpc.showCoordinates.isValue() == optIn
+                        && rpc.showServerName.isValue() == optIn, "Completion preserves the privacy selection");
+                field(rpc.detailsTemplate).clearFocus();
+            });
+        }
+        context.runOnClient(client -> {
+            rpc.showServerName.setValue(showServer);
+            rpc.showWorldName.setValue(false);
+            rpc.showCoordinates.setValue(false);
             rpc.detailsTemplate.setText("ordinary text");
         });
         context.waitTicks(4);
