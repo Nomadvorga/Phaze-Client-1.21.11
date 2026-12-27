@@ -29,14 +29,8 @@ import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.implement.config.ConfigEffects;
 import vorga.phazeclient.mixins.ChatHudAccessor;
-import vorga.phazeclient.mixins.NativeImageGetColorInvoker;
 
-import io.github.imurx.arboard.ImageData;
-import io.github.imurx.arboard.Clipboard;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -126,12 +120,6 @@ public final class ChatHelper extends Module {
     private long lastPing;
     private String filterKey;
     private Pattern filter;
-
-
-    private final AtomicLong lastClipboardWriteMs = new AtomicLong(0L);
-    private final AtomicLong lastClipboardErrorMs = new AtomicLong(0L);
-    private static volatile Clipboard phaze$nativeClipboard;
-    private static volatile boolean phaze$nativeClipboardBroken = false;
 
     private ChatHelper() {
         super("chat_helper", "Chat Helper", ModuleCategory.OTHER);
@@ -492,113 +480,6 @@ public final class ChatHelper extends Module {
     }
 
     public void copyImageToClipboardAsync(NativeImage image, Consumer<Text> messageReceiver) {
-        if (image == null) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        long previous = lastClipboardWriteMs.get();
-        if (now - previous < 250L) {
-            return;
-        }
-        lastClipboardWriteMs.set(now);
-
-        int width = image.getWidth();
-        int height = image.getHeight();
-        if (width <= 0 || height <= 0) {
-            return;
-        }
-
-        NativeImageGetColorInvoker invoker = (NativeImageGetColorInvoker) (Object) image;
-
-        Thread t = new Thread(() -> {
-            try {
-                if (!phaze$nativeClipboardBroken) {
-                    try {
-                        byte[] rgba = phaze$toNativeRgbaBytes(image, invoker, width, height);
-                        phaze$copyNative(width, height, rgba);
-                        return;
-                    } catch (UnsatisfiedLinkError e) {
-                        phaze$nativeClipboardBroken = true;
-                    }
-                }
-                if (!phaze$copyViaWindowsClipboardBridgeNativeImage(image)) {
-                    phaze$sendClipboardError(messageReceiver, Lang.RU.equals(Lang.getActive())
-                            ? "Screencopy: не удалось скопировать изображение — основной способ и резервный мост недоступны"
-                            : "Screencopy Failed: native + bridge unavailable");
-                }
-            } catch (Throwable err) {
-                phaze$sendClipboardError(messageReceiver, (Lang.RU.equals(Lang.getActive())
-                        ? "Screencopy: не удалось скопировать изображение: "
-                        : "Screencopy Failed: ") + err);
-            }
-        }, "Phaze-Screencopy");
-        t.setDaemon(true);
-        t.start();
+        ScreenshotClipboard.copy(image, messageReceiver);
     }
-
-    private void phaze$sendClipboardError(Consumer<Text> messageReceiver, String message) {
-        if (messageReceiver == null) return;
-        long now = System.currentTimeMillis();
-        long last = lastClipboardErrorMs.get();
-        if (now - last < 3000L) return;
-        lastClipboardErrorMs.set(now);
-        messageReceiver.accept(Text.literal(message).formatted(Formatting.RED));
-    }
-
-    private static Clipboard phaze$getNativeClipboard() {
-        Clipboard local = phaze$nativeClipboard;
-        if (local != null) return local;
-        synchronized (ChatHelper.class) {
-            if (phaze$nativeClipboard == null) {
-                phaze$nativeClipboard = new Clipboard();
-            }
-            return phaze$nativeClipboard;
-        }
-    }
-
-    private static void phaze$copyNative(int width, int height, byte[] rgba) {
-        ImageData data = new ImageData(width, height, rgba);
-        try {
-            phaze$getNativeClipboard().setImage(data);
-        } finally {
-            data.close();
-        }
-    }
-
-    private static byte[] phaze$toNativeRgbaBytes(NativeImage image, NativeImageGetColorInvoker invoker, int width, int height) {
-        java.nio.ByteBuffer imageBytes = java.nio.ByteBuffer
-                .allocate(width * height * 4)
-                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                imageBytes.putInt(invoker.phaze$invokeGetColor(x, y));
-            }
-        }
-        return imageBytes.array();
-    }
-
-    private static boolean phaze$copyViaWindowsClipboardBridgeNativeImage(NativeImage image) throws Exception {
-        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
-        if (!os.contains("win")) return false;
-        Path temp = Files.createTempFile("phaze_screencopy_", ".png");
-        try {
-            image.writeTo(temp);
-            String p = temp.toAbsolutePath().toString().replace("'", "''");
-            String script =
-                    "$path='" + p + "'; " +
-                    "Add-Type -AssemblyName PresentationCore; " +
-                    "$fs=[System.IO.File]::OpenRead($path); " +
-                    "try { " +
-                    "$dec=[System.Windows.Media.Imaging.PngBitmapDecoder]::new($fs,[System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat,[System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad); " +
-                    "[System.Windows.Clipboard]::SetImage($dec.Frames[0]); " +
-                    "} finally { $fs.Close() }";
-            Process proc = new ProcessBuilder("powershell.exe", "-NoProfile", "-STA", "-Command", script)
-                    .redirectErrorStream(true)
-                    .start();
-            return proc.waitFor() == 0;
-        } finally {
-            try { Files.deleteIfExists(temp); } catch (Throwable ignored) {}
-        }
-    }
-
 }

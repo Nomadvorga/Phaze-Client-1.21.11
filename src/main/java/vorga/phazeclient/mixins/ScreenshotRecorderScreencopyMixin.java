@@ -30,20 +30,18 @@ public abstract class ScreenshotRecorderScreencopyMixin {
                                                            int targetDownscaleFactor,
                                                            Consumer<Text> messageReceiver) {
         Consumer<NativeImage> decorated = image -> {
-            ChatHelper helper = ChatHelper.getInstance();
-            if (image != null && helper != null && helper.shouldCopyScreenshot()) {
-                try {
+            try {
+                ChatHelper helper = ChatHelper.getInstance();
+                if (image != null && helper != null && helper.shouldCopyScreenshot()) {
                     helper.copyImageToClipboardAsync(image, messageReceiver);
-                } catch (Throwable t) {
-                    if (messageReceiver != null) {
-                        messageReceiver.accept(Text.literal(vorga.phazeclient.base.util.Lang.t("alert.screencopy.failed")
-                                + t.getClass().getSimpleName()));
-                    }
                 }
-            }
-
-            if (vanillaImageConsumer != null) {
-                vanillaImageConsumer.accept(image);
+            } catch (RuntimeException | LinkageError failure) {
+                if (messageReceiver != null) {
+                    messageReceiver.accept(Text.literal(vorga.phazeclient.base.util.Lang.t("alert.screencopy.failed")
+                            + failure.getClass().getSimpleName()));
+                }
+            } finally {
+                if (vanillaImageConsumer != null) vanillaImageConsumer.accept(image);
             }
         };
         original.call(framebuffer, downscaleFactor, decorated);
