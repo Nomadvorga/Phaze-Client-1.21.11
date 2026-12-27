@@ -18,15 +18,13 @@ public final class BatchedHudBuffer {
     private boolean hasBlitRegions;
     private int lastWidth = -1;
     private int lastHeight = -1;
-    private long lastRefreshMs = 0L;
     private boolean dirty = true;
     private boolean hasContent = false;
-    private int targetFps = 30;
+    private int targetFps = HudRefreshPolicy.DEFAULT_HZ;
 
     private Framebuffer realMainFramebuffer;
     private HudCapture capture;
-    private final HudAnimationRefreshClock refreshClock = new HudAnimationRefreshClock(30);
-    private long captureStartedNanos;
+    private final HudAnimationRefreshClock refreshClock = new HudAnimationRefreshClock(targetFps);
 
     private BatchedHudBuffer() {
     }
@@ -56,7 +54,7 @@ public final class BatchedHudBuffer {
         return realMainFramebuffer;
     }
 
-    public boolean shouldRefresh(boolean force) {
+    public boolean shouldRefresh(boolean force, long frameNanos) {
         MinecraftClient client = MinecraftClient.getInstance();
         boolean resized = client != null && client.getWindow() != null
                 && (lastWidth != client.getWindow().getFramebufferWidth()
@@ -64,7 +62,11 @@ public final class BatchedHudBuffer {
         if (force || dirty || !hasContent || resized) {
             return true;
         }
-        return refreshClock.due(System.nanoTime());
+        return refreshClock.due(frameNanos);
+    }
+
+    public boolean shouldRefresh(boolean force) {
+        return shouldRefresh(force, System.nanoTime());
     }
 
     public boolean ensureFramebuffer() {
@@ -117,7 +119,11 @@ public final class BatchedHudBuffer {
         openCapture();
     }
 
-    public HudCapture openCapture() {
+    public void beginCapture(long frameNanos) {
+        openCapture(frameNanos);
+    }
+
+    public HudCapture openCapture(long frameNanos) {
         if (capture != null && capture.isClosed()) {
             capture = null;
             capturing = false;
@@ -135,16 +141,13 @@ public final class BatchedHudBuffer {
             if (HudBuffer.activeCaptureTarget < 0) realMainFramebuffer = mc != null ? mc.getFramebuffer() : null;
             clear();
             hasBlitRegions = false;
-            long started = System.nanoTime();
-            captureStartedNanos = started;
             capture = HudCapture.attach(state, fbo, successful -> {
                 capture = null;
                 capturing = false;
                 hasContent = successful && fbo != null;
                 dirty = !hasContent;
                 if (hasContent) {
-                    lastRefreshMs = System.currentTimeMillis();
-                    refreshClock.captured(started);
+                    refreshClock.captured(frameNanos);
                 }
             });
             capturing = true;
@@ -172,6 +175,10 @@ public final class BatchedHudBuffer {
         }
     }
 
+    public HudCapture openCapture() {
+        return openCapture(System.nanoTime());
+    }
+
     public void endCapture() {
         if (capture == null) return;
         capture.commit();
@@ -179,21 +186,9 @@ public final class BatchedHudBuffer {
     }
 
     public void endCapture(boolean successful) {
-        if (!capturing) return;
-        capture.checkCanClose();
-        capturing = false;
-        HudCapture started = capture;
-        capture = null;
-        hasContent = false;
-        dirty = true;
-        started.close(successful);
-        successful &= started.wasSuccessful();
-        if (successful && fbo != null) {
-            hasContent = true;
-            dirty = false;
-            lastRefreshMs = System.currentTimeMillis();
-            refreshClock.captured(captureStartedNanos);
-        }
+        // The completion callback publishes both validity and the deadline after GL state restoration.
+        // It is shared by explicit end, try-with-resources and abortThrough.
+        if (capture != null) capture.close(successful);
     }
 
     public void blit() {

@@ -30,14 +30,12 @@ public class HudBuffer {
     private final HudAnimationRefreshClock refreshClock = new HudAnimationRefreshClock(60);
 
     private SimpleFramebuffer framebuffer;
-    private long lastRenderTimeMs = 0;
     private long lastLogicUpdateTimeMs = 0;
     private long lastDataUpdateTimeMs = 0;
     private float accumulatedLogicDeltaSeconds = 0.0f;
     private boolean hasContent = false;
     private int lastScreenWidth = 0;
     private int lastScreenHeight = 0;
-    private long captureStartedNanos;
 
     public static Framebuffer getActiveCaptureFramebuffer() {
         return activeCaptureTarget >= 0 ? activeCaptureFramebuffer : null;
@@ -50,7 +48,7 @@ public class HudBuffer {
         activeCaptureFramebuffer = framebuffer;
     }
 
-    public boolean shouldUpdate(int targetFps) {
+    public boolean shouldUpdate(int targetFps, long frameNanos) {
         if (targetFps <= 0) {
             return true;
         }
@@ -59,7 +57,11 @@ public class HudBuffer {
         boolean resized = client != null && client.getWindow() != null
                 && (lastScreenWidth != client.getWindow().getFramebufferWidth()
                 || lastScreenHeight != client.getWindow().getFramebufferHeight());
-        return !hasContent || resized || refreshClock.due(System.nanoTime());
+        return !hasContent || resized || refreshClock.due(frameNanos);
+    }
+
+    public boolean shouldUpdate(int targetFps) {
+        return shouldUpdate(targetFps, System.nanoTime());
     }
 
     public float getThrottledDelta(int targetFps, float deltaSeconds) {
@@ -97,7 +99,11 @@ public class HudBuffer {
         openCapture();
     }
 
-    public HudCapture openCapture() {
+    public void beginCapture(long frameNanos) {
+        openCapture(frameNanos);
+    }
+
+    public HudCapture openCapture(long frameNanos) {
         RenderSystem.assertOnRenderThread();
         if (capture != null && capture.isClosed()) { capture = null; invalidate(); }
         if (capture != null) throw new IllegalStateException("HUD buffer is already capturing");
@@ -120,14 +126,11 @@ public class HudBuffer {
                 hasContent = false;
             }
             clear();
-            long started = System.nanoTime();
-            captureStartedNanos = started;
             capture = HudCapture.attach(state, framebuffer, successful -> {
                 capture = null;
                 hasContent = successful;
                 if (successful) {
-                    lastRenderTimeMs = System.currentTimeMillis();
-                    refreshClock.captured(started);
+                    refreshClock.captured(frameNanos);
                 } else {
                     invalidate();
                 }
@@ -141,6 +144,10 @@ public class HudBuffer {
         }
     }
 
+    public HudCapture openCapture() {
+        return openCapture(System.nanoTime());
+    }
+
     public void endCapture() {
         if (capture == null) return;
         capture.commit();
@@ -148,27 +155,9 @@ public class HudBuffer {
     }
 
     public void endCapture(boolean successful) {
-        HudCapture started = capture;
-        if (started == null) return;
-        if (!started.isClosed()) started.checkCanClose();
-        capture = null;
-        hasContent = false;
-        try {
-            if (!started.isClosed()) {
-                if (successful) started.commit();
-                started.close(successful);
-                successful &= started.wasSuccessful();
-            } else {
-                successful = false;
-            }
-            hasContent = successful;
-            if (successful) {
-                lastRenderTimeMs = System.currentTimeMillis();
-                refreshClock.captured(captureStartedNanos);
-            }
-        } finally {
-            if (!successful) invalidate();
-        }
+        // The completion callback publishes both validity and the deadline after GL state restoration.
+        // It is shared by explicit end, try-with-resources and abortThrough.
+        if (capture != null) capture.close(successful);
     }
 
     public void bindCaptureTarget() {
@@ -234,7 +223,6 @@ public class HudBuffer {
             framebuffer = null;
         }
         invalidate();
-        lastRenderTimeMs = 0;
         lastScreenWidth = lastScreenHeight = 0;
     }
 
