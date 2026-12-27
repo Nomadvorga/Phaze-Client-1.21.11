@@ -111,8 +111,7 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                             "diagnostics", sampler.actualDiagnosticsSeconds()));
                     result.put("sceneDetails", context.computeOnClient(client -> holder[0].sceneDetails()));
                     Map<?, ?> details = (Map<?, ?>) result.get("sceneDetails");
-                    result.put("caseSettingsSha256", sha256(JSON.toJson(Map.of("profile", profile,
-                            "case", scene, "actualFeatureSettings", details.get("actualFeatureSettings"))).getBytes(StandardCharsets.UTF_8)));
+                    result.put("caseSettingsSha256", caseSettingsSha256(profile, scene, details.get("actualFeatureSettings")));
                     result.put("proof", proof);
                     result.put("rawFrameIntervalsNanos", scene.id() + "-raw.csv");
                     writeRaw(report.resolve(scene.id() + "-raw.csv"), raw);
@@ -166,6 +165,16 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                 "difficulty peaceful", "gamemode creative @a", "tp @a 0.5 206 -18.5 0 14",
                 "fill -30 200 -30 30 200 30 minecraft:smooth_stone", "kill @e[type=!minecraft:player]"
         }) world.getServer().runCommand(command);
+    }
+
+    public static String caseSettingsSha256(Map<String, Object> profile, WorldRenderBenchmarkScenes.Case scene,
+                                            Object actualFeatureSettings) {
+        // Profile and scene settings already preserve insertion order. Map.of can shuffle the envelope across JVMs.
+        Map<String, Object> document = new LinkedHashMap<>();
+        document.put("profile", profile);
+        document.put("case", scene);
+        document.put("actualFeatureSettings", java.util.Objects.requireNonNull(actualFeatureSettings));
+        return sha256(JSON.toJson(document).getBytes(StandardCharsets.UTF_8));
     }
 
     public static Map<String, Object> profile() {

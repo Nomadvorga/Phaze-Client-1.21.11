@@ -56,6 +56,7 @@ public final class WorldRenderBenchmarkChecks {
         }
         String expectedHash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         check(WorldRenderBenchmarkClientTest.sha256("abc".getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(expectedHash), "known SHA-256");
+        checkCaseSettings();
         Path report = Path.of(System.getProperty("java.io.tmpdir"), "world-render-cpu-contract.json");
         WorldRenderBenchmarkClientTest.writeJson(report, java.util.Map.of("profile", WorldRenderBenchmarkClientTest.profile(), "stats", stats));
         var json = com.google.gson.JsonParser.parseString(Files.readString(report)).getAsJsonObject();
@@ -63,7 +64,30 @@ public final class WorldRenderBenchmarkChecks {
         near(json.getAsJsonObject("stats").get("fps").getAsDouble(), 150, "persisted report FPS");
         check(!Files.readString(report).contains(System.getProperty("user.home")), "no private home path in report");
         System.out.println("WORLD_RENDER_CPU_CHECKS=PASS phases/raw intervals/FPS/percentiles/overshoot/bounded memory/invalid input");
-        System.out.println("WORLD_RENDER_REPORT_CHECKS=PASS 17 cases/profile JSON/known SHA-256/report serialization/privacy");
+        System.out.println("WORLD_RENDER_REPORT_CHECKS=PASS 17 cases/profile JSON/known SHA-256/ordered scene settings/report serialization/privacy");
+    }
+
+    private static void checkCaseSettings() {
+        var scene = new WorldRenderBenchmarkScenes.Case("empty", WorldRenderBenchmarkScenes.Feature.INVENTORY_HUD, 0, false, false);
+        String expected = """
+                {
+                  "profile": {},
+                  "case": {
+                    "id": "empty",
+                    "feature": "INVENTORY_HUD",
+                    "entities": 0,
+                    "full": false,
+                    "enchanted": false
+                  },
+                  "actualFeatureSettings": {
+                    "scale": 2
+                  }
+                }""";
+        String actual = WorldRenderBenchmarkClientTest.caseSettingsSha256(java.util.Map.of(), scene, java.util.Map.of("scale", 2));
+        equal(actual, WorldRenderBenchmarkClientTest.sha256(expected.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                "scene report uses stable field order across JVMs");
+        check(!actual.equals(WorldRenderBenchmarkClientTest.caseSettingsSha256(java.util.Map.of(), scene, java.util.Map.of("scale", 3))),
+                "scene report identifies a changed setting");
     }
 
     private static void rejects(Runnable task, String name) {
