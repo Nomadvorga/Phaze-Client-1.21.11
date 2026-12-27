@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.gl.SimpleFramebuffer;
+import net.minecraft.client.gui.DrawContext;
 
 public final class BatchedHudBuffer {
     public static final BatchedHudBuffer INSTANCE = new BatchedHudBuffer();
@@ -197,7 +198,9 @@ public final class BatchedHudBuffer {
         if (capture != null) capture.close(successful);
     }
 
-    public void blit() {
+    public void blit() { blit(null); }
+
+    public void blit(DrawContext shared) {
         if (fbo == null || !hasContent) {
             return;
         }
@@ -207,6 +210,11 @@ public final class BatchedHudBuffer {
             return;
         }
 
+        if (shared != null && fbo.textureWidth == mc.getWindow().getFramebufferWidth()
+                && fbo.textureHeight == mc.getWindow().getFramebufferHeight()) {
+            HudBlit.queue(shared, fbo, hasBlitRegions ? blitMesh.regions() : null, mc.getWindow().getScaleFactor());
+            return;
+        }
         if (hasBlitRegions) blitMesh.draw(fbo, com.mojang.blaze3d.textures.FilterMode.NEAREST);
         else HudBlit.draw(fbo, com.mojang.blaze3d.textures.FilterMode.NEAREST);
     }

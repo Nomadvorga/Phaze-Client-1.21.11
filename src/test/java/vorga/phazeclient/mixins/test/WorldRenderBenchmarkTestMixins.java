@@ -163,7 +163,7 @@ public final class WorldRenderBenchmarkTestMixins {
 
     @Mixin(value = BatchedHudBuffer.class, remap = false)
     public abstract static class InventoryDisplay {
-        @ModifyExpressionValue(method = "blit", at = @At(value = "INVOKE",
+        @ModifyExpressionValue(method = "blit(Lnet/minecraft/client/gui/DrawContext;)V", at = @At(value = "INVOKE",
                 target = "Lvorga/phazeclient/api/system/hud/HudBlit;draw(Lnet/minecraft/client/gl/Framebuffer;Lcom/mojang/blaze3d/textures/FilterMode;)Z"))
         private boolean displayed(boolean drawn) {
             if (drawn && WorldRenderBenchmarkProbe.diagnostic && WorldRenderBenchmarkProbe.inventoryCase) WorldRenderBenchmarkProbe.cachedHudBlits++;

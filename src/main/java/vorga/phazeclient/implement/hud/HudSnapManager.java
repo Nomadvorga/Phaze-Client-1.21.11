@@ -107,6 +107,8 @@ final class HudSnapManager {
     }
 
     void draw(DrawContext context, float screenWidth, float screenHeight, float inverseGuiScale) {
+        if (verticalGuideProgress <= 0.01f && horizontalGuideProgress <= 0.01f
+                && hudVerticalGuideProgress <= 0.01f && hudHorizontalGuideProgress <= 0.01f) return;
         context.getMatrices().pushMatrix();
         context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
 

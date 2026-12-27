@@ -52,6 +52,8 @@ final class HudBlitMesh implements AutoCloseable {
         }
     }
 
+    List<HudBlurPlanner.Rect> regions() { return regions; }
+
     void draw(Framebuffer source, FilterMode filter) {
         if (vertices == null) return;
         vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();

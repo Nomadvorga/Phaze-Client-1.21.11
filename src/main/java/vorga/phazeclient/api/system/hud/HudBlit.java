@@ -3,19 +3,27 @@ package vorga.phazeclient.api.system.hud;
 import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.DepthTestFunction;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.gl.UniformType;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.ScreenRect;
+import net.minecraft.client.gui.render.state.SimpleGuiElementRenderState;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.BuiltBuffer;
+import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexFormats;
+import net.minecraft.client.texture.TextureSetup;
 import net.minecraft.util.Identifier;
 import org.joml.Matrix4f;
 import vorga.phazeclient.api.system.draw.GpuDraw;
 import vorga.phazeclient.api.system.draw.GuiProjection;
 import vorga.phazeclient.api.system.draw.ScreenBlit;
+
+import java.util.List;
 
 final class HudBlit {
     private static final RenderPipeline CROPPED = RenderPipeline.builder()
@@ -33,6 +41,34 @@ final class HudBlit {
             .build();
 
     private HudBlit() {}
+
+    // Regions are immutable snapshots. The projection spans framebufferSize / scale,
+    // including the fractional last GUI pixel on odd windows.
+    static void queue(DrawContext context, Framebuffer source, List<HudBlurPlanner.Rect> regions, int scale) {
+        if (regions != null && regions.isEmpty()) return;
+        var texture = TextureSetup.of(source.getColorAttachmentView(), RenderSystem.getSamplerCache().get(FilterMode.NEAREST));
+        int width = source.textureWidth, height = source.textureHeight;
+        context.createNewRootLayer();
+        context.state.addSimpleElement(new Replay(texture, new ScreenRect(0, 0, Math.ceilDiv(width, scale),
+                Math.ceilDiv(height, scale)), regions, width, height, scale));
+        context.createNewRootLayer();
+    }
+
+    private record Replay(TextureSetup textureSetup, ScreenRect bounds, List<HudBlurPlanner.Rect> regions,
+                          int width, int height, float scale) implements SimpleGuiElementRenderState {
+        @Override public ScreenRect scissorArea() { return null; }
+        @Override public RenderPipeline pipeline() { return CROPPED; }
+        @Override public void setupVertices(VertexConsumer out) {
+            if (regions == null) quad(out, 0, 0, width, height);
+            else for (var r : regions) quad(out, r.x(), r.y(), r.x() + r.width(), r.y() + r.height());
+        }
+        private void quad(VertexConsumer out, float l, float t, float r, float b) {
+            out.vertex(l / scale, t / scale, 0).texture(l / width, 1 - t / height).color(-1);
+            out.vertex(l / scale, b / scale, 0).texture(l / width, 1 - b / height).color(-1);
+            out.vertex(r / scale, b / scale, 0).texture(r / width, 1 - b / height).color(-1);
+            out.vertex(r / scale, t / scale, 0).texture(r / width, 1 - t / height).color(-1);
+        }
+    }
 
     static boolean draw(Framebuffer source, FilterMode filter) {
         MinecraftClient mc = MinecraftClient.getInstance();

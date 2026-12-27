@@ -144,10 +144,13 @@ final class HudEditor {
                     drawPanelOutline(context, owner, state.x, state.y, state.width, state.height, scale,
                             thickness, withAlpha(0xFFFFFF, (int) (alpha * state.hover)));
                 }
+                float near = (model ? Math.max(12, 10 * scale) : Math.max(14, 12 * scale)) * state.coordinateScale(guiScale);
+                boolean show = resizing(state) || isNearRect(mx, my, state.x, state.y, state.width, state.height, near);
+                // The stats list can move its handle outside the usual bottom-right margin.
+                if (!show && !(owner instanceof PvpStatsHud)) continue;
                 Handle handle = handle(state, guiScale);
                 boolean over = handle.contains(mx, my);
-                float near = (model ? Math.max(12, 10 * scale) : Math.max(14, 12 * scale)) * state.coordinateScale(guiScale);
-                if (!resizing(state) && !over && !isNearRect(mx, my, state.x, state.y, state.width, state.height, near)) continue;
+                if (!show && !over) continue;
                 int x = Math.round(handle.x()), y = Math.round(handle.y()), size = Math.round(handle.size());
                 context.fill(x, y, x + size, y + size, resizing(state) ? 0xFFFFFFFF : HANDLE_COLOR);
                 if (over || resizing(state)) drawOutlineNoOverlap(context, x - 1, y - 1, size + 2, size + 2, withAlpha(0xFFFFFF, 220));

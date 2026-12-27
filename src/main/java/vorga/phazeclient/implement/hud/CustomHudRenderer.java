@@ -1,5 +1,6 @@
 package vorga.phazeclient.implement.hud;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
@@ -11,6 +12,8 @@ import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.system.cursor.HudCursorRelay;
+import vorga.phazeclient.api.system.draw.GuiProjection;
+import vorga.phazeclient.api.system.font.msdf.MsdfBatch;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.api.system.hud.BossBarHudAccess;
 import vorga.phazeclient.api.system.hud.ChatAnimationFrameAccess;
@@ -20,7 +23,9 @@ import vorga.phazeclient.api.system.hud.HudBuffer;
 import vorga.phazeclient.api.system.hud.HudCachedTransform;
 import vorga.phazeclient.api.system.hud.HudRenderModes;
 import vorga.phazeclient.api.system.hud.Render2DState;
+import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.api.system.shape.implement.Blur;
+import vorga.phazeclient.implement.features.modules.camera.Zoom;
 import vorga.phazeclient.implement.features.modules.hud.ArmorHud;
 import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
 import vorga.phazeclient.implement.features.modules.hud.ComboCounterHud;
@@ -30,6 +35,7 @@ import vorga.phazeclient.implement.features.modules.hud.CpsHud;
 import vorga.phazeclient.implement.features.modules.hud.DayCounterHud;
 import vorga.phazeclient.implement.features.modules.hud.DirectionHud;
 import vorga.phazeclient.implement.features.modules.hud.FpsHud;
+import vorga.phazeclient.implement.features.modules.hud.HealthIndicator;
 import vorga.phazeclient.implement.features.modules.hud.HudContent;
 import vorga.phazeclient.implement.features.modules.hud.InventoryHud;
 import vorga.phazeclient.implement.features.modules.hud.KeystrokesHud;
@@ -47,22 +53,21 @@ import vorga.phazeclient.implement.features.modules.hud.SessionTimeHud;
 import vorga.phazeclient.implement.features.modules.hud.SprintHud;
 import vorga.phazeclient.implement.features.modules.hud.TimeHud;
 import vorga.phazeclient.implement.features.modules.hud.TpsHud;
-import vorga.phazeclient.implement.features.modules.hud.WailaHud;
-import vorga.phazeclient.implement.features.modules.hud.HealthIndicator;
 import vorga.phazeclient.implement.features.modules.hud.TrapTimer;
-import vorga.phazeclient.implement.features.modules.camera.Zoom;
+import vorga.phazeclient.implement.features.modules.hud.WailaHud;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.settings.ScaleSnapOverlay;
+import vorga.phazeclient.mixins.GameRendererGuiAccessor;
 
 import java.util.List;
 
 import static vorga.phazeclient.implement.hud.HudInfoText.getSprintHudText;
 import static vorga.phazeclient.implement.hud.HudInfoText.wrapTextWithBrackets;
 import static vorga.phazeclient.implement.hud.HudPaint.renderSolidHudBackground;
-import static vorga.phazeclient.implement.hud.HudTextDraw.getHudTextWidth;
 import static vorga.phazeclient.implement.hud.HudStyle.HUD_TEXT_COLOR;
 import static vorga.phazeclient.implement.hud.HudStyle.HUD_TEXT_SIZE;
 import static vorga.phazeclient.implement.hud.HudStyle.textPanelY;
+import static vorga.phazeclient.implement.hud.HudTextDraw.getHudTextWidth;
 
 public final class CustomHudRenderer {
     private static final WailaRenderer WAILA = new WailaRenderer();
@@ -108,8 +113,8 @@ public final class CustomHudRenderer {
     private CustomHudRenderer() {}
 
     static void draw(DrawContext context) {
-        vorga.phazeclient.api.system.shape.batched.GuiBatch.use(context);
-        vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
+        GuiBatch.use(context);
+        GuiBatch.flush();
     }
 
     private static void openCapture(HudBuffer buffer, DrawContext context, Runnable renderLogic) {
@@ -191,10 +196,28 @@ public final class CustomHudRenderer {
                 client.getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
     }
 
+    // Vanilla renders ChatScreen in this same GUI state, after InGameHud. A separate root
+    // orders the layers without submitting a full GUI pass just for the editor handles.
+    private static boolean canShareChatPass(DrawContext context) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        return client != null && client.currentScreen != null && client.currentScreen.getClass() == ChatScreen.class
+                && client.getOverlay() == null && client.world != null && !client.options.hudHidden
+                && client.gameRenderer != null && context.state == ((GameRendererGuiAccessor) client.gameRenderer).phaze$getGuiState()
+                && HudBuffer.activeCaptureTarget < 0 && !GuiProjection.hasTargetSize()
+                && RenderSystem.outputColorTextureOverride == null && RenderSystem.outputDepthTextureOverride == null
+                && context.scissorStack.peekLast() == null && !RenderSystem.getScissorStateForRenderTypeDraws().isEnabled()
+                && !GuiBatch.isFlushing() && !GuiBatch.isRenderingVanillaGui();
+    }
+
     public static void renderFrame(DrawContext context) {
         Render2DState state;
+        boolean shared;
         try {
-            draw(context);
+            shared = canShareChatPass(context);
+            if (shared) {
+                GuiBatch.use(context);
+                MsdfBatch.flush();
+            } else draw(context);
             state = Render2DState.capture();
         } catch (RuntimeException | Error failure) {
             PHAZE_HUD_PASS.reset();
@@ -202,20 +225,25 @@ public final class CustomHudRenderer {
             throw failure;
         }
         try (state) {
+            boolean complete = false;
             try {
-                renderCustomHud(context);
+                renderCustomHud(context, shared);
+                complete = true;
             } finally {
                 try {
                     Blur.INSTANCE.endCachedFrame();
                 } finally {
                     PHAZE_HUD_PASS.reset();
-                    draw(context);
+                    if (shared && complete && canShareChatPass(context)) {
+                        MsdfBatch.flush();
+                        context.createNewRootLayer();
+                    } else draw(context);
                 }
             }
         }
     }
 
-    private static void renderCustomHud(DrawContext context) {
+    private static void renderCustomHud(DrawContext context, boolean shared) {
         MinecraftClient client = MinecraftClient.getInstance();
         boolean hudHidden = client == null || client.options == null || client.options.hudHidden;
 
@@ -255,7 +283,7 @@ public final class CustomHudRenderer {
                         EDITOR.cancel(isolatedHud);
                         selectIsolatedHud(null);
                     }
-                    BatchedHudBuffer.INSTANCE.blit();
+                    BatchedHudBuffer.INSTANCE.blit(shared && isolatedHud == null && canShareChatPass(context) ? context : null);
                     // Live keys stay over their own blur and under any other selected panel.
                     boolean selectedKeys = isolatedHud != null && isolatedHud.owner instanceof KeystrokesHud;
                     if (selectedKeys) drawIsolatedHud(client);

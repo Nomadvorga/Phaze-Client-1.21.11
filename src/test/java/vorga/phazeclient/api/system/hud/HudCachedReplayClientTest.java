@@ -126,16 +126,23 @@ public final class HudCachedReplayClientTest implements FabricClientGameTest {
                 mesh.update(width, height, coverage.snapshot());
                 for (int iteration = 0; iteration < 3; iteration++) {
                     byte[] reference = null;
-                    for (boolean regional : new boolean[]{false, true}) {
+                    for (int mode = 0; mode < 4; mode++) {
                         ClientGpu.clear(target, 0xFF203040);
-                        RenderSystem.outputColorTextureOverride = target.getColorAttachmentView();
-                        RenderSystem.outputDepthTextureOverride = null;
-                        if (regional) mesh.draw(pixels, FilterMode.NEAREST);
-                        else HudBlit.draw(pixels, FilterMode.NEAREST);
+                        try (HudCapture capture = HudCapture.begin(target);
+                             var ignored = vorga.phazeclient.api.system.draw.GuiProjection.targetSize(width / guiScale, height / guiScale)) {
+                            draw.fill(3, 4, 30, 20, 0x802244CC);
+                            if (mode == 0) HudBlit.draw(pixels, FilterMode.NEAREST);
+                            else if (mode == 1) mesh.draw(pixels, FilterMode.NEAREST);
+                            else HudBlit.queue(draw, pixels, mode == 2 ? mesh.regions() : null, (int) guiScale);
+                            draw.fill(11, 11, 28, 16, 0xACFFDD11); // editor outline
+                            draw.createNewRootLayer();
+                            draw.fill(10, 10, 25, 18, 0xA0111122); // translucent chat above it
+                            capture.commit();
+                        }
                         byte[] actual = read(target);
                         if (reference == null) reference = actual;
                         else for (int i = 0; i < actual.length; i++) check(actual[i] == reference[i],
-                                "regional/fullscreen replay is pixel-exact for overlap, alpha and resize at " + width + " byte " + i
+                                "replay mode " + mode + " is pixel-exact for overlap, alpha and resize at " + width + " byte " + i
                                         + ": " + (actual[i] & 255) + " vs " + (reference[i] & 255));
                     }
                     if (iteration == 1) {

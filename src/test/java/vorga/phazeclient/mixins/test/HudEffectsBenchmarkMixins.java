@@ -27,10 +27,10 @@ public final class HudEffectsBenchmarkMixins {
 
     @Mixin(value = BatchedHudBuffer.class, remap = false)
     public abstract static class Batch {
-        @Inject(method = "blit", at = @At("HEAD"))
+        @Inject(method = "blit(Lnet/minecraft/client/gui/DrawContext;)V", at = @At("HEAD"))
         private void phaze$benchmarkBlitStart(CallbackInfo ci) { HudEffectsBenchmarkProbe.beginCpuSection(3); }
 
-        @Inject(method = "blit", at = @At("RETURN"))
+        @Inject(method = "blit(Lnet/minecraft/client/gui/DrawContext;)V", at = @At("RETURN"))
         private void phaze$benchmarkBlitEnd(CallbackInfo ci) {
             HudEffectsBenchmarkProbe.endCpuSection(3);
             HudEffectsBenchmarkProbe.composed();
