@@ -49,7 +49,7 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
         if (!buildSha.matches("[a-fA-F0-9]{7,64}")) throw new AssertionError("supply phaze.worldBench.buildSha (7..64 hexadecimal characters)");
         String label = System.getProperty(PREFIX + "label", "run");
         if (!label.matches("[a-zA-Z0-9_-]{1,48}")) throw new AssertionError("invalid benchmark label");
-        List<WorldRenderBenchmarkScenes.Case> cases = selectedCases();
+        List<WorldRenderBenchmarkScenes.Case> cases = selectedCases(System.getProperty(PREFIX + "cases", ""));
         Map<String, Object> profile = profile();
         String profileSha = sha256(JSON.toJson(profile).getBytes(StandardCharsets.UTF_8));
         String runId = label + "-" + Instant.now().toString().replace(':', '-');
@@ -65,84 +65,91 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
         List<Map<String, Object>> completed = new ArrayList<>();
         writeJson(report.resolve("metadata.json"), metadata);
         progress(report, metadata, completed, "running");
-        TestSingleplayerContext world = context.worldBuilder().adjustSettings(creator -> {
+        try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(creator -> {
             creator.setWorldName("Phaze isolated world render benchmark"); creator.setSeed(SEED);
             creator.setGameMode(WorldCreator.Mode.CREATIVE); creator.setDifficulty(Difficulty.PEACEFUL);
-        }).create();
-        WorldRenderBenchmarkScenes[] holder = new WorldRenderBenchmarkScenes[1];
-        try {
-            prepareWorld(world);
-            context.runOnClient(client -> holder[0] = new WorldRenderBenchmarkScenes(client));
-            world.getClientWorld().waitForChunksRender();
-            context.waitTicks(5);
-            context.runOnClient(client -> {
-                if (!WorldRenderBenchmarkProbe.installed) throw new AssertionError("benchmark-only ClientLoop mixin is not installed");
-            });
-            for (WorldRenderBenchmarkScenes.Case scene : cases) {
-                Map<String, Object> result = new LinkedHashMap<>();
-                result.put("case", scene); result.put("buildSha", buildSha); result.put("profileSha256", profileSha);
-                try {
-                    world.getServer().runOnServer(server -> {
-                        for (var player : server.getPlayerManager().getPlayerList()) WorldRenderBenchmarkScenes.prepareServerPlayer(player, scene);
-                    });
-                    context.waitTicks(2);
-                    context.runOnClient(client -> holder[0].setup(scene));
-                    world.getClientWorld().waitForChunksRender();
-                    if (scene.feature() == WorldRenderBenchmarkScenes.Feature.SHULKER) {
+        }).create()) {
+            WorldRenderBenchmarkScenes[] holder = new WorldRenderBenchmarkScenes[1];
+            try {
+                prepareWorld(world);
+                context.runOnClient(client -> holder[0] = new WorldRenderBenchmarkScenes(client));
+                world.getClientWorld().waitForChunksRender();
+                context.waitTicks(5);
+                context.runOnClient(client -> {
+                    if (!WorldRenderBenchmarkProbe.installed) throw new AssertionError("benchmark-only ClientLoop mixin is not installed");
+                });
+                for (WorldRenderBenchmarkScenes.Case scene : cases) {
+                    Map<String, Object> result = new LinkedHashMap<>();
+                    result.put("case", scene); result.put("buildSha", buildSha); result.put("profileSha256", profileSha);
+                    try {
+                        world.getServer().runOnServer(server -> {
+                            for (var player : server.getPlayerManager().getPlayerList()) WorldRenderBenchmarkScenes.prepareServerPlayer(player, scene);
+                        });
                         context.waitTicks(2);
-                        double[] hover = context.computeOnClient(client -> holder[0].hoverPosition());
-                        context.getInput().setCursorPos(hover[0], hover[1]);
-                        context.waitTicks(2);
-                        context.runOnClient(client -> holder[0].requireShulkerHover());
-                    } else if (scene.feature() == WorldRenderBenchmarkScenes.Feature.INVENTORY_SCREEN) {
-                        context.getInput().setCursorPos(8, 8);
+                        context.runOnClient(client -> holder[0].setup(scene));
+                        world.getClientWorld().waitForChunksRender();
+                        if (scene.feature() == WorldRenderBenchmarkScenes.Feature.SHULKER) {
+                            context.waitTicks(2);
+                            double[] hover = context.computeOnClient(client -> holder[0].hoverPosition());
+                            context.getInput().setCursorPos(hover[0], hover[1]);
+                            context.waitTicks(2);
+                            context.runOnClient(client -> holder[0].requireShulkerHover());
+                        } else if (scene.feature() == WorldRenderBenchmarkScenes.Feature.INVENTORY_SCREEN) {
+                            context.getInput().setCursorPos(8, 8);
+                        }
+                        WorldRenderFrameSampler sampler = new WorldRenderFrameSampler(warmup, sample, diagnostics, capacity);
+                        context.runOnClient(client -> {
+                            WorldRenderBenchmarkProbe.arm(sampler, holder[0].entityIds());
+                            WorldRenderBenchmarkProbe.validateDiagnosticFrame = holder[0]::validate;
+                        });
+                        context.waitFor(client -> sampler.complete(), (int) Math.ceil((warmup + sample + diagnostics + 60) * 200));
+                        Map<String, Object> proof = context.computeOnClient(client -> WorldRenderBenchmarkProbe.snapshot());
+                        long[] raw = sampler.rawNanos();
+                        WorldRenderFrameSampler.Statistics stats = WorldRenderFrameSampler.statistics(raw);
+                        result.put("statistics", stats);
+                        result.put("actualSeconds", Map.of("warmup", sampler.actualWarmupSeconds(), "sample", sampler.actualSampleSeconds(),
+                                "diagnostics", sampler.actualDiagnosticsSeconds()));
+                        result.put("sceneDetails", context.computeOnClient(client -> holder[0].sceneDetails()));
+                        Map<?, ?> details = (Map<?, ?>) result.get("sceneDetails");
+                        result.put("caseSettingsSha256", caseSettingsSha256(profile, scene, details.get("actualFeatureSettings")));
+                        result.put("proof", proof);
+                        result.put("rawFrameIntervalsNanos", scene.id() + "-raw.csv");
+                        writeRaw(report.resolve(scene.id() + "-raw.csv"), raw);
+                        context.takeScreenshot(TestScreenshotOptions.of(scene.id() + "-proof").withDestinationDir(report).disableCounterPrefix());
+                        result.put("screenshot", scene.id() + "-proof.png");
+                        context.runOnClient(client -> WorldRenderBenchmarkProbe.requireValid());
+                        result.put("status", "passed");
+                    } catch (Throwable failure) {
+                        result.put("status", "failed");
+                        result.put("failureType", failure.getClass().getSimpleName());
+                        result.put("proof", context.computeOnClient(client -> WorldRenderBenchmarkProbe.snapshot()));
+                        writeJson(report.resolve(scene.id() + ".json"), result);
+                        completed.add(result);
+                        throw failure;
+                    } finally {
+                        context.runOnClient(client -> {
+                            WorldRenderBenchmarkProbe.sampler = null;
+                            WorldRenderBenchmarkProbe.diagnostic = false;
+                        });
                     }
-                    WorldRenderFrameSampler sampler = new WorldRenderFrameSampler(warmup, sample, diagnostics, capacity);
-                    context.runOnClient(client -> {
-                        WorldRenderBenchmarkProbe.arm(sampler, holder[0].entityIds());
-                        WorldRenderBenchmarkProbe.validateDiagnosticFrame = holder[0]::validate;
-                    });
-                    context.waitFor(client -> sampler.complete(), (int) Math.ceil((warmup + sample + diagnostics + 60) * 200));
-                    Map<String, Object> proof = context.computeOnClient(client -> WorldRenderBenchmarkProbe.snapshot());
-                    long[] raw = sampler.rawNanos();
-                    WorldRenderFrameSampler.Statistics stats = WorldRenderFrameSampler.statistics(raw);
-                    result.put("statistics", stats);
-                    result.put("actualSeconds", Map.of("warmup", sampler.actualWarmupSeconds(), "sample", sampler.actualSampleSeconds(),
-                            "diagnostics", sampler.actualDiagnosticsSeconds()));
-                    result.put("sceneDetails", context.computeOnClient(client -> holder[0].sceneDetails()));
-                    Map<?, ?> details = (Map<?, ?>) result.get("sceneDetails");
-                    result.put("caseSettingsSha256", caseSettingsSha256(profile, scene, details.get("actualFeatureSettings")));
-                    result.put("proof", proof);
-                    result.put("rawFrameIntervalsNanos", scene.id() + "-raw.csv");
-                    writeRaw(report.resolve(scene.id() + "-raw.csv"), raw);
-                    context.takeScreenshot(TestScreenshotOptions.of(scene.id() + "-proof").withDestinationDir(report).disableCounterPrefix());
-                    result.put("screenshot", scene.id() + "-proof.png");
-                    context.runOnClient(client -> WorldRenderBenchmarkProbe.requireValid());
-                    result.put("status", "passed");
-                } catch (Throwable failure) {
-                    result.put("status", "failed");
-                    result.put("failureType", failure.getClass().getSimpleName());
-                    result.put("proof", context.computeOnClient(client -> WorldRenderBenchmarkProbe.snapshot()));
                     writeJson(report.resolve(scene.id() + ".json"), result);
-                    completed.add(result); progress(report, metadata, completed, "failed");
-                    throw failure;
-                } finally {
-                    context.runOnClient(client -> {
-                        WorldRenderBenchmarkProbe.sampler = null;
-                        WorldRenderBenchmarkProbe.diagnostic = false;
-                    });
+                    completed.add(result); progress(report, metadata, completed, "running");
                 }
-                writeJson(report.resolve(scene.id() + ".json"), result);
-                completed.add(result); progress(report, metadata, completed, "running");
+            } finally {
+                context.runOnClient(client -> {
+                    WorldRenderBenchmarkProbe.stop();
+                    if (holder[0] != null) holder[0].close();
+                });
             }
-            progress(report, metadata, completed, "complete");
-        } finally {
-            context.runOnClient(client -> {
-                WorldRenderBenchmarkProbe.stop();
-                if (holder[0] != null) holder[0].close();
-            });
-            world.close();
+        } catch (RuntimeException | Error failure) {
+            try {
+                progress(report, metadata, completed, "failed");
+            } catch (RuntimeException | Error reporting) {
+                failure.addSuppressed(reporting);
+            }
+            throw failure;
         }
+        progress(report, metadata, completed, "complete");
         System.out.println("World render benchmark completed: " + completed.size() + " cases; profile SHA-256 " + profileSha);
     }
 
@@ -206,12 +213,12 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
         return result;
     }
 
-    private static List<WorldRenderBenchmarkScenes.Case> selectedCases() {
-        String filter = System.getProperty(PREFIX + "cases", "").trim();
+    public static List<WorldRenderBenchmarkScenes.Case> selectedCases(String filter) {
+        filter = filter.trim();
         if (filter.isEmpty()) return WorldRenderBenchmarkScenes.cases();
-        Set<String> ids = Arrays.stream(filter.split(",")).map(String::trim).collect(Collectors.toSet());
+        Set<String> ids = Arrays.stream(filter.split(",", -1)).map(String::trim).collect(Collectors.toSet());
         List<WorldRenderBenchmarkScenes.Case> selected = WorldRenderBenchmarkScenes.cases().stream().filter(c -> ids.contains(c.id())).toList();
-        if (selected.size() != ids.size()) throw new AssertionError("unknown/empty world benchmark case selector");
+        if (ids.contains("") || selected.size() != ids.size()) throw new IllegalArgumentException("unknown/empty world benchmark case selector");
         return selected;
     }
 

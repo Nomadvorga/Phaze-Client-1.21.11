@@ -54,6 +54,12 @@ public final class WorldRenderBenchmarkChecks {
             check(cases.stream().filter(c -> c.feature() == feature).map(WorldRenderBenchmarkScenes.Case::entities).toList()
                     .equals(java.util.List.of(1, 10, 50)), "1/10/50 grid workload " + feature);
         }
+        equal(WorldRenderBenchmarkClientTest.selectedCases(" "), cases, "blank selects default suite");
+        String first = cases.getFirst().id();
+        equal(WorldRenderBenchmarkClientTest.selectedCases(" " + first + " "), java.util.List.of(cases.getFirst()), "single case");
+        for (String invalid : new String[]{",,", first + ",", "," + first, first + ", ," + first, "missing"}) {
+            rejects(() -> WorldRenderBenchmarkClientTest.selectedCases(invalid), "invalid scene filter " + invalid);
+        }
         String expectedHash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         check(WorldRenderBenchmarkClientTest.sha256("abc".getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(expectedHash), "known SHA-256");
         checkCaseSettings();
