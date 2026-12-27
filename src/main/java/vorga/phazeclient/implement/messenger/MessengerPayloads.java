@@ -117,9 +117,12 @@ public final class MessengerPayloads {
                 case "waypoint", "death" -> {
                     String serverKey = object.get("serverKey").getAsString();
                     String dimension = object.get("dimension").getAsString();
-                    int x = object.get("x").getAsInt(), y = object.get("y").getAsInt(), z = object.get("z").getAsInt();
+                    int x = object.get("x").getAsBigDecimal().intValueExact();
+                    int y = object.get("y").getAsBigDecimal().intValueExact();
+                    int z = object.get("z").getAsBigDecimal().intValueExact();
                     boolean valid = SERVER_KEY.matcher(serverKey).matches() && DIMENSION.matcher(dimension).matches()
-                            && Math.abs(x) <= 30_000_000 && Math.abs(z) <= 30_000_000 && Math.abs(y) <= 4_096;
+                            && Math.abs((long) x) <= 30_000_000 && Math.abs((long) z) <= 30_000_000
+                            && Math.abs((long) y) <= 4_096;
                     if (!valid) yield null;
                     String server = object.has("server") && object.get("server").isJsonPrimitive()
                             ? object.get("server").getAsString() : null;

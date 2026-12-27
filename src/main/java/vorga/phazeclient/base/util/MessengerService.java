@@ -15,19 +15,17 @@ import vorga.phazeclient.implement.messenger.MessengerTeammates;
 import vorga.phazeclient.implement.messenger.MessengerSession;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
 import vorga.phazeclient.implement.messenger.MessengerStream;
+import vorga.phazeclient.implement.messenger.MessengerSync;
 import vorga.phazeclient.implement.messenger.ReadReceipts;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -37,14 +35,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-import static vorga.phazeclient.implement.messenger.MessageStore.HISTORY_LIMIT;
 import static vorga.phazeclient.implement.messenger.MessengerPayloads.*;
 import static vorga.phazeclient.implement.messenger.MessengerRequests.complete;
 import static vorga.phazeclient.implement.messenger.MessengerSession.parseError;
 
 public final class MessengerService {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
-    private static final int HISTORY_PAGE_SIZE = 20;
 
     public static final String BLOCKED_BY_RECIPIENT = "blocked_by_recipient";
     public static final String RECIPIENT_BLOCKED = "recipient_blocked";
@@ -126,6 +122,7 @@ public final class MessengerService {
     private final MessengerPrivacy privacy;
     private final MessengerTeammates teammates;
     private final ReadReceipts receipts;
+    private final MessengerSync sync;
     private final CopyOnWriteArrayList<Ping> pings = new CopyOnWriteArrayList<>();
     private final Set<String> sentFriendRequests = ConcurrentHashMap.newKeySet();
     private final Set<String> friendRequestsInFlight = ConcurrentHashMap.newKeySet();
@@ -151,6 +148,7 @@ public final class MessengerService {
         requests = new MessengerRequests(session, this::setStatus);
         receipts = requests.readReceipts(this::sendReadReceipt);
         privacy = new MessengerPrivacy(session, requests);
+        sync = new MessengerSync(session, roster, messages, privacy, () -> currentUser, this::setStatus);
         teammates = new MessengerTeammates(session, requests);
         stream = new MessengerStream(session, this::setStatus, resync -> {
             receipts.retryPending();
@@ -219,9 +217,8 @@ public final class MessengerService {
     }
 
     public List<Friend> getFriends() {
-        List<Friend> sorted = new ArrayList<>(roster.friends());
-        sorted.sort(Comparator.comparing((Friend friend) -> !isUserOnline(friend.id())));
-        return Collections.unmodifiableList(sorted);
+        ChatUser self = currentUser;
+        return roster.friendsOnlineFirst(self == null ? null : self.id(), stream.isConnected());
     }
 
     public List<FriendRequest> getRequests() {
@@ -349,7 +346,7 @@ public final class MessengerService {
         if (conversationId == null) return;
         if (!messages.hasHistory(conversationId)) {
             requests.post(() -> {
-                if (!messages.hasHistory(conversationId) && (!ensureSessionSync() || !loadMessages(conversationId))) return;
+                if (!messages.hasHistory(conversationId) && (!ensureSessionSync() || !sync.loadMessages(conversationId))) return;
                 if (conversationId.equals(selectedConversation)) markRead(conversationId);
             });
         } else {
@@ -392,7 +389,7 @@ public final class MessengerService {
             body.addProperty("clientMessageId", UUID.randomUUID().toString());
             body.addProperty("text", text.strip());
             if (attachment != null) body.add("attachment", attachment);
-            HttpResult result = session.request("POST", messagesPath(conversationId), body.toString());
+            HttpResult result = session.request("POST", MessengerSync.messagesPath(conversationId), body.toString());
             if (result.status() != 201 && result.status() != 200) {
                 setStatus(result.status() == 401 ? "Session expired" : parseError(result.body(), "Send failed"));
                 return false;
@@ -403,11 +400,6 @@ public final class MessengerService {
             setStatus("Online");
             return true;
         });
-    }
-
-    private static String messagesPath(String conversationId) {
-        return GLOBAL_CONVERSATION_ID.equals(conversationId) ? "/api/chat/global/messages"
-                : "/api/chat/conversations/" + conversationId + "/messages";
     }
 
     private static JsonObject acknowledgedMessage(HttpResult result) {
@@ -426,7 +418,7 @@ public final class MessengerService {
             JsonObject body = new JsonObject();
             body.addProperty("text", text.strip());
             body.add("attachment", attachment);
-            HttpResult result = session.request("POST", messagesPath(conversationId) + "/" + messageId + "/point", body.toString());
+            HttpResult result = session.request("POST", MessengerSync.messagesPath(conversationId) + "/" + messageId + "/point", body.toString());
             if (result.status() != 200) {
                 setStatus(parseError(result.body(), "Edit failed"));
                 return false;
@@ -442,7 +434,7 @@ public final class MessengerService {
             return;
         }
         requests.submit("Delete failed", completion, () -> {
-            HttpResult result = session.request("POST", messagesPath(conversationId) + "/" + messageId + "/delete", "{}");
+            HttpResult result = session.request("POST", MessengerSync.messagesPath(conversationId) + "/" + messageId + "/delete", "{}");
             if (result.status() != 200) {
                 setStatus(parseError(result.body(), "Delete failed"));
                 return false;
@@ -562,7 +554,7 @@ public final class MessengerService {
         }
         String outcome = stringField(result.body(), "status");
         if ("already_friends".equals(outcome)) {
-            refreshFriends();
+            sync.refreshFriends();
             setStatus("Friend added");
         } else {
             sentFriendRequests.add(userId);
@@ -591,7 +583,7 @@ public final class MessengerService {
             }
             String id = JsonParser.parseString(result.body()).getAsJsonObject().get("conversationId").getAsString();
             Conversation chat = findConversation(id);
-            if (chat == null && refreshConversations()) chat = findConversation(id);
+            if (chat == null && sync.refreshConversations()) chat = findConversation(id);
             if (chat == null || !participantId.equals(chat.participantId())) {
                 setStatus("Conversation unavailable");
                 return null;
@@ -610,7 +602,7 @@ public final class MessengerService {
             if (result.status() == 200) {
                 setStatus("User blocked");
                 roster.removeFriend(userId);
-                refreshBlocked();
+                sync.refreshBlocked();
             } else {
                 setStatus(parseError(result.body(), "Block failed"));
             }
@@ -686,7 +678,7 @@ public final class MessengerService {
             setStatus(success ? "Friend removed" : parseError(result.body(), "Remove friend failed"));
             if (success) {
                 roster.removeFriend(userId);
-                refreshStatePart("conversations", this::refreshConversations);
+                refreshStatePart("conversations", sync::refreshConversations);
             }
             return success;
         });
@@ -729,7 +721,7 @@ public final class MessengerService {
 
     // The server may already have acted. Re-read membership and invitations without repeating the POST.
     private void reconcileGroups() {
-        requests.post(() -> refreshStatePart("groups", this::refreshGroups));
+        requests.post(() -> refreshStatePart("groups", sync::refreshGroups));
     }
 
     public void renameGroup(String groupId, String name, Consumer<Boolean> completion) {
@@ -793,7 +785,7 @@ public final class MessengerService {
             if (group == null) return null;
             roster.upsertGroup(group, Map.of());
             roster.removeInvite(inviteId);
-            loadMessages(group.id());
+            sync.loadMessages(group.id());
             return group.id();
         });
     }
@@ -855,11 +847,11 @@ public final class MessengerService {
             if (ensureSessionSync()) {
                 loaded = bootstrap();
                 if (!loaded) {
-                    loaded = refreshStatePart("friends", this::refreshFriends);
+                    loaded = refreshStatePart("friends", sync::refreshFriends);
                     loaded &= refreshStatePart("requests", this::refreshRequests);
-                    loaded &= refreshStatePart("blocked users", this::refreshBlocked);
-                    loaded &= refreshStatePart("conversations", this::refreshConversations);
-                    loaded &= refreshStatePart("groups", this::refreshGroups);
+                    loaded &= refreshStatePart("blocked users", sync::refreshBlocked);
+                    loaded &= refreshStatePart("conversations", sync::refreshConversations);
+                    loaded &= refreshStatePart("groups", sync::refreshGroups);
                     loaded &= refreshStatePart("global history", this::loadGlobalMessages);
                 }
             }
@@ -891,62 +883,12 @@ public final class MessengerService {
         }
     }
 
-    private boolean stateResponseOk(HttpResult result, String name) {
-        if (result.status() == 200) return true;
-        if (result.status() != 599) LOG.warn("Messenger {} unavailable: HTTP {}", name, result.status());
-        return false;
-    }
-
     boolean bootstrap() {
-        try (ChatRoster.Refresh snapshot = roster.beginRefresh(true);
-             MessageStore.Refresh refresh = messages.beginRefresh()) {
-            HttpResult result = session.request("GET", "/api/chat/bootstrap?history=none", null);
-            if (result.status() == 404 || !stateResponseOk(result, "bootstrap")) return false;
-            JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
-            readFriends(root, snapshot);
-            readRequests(root, snapshot);
-            readBlocked(root, snapshot);
-            Set<String> nextBlockedBy = new HashSet<>();
-            for (JsonElement element : root.getAsJsonArray("blockedBy")) nextBlockedBy.add(element.getAsString());
-            snapshot.blockedBy(nextBlockedBy);
-            List<Conversation> nextConversations = readConversations(root, snapshot);
-            List<Group> nextGroups = readGroups(root.getAsJsonArray("groups"), root.getAsJsonArray("groupInvites"), snapshot, currentUser);
-            boolean pagedHistory = root.has("historyIds");
-            Set<String> activeIds = new HashSet<>();
-            for (Conversation conversation : nextConversations) activeIds.add(conversation.id());
-            for (Group group : nextGroups) activeIds.add(group.id());
-            if (!pagedHistory) {
-                JsonObject history = root.getAsJsonObject("messages");
-                for (Map.Entry<String, JsonElement> entry : history.entrySet()) {
-                    activeIds.add(entry.getKey());
-                    refresh.install(entry.getKey(), messageList(entry.getValue().getAsJsonArray()));
-                }
-                JsonObject global = root.getAsJsonObject("global");
-                refresh.install(GLOBAL_CONVERSATION_ID, messageList(global.getAsJsonArray("messages")));
-            }
-
-            privacy.acceptSnapshot(root);
-            snapshot.commit();
-            if (pagedHistory) {
-                if (!loadMessages(GLOBAL_CONVERSATION_ID, refresh)) return false;
-                Set<String> historyIds = new java.util.LinkedHashSet<>();
-                for (JsonElement element : root.getAsJsonArray("historyIds")) {
-                    if (element.isJsonPrimitive()) historyIds.add(element.getAsString());
-                }
-                for (String conversationId : historyIds) {
-                    activeIds.add(conversationId);
-                    if (!loadMessages(conversationId, refresh)) return false;
-                }
-            }
-            refresh.retainConversations(activeIds);
-            setStatus("Online");
-            String selected = selectedConversation;
-            if (selected != null) markRead(selected);
-            return true;
-        } catch (RuntimeException malformed) {
-            LOG.warn("Messenger bootstrap could not be parsed", malformed);
-            return false;
-        }
+        if (!sync.bootstrap()) return false;
+        setStatus("Online");
+        String selected = selectedConversation;
+        if (selected != null) markRead(selected);
+        return true;
     }
 
     private void preloadAvatars() {
@@ -962,23 +904,8 @@ public final class MessengerService {
         SkinAvatarService.getInstance().preload(usernames);
     }
 
-    private boolean refreshFriends() {
-        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
-            HttpResult result = session.request("GET", "/api/chat/friends", null);
-            if (!stateResponseOk(result, "friends")) return false;
-            readFriends(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
-            snapshot.commit();
-            return true;
-        }
-    }
-
     private boolean refreshRequests() {
-        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
-            HttpResult result = session.request("GET", "/api/chat/friends/requests", null);
-            if (!stateResponseOk(result, "requests")) return false;
-            readRequests(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
-            snapshot.commit();
-        }
+        if (!sync.refreshRequests()) return false;
         List<String> names = new ArrayList<>();
         roster.incoming().forEach(request -> names.add(request.requesterUsername()));
         roster.outgoing().forEach(request -> names.add(request.targetUsername()));
@@ -986,80 +913,12 @@ public final class MessengerService {
         return true;
     }
 
-    private boolean refreshBlocked() {
-        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
-            HttpResult result = session.request("GET", "/api/chat/friends/blocked", null);
-            if (!stateResponseOk(result, "blocked users")) return false;
-            readBlocked(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
-            snapshot.commit();
-            return true;
-        }
-    }
-
-    private boolean refreshGroups() {
-        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
-            HttpResult result = session.request("GET", "/api/chat/groups", null);
-            if (result.status() == 404) return true;
-            if (!stateResponseOk(result, "groups")) return false;
-            JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
-            if (!root.has("groups") || !root.has("invites")) return false;
-            readGroups(root.getAsJsonArray("groups"), root.getAsJsonArray("invites"), snapshot, currentUser);
-            snapshot.commit();
-            return true;
-        }
-    }
-
     private boolean loadGlobalMessages() {
-        return loadMessages(GLOBAL_CONVERSATION_ID);
+        return sync.loadMessages(GLOBAL_CONVERSATION_ID);
     }
 
     private boolean ensureSessionSync() {
         return session.ensure();
-    }
-
-    private boolean refreshConversations() {
-        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
-            HttpResult result = session.request("GET", "/api/chat/conversations", null);
-            if (!stateResponseOk(result, "conversations")) {
-                setStatus(parseError(result.body(), "Conversations unavailable"));
-                return false;
-            }
-            readConversations(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
-            snapshot.commit();
-            return true;
-        }
-    }
-
-    private boolean loadMessages(String conversationId) {
-        try (MessageStore.Refresh refresh = messages.beginRefresh()) {
-            return loadMessages(conversationId, refresh);
-        } catch (RuntimeException malformed) {
-            LOG.warn("Messenger history could not be parsed", malformed);
-            return false;
-        }
-    }
-
-    private boolean loadMessages(String conversationId, MessageStore.Refresh refresh) {
-        String endpoint = messagesPath(conversationId);
-        TreeMap<Long, Message> loaded = new TreeMap<>();
-        long before = -1L;
-        while (loaded.size() < HISTORY_LIMIT) {
-            if (refresh.isRemoved(conversationId)) return true;
-            String path = endpoint + "?limit=" + HISTORY_PAGE_SIZE;
-            if (before > 0L) path += "&before=" + before;
-            HttpResult result = session.request("GET", path, null);
-            if (refresh.isRemoved(conversationId)) return true;
-            if (!stateResponseOk(result, "history")) return false;
-            JsonArray page = JsonParser.parseString(result.body()).getAsJsonObject().getAsJsonArray("messages");
-            List<Message> parsed = messageList(page);
-            for (Message message : parsed) loaded.putIfAbsent(message.id(), message);
-            if (parsed.size() < HISTORY_PAGE_SIZE || loaded.size() >= HISTORY_LIMIT) break;
-            long nextBefore = loaded.firstKey();
-            if (nextBefore <= 0L || (before > 0L && nextBefore >= before)) break;
-            before = nextBefore;
-        }
-        refresh.install(conversationId, new ArrayList<>(loaded.values()));
-        return true;
     }
 
     void handleEvent(String event, String data) {
@@ -1140,7 +999,7 @@ public final class MessengerService {
                         roster.addInvite(invite);
                         notice(NoticeKind.GROUP_INVITE, invite.inviterUsername(), invite.groupName(), invite.groupId());
                     } else {
-                        requests.post(this::refreshGroups);
+                        requests.post(sync::refreshGroups);
                     }
                 }
                 case "ping" -> {
@@ -1209,8 +1068,8 @@ public final class MessengerService {
             requests.post(() -> {
                 // A concurrent bootstrap may already have supplied the previously unknown chat.
                 if (findConversation(conversationId) != null || getGroup(conversationId) != null) return;
-                refreshConversations();
-                refreshGroups();
+                sync.refreshConversations();
+                sync.refreshGroups();
             });
         }
         if (onScreen && !own) markRead(conversationId);

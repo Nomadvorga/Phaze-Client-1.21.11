@@ -1,0 +1,210 @@
+package vorga.phazeclient.implement.messenger;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import vorga.phazeclient.base.util.MessengerService.ChatUser;
+import vorga.phazeclient.base.util.MessengerService.Conversation;
+import vorga.phazeclient.base.util.MessengerService.Group;
+import vorga.phazeclient.base.util.MessengerService.Message;
+import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+import static vorga.phazeclient.base.util.MessengerService.GLOBAL_CONVERSATION_ID;
+import static vorga.phazeclient.implement.messenger.MessageStore.HISTORY_LIMIT;
+import static vorga.phazeclient.implement.messenger.MessengerPayloads.*;
+import static vorga.phazeclient.implement.messenger.MessengerSession.parseError;
+
+/** Snapshot reads on the single IO worker. Both journals start before the request so SSE edits survive. */
+public final class MessengerSync {
+    private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
+    private static final int HISTORY_PAGE_SIZE = 20;
+    private final MessengerSession session;
+    private final ChatRoster roster;
+    private final MessageStore messages;
+    private final MessengerPrivacy privacy;
+    private final Supplier<ChatUser> currentUser;
+    private final Consumer<String> status;
+
+    public MessengerSync(MessengerSession session, ChatRoster roster, MessageStore messages,
+                         MessengerPrivacy privacy, Supplier<ChatUser> currentUser, Consumer<String> status) {
+        this.session = session;
+        this.roster = roster;
+        this.messages = messages;
+        this.privacy = privacy;
+        this.currentUser = currentUser;
+        this.status = status;
+    }
+
+    public static String messagesPath(String conversationId) {
+        return GLOBAL_CONVERSATION_ID.equals(conversationId) ? "/api/chat/global/messages"
+                : "/api/chat/conversations/" + conversationId + "/messages";
+    }
+
+    private static boolean stateResponseOk(HttpResult result, String name) {
+        if (result.status() == 200) return true;
+        if (result.status() != 599) LOG.warn("Messenger {} unavailable: HTTP {}", name, result.status());
+        return false;
+    }
+
+    public boolean bootstrap() {
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(true);
+             MessageStore.Refresh refresh = messages.beginRefresh()) {
+            HttpResult result = session.request("GET", "/api/chat/bootstrap?history=none", null);
+            if (result.status() == 404 || !stateResponseOk(result, "bootstrap")) return false;
+            JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
+            readFriends(root, snapshot);
+            readRequests(root, snapshot);
+            readBlocked(root, snapshot);
+            Set<String> nextBlockedBy = new HashSet<>();
+            for (JsonElement element : root.getAsJsonArray("blockedBy")) nextBlockedBy.add(element.getAsString());
+            snapshot.blockedBy(nextBlockedBy);
+            List<Conversation> nextConversations = readConversations(root, snapshot);
+            List<Group> nextGroups = readGroups(root.getAsJsonArray("groups"), root.getAsJsonArray("groupInvites"), snapshot, currentUser.get());
+            Set<String> activeIds = new HashSet<>();
+            for (Conversation conversation : nextConversations) activeIds.add(conversation.id());
+            for (Group group : nextGroups) activeIds.add(group.id());
+
+            // Decode the entire response before publishing any of it. A late parse failure
+            // must leave the old roster, privacy choice and all previously loaded histories intact.
+            boolean paged = root.has("historyIds");
+            Set<String> historyIds = new LinkedHashSet<>();
+            Map<String, List<Message>> inline = new LinkedHashMap<>();
+            if (paged) {
+                for (JsonElement element : root.getAsJsonArray("historyIds")) {
+                    if (!element.isJsonPrimitive() || element.getAsString().isBlank()) {
+                        throw new IllegalArgumentException("Invalid messenger history id");
+                    }
+                    historyIds.add(element.getAsString());
+                }
+                historyIds.remove(GLOBAL_CONVERSATION_ID);
+                activeIds.addAll(historyIds);
+            } else {
+                JsonObject history = root.getAsJsonObject("messages");
+                for (Map.Entry<String, JsonElement> entry : history.entrySet()) {
+                    inline.put(entry.getKey(), messageList(entry.getValue().getAsJsonArray()));
+                }
+                inline.put(GLOBAL_CONVERSATION_ID, messageList(root.getAsJsonObject("global").getAsJsonArray("messages")));
+                activeIds.addAll(inline.keySet());
+            }
+
+            privacy.acceptSnapshot(root);
+            inline.forEach(refresh::install);
+            snapshot.commit();
+            // Paged histories are separate responses. Publish the roster immediately, but do
+            // not prune older conversations until every required page has loaded successfully.
+            if (paged) {
+                if (!loadMessages(GLOBAL_CONVERSATION_ID, refresh)) return false;
+                for (String conversationId : historyIds) {
+                    if (!loadMessages(conversationId, refresh)) return false;
+                }
+            }
+            refresh.retainConversations(activeIds);
+            return true;
+        } catch (RuntimeException malformed) {
+            LOG.warn("Messenger bootstrap could not be parsed", malformed);
+            return false;
+        }
+    }
+
+    public boolean refreshFriends() {
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
+            HttpResult result = session.request("GET", "/api/chat/friends", null);
+            if (!stateResponseOk(result, "friends")) return false;
+            readFriends(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
+            snapshot.commit();
+            return true;
+        }
+    }
+
+    public boolean refreshRequests() {
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
+            HttpResult result = session.request("GET", "/api/chat/friends/requests", null);
+            if (!stateResponseOk(result, "requests")) return false;
+            readRequests(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
+            snapshot.commit();
+        }
+        return true;
+    }
+
+    public boolean refreshBlocked() {
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
+            HttpResult result = session.request("GET", "/api/chat/friends/blocked", null);
+            if (!stateResponseOk(result, "blocked users")) return false;
+            readBlocked(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
+            snapshot.commit();
+            return true;
+        }
+    }
+
+    public boolean refreshGroups() {
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
+            HttpResult result = session.request("GET", "/api/chat/groups", null);
+            if (result.status() == 404) return true;
+            if (!stateResponseOk(result, "groups")) return false;
+            JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
+            if (!root.has("groups") || !root.has("invites")) return false;
+            readGroups(root.getAsJsonArray("groups"), root.getAsJsonArray("invites"), snapshot, currentUser.get());
+            snapshot.commit();
+            return true;
+        }
+    }
+
+    public boolean refreshConversations() {
+        try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
+            HttpResult result = session.request("GET", "/api/chat/conversations", null);
+            if (!stateResponseOk(result, "conversations")) {
+                status.accept(parseError(result.body(), "Conversations unavailable"));
+                return false;
+            }
+            readConversations(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
+            snapshot.commit();
+            return true;
+        }
+    }
+
+    public boolean loadMessages(String conversationId) {
+        try (MessageStore.Refresh refresh = messages.beginRefresh()) {
+            return loadMessages(conversationId, refresh);
+        } catch (RuntimeException malformed) {
+            LOG.warn("Messenger history could not be parsed", malformed);
+            return false;
+        }
+    }
+
+    private boolean loadMessages(String conversationId, MessageStore.Refresh refresh) {
+        String endpoint = messagesPath(conversationId);
+        TreeMap<Long, Message> loaded = new TreeMap<>();
+        long before = -1L;
+        while (loaded.size() < HISTORY_LIMIT) {
+            if (refresh.isRemoved(conversationId)) return true;
+            String path = endpoint + "?limit=" + HISTORY_PAGE_SIZE;
+            if (before > 0L) path += "&before=" + before;
+            HttpResult result = session.request("GET", path, null);
+            if (refresh.isRemoved(conversationId)) return true;
+            if (!stateResponseOk(result, "history")) return false;
+            JsonArray page = JsonParser.parseString(result.body()).getAsJsonObject().getAsJsonArray("messages");
+            List<Message> parsed = messageList(page);
+            for (Message message : parsed) loaded.putIfAbsent(message.id(), message);
+            if (parsed.size() < HISTORY_PAGE_SIZE || loaded.size() >= HISTORY_LIMIT) break;
+            long nextBefore = loaded.firstKey();
+            if (nextBefore <= 0L || (before > 0L && nextBefore >= before)) break;
+            before = nextBefore;
+        }
+        refresh.install(conversationId, new ArrayList<>(loaded.values()));
+        return true;
+    }
+}

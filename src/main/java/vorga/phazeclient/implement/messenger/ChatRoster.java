@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -36,17 +37,25 @@ public final class ChatRoster {
         }
     }
 
+    private record FriendOrder(String self, boolean connected, List<Friend> rows) {}
+
     private static final class State {
         volatile List<Conversation> conversations = List.of();
         volatile List<Group> groups = List.of();
         volatile List<GroupInvite> invites = List.of();
         volatile List<Friend> friends = List.of();
+        volatile FriendOrder ordered;
         volatile List<FriendRequest> incoming = List.of();
         volatile List<FriendRequest> outgoing = List.of();
         volatile List<Friend> blocked = List.of();
         volatile Set<String> blockedBy = Set.of();
         final Map<String, Presence> presence = new ConcurrentHashMap<>();
         final Map<String, Long> lastIds = new HashMap<>();
+
+        void setPresence(String user, Presence next) {
+            Presence previous = presence.put(user, next);
+            if (next.online() != (previous != null && previous.online())) ordered = null;
+        }
 
         State() {}
 
@@ -76,6 +85,26 @@ public final class ChatRoster {
     public List<Friend> blocked() { return visible.blocked; }
     public Set<String> blockedBy() { return visible.blockedBy; }
     public Presence presence(String user) { return visible.presence.get(user); }
+
+    /** Stable partition on one roster revision. Repeated menu frames reuse the immutable list. */
+    public List<Friend> friendsOnlineFirst(String self, boolean connected) {
+        FriendOrder order = visible.ordered;
+        if (order != null && order.connected() == connected && Objects.equals(order.self(), self)) return order.rows();
+        synchronized (this) {
+            State state = visible;
+            List<Friend> online = new ArrayList<>(state.friends.size());
+            List<Friend> offline = new ArrayList<>();
+            for (Friend friend : state.friends) {
+                String id = friend.id();
+                Presence presence = state.presence.get(id);
+                boolean active = !id.isBlank() && (id.equals(self) ? connected : presence != null && presence.online());
+                (active ? online : offline).add(friend);
+            }
+            online.addAll(offline);
+            state.ordered = new FriendOrder(self, connected, List.copyOf(online));
+            return state.ordered.rows();
+        }
+    }
 
     public synchronized Refresh beginRefresh(boolean full) {
         if (active != null) throw new IllegalStateException("Overlapping messenger roster requests");
@@ -131,7 +160,7 @@ public final class ChatRoster {
 
     public void setPresence(String user, boolean online, ServerInfo server) {
         Presence info = new Presence(online, server);
-        apply(state -> state.presence.put(user, info));
+        apply(state -> state.setPresence(user, info));
     }
 
     public void addFriend(Friend friend, boolean online) {
@@ -143,6 +172,7 @@ public final class ChatRoster {
             next.add(friend);
             next.sort(Comparator.comparing(item -> item.username().toLowerCase(Locale.ROOT)));
             state.friends = List.copyOf(next);
+            state.ordered = null;
             state.outgoing = without(state.outgoing, request -> request.targetId().equals(user));
             state.incoming = without(state.incoming, request -> request.requesterId().equals(user));
         });
@@ -152,6 +182,7 @@ public final class ChatRoster {
         apply(state -> {
             if (state.groups.stream().noneMatch(group -> group.member(user) != null)) state.presence.remove(user);
             state.friends = without(state.friends, friend -> friend.id().equals(user));
+            state.ordered = null;
         });
     }
 
@@ -188,7 +219,7 @@ public final class ChatRoster {
     }
 
     private static void applyMembers(State state, Map<String, MemberPresence> members) {
-        members.forEach((id, info) -> state.presence.put(id, info.merge(state.presence.get(id))));
+        members.forEach((id, info) -> state.setPresence(id, info.merge(state.presence.get(id))));
     }
 
     public void upsertGroup(Group group, Map<String, MemberPresence> members) {

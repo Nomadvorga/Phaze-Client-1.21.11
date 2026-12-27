@@ -44,6 +44,8 @@ public final class MessengerConsistencyChecks {
         delayedSnapshot(false);
         delayedSnapshot(true);
         partialSnapshots();
+        malformedBootstrap();
+        friendOrder();
         System.out.println("Messenger consistency checks passed");
     }
 
@@ -293,6 +295,57 @@ public final class MessengerConsistencyChecks {
                             && notices.get() == 2, "presence and server survive, replay does not duplicate notifications");
         } finally {
             release.countDown();
+            service.stop();
+        }
+    }
+
+    private static void friendOrder() {
+        ChatRoster roster = new ChatRoster();
+        var alice = new MessengerService.Friend("alice", "Alice", 1);
+        var bob = new MessengerService.Friend("bob", "Bob", 2);
+        var carol = new MessengerService.Friend("carol", "Carol", 3);
+        roster.addFriend(bob, true);
+        roster.addFriend(alice, false);
+        roster.addFriend(carol, true);
+        var ordered = roster.friendsOnlineFirst("me", true);
+        require(ordered.equals(List.of(bob, carol, alice)) && ordered == roster.friendsOnlineFirst("me", true),
+                "stable friend partition reuses its snapshot between frames");
+        roster.setPresence("alice", true, null);
+        require(roster.friendsOnlineFirst("me", true).equals(List.of(alice, bob, carol))
+                        && ordered.equals(List.of(bob, carol, alice)), "presence changes preserve the previously drawn rows");
+        roster.removeFriend("bob");
+        require(roster.friendsOnlineFirst("me", true).equals(List.of(alice, carol)), "a removal invalidates friend order");
+        try (var snapshot = roster.beginRefresh(true)) {
+            snapshot.friends(List.of(bob, alice));
+            roster.setPresence("alice", true, null);
+            snapshot.commit();
+        }
+        require(roster.friendsOnlineFirst("me", true).equals(List.of(alice, bob)),
+                "a published snapshot orders friends using the replayed presence");
+    }
+
+    private static void malformedBootstrap() throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        try {
+            drain(service);
+            String profile = """
+                    {"friends":[{"id":"bob","username":"Bob","online":true}],"requests":[],"blocked":[],"blockedBy":[],
+                     "conversations":[],"groups":[],"groupInvites":[],"privacy":{"shareServer":true},%s}
+                    """;
+            api.snapshot = () -> new HttpResult(200, profile.formatted("""
+                    "messages":{"chat":[{"id":1,"senderId":"bob","senderUsername":"Bob","text":"fresh","createdAt":1}]},
+                    "global":{"messages":[{"id":2}]}
+                    """));
+            require(!service.bootstrap() && service.getMessages("chat").isEmpty() && service.getFriends().isEmpty()
+                            && !service.isSharingServer(), "a broken global message cannot publish earlier direct history");
+            api.snapshot = () -> new HttpResult(200, profile.formatted("\"historyIds\":null"));
+            require(!service.bootstrap() && service.getGlobalMessages().isEmpty() && service.getFriends().isEmpty()
+                            && !service.isSharingServer(), "bad history ids leave roster, global history and privacy untouched");
+            api.snapshot = () -> new HttpResult(200, profile.formatted("\"historyIds\":[\"chat\"]"));
+            require(service.bootstrap() && service.getMessages("chat").size() == 1 && service.getFriends().size() == 1
+                            && service.isSharingServer(), "valid paged data can follow a rejected bootstrap");
+        } finally {
             service.stop();
         }
     }
