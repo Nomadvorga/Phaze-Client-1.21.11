@@ -1,9 +1,10 @@
 package vorga.phazeclient.implement.features.modules.feedback;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
+
 import com.google.gson.JsonObject;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
@@ -62,13 +63,16 @@ public class LowHealthWarning extends Module {
         if (!settings.has("Intensity")) return settings;
         JsonObject migrated = settings.deepCopy();
         migrated.remove("Intensity");
+        if (!settings.get("Intensity").isJsonPrimitive()
+                || (settings.has("Color") && !settings.get("Color").isJsonPrimitive())) return migrated;
         try {
             float intensity = settings.get("Intensity").getAsFloat();
             if (!Float.isFinite(intensity)) return migrated;
             int oldColor = settings.has("Color") ? settings.get("Color").getAsInt() : 0xFFFF1111;
             int alpha = Math.round((oldColor >>> 24) * MathHelper.clamp(intensity, 0.0F, 1.0F));
             migrated.addProperty("Color", (alpha << 24) | (oldColor & 0x00FFFFFF));
-        } catch (RuntimeException ignored) {
+        } catch (NumberFormatException malformed) {
+            return migrated; // Keep the original tint when legacy opacity is unreadable.
         }
         return migrated;
     }
@@ -89,14 +93,18 @@ public class LowHealthWarning extends Module {
     }
 
     public void stopHeartbeat() {
-        if (currentHeartbeatInstance != null) {
-            try {
-                MinecraftClient.getInstance().getSoundManager().stop(currentHeartbeatInstance);
-            } catch (Throwable ignored) {}
-            currentHeartbeatInstance = null;
-        }
+        PositionedSoundInstance playing = currentHeartbeatInstance;
+        currentHeartbeatInstance = null;
         lastHeartbeatTime = 0;
         activeHeartbeatVolume = -1.0f;
+        if (playing == null) return;
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null || client.getSoundManager() == null) return;
+        try {
+            client.getSoundManager().stop(playing);
+        } catch (RuntimeException failure) {
+            FailureNotice.HEARTBEAT_STOP.warnOnce(failure);
+        }
     }
 
     public boolean render(DrawContext context) {

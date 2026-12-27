@@ -1,5 +1,7 @@
 package vorga.phazeclient.api.system.font;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
+
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import java.awt.*;
@@ -26,7 +28,8 @@ public class Fonts {
                 Font font = Font.createFont(Font.TRUETYPE_FONT, inputStream)
                         .deriveFont(Font.PLAIN, derivedSize);
                 return new FontRenderer(font, derivedSize);
-            } catch (Throwable ignored) {
+            } catch (java.io.IOException | FontFormatException | SecurityException failure) {
+                FailureNotice.FONT_RESOURCE.warnOnce(failure);
             }
         }
 

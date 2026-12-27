@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.features.modules.world;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
+
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.VertexConsumer;
@@ -195,7 +197,8 @@ public class ChunkBorders extends Module {
                     buf.vertex(posMatrix, minBlockX, relY, minBlockZ).color(r, g, b, 0.0f);
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (RuntimeException failure) {
+            FailureNotice.CHUNK_BORDERS.warnOnce(failure);
         }
     }
 

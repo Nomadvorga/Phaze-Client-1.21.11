@@ -1,5 +1,7 @@
 package vorga.phazeclient.api.system.font.msdf;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
+
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.Gson;
 import vorga.phazeclient.api.system.cache.ClientAssetCache;
@@ -16,11 +18,12 @@ public final class FontData {
         String key = StartupCache.hash(json);
         byte[] cached = cache.read("font/" + name, key);
         if (cached != null) {
-            try { return decode(cached); } catch (IOException | RuntimeException ignored) { }
+            try { return decode(cached); }
+            catch (IOException | RuntimeException failure) { FailureNotice.FONT_DECODE.warnOnce(failure); }
         }
         FontData data = new Gson().fromJson(new String(json, StandardCharsets.UTF_8), FontData.class);
         try { cache.write("font/" + name, key, data.encode()); }
-        catch (IOException ignored) { }
+        catch (IOException failure) { FailureNotice.FONT_ENCODE.warnOnce(failure); }
         return data;
     }
 

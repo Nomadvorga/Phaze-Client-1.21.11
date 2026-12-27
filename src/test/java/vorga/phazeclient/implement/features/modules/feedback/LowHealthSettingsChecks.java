@@ -109,6 +109,12 @@ public final class LowHealthSettingsChecks {
         corrupt.addProperty("Color", 0xFF123456);
         check(LowHealthWarning.migrateLegacySettings(corrupt).get("Color").getAsInt() == 0xFF123456,
                 "bad old opacity cannot discard valid tint");
+        for (String malformed : List.of("null", "true", "[0.5]", "{}", "\"NaN\"")) {
+            corrupt.add("Intensity", com.google.gson.JsonParser.parseString(malformed));
+            JsonObject migrated = LowHealthWarning.migrateLegacySettings(corrupt);
+            check(migrated.get("Color").getAsInt() == 0xFF123456 && !migrated.has("Intensity"),
+                    "non-numeric legacy opacity preserves tint and does not survive migration");
+        }
     }
 
     private static void checkValue(ValueSetting setting, String key, float min, float max, float step, float value) {

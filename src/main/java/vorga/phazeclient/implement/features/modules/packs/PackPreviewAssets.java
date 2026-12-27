@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.features.modules.packs;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -95,7 +97,8 @@ public final class PackPreviewAssets {
                 if (pack != null && pack != vanilla) {
                     try {
                         pack.close();
-                    } catch (RuntimeException ignored) {
+                    } catch (RuntimeException failure) {
+                        FailureNotice.PACK_CLOSE.warnOnce(failure);
                     }
                 }
             }

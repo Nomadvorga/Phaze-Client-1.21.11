@@ -1,5 +1,7 @@
 package vorga.phazeclient.api.system.cache;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
+
 import vorga.phazeclient.api.feature.module.Module;
 
 import java.io.*;
@@ -49,7 +51,7 @@ public final class ModuleOrderCache {
                     for (Module module : ordered) output.writeUTF(module.getName());
                 }
                 cache.write("module-order", signature, bytes.toByteArray());
-            } catch (IOException ignored) { }
+            } catch (IOException failure) { FailureNotice.CACHE_ORDER.warnOnce(failure); }
         }
         lastSignature = signature;
         lastOrder = List.copyOf(ordered);

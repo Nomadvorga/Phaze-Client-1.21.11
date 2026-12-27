@@ -1,5 +1,7 @@
 package vorga.phazeclient.api.system.cache;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
+
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
@@ -19,7 +21,7 @@ public final class ClientAssetCache {
                 String value = new String(stream.readAllBytes(), StandardCharsets.UTF_8).trim();
                 if (value.matches("[0-9a-f]{64}")) return value;
             }
-        } catch (IOException ignored) { }
+        } catch (IOException | SecurityException failure) { FailureNotice.CACHE_FINGERPRINT.warnOnce(failure); }
         return "unstamped-" + java.util.UUID.randomUUID();
     }
 }

@@ -1,13 +1,16 @@
 package vorga.phazeclient.api.system.cache;
 
+import vorga.phazeclient.api.system.logging.FailureNotice;
+
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
-import java.util.List;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.zip.CRC32;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -64,7 +67,11 @@ public final class StartupCache {
                     return bytes;
                 }
             }
-        } catch (IOException | RuntimeException ignored) {
+        } catch (NoSuchFileException cold) {
+            misses++;
+            return null;
+        } catch (IOException | SecurityException failure) {
+            FailureNotice.CACHE_READ.warnOnce(failure);
             misses++;
             return null;
         }
@@ -91,32 +98,58 @@ public final class StartupCache {
             } catch (AtomicMoveNotSupportedException ignored) {
                 Files.move(temporary, file(name), StandardCopyOption.REPLACE_EXISTING);
             }
+            temporary = null;
             writes++;
             trim();
-        } catch (IOException | RuntimeException ignored) {
+        } catch (IOException | SecurityException failure) {
+            FailureNotice.CACHE_WRITE.warnOnce(failure);
         } finally {
-            if (temporary != null) try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
+            if (temporary != null) {
+                try { Files.deleteIfExists(temporary); }
+                catch (IOException | SecurityException cleanup) { FailureNotice.CACHE_CLEANUP.warnOnce(cleanup); }
+            }
         }
     }
 
-    public synchronized void trim() {
-        try (var paths = Files.walk(directory, 2)) {
-            List<Path> files = paths.filter(Files::isRegularFile)
-                    .filter(path -> path.toString().endsWith(".phc") || path.toString().endsWith(".png"))
-                    .sorted(Comparator.comparingLong(StartupCache::modified)).toList();
-            long total = 0;
-            for (Path path : files) total += Files.size(path);
-            for (Path path : files) {
-                if (total <= budget) break;
-                long size = Files.size(path);
-                if (Files.deleteIfExists(path)) total -= size;
-            }
-        } catch (IOException | RuntimeException ignored) { }
-    }
+    private record Entry(Path path, long modified, long bytes) {}
 
-    private static long modified(Path path) {
-        try { return Files.getLastModifiedTime(path).toMillis(); }
-        catch (IOException ignored) { return Long.MIN_VALUE; }
+    public synchronized void trim() {
+        var entries = new ArrayList<Entry>();
+        long total = 0;
+        try (var paths = Files.walk(directory, 2)) {
+            var iterator = paths.iterator();
+            while (iterator.hasNext()) {
+                Path path = iterator.next();
+                String name = path.getFileName().toString();
+                if (!name.endsWith(".phc") && !name.endsWith(".png")) continue;
+                try {
+                    var attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                    if (!attributes.isRegularFile()) continue;
+                    entries.add(new Entry(path, attributes.lastModifiedTime().toMillis(), attributes.size()));
+                    total += attributes.size();
+                } catch (NoSuchFileException removed) {
+                    continue;
+                } catch (IOException | SecurityException failure) {
+                    FailureNotice.CACHE_TRIM.warnOnce(failure);
+                }
+            }
+        } catch (NoSuchFileException cold) {
+            return;
+        } catch (IOException | UncheckedIOException | SecurityException failure) {
+            FailureNotice.CACHE_TRIM.warnOnce(failure);
+        }
+        if (total <= budget) return;
+        entries.sort(Comparator.comparingLong(Entry::modified));
+        for (Entry entry : entries) {
+            if (total <= budget) break;
+            try {
+                Files.deleteIfExists(entry.path());
+                total -= entry.bytes();
+            } catch (IOException | SecurityException failure) {
+                // A locked thumbnail must not block eviction of every other entry.
+                FailureNotice.CACHE_TRIM.warnOnce(failure);
+            }
+        }
     }
 
     private static long crc(byte[] bytes) {

@@ -79,6 +79,16 @@ public final class StartupCacheChecks {
             try (var files = Files.walk(bounded.directory())) {
                 check(files.noneMatch(path -> path.toString().endsWith(".tmp")), "atomic writes clean up temporary files");
             }
+            StartupCache tiny = new StartupCache(root.resolve("tiny"), "build", 1);
+            tiny.write("rejected", "source", data);
+            try (var files = Files.list(tiny.directory())) {
+                check(files.findAny().isEmpty() && tiny.writes() == 0, "over-budget writes leave no temporary files");
+            }
+            Files.writeString(tiny.directory().resolve("unrelated.txt"), "keep");
+            Files.write(tiny.directory().resolve("cache.phc"), new byte[42]);
+            tiny.trim();
+            check(Files.readString(tiny.directory().resolve("unrelated.txt")).equals("keep")
+                    && !Files.exists(tiny.directory().resolve("cache.phc")), "eviction only handles known asset entries");
             StartupCache disabled = new StartupCache(root.resolve("disabled"), "build", 0);
             disabled.write("asset", "source", data);
             check(!Files.exists(disabled.directory()), "zero budget writes nothing");
