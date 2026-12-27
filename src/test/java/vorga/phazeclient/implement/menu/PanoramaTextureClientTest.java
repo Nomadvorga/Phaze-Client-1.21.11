@@ -73,6 +73,7 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         context.waitFor(client -> client.getOverlay() == null);
         verifyPreviewBackoff(context);
+        context.runOnClient(client -> verifyPreviewEdges());
         context.runOnClient(this::verifyImmutablePreview);
         Path fixture = context.computeOnClient(client -> createFixture());
         String id = "custom:" + fixture.getFileName().toString().toLowerCase(Locale.ROOT);
@@ -81,6 +82,8 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
                 MenuPanoramaRegistry.reload();
                 var panorama = MenuPanoramaRegistry.findById(id);
                 check(panorama.isCustom(), "fixture is discovered");
+                verifySelection(panorama);
+                verifyArchiveStaging(fixture);
                 GpuTexture oldPreview = client.getTextureManager().getTexture(panorama.previewTexture()).getGlTexture();
                 client.getTextureManager().destroyTexture(panorama.previewTexture());
                 setField(panorama, "previewTexture", null);
@@ -117,6 +120,12 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
                 check(changed.previewGpu.isClosed() && changed.cubeGpu.isClosed(),
                         "replacement closes the previous resources before a decode failure");
                 var broken = MenuPanoramaRegistry.findById(id);
+                var settings = MenuUiSettings.getInstance();
+                String before = settings.getSelectedPanoramaPresetId();
+                check(!settings.completePanoramaSelection(settings.beginPanoramaSelection(), broken),
+                        "six named entries with an unreadable face cannot replace the current panorama");
+                settings.setSelectedPanoramaPreset(broken);
+                check(before.equals(settings.getSelectedPanoramaPresetId()), "failed manual selection keeps the current background");
                 broken.getRenderer().prepareTextures(client);
                 check(Boolean.TRUE.equals(field(broken, "faceLoadAttempted")), "failed face decode finishes its attempt");
                 check(Boolean.FALSE.equals(field(broken, "facesLoaded")) && field(broken, "cubeMapTexture") == null,
@@ -154,6 +163,74 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
             });
         }
         System.out.println("Panorama texture lifecycle checks passed: " + checks);
+    }
+
+    private void verifyPreviewEdges() {
+        NativeImage image = new NativeImage(511, 511, false);
+        image.fillRect(0, 0, 511, 511, 0xFF000000);
+        image.setColorArgb(510, 510, 0xFFFFFFFF);
+        try (NativeImage preview = PanoramaPreviews.prepare(image)) {
+            assertImageClosed(image, "resizing releases source");
+            check(preview.getWidth() == 256 && preview.getHeight() == 256, "bounded preview");
+            check(preview.getColorArgb(255, 255) == 0xFF3F3F3F, "last 2x2 block includes both outer edges");
+            check(preview.getColorArgb(0, 0) == 0xFF000000, "first pixel is preserved");
+        }
+    }
+
+    private void verifySelection(MenuUiSettings.PanoramaDescriptor panorama) {
+        MenuUiSettings settings = MenuUiSettings.getInstance();
+        var previous = settings.getSelectedPanoramaPreset();
+        try {
+            long old = settings.beginPanoramaSelection();
+            long next = settings.beginPanoramaSelection();
+            check(!settings.completePanoramaSelection(old, panorama), "newer download supersedes older one");
+            check(settings.completePanoramaSelection(next, panorama), "latest download applies");
+            long pending = settings.beginPanoramaSelection();
+            settings.setSelectedPanoramaPreset(previous);
+            check(!settings.completePanoramaSelection(pending, panorama), "manual choice supersedes pending download");
+            check(previous == settings.getSelectedPanoramaPreset(), "old download preserves explicit choice");
+            check(!settings.completePanoramaSelection(settings.beginPanoramaSelection(), null), "invalid result cannot select Vanilla");
+        } finally {
+            settings.setSelectedPanoramaPreset(previous);
+        }
+    }
+
+    private void verifyArchiveStaging(Path fixture) {
+        try {
+            Path dir = Files.createTempDirectory(fixture.getParent(), "phaze-stage-test-");
+            Path source = dir.resolve("missing-faces.zip"), target = dir.resolve("published.zip");
+            try {
+                try (var out = new ZipOutputStream(Files.newOutputStream(source))) {
+                    out.putNextEntry(new ZipEntry("panorama_0.png"));
+                    out.closeEntry();
+                }
+                try {
+                    PanoramaArchive.importFile(source, target);
+                    throw new AssertionError("partial archive unexpectedly published");
+                } catch (IOException expected) {
+                    check(Files.notExists(target), "no incomplete panorama published");
+                }
+                Files.write(target, new byte[]{7});
+                try {
+                    PanoramaArchive.importFile(fixture, target);
+                    throw new AssertionError("existing panorama overwritten");
+                } catch (java.nio.file.FileAlreadyExistsException expected) {
+                    check(java.util.Arrays.equals(Files.readAllBytes(target), new byte[]{7}), "existing panorama preserved");
+                }
+                Files.delete(target);
+                PanoramaArchive.importFile(fixture, target);
+                check(Files.mismatch(fixture, target) == -1, "valid import preserves archive bytes");
+                try (var files = Files.list(dir)) {
+                    check(files.count() == 2, "staging files cleaned up on both outcomes");
+                }
+            } finally {
+                Files.deleteIfExists(target);
+                Files.deleteIfExists(source);
+                Files.deleteIfExists(dir);
+            }
+        } catch (IOException error) {
+            throw new AssertionError(error);
+        }
     }
 
     private void verifyImmutablePreview(MinecraftClient client) {

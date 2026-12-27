@@ -20,6 +20,7 @@ public final class MenuUiSettings implements MenuPreferences {
     private double panoramaSpeed = DEFAULT_PANORAMA_SPEED;
     private int guiFpsLimit = DEFAULT_GUI_FPS_LIMIT;
     private float guiScale = DEFAULT_GUI_SCALE;
+    private long panoramaSelection;
     private String selectedPanoramaPresetId = DEFAULT_PANORAMA_PRESET_ID;
     private boolean customMainMenuEnabled = DEFAULT_CUSTOM_MAIN_MENU_ENABLED;
 
@@ -148,12 +149,26 @@ public final class MenuUiSettings implements MenuPreferences {
         }
     }
 
-    private void setSelectedPanoramaPresetInternal(PanoramaDescriptor preset, boolean markDirty) {
+    // Both explicit choices and applying a profile supersede any earlier download.
+    long beginPanoramaSelection() {
+        return ++panoramaSelection;
+    }
+
+    boolean completePanoramaSelection(long request, PanoramaDescriptor preset) {
+        if (request != panoramaSelection || preset == null || !preset.isCustom()) return false;
+        return setSelectedPanoramaPresetInternal(preset, true);
+    }
+
+    private boolean setSelectedPanoramaPresetInternal(PanoramaDescriptor preset, boolean markDirty) {
+        beginPanoramaSelection();
         PanoramaDescriptor resolved = preset == null ? PanoramaPreset.VANILLA : preset;
+        // Keep config restore lazy. User selections already run on the render thread.
+        if (markDirty && resolved.isCustom() && !MenuPanoramaRegistry.readyToSelect(resolved)) return false;
         this.selectedPanoramaPresetId = resolved.getId();
         if (markDirty) {
             ConfigManager.getInstance().markDirty();
         }
+        return true;
     }
 
     private void setCustomMainMenuEnabledInternal(boolean enabled, boolean markDirty) {
