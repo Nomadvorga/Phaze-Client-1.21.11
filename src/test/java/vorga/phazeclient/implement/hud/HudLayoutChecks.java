@@ -107,15 +107,16 @@ public final class HudLayoutChecks {
     }
 
     private static void layoutReuse(TextRenderer renderer, HudLabel label) {
-        for (int change = 0; change <= 8; change++) {
+        for (int change = 0; change <= 9; change++) {
             var original = new TextGuiElementRenderState(renderer, label, new Matrix3x2f(), 1, 2, -1, 0,
                     true, false, new ScreenRect(0, 0, 10, 10));
             var cached = label.layout(original);
             var next = new TextGuiElementRenderState(change == 1 ? new TextRenderer(null) : renderer, label,
                     change == 2 ? new Matrix3x2f().scale(3) : new Matrix3x2f(), change == 3 ? 2 : 1,
                     change == 4 ? 0 : 2, change == 5 ? 0xFFFF0000 : -1, change == 6 ? -1 : 0,
-                    change != 7, false, change == 8 ? null : new ScreenRect(0, 0, 10, 10));
+                    change != 7, change == 9, change == 8 ? null : new ScreenRect(0, 0, 10, 10));
             check(label.layout(next) == (change == 0 ? cached : next), "HUD layout change " + change);
+            if (change == 5) check(label.layout(original) == cached, "alternating colors reuse the matching glyphs");
         }
     }
 

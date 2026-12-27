@@ -23,26 +23,32 @@ public final class HudTextDrawClientProbe {
         TextGuiElementRenderState firstLayout = null;
         HudTextDraw.invalidateWidths();
         try (GuiProjection.TargetSize ignored = GuiProjection.targetSize(128, 80)) {
-            for (int pass = 0; pass < 3; pass++) {
+            for (int pass = 0; pass < 9; pass++) {
+                // Initial reference, two replays, then fresh reference/replay pairs for each changed scene.
+                boolean cached = pass == 1 || (pass > 0 && pass % 2 == 0);
+                int variant = Math.max(0, (pass - 1) / 2);
                 RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
                         target.getColorAttachment(), 0, target.getDepthAttachment(), 1);
                 var context = ClientGpu.gameContext(client);
                 try (HudCapture capture = HudCapture.begin(target)) {
-                    scene(context, client, pass > 0);
-                    if (pass > 0) {
-                        var label = HudTextDraw.orderedText(client.textRenderer, "Скорость 121");
-                        var matches = new ArrayList<TextGuiElementRenderState>();
-                        context.state.forEachTextElement(state -> {
-                            if (state.orderedText == label) matches.add(state);
-                        });
+                    var matches = new ArrayList<TextGuiElementRenderState>();
+                    scene(context, client, cached, variant, matches);
+                    if (cached) {
                         if (matches.size() != 1 || pass == 2 && matches.getFirst() != firstLayout)
-                            throw new AssertionError("Unchanged HUD label missed prepared layout reuse");
-                        firstLayout = matches.getFirst();
+                            throw new AssertionError("HUD layout pass " + pass + ", matching submissions " + matches.size());
+                        var current = matches.getFirst();
+                        if (pass == 1) firstLayout = current;
+                        if (variant > 0) {
+                            if (current == firstLayout || current.bounds() == null || current.bounds().equals(firstLayout.bounds()))
+                                throw new AssertionError("Moving text must have independent clipped bounds");
+                            if ((current.prepare() == firstLayout.prepare()) != (variant != 2))
+                                throw new AssertionError("Glyph reuse differs from color key in variant " + variant);
+                        }
                     }
                     capture.commit();
                 }
                 byte[] pixels = ClientGpu.readRgba(target);
-                if (pass == 0) {
+                if (!cached) {
                     reference = pixels;
                     // Only the translated labels occupy the bottom half of the framebuffer (GL origin is bottom-left).
                     boolean visible = false;
@@ -57,10 +63,11 @@ public final class HudTextDrawClientProbe {
             target.delete();
             HudTextDraw.invalidateWidths();
         }
-        System.out.println("HUD label ordering matches vanilla RGBA on first draw and replay");
+        System.out.println("HUD label ordering matches vanilla RGBA on replay, motion, clipping and color changes");
     }
 
-    private static void scene(DrawContext context, MinecraftClient client, boolean cached) {
+    private static void scene(DrawContext context, MinecraftClient client, boolean cached, int variant,
+                              ArrayList<TextGuiElementRenderState> matches) {
         String text = "Скорость 120";
         int before = GuiDrawStats.bufferDraws;
         if (cached) {
@@ -81,14 +88,26 @@ public final class HudTextDrawClientProbe {
                 } finally { context.getMatrices().popMatrix(); }
             }
         } finally { context.disableScissor(); }
+        if (variant > 0) context.enableScissor(34 + variant, 38, 98, 78);
         context.getMatrices().pushMatrix();
         try {
-            context.getMatrices().translate(19.25f, 35.75f).scale(0.875f);
+            context.getMatrices().translate(19.25f + 3 * variant, 35.75f).scale(variant == 0 ? 0.875f : 1.125f);
+            int tint = variant == 2 ? 0xFFBA579A : 0xFFAAF57D;
             for (String label : new String[]{text, "Скорость 121", "FPS 120 שלום", "§aFPS 120"}) {
-                if (cached) HudTextDraw.renderHudTextColored(context, client, label, 3, 1, 8, true, 0xAAF57D);
-                else context.drawText(client.textRenderer, label, 3, 1, 0xFFAAF57D, true);
+                if (cached) HudTextDraw.renderHudTextColored(context, client, label, 3, 1, 8, true, tint);
+                else context.drawText(client.textRenderer, label, 3, 1, tint, true);
                 context.getMatrices().translate(0, 11);
             }
-        } finally { context.getMatrices().popMatrix(); }
+            // Disabling the scissor submits and clears the queue. Inspect while its layer is still active.
+            if (cached) {
+                var ordered = HudTextDraw.orderedText(client.textRenderer, "Скорость 121");
+                context.state.forEachTextElement(state -> {
+                    if (state.orderedText == ordered) matches.add(state);
+                });
+            }
+        } finally {
+            context.getMatrices().popMatrix();
+            if (variant > 0) context.disableScissor();
+        }
     }
 }

@@ -55,3 +55,8 @@ accessible class net/minecraft/client/gl/ShaderLoader$Cache
 accessible method net/minecraft/client/render/RenderLayer of (Ljava/lang/String;Lnet/minecraft/client/render/RenderSetup;)Lnet/minecraft/client/render/RenderLayer;
 
 accessible method net/minecraft/client/render/BufferBuilder beginElement (Lcom/mojang/blaze3d/vertex/VertexFormatElement;)J
+
+# Reproject prepared plain HUD glyphs into a fresh GUI state before enqueueing.
+accessible field net/minecraft/client/gui/render/state/TextGuiElementRenderState preparation Lnet/minecraft/client/font/TextRenderer$GlyphDrawable;
+accessible field net/minecraft/client/gui/render/state/TextGuiElementRenderState bounds Lnet/minecraft/client/gui/ScreenRect;
+accessible field net/minecraft/client/gui/render/state/TextGuiElementRenderState trackEmpty Z
