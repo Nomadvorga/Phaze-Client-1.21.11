@@ -2,10 +2,9 @@ package vorga.phazeclient.implement.features.modules.hud;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.ChatScreen;
 import vorga.phazeclient.api.feature.module.Module;
-import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.core.Main;
+import vorga.phazeclient.fps.HudWorkload;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkData.Report;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkProbe;
 import vorga.phazeclient.testsupport.HudFrameExercise;
@@ -154,40 +153,8 @@ final class HudEngineScenes {
     }
 
     private static List<String> configure(MinecraftClient client, Scene scene) {
-        boolean off = scene.off();
-        client.setScreen(scene.chat() ? new ChatScreen("", false) : null);
-        var modules = Main.getInstance().getModuleProvider().getModules();
-        for (Module module : modules) {
-            if (module instanceof RectHudModule panel) {
-                panel.resetHudTransform();
-                panel.setHudScale(scene.scale());
-                check(panel.getHudScale() == scene.scale(), "Scale mismatch " + panel.getName());
-                panel.showWhileTyping.setValue(true);
-                panel.background.setValue(scene.background());
-                panel.backgroundBlurRadius.setValue(scene.radius());
-                panel.cornerRounding.setValue(scene.rounding());
-                panel.border.setValue(scene.border());
-                check(panel.drawsBackground() == scene.background() && panel.backgroundBlurRadius.getValue() == scene.radius()
-                        && panel.cornerRounding.getValue() == scene.rounding(), "Effects mismatch " + panel.getName());
-                panel.borderThickness.setValue(1);
-                panel.textColor.setColor(0xFFFFFFFF);
-                boolean enabled = !off && (scene.only() == null || scene.only().isInstance(panel));
-                panel.setStateSilent(enabled);
-                check(panel.isEnabled() == enabled, "Widget enable mismatch " + panel.getName());
-            } else {
-                boolean hud = HudEffectsBenchmarkProbe.isHud(module);
-                boolean enabled = !off && scene.only() == null && hud;
-                module.setStateSilent(enabled);
-                check(!hud || enabled == module.isEnabled(), "HUD module state mismatch " + module.getName());
-            }
-        }
-        TitlesHud.getInstance().preview.setValue(true);
-        PaperDoll.getInstance().autoHide.setValue(false);
-        PaperDoll.getInstance().hideDuringScreens.setValue(false);
-        client.getToastManager().clear();
-        client.getInactivityFpsLimiter().onInput();
-        BatchedHudBuffer.INSTANCE.invalidate();
-        return modules.stream().filter(m -> m instanceof RectHudModule && m.isEnabled()).map(Module::getName).toList();
+        return new HudWorkload(scene.off(), scene.chat(), scene.scale(), scene.background(), scene.radius(),
+                scene.rounding(), scene.border(), scene.only()).configure(client);
     }
 
     private static void window(ClientGameTestContext context, HudEffectsBenchmarkProbe probe, String scene, long requested) {

@@ -6,7 +6,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.world.WorldCreator;
 import net.minecraft.client.option.CloudRenderMode;
@@ -15,22 +14,18 @@ import net.minecraft.client.option.InactivityFpsLimit;
 import net.minecraft.client.option.Perspective;
 import net.minecraft.client.option.SimpleOption;
 import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
-import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.Difficulty;
-import net.minecraft.world.rule.GameRules;
 import org.lwjgl.opengl.GL11C;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.core.Main;
+import vorga.phazeclient.fps.HudWorkload;
 import vorga.phazeclient.implement.config.ConfigManager;
-import vorga.phazeclient.testsupport.HudEffectsBenchmarkData;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkData.Profile;
+import vorga.phazeclient.testsupport.HudEffectsBenchmarkData;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkProbe;
 
 import java.io.IOException;
@@ -45,7 +40,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -53,7 +47,7 @@ import static vorga.phazeclient.testsupport.HudEffectsBenchmarkData.PREFIX;
 import static vorga.phazeclient.testsupport.HudEffectsBenchmarkData.check;
 
 public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest {
-    private static final String SEED = "47450620261202";
+    private static final String SEED = Long.toString(HudWorkload.SEED);
     private static final String SCENE = "hud-effects-flat-platform-v1";
     private static final boolean WIDGETS_OFF = Boolean.getBoolean(PREFIX + "widgetsOff");
 
@@ -384,35 +378,7 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
     private static boolean isWidget(Module module) { return module instanceof RectHudModule; }
 
     private static void prepareWorld(TestSingleplayerContext world) {
-        world.getServer().runOnServer(server -> {
-            var level = server.getOverworld();
-            level.getGameRules().setValue(GameRules.ADVANCE_TIME, false, server);
-            level.getGameRules().setValue(GameRules.ADVANCE_WEATHER, false, server);
-            level.getGameRules().setValue(GameRules.DO_MOB_SPAWNING, false, server);
-            level.setTimeOfDay(6000);
-            level.setWeather(0, 0, false, false);
-            for (int x = -24; x <= 24; x++) for (int z = -24; z <= 24; z++)
-                level.setBlockState(new BlockPos(x, 80, z), ((x + z) % 2 == 0 ? Blocks.STONE : Blocks.STONE_BRICKS).getDefaultState());
-            for (int x = -6; x <= 6; x++) for (int y = 81; y <= 85; y++)
-                level.setBlockState(new BlockPos(x, y, 4), (x % 2 == 0 ? Blocks.OAK_PLANKS : Blocks.STONE_BRICKS).getDefaultState());
-            var player = server.getPlayerManager().getPlayerList().getFirst();
-            player.teleport(level, 0.5, 81, 0.5, Set.of(), 0, 0, false);
-            player.clearStatusEffects();
-            player.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, -1, 1, false, false, true));
-            player.addStatusEffect(new StatusEffectInstance(StatusEffects.FIRE_RESISTANCE, -1, 0, false, false, true));
-            player.equipStack(EquipmentSlot.HEAD, new ItemStack(Items.DIAMOND_HELMET));
-            player.equipStack(EquipmentSlot.CHEST, new ItemStack(Items.DIAMOND_CHESTPLATE));
-            player.equipStack(EquipmentSlot.LEGS, new ItemStack(Items.DIAMOND_LEGGINGS));
-            player.equipStack(EquipmentSlot.FEET, new ItemStack(Items.DIAMOND_BOOTS));
-            Item[] items = {Items.DIAMOND, Items.GOLD_INGOT, Items.IRON_INGOT, Items.GRASS_BLOCK, Items.OAK_LOG,
-                    Items.STONE, Items.APPLE, Items.EMERALD, Items.REDSTONE};
-            for (int slot = 0; slot < 36; slot++) player.getInventory().setStack(slot, new ItemStack(items[slot % items.length], 64));
-            player.getInventory().setSelectedSlot(0);
-            player.setExperienceLevel(30);
-            player.setHealth(20);
-            player.getHungerManager().setFoodLevel(20);
-            player.currentScreenHandler.sendContentUpdates();
-        });
+        world.getServer().runOnServer(HudWorkload::prepareWorld);
     }
 
     private static void verifyIsolation(MinecraftClient client, Path source) throws IOException {

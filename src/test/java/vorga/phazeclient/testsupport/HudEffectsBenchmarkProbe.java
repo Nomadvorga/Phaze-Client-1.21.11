@@ -1,12 +1,11 @@
 package vorga.phazeclient.testsupport;
 
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.ChatScreen;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
 import vorga.phazeclient.api.system.hud.HudCapture;
-import net.minecraft.client.gui.screen.ChatScreen;
-import vorga.phazeclient.api.feature.module.ModuleCategory;
-import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
+import vorga.phazeclient.fps.HudWorkload;
 import vorga.phazeclient.implement.hud.CustomHudRenderer;
 import vorga.phazeclient.implement.hud.HudBenchmarkLayout;
 
@@ -64,8 +63,7 @@ public final class HudEffectsBenchmarkProbe {
     }
 
     public static boolean isHud(Module module) {
-        return module instanceof RectHudModule || module.getCategory() == ModuleCategory.HUD
-                || module.getSecondaryCategory() == ModuleCategory.HUD;
+        return HudWorkload.isHud(module);
     }
 
     public void start() { start(null); }

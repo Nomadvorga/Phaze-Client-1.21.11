@@ -3,6 +3,16 @@ plugins {
     id 'maven-publish'
 }
 
+// The tester is an opt-in replacement for Phaze. Its outputs and run directory are isolated.
+def fpsTest = project.hasProperty('fpsTest')
+if (fpsTest) {
+    layout.buildDirectory.set(file('build/fps-test'))
+    sourceSets.main.java.srcDirs('src/benchmark/java', 'src/fpsTest/java')
+    sourceSets.main.resources.srcDir('src/fpsTest/resources')
+} else {
+    sourceSets.test.java.srcDirs('src/benchmark/java', 'src/fpsTest/java')
+}
+
 version = project.mod_version
 group = project.maven_group
 
@@ -11,7 +21,7 @@ base {
 }
 
 tasks.named('remapJar') {
-    archiveFileName.set("${project.archives_base_name}-v${project.version}.jar")
+    archiveFileName.set(fpsTest ? "Phaze-FPS-Test-${project.minecraft_version}-v${project.version}.jar" : "${project.archives_base_name}-v${project.version}.jar")
 }
 
 repositories {
@@ -102,6 +112,18 @@ sourceSets.main.resources.srcDir(startupFingerprintDir)
 processResources {
     dependsOn 'generateStartupFingerprint'
     exclude 'assets/phazeclient/shaders/core/post/post.rar'
+    inputs.property 'fpsTest', fpsTest
+    if (fpsTest) {
+        doLast {
+            def file = destinationDir.toPath().resolve('fabric.mod.json').toFile()
+            def data = new groovy.json.JsonSlurper().parse(file)
+            data.name = 'Phaze FPS Test'
+            data.description = 'One automated HUD benchmark per launch. Creates a new offline world and writes a local Markdown report.'
+            data.entrypoints.client.add('vorga.phazeclient.fps.FpsTestClient')
+            data.mixins.add('phaze-fps-test.mixins.json')
+            file.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data)), 'UTF-8')
+        }
+    }
     inputs.property "version", project.version
     inputs.property "minecraft_version", project.minecraft_version
     inputs.property "loader_version", project.loader_version
@@ -406,6 +428,13 @@ loom {
         phazePreviewTests { sourceSet sourceSets.test }
     }
     runs {
+        if (fpsTest) {
+            client {
+                runDir 'build/fps-test/client'
+                vmArg '-Dphaze.rules.api=http://127.0.0.1:1'
+                vmArg '-Dphaze.fps.smoke=true'
+            }
+        }
         skinLayersSmoke {
             client()
             vmArg '-Xmx1536m'
@@ -623,6 +652,20 @@ tasks.matching { it.name == 'runHudEffectsBench' }.configureEach {
     }
 }
 
+if (fpsTest) {
+    tasks.named('runClient') {
+        def previous = [] as Set
+        def reports = fileTree('build/fps-test/client') { include 'Phaze_FPS_Test*.md' }
+        doFirst { previous.addAll(reports.files) }
+        doLast {
+            def written = reports.files - previous
+            if (written.size() != 1 || !written.first().getText('UTF-8').contains('Тест завершён · 38/38')) {
+                throw new GradleException('FPS test did not write one complete 38-scene report')
+            }
+        }
+    }
+}
+
 def targetJavaVersion = 21
 tasks.withType(JavaCompile).configureEach {
     it.options.encoding = "UTF-8"
@@ -712,8 +755,17 @@ tasks.register('verifyReleaseArtifact') {
             }
             def entrypoints = [preLaunch: ['vorga.phazeclient.api.system.logging.FullLogBootstrap'],
                                main: ['vorga.phazeclient.core.Main'], client: ['vorga.phazeclient.core.client.ClientMain']]
+            def mixinFiles = ['phaze.mixins.json']
+            if (fpsTest) {
+                entrypoints.client.add('vorga.phazeclient.fps.FpsTestClient')
+                mixinFiles.add('phaze-fps-test.mixins.json')
+                readEntry('phaze-fps-test.mixins.json')
+            } else if (archive.stream().anyMatch { entry -> entry.name.startsWith('vorga/phazeclient/fps/') ||
+                    entry.name == 'phaze-fps-test.mixins.json' || entry.name == 'vorga/phazeclient/implement/hud/BenchmarkPanels.class' }) {
+                throw new GradleException('FPS tester classes or mixins leaked into the regular client')
+            }
             if (metadata.entrypoints != entrypoints || metadata.accessWidener != 'phaze.accesswidener'
-                    || metadata.mixins != ['phaze.mixins.json']) {
+                    || metadata.mixins != mixinFiles) {
                 throw new GradleException('Unexpected Fabric entry points, access widener or mixin configuration in release.')
             }
             def requireClass = { String binaryName ->
