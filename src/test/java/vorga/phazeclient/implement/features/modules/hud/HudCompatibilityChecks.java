@@ -394,11 +394,11 @@ public final class HudCompatibilityChecks {
             }
         }
         int hudCount = 0;
-        List<Class<?>> samples = List.of(FpsHud.class, ArmorHud.class, InventoryHud.class, ScoreboardHud.class, TrapTimer.class, BossBarHud.class);
+        List<Class<?>> samples = List.of(FpsHud.class, ArmorHud.class, InventoryHud.class, ScoreboardHud.class, TrapTimer.class, BossBarHud.class, PaperDoll.class);
         for (String name : classes) {
             Class<?> type = Class.forName(name, false, HudCompatibilityChecks.class.getClassLoader());
             if (!RectHudModule.class.isAssignableFrom(type)) continue;
-            for (String method : List.of("getMaxHudScale", "getRenderHudScale")) {
+            for (String method : List.of("getMinHudScale", "getMaxHudScale", "getRenderHudScale")) {
                 Class<?> scaleOwner = (type == BossBarHud.class || type == ScoreboardHud.class) && method.equals("getRenderHudScale")
                         ? type : RectHudModule.class;
                 check(type.getMethod(method).getDeclaringClass() == scaleOwner,
@@ -412,9 +412,10 @@ public final class HudCompatibilityChecks {
             float saved = (float) getScale.invoke(hud);
             float min = (float) type.getMethod("getMinHudScale").invoke(hud);
             try {
+                check(min == 0.5F, type.getSimpleName() + ": every HUD exposes the same 0.5x limit");
                 check((float) type.getMethod("getMaxHudScale").invoke(hud) == 3.0F,
                         type.getSimpleName() + ": every HUD exposes the same 3x limit");
-                for (float scale : new float[]{-1.0F, 0.0F, min, 1.0F, 2.5F, 3.0F, 3.25F, 5.0F, 8.0F, 100.0F}) {
+                for (float scale : new float[]{-1.0F, 0.0F, 0.25F, min, 0.75F, 1.0F, 2.5F, 3.0F, 3.25F, 5.0F, 8.0F, 100.0F}) {
                     setScale.invoke(hud, scale);
                     float expected = Math.max(min, Math.min(3.0F, scale));
                     check((float) getScale.invoke(hud) == expected,

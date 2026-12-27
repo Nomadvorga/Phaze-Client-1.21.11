@@ -1,14 +1,24 @@
 package vorga.phazeclient.api.system.hud;
 
 public final class HudRefreshPolicy {
+    public static final int DEFAULT_HZ = 120;
+
     private HudRefreshPolicy() {}
 
     public static int batch(int configured, boolean blur, int blurFps) {
-        return Math.max(clamp(configured), blur ? Math.max(120, clamp(blurFps)) : 1);
+        return Math.max(clamp(configured), blur ? Math.max(DEFAULT_HZ, clamp(blurFps)) : 1);
     }
 
     public static int edited(int configured, boolean blur, int blurFps) {
         return Math.max(clamp(configured), blur ? clamp(blurFps) : 1);
+    }
+
+    public static int batch(int configured, boolean blur, int blurFps, boolean animating) {
+        return batch(animating ? Math.max(DEFAULT_HZ, configured) : configured, blur, blurFps);
+    }
+
+    public static int edited(int configured, boolean blur, int blurFps, boolean animating) {
+        return edited(animating ? Math.max(DEFAULT_HZ, configured) : configured, blur, blurFps);
     }
 
     private static int clamp(int fps) { return Math.max(1, Math.min(360, fps)); }

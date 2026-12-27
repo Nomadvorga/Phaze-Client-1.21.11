@@ -181,10 +181,10 @@ public abstract class RectHudModule extends Module {
         placement = HudPlacement.forModule(name);
         this.defaultHudX = defaultHudX;
         this.defaultHudY = defaultHudY;
-        this.defaultHudScale = defaultHudScale;
+        this.defaultHudScale = HudScaleLimits.clamp(defaultHudScale);
         this.hudX = defaultHudX;
         this.hudY = defaultHudY;
-        this.hudScale = defaultHudScale;
+        this.hudScale = this.defaultHudScale;
         if (style == PanelStyle.EQUIPMENT) {
             background.setDefaultValue(false).setValue(false);
             backgroundOpacity.setDefaultValue(30f).setValue(30);
@@ -255,11 +255,11 @@ public abstract class RectHudModule extends Module {
         this.hudScale = MathHelper.clamp(hudScale, getMinHudScale(), getMaxHudScale());
     }
 
-    public float getMinHudScale() {
+    public final float getMinHudScale() {
         return HudScaleLimits.MIN;
     }
 
-    public float getMaxHudScale() {
+    public final float getMaxHudScale() {
         return HudScaleLimits.MAX;
     }
 

@@ -15,7 +15,6 @@ import vorga.phazeclient.base.util.Lang;
 import java.util.Locale;
 public final class TrapTimer extends RectHudModule implements ConnectionScoped {
     private static final TrapTimer INSTANCE = new TrapTimer();
-    private static final float MIN_HUD_SCALE = 0.75F;
     public enum TrapType {
         NORMAL(15_000L),
         DRAGON(20_000L);
@@ -56,10 +55,6 @@ public final class TrapTimer extends RectHudModule implements ConnectionScoped {
     @Override
     public float getIconSize() {
         return 21.0F;
-    }
-    @Override
-    public float getMinHudScale() {
-        return MIN_HUD_SCALE;
     }
     public TrapType getSelectedType() {
         return "Dragon".equalsIgnoreCase(trapType.getSelected()) ? TrapType.DRAGON : TrapType.NORMAL;

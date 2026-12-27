@@ -45,7 +45,6 @@ public final class PaperDoll extends RectHudModule {
     }
     public static PaperDoll getInstance() { return INSTANCE; }
     @Override protected boolean usesGuiCoordinates() { return true; }
-    @Override public float getMinHudScale() { return 0.25F; }
     @Override public String getDescription() { return "Shows a small live preview of your player in a corner of the screen"; }
     @Override public String getIcon() { return "player_model_hud.png"; }
     @Override public float getIconSize() { return 21; }

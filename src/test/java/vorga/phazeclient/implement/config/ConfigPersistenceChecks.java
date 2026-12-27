@@ -13,6 +13,8 @@ import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.*;
 import vorga.phazeclient.implement.features.modules.hud.ArmorHud;
 import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
+import vorga.phazeclient.implement.features.modules.hud.PaperDoll;
+import vorga.phazeclient.implement.features.modules.hud.TrapTimer;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.cosmetics.CosmeticsState.CosmeticType;
 import vorga.phazeclient.implement.features.modules.integration.DiscordRpc;
@@ -65,6 +67,7 @@ public final class ConfigPersistenceChecks {
             portableSettings(root.resolve("portable"));
             colorCorrection(root.resolve("color-correction"));
             hudLayoutRestart(root.resolve("hud-layout"));
+            hudScaleRestart(root.resolve("hud-scale"));
             loadAndImportIsolation(root.resolve("load"));
             debounceAndImmediateSave(root.resolve("debounce"));
             queuedAutoSave(root.resolve("queued"));
@@ -560,6 +563,44 @@ public final class ConfigPersistenceChecks {
 
     private static String textOf(JsonObject document) {
         return document.getAsJsonObject("modules").getAsJsonObject("config_test").getAsJsonObject("settings").get("Text").getAsString();
+    }
+
+    private static void hudScaleRestart(Path root) throws Exception {
+        var optimizer = vorga.phazeclient.implement.features.modules.overlay.HudOptimizer.getInstance();
+        optimizer.refreshRate.reset();
+        check(optimizer.refreshRate.getInt() == 120, "fresh HUD profiles start at 120 Hz");
+        var doll = PaperDoll.getInstance();
+        var timer = TrapTimer.getInstance();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(doll, timer, optimizer));
+        try {
+            optimizer.refreshRate.setValue(30);
+            manager.saveCurrentConfig();
+            Path path = manager.getConfigFile("default").toPath();
+            JsonObject file = read(path);
+            JsonObject modules = file.getAsJsonObject("modules");
+            for (float requested : new float[]{0.25F, 0.5F, 0.75F, 1, 3, 4}) {
+                for (var panel : List.of(doll, timer)) {
+                    modules.getAsJsonObject(panel.getName()).addProperty("hud_scale", requested);
+                    panel.setHudScale(2);
+                }
+                Files.writeString(path, file.toString());
+                optimizer.refreshRate.reset();
+                manager.loadCurrentConfig();
+                check(optimizer.refreshRate.getInt() == 30, "an explicit refresh preference survives migration");
+                float expected = Math.clamp(requested, .5F, 3F);
+                check(doll.getHudScale() == expected && timer.getHudScale() == expected,
+                        "Paper Doll and Trap Timer restore the same bounded scale for " + requested);
+                manager.saveCurrentConfig();
+                JsonObject saved = read(path).getAsJsonObject("modules");
+                for (var panel : List.of(doll, timer))
+                    check(saved.getAsJsonObject(panel.getName()).get("hud_scale").getAsFloat() == expected,
+                            "normalized scale survives a save for " + panel.getName());
+            }
+        } finally {
+            doll.resetHudTransform();
+            timer.resetHudTransform();
+            optimizer.refreshRate.reset();
+        }
     }
 
     private static void hudLayoutRestart(Path root) throws Exception {
