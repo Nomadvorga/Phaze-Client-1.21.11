@@ -35,7 +35,10 @@ final class HudBlitMesh implements AutoCloseable {
         this.width = width;
         this.height = height;
         this.regions = List.copyOf(regions);
-        if (regions.isEmpty()) return;
+    }
+
+    // Queued replay emits into Minecraft's own buffer. Only an immediate draw needs a GPU mesh.
+    private void upload() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var data = stack.malloc(regions.size() * 4 * 3 * Float.BYTES);
             for (var region : regions) {
@@ -46,16 +49,14 @@ final class HudBlitMesh implements AutoCloseable {
             }
             data.flip();
             vertices = RenderSystem.getDevice().createBuffer(() -> "phaze/hud occupied regions", GpuBuffer.USAGE_VERTEX, data);
-        } catch (RuntimeException | Error failure) {
-            close();
-            throw failure;
         }
     }
 
     List<HudBlurPlanner.Rect> regions() { return regions; }
 
     void draw(Framebuffer source, FilterMode filter) {
-        if (vertices == null) return;
+        if (regions == null || regions.isEmpty()) return;
+        if (vertices == null) upload();
         vorga.phazeclient.api.system.shape.batched.GuiBatch.flush();
         var target = net.minecraft.client.MinecraftClient.getInstance().getFramebuffer();
         int count = regions.size() * 6;

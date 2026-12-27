@@ -125,6 +125,13 @@ public final class HudCachedReplayClientTest implements FabricClientGameTest {
                 coverage.add(width - 10, height - 11, 12, 13, 2);
                 mesh.update(width, height, coverage.snapshot());
                 for (int iteration = 0; iteration < 3; iteration++) {
+                    int scale = (int) guiScale;
+                    var regional = HudBlit.prepareReplay(null, pixels, mesh.regions(), scale);
+                    check(regional == HudBlit.prepareReplay(regional, pixels, mesh.regions(), scale), "stable replay reused");
+                    check(regional != HudBlit.prepareReplay(regional, target, mesh.regions(), scale), "different attachment");
+                    check(regional != HudBlit.prepareReplay(regional, pixels, mesh.regions(), scale + 1), "different GUI scale");
+                    var full = HudBlit.prepareReplay(regional, pixels, null, scale);
+                    check(regional != full, "full and regional replays stay separate");
                     byte[] reference = null;
                     for (int mode = 0; mode < 4; mode++) {
                         ClientGpu.clear(target, 0xFF203040);
@@ -132,8 +139,10 @@ public final class HudCachedReplayClientTest implements FabricClientGameTest {
                              var ignored = vorga.phazeclient.api.system.draw.GuiProjection.targetSize(width / guiScale, height / guiScale)) {
                             draw.fill(3, 4, 30, 20, 0x802244CC);
                             if (mode == 0) HudBlit.draw(pixels, FilterMode.NEAREST);
-                            else if (mode == 1) mesh.draw(pixels, FilterMode.NEAREST);
-                            else HudBlit.queue(draw, pixels, mode == 2 ? mesh.regions() : null, (int) guiScale);
+                            else if (mode == 1) regional.queue(draw);
+                            else if (mode == 2) full.queue(draw);
+                            else mesh.draw(pixels, FilterMode.NEAREST);
+                            check(meshUploaded(mesh) == (iteration == 1 || mode == 3), "only immediate replay uploads the mesh");
                             draw.fill(11, 11, 28, 16, 0xACFFDD11); // editor outline
                             draw.createNewRootLayer();
                             draw.fill(10, 10, 25, 18, 0xA0111122); // translucent chat above it
@@ -154,6 +163,16 @@ public final class HudCachedReplayClientTest implements FabricClientGameTest {
             } finally { pixels.delete(); target.delete(); }
         }
         System.out.println("Regional HUD replay passed: exact fullscreen pixels, overlapping alpha, clipped edges and recreated buffers");
+    }
+
+    private static boolean meshUploaded(HudBlitMesh mesh) {
+        try {
+            Field vertices = HudBlitMesh.class.getDeclaredField("vertices");
+            vertices.setAccessible(true);
+            return vertices.get(mesh) != null;
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError("regional replay mesh is not readable", failure);
+        }
     }
 
     private static FilterMode policy(HudBuffer buffer) {

@@ -14,6 +14,7 @@ public final class BatchedHudBuffer {
 
     private SimpleFramebuffer fbo;
     private final HudBlitMesh blitMesh = new HudBlitMesh();
+    private HudBlit.Replay replay;
     private boolean hasBlitRegions;
     private int lastWidth = -1;
     private int lastHeight = -1;
@@ -37,6 +38,7 @@ public final class BatchedHudBuffer {
 
     /** The last panel disappeared. Keep GPU storage available for the next frame with panels. */
     public void discardContent() {
+        replay = null;
         hasContent = false;
         hasBlitRegions = false;
         realMainFramebuffer = null;
@@ -97,6 +99,7 @@ public final class BatchedHudBuffer {
         if (fbo == null || w != lastWidth || h != lastHeight) {
             if (capture != null && !capture.isClosed())
                 throw new IllegalStateException("Cannot resize a capturing HUD framebuffer");
+            replay = null;
             if (fbo != null) {
 
                 if (HudBuffer.activeCaptureFramebuffer == fbo) {
@@ -212,7 +215,8 @@ public final class BatchedHudBuffer {
 
         if (shared != null && fbo.textureWidth == mc.getWindow().getFramebufferWidth()
                 && fbo.textureHeight == mc.getWindow().getFramebufferHeight()) {
-            HudBlit.queue(shared, fbo, hasBlitRegions ? blitMesh.regions() : null, mc.getWindow().getScaleFactor());
+            replay = HudBlit.prepareReplay(replay, fbo, hasBlitRegions ? blitMesh.regions() : null, mc.getWindow().getScaleFactor());
+            replay.queue(shared);
             return;
         }
         if (hasBlitRegions) blitMesh.draw(fbo, com.mojang.blaze3d.textures.FilterMode.NEAREST);

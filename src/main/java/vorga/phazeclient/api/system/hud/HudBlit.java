@@ -44,23 +44,34 @@ final class HudBlit {
 
     // Regions are immutable snapshots. The projection spans framebufferSize / scale,
     // including the fractional last GUI pixel on odd windows.
-    static void queue(DrawContext context, Framebuffer source, List<HudBlurPlanner.Rect> regions, int scale) {
-        if (regions != null && regions.isEmpty()) return;
-        var texture = TextureSetup.of(source.getColorAttachmentView(), RenderSystem.getSamplerCache().get(FilterMode.NEAREST));
+    static Replay prepareReplay(Replay previous, Framebuffer source, List<HudBlurPlanner.Rect> regions, int scale) {
+        var view = source.getColorAttachmentView();
+        var sampler = RenderSystem.getSamplerCache().get(FilterMode.NEAREST);
         int width = source.textureWidth, height = source.textureHeight;
-        context.createNewRootLayer();
-        context.state.addSimpleElement(new Replay(texture, new ScreenRect(0, 0, Math.ceilDiv(width, scale),
-                Math.ceilDiv(height, scale)), regions, width, height, scale));
-        context.createNewRootLayer();
+        if (previous != null && previous.regions == regions && previous.scale == scale
+                && previous.width == width && previous.height == height
+                && previous.textureSetup.texure0() == view && previous.textureSetup.sampler0() == sampler) return previous;
+        return new Replay(TextureSetup.of(view, sampler), new ScreenRect(0, 0, Math.ceilDiv(width, scale),
+                Math.ceilDiv(height, scale)), regions, width, height, scale);
     }
 
-    private record Replay(TextureSetup textureSetup, ScreenRect bounds, List<HudBlurPlanner.Rect> regions,
-                          int width, int height, float scale) implements SimpleGuiElementRenderState {
+    record Replay(TextureSetup textureSetup, ScreenRect bounds, List<HudBlurPlanner.Rect> regions,
+                  int width, int height, float scale) implements SimpleGuiElementRenderState {
+        void queue(DrawContext context) {
+            if (regions != null && regions.isEmpty()) return;
+            context.createNewRootLayer();
+            context.state.addSimpleElement(this);
+            context.createNewRootLayer();
+        }
+
         @Override public ScreenRect scissorArea() { return null; }
         @Override public RenderPipeline pipeline() { return CROPPED; }
         @Override public void setupVertices(VertexConsumer out) {
             if (regions == null) quad(out, 0, 0, width, height);
-            else for (var r : regions) quad(out, r.x(), r.y(), r.x() + r.width(), r.y() + r.height());
+            else for (int i = 0; i < regions.size(); i++) {
+                var r = regions.get(i);
+                quad(out, r.x(), r.y(), r.x() + r.width(), r.y() + r.height());
+            }
         }
         private void quad(VertexConsumer out, float l, float t, float r, float b) {
             out.vertex(l / scale, t / scale, 0).texture(l / width, 1 - t / height).color(-1);
