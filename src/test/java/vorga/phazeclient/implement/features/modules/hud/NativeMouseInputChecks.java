@@ -27,7 +27,8 @@ public final class NativeMouseInputChecks {
         lostFocusReleases();
         safeForegroundRestore();
         invalidTargetsAndCursor();
-        foregroundQueueLifetime();
+        foregroundTransitions();
+        cleanupFailures();
         nativeApiContract();
         System.out.println("Native mouse CPU checks passed: " + checks + " (no desktop input, GLFW initialization or GPU)");
     }
@@ -52,7 +53,9 @@ public final class NativeMouseInputChecks {
         f.glfw.acceptFocus = false;
         f.input.requestFocus(WINDOW);
         check(!f.input.pollFocused(), "an OS-denied focus request does not pass focus verification");
-        check(f.glfw.focusCalls == 2, "the bounded focus wait can retry a denied activation");
+        check(f.glfw.focusCalls == 1, "activation has time to settle before retrying");
+        for (int i = 0; i < 200; i++) check(!f.input.pollFocused(), "a denied request cannot become a successful acquisition");
+        check(f.glfw.focusCalls == 8, "the bounded focus wait limits denied activation requests");
         rejects(() -> f.input.postButton(GLFW.GLFW_PRESS), "denied focus blocks button submission");
         check(f.windows.posts.isEmpty(), "no click is sent after focus denial");
         check(!f.input.restoreForeground() && f.windows.restoreCalls == 0, "failed acquisition does not change the current foreground on cleanup");
@@ -134,13 +137,21 @@ public final class NativeMouseInputChecks {
         denied.windows.acceptRestore = false;
         check(denied.input.restoreForeground() && !denied.input.foregroundRestored(),
                 "denied activation remains unverified until the bounded ownership wait fails");
-        check(denied.glfw.restoreFallbacks == 1, "cleanup tries the existing bounded foreground-queue fallback");
+        for (int i = 0; i < 200; i++) check(!denied.input.foregroundRestored(), "permanent rejection cannot count as restored");
+        check(denied.windows.restoreCalls == 8, "restoration retries are bounded");
 
-        Fixture fallback = focusedFixture();
-        fallback.windows.acceptRestore = false;
-        fallback.glfw.acceptRestoreFallback = true;
-        check(fallback.input.restoreForeground() && fallback.input.foregroundRestored(),
-                "foreground-queue fallback must actually restore the displaced window");
+        for (boolean accepted : List.of(true, false)) {
+            Fixture delayed = focusedFixture();
+            delayed.windows.acceptRestore = accepted;
+            delayed.windows.deliverRestore = false;
+            check(delayed.input.restoreForeground() && !delayed.input.foregroundRestored(), "restoration must be observed");
+            check(delayed.windows.restoreCalls == 1, "cross-thread activation can settle before another request");
+            delayed.windows.acceptRestore = delayed.windows.deliverRestore = true;
+            boolean restored = false;
+            for (int i = 0; i < 10 && !restored; i++) restored = delayed.input.foregroundRestored();
+            check(restored && delayed.windows.restoreCalls == 2 && OTHER.equals(delayed.windows.foreground),
+                    "retry recovers both rejected and accepted-but-undelivered restoration");
+        }
     }
 
     private static void invalidTargetsAndCursor() {
@@ -172,7 +183,7 @@ public final class NativeMouseInputChecks {
         }
         List<MethodInsnNode> helper = calls("NativeMouseInput");
         check(helper.stream().anyMatch(call -> call.name.equals("PostMessageW")), "runtime delivery remains a targeted Win32 message");
-        for (String forbidden : List.of("SendInput", "mouse_event", "SetCursorPos", "glfwSetCursorPos", "glfwSetInputMode")) {
+        for (String forbidden : List.of("SendInput", "mouse_event", "SetCursorPos", "glfwSetCursorPos", "glfwSetInputMode", "AttachThreadInput")) {
             check(java.util.stream.Stream.concat(helper.stream(), boundary.stream()).noneMatch(call -> call.name.equals(forbidden)),
                     "no global click, cursor movement or input-mode workaround: " + forbidden);
         }
@@ -182,50 +193,53 @@ public final class NativeMouseInputChecks {
                 "helper never writes private GLFW/native memory");
     }
 
-    private static void foregroundQueueLifetime() {
-        FakeFocus api = new FakeFocus();
-        NativeMouseInput.requestForeground(api, 11, TARGET);
-        check(api.calls.equals(List.of("activate", "attach", "activate", "detach")),
-                "denied direct activation joins the foreground queue only around the second request");
-        api = new FakeFocus();
-        api.direct = true;
-        NativeMouseInput.requestForeground(api, 11, TARGET);
-        check(api.calls.equals(List.of("activate")), "successful activation requires no queue attachment");
-        api = new FakeFocus();
-        api.acceptAttach = false;
-        NativeMouseInput.requestForeground(api, 11, TARGET);
-        check(api.calls.equals(List.of("activate", "attach")), "failed attachment cannot submit another activation");
-        FakeFocus failing = new FakeFocus();
-        failing.failSecond = true;
-        rejects(() -> NativeMouseInput.requestForeground(failing, 11, TARGET), "activation failure remains visible");
-        check(failing.calls.getLast().equals("detach"), "activation failure still detaches the temporary queue");
-        api = new FakeFocus();
-        api.foregroundThread = 11;
-        NativeMouseInput.requestForeground(api, 11, TARGET);
-        check(api.calls.equals(List.of("activate", "attach", "activate", "detach")),
-                "restoring from our own foreground thread attaches the displaced target queue");
+    private static void foregroundTransitions() {
+        Fixture f = new Fixture();
+        f.glfw.acceptFocus = false;
+        f.input.requestFocus(WINDOW);
+        f.windows.foreground = null;
+        check(!f.input.pollFocused(), "a transient null owner is not focus");
+        f.windows.foreground = TARGET;
+        f.glfw.focus = true;
+        check(f.input.pollFocused(), "delayed focus was delivered");
+        f.windows.foreground = null;
+        check(f.input.restoreForeground() && !f.input.foregroundRestored() && f.windows.restoreCalls == 0,
+                "null during release cannot skip confirmation or activate another window");
+        f.windows.foreground = TARGET;
+        check(!f.input.foregroundRestored() && f.input.foregroundRestored() && OTHER.equals(f.windows.restored),
+                "transient null during acquisition retains the correct owner for restoration");
+
+        f = new Fixture();
+        f.glfw.acceptFocus = false;
+        f.input.requestFocus(WINDOW);
+        f.windows.foreground = THIRD;
+        for (int i = 0; i < 10; i++) check(!f.input.pollFocused(), "other foreground is not acquisition");
+        check(f.glfw.focusCalls == 1 && f.windows.posts.isEmpty(), "do not compete with a new foreground owner");
+
+        f = focusedFixture();
+        f.windows.deliverRestore = false;
+        check(f.input.restoreForeground(), "begin restoration");
+        f.windows.foreground = THIRD;
+        check(!f.input.foregroundRestored(), "new user selection is not confirmation of the previous owner");
+        f.windows.foreground = TARGET;
+        for (int i = 0; i < 10; i++) check(!f.input.foregroundRestored(), "no false restoration after interruption");
+        check(f.windows.restoreCalls == 1, "a user selection ends activation attempts for this wait");
+        f.windows.live.remove(OTHER);
+        rejects(f.input::foregroundRestored, "previous owner closed during restoration");
     }
 
-    private static final class FakeFocus implements NativeMouseInput.FocusApi {
-        final List<String> calls = new ArrayList<>();
-        boolean direct, acceptAttach = true, failSecond;
-        int foregroundThread = 22;
-        int activations;
-        @Override public Pointer GetForegroundWindow() { return OTHER; }
-        @Override public boolean SetForegroundWindow(Pointer target) {
-            calls.add("activate");
-            if (++activations == 2 && failSecond) throw new AssertionError("activation failure");
-            return direct || activations == 2;
+    private static void cleanupFailures() {
+        var primary = new AssertionError("native release");
+        var secondary = new IllegalStateException("Fabric release");
+        try {
+            NativeMouseInput.withCleanup(() -> { throw primary; }, () -> { throw secondary; });
+            throw new AssertionError("missing release failure");
+        } catch (AssertionError failure) {
+            check(failure == primary && failure.getSuppressed().length == 1 && failure.getSuppressed()[0] == secondary,
+                    "a cleanup failure never masks the original release failure");
         }
-        @Override public int GetWindowThreadProcessId(Pointer window, Pointer processId) {
-            return OTHER.equals(window) ? foregroundThread : 33;
-        }
-        @Override public boolean AttachThreadInput(int from, int to, boolean attach) {
-            check(from == 11 && to == (foregroundThread == 11 ? 33 : 22),
-                    "queue attachment uses the calling and activation threads");
-            calls.add(attach ? "attach" : "detach");
-            return !attach || acceptAttach;
-        }
+        rejects(() -> NativeMouseInput.withCleanup(() -> {}, () -> { throw new AssertionError(); }),
+                "a restoration failure still fails an otherwise successful test");
     }
 
     private static List<MethodInsnNode> calls(String name) throws Exception {
@@ -292,17 +306,12 @@ public final class NativeMouseInputChecks {
     private static final class FakeGlfw extends NativeMouseInput.GlfwWindow {
         final FakeWindows windows;
         Pointer target = TARGET;
-        boolean focus, pendingFocus, acceptFocus = true, deliverButtons = true, loseFocusOnPoll, acceptRestoreFallback;
-        int restoreFallbacks;
+        boolean focus, pendingFocus, acceptFocus = true, deliverButtons = true, loseFocusOnPoll;
         int button = GLFW.GLFW_RELEASE, cursorMode = GLFW.GLFW_CURSOR_NORMAL, focusCalls, nativeQueries, buttonQueries;
         long requestedWindow;
         FakeGlfw(FakeWindows windows) { this.windows = windows; }
         @Override Pointer nativeWindow(long window) { nativeQueries++; return target; }
         @Override void focusWindow(long window) { focusCalls++; requestedWindow = window; pendingFocus = acceptFocus; }
-        @Override void restoreForeground(Pointer target) {
-            restoreFallbacks++;
-            if (acceptRestoreFallback) windows.foreground = target;
-        }
         @Override boolean focused(long window) { return focus; }
         @Override int cursorMode(long window) { return cursorMode; }
         @Override int button(long window) { buttonQueries++; return button; }
