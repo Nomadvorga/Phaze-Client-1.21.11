@@ -9,6 +9,9 @@ import net.minecraft.client.gl.SimpleFramebuffer;
 import net.minecraft.client.gui.DrawContext;
 import org.joml.Vector3f;
 import vorga.phazeclient.api.system.animation.Animation;
+import vorga.phazeclient.implement.messenger.model.Attachment;
+import vorga.phazeclient.implement.messenger.model.ChatUser;
+import vorga.phazeclient.implement.messenger.model.Message;
 import vorga.phazeclient.api.system.animation.Direction;
 import vorga.phazeclient.api.system.font.msdf.MsdfBatch;
 import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
@@ -21,30 +24,13 @@ import vorga.phazeclient.base.util.render.ScissorBounds;
 import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.testsupport.ClientGpu;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 
 public final class MessengerViewportClientTest implements FabricClientGameTest {
     private static final float LEFT = 12.25F, TOP = 32.25F, WIDTH = 150.0F, BOTTOM = 80.75F;
-    private static final Method PUSH = method("pushViewportClip", DrawContext.class,
-            float.class, float.class, float.class, float.class);
-    private static final Method POP = method("popViewportClip", ScissorManager.class);
-    private static final Method DRAW_TEXT = method("drawText", DrawContext.class, String.class,
-            float.class, float.class, float.class, int.class, boolean.class);
-    private static final Method HEAD = method("drawHead", DrawContext.class,
-            int.class, float.class, float.class, float.class);
-    private static final Method DRAW_CARD = method("drawChatCard", DrawContext.class,
-            float.class, float.class, float.class, float.class, float.class);
-    private static final Method ATTACHMENT = method("renderAttachment", DrawContext.class,
-            MessageTimeline.Row.class, float.class, float.class, float.class, int.class, int.class);
-    private static final Method CENTER = method("renderCenter", DrawContext.class,
-            float.class, float.class, float.class, float.class, int.class, int.class);
-    private static final Method INPUT = method("renderInput", DrawContext.class,
-            float.class, float.class, float.class, int.class, int.class);
-    private static final MessengerService.Message WAYPOINT = new MessengerService.Message(7654321L, 1L,
+    private static final Message WAYPOINT = new Message(7654321L, 1L,
             "offline-fixture", "OfflineFixture", "Fixture waypoint",
-            new MessengerService.Attachment("waypoint", "fixture-world", "minecraft:overworld", 12, 64, -34,
+            new Attachment("waypoint", "fixture-world", "minecraft:overworld", 12, 64, -34,
                     null, null, 0x55AAFF, 15, null), 1_700_000_000_000L);
     private int checks;
 
@@ -96,22 +82,20 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
     }
 
     private void verifyInputHover(MessengerViewComponent view, DrawContext draw) {
-        set(view, "open", true);
+        view.paint.setOpen(true);
         BatchedRectangle.beginScope();
         try {
-            Field composerField = MessengerViewComponent.class.getDeclaredField("composer");
-            composerField.setAccessible(true);
-            MessageComposer composer = (MessageComposer) composerField.get(view);
+            MessageComposer composer = view.nav.fields.composer;
             composer.replaceSelection("draft");
-            Field animations = MessengerViewComponent.class.getDeclaredField("hoverAnimations");
+            Field animations = MessengerPainter.class.getDeclaredField("hoverAnimations");
             animations.setAccessible(true);
-            var hover = (java.util.Map<?, ?>) animations.get(view);
-            int sendX = (int) (LEFT + WIDTH - constant("SEND_WIDTH") / 2);
-            int sendY = (int) (120 - constant("INPUT_HEIGHT") / 2);
-            invoke(CENTER, view, draw, LEFT, 0.0F, WIDTH, 120.0F, sendX, sendY);
+            var hover = (java.util.Map<?, ?>) animations.get(view.paint);
+            int sendX = (int) (LEFT + WIDTH - MessengerLayout.SEND_WIDTH / 2);
+            int sendY = (int) (120 - MessengerLayout.INPUT_HEIGHT / 2);
+            view.renderCenter(draw, LEFT, 0.0F, WIDTH, 120.0F, sendX, sendY);
             check(hover.get("input:send") instanceof Animation animation && animation.isDirection(Direction.FORWARDS),
                     "the clipped message list leaves the send button hover active under the pointer");
-            invoke(CENTER, view, draw, LEFT, 0.0F, WIDTH, 120.0F, sendX, 60);
+            view.renderCenter(draw, LEFT, 0.0F, WIDTH, 120.0F, sendX, 60);
             check(hover.get("input:send") instanceof Animation animation && animation.isDirection(Direction.BACKWARDS),
                     "moving the pointer into the list clears the send button hover");
             composer.reset();
@@ -120,7 +104,7 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
         } finally {
             BatchedRectangle.endScope();
             GuiBatch.flush();
-            set(view, "open", false);
+            view.paint.setOpen(false);
         }
     }
 
@@ -131,12 +115,12 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
         try {
             check(MsdfBatch.canDefer() && !MsdfRenderer.isUsingFallback(),
                     "the fixture exercises the native MSDF stream, rather than fallback text");
-            ScissorManager scissor = clipped ? (ScissorManager) invoke(PUSH, null, context, LEFT, TOP, WIDTH, BOTTOM) : null;
+            ScissorManager scissor = clipped ? view.paint.pushViewportClip(context, LEFT, TOP, WIDTH, BOTTOM) : null;
             try {
                 primitive.draw(view, context, TOP);
                 primitive.draw(view, context, BOTTOM);
             } finally {
-                if (scissor != null) invoke(POP, null, scissor);
+                if (scissor != null) view.paint.popViewportClip(scissor);
             }
         } finally {
             BatchedRectangle.endScope();
@@ -182,17 +166,17 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
         ClientGpu.clear(target, 0x00000000);
         BatchedRectangle.beginScope();
         try {
-            invoke(DRAW_CARD, view, context, LEFT, 4.0F, WIDTH, 14.0F, 0.0F);
-            ScissorManager scissor = (ScissorManager) invoke(PUSH, null, context, LEFT, TOP, WIDTH, BOTTOM);
+            view.paint.drawChatCard(context, LEFT, 4.0F, WIDTH, 14.0F, 0.0F);
+            ScissorManager scissor = view.paint.pushViewportClip(context, LEFT, TOP, WIDTH, BOTTOM);
             try {
                 for (Primitive primitive : Primitive.values()) primitive.draw(view, context, BOTTOM);
             } finally {
-                invoke(POP, null, scissor);
+                view.paint.popViewportClip(scissor);
             }
             byte[] beforeInput = ClientGpu.readRgba(target);
             check(count(beforeInput, target, clip.x(), 0, clip.width(), clip.y()) == 0,
                     "native text, avatar and waypoint leave the compose area clear before input is drawn");
-            invoke(INPUT, view, context, LEFT, BOTTOM + 10.0F, WIDTH, Integer.MIN_VALUE, Integer.MIN_VALUE);
+            view.composerPanel.renderInput(context, LEFT, BOTTOM + 10.0F, WIDTH, Integer.MIN_VALUE, Integer.MIN_VALUE);
             GuiBatch.flush();
         } finally {
             BatchedRectangle.endScope();
@@ -202,9 +186,9 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
         check(count(pixels, target, clip.x(), clip.y() + clip.height(), clip.width(),
                         target.textureHeight - clip.y() - clip.height()) > 4,
                 "a header queued before push remains visible above the viewport");
-        float sendWidth = constant("SEND_WIDTH"), inputHeight = constant("INPUT_HEIGHT");
+        float sendWidth = MessengerLayout.SEND_WIDTH, inputHeight = MessengerLayout.INPUT_HEIGHT;
         ScissorBounds input = region(context, windowScale, target.textureHeight, LEFT, BOTTOM + 10.0F,
-                WIDTH - sendWidth - constant("GAP"), inputHeight);
+                WIDTH - sendWidth - MessengerLayout.GAP, inputHeight);
         ScissorBounds send = region(context, windowScale, target.textureHeight,
                 LEFT + WIDTH - sendWidth, BOTTOM + 10.0F, sendWidth, inputHeight);
         check(count(pixels, target, input.x(), input.y(), input.width(), input.height()) > 4,
@@ -235,31 +219,21 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
                 bottomRight.y - topLeft.y, scale, framebufferHeight);
     }
 
-    private static float constant(String name) {
-        try {
-            Field field = MessengerViewComponent.class.getDeclaredField(name);
-            field.setAccessible(true);
-            return field.getFloat(null);
-        } catch (ReflectiveOperationException failure) {
-            throw new AssertionError("Messenger fixture constant is missing: " + name, failure);
-        }
-    }
-
     private enum Primitive {
         TEXT {
             @Override void draw(MessengerViewComponent view, DrawContext context, float edge) {
-                invoke(DRAW_TEXT, view, context, "MMMMMM", LEFT + 8.0F, edge - 5.0F, 14.0F, 0xFFFFFFFF, true);
+                view.paint.drawText(context, "MMMMMM", LEFT + 8.0F, edge - 5.0F, 14.0F, 0xFFFFFFFF, true);
             }
         },
         AVATAR {
             @Override void draw(MessengerViewComponent view, DrawContext context, float edge) {
-                invoke(HEAD, view, context, 0, LEFT + 8.0F, edge - 12.0F, 24.0F);
+                view.paint.drawHead(context, 0, LEFT + 8.0F, edge - 12.0F, 24.0F);
             }
         },
         WAYPOINT_CARD {
             @Override void draw(MessengerViewComponent view, DrawContext context, float edge) {
                 MessageTimeline.Row messageView = new MessageTimeline.Row(WAYPOINT, false, java.util.List.of());
-                invoke(ATTACHMENT, view, context, messageView, LEFT + 8.0F, edge - 13.0F,
+                view.messages.renderAttachment(context, messageView, LEFT + 8.0F, edge - 13.0F,
                         WIDTH - 16.0F, Integer.MIN_VALUE, Integer.MIN_VALUE);
             }
         };
@@ -272,7 +246,7 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
             var constructor = MessengerService.class.getDeclaredConstructor();
             constructor.setAccessible(true);
             MessengerService service = constructor.newInstance();
-            set(service, "currentUser", new MessengerService.ChatUser("offline-fixture", "OfflineFixture"));
+            set(service, "currentUser", new ChatUser("offline-fixture", "OfflineFixture"));
             return service;
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("Could not create the offline messenger fixture", failure);
@@ -286,26 +260,6 @@ public final class MessengerViewportClientTest implements FabricClientGameTest {
             field.set(target, value);
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("Could not set messenger fixture field: " + name, failure);
-        }
-    }
-
-    private static Method method(String name, Class<?>... types) {
-        try {
-            Method method = MessengerViewComponent.class.getDeclaredMethod(name, types);
-            method.setAccessible(true);
-            return method;
-        } catch (ReflectiveOperationException failure) {
-            throw new AssertionError("Messenger fixture method is missing: " + name, failure);
-        }
-    }
-
-    private static Object invoke(Method method, Object target, Object... args) {
-        try {
-            return method.invoke(target, args);
-        } catch (InvocationTargetException failure) {
-            throw new AssertionError("Messenger fixture draw failed", failure.getCause());
-        } catch (ReflectiveOperationException failure) {
-            throw new AssertionError("Messenger fixture invocation failed", failure);
         }
     }
 

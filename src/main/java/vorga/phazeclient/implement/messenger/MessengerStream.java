@@ -3,10 +3,10 @@ package vorga.phazeclient.implement.messenger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Reader;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
@@ -14,14 +14,28 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.zip.GZIPInputStream;
 
 /** Owns SSE framing, idle timeout, reconnect backoff and stream lifetime. */
 public final class MessengerStream implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
-    private static final long SSE_STALL_TIMEOUT_MS = 90_000L;
+    // Limits apply after decompression. Config attachments carry only a short reference.
+    static final int MAX_LINE_CHARS = 256 * 1024;
+    static final int MAX_DATA_CHARS = 1024 * 1024;
+
+    public record Timing(long idleMs, long watchdogMs, long reconnectMs, long jitterMs) {
+        public static final Timing DEFAULT = new Timing(90_000, 15_000, 5_000, 1_000);
+
+        public Timing {
+            if (idleMs <= 0 || watchdogMs <= 0 || reconnectMs <= 0 || reconnectMs > 300_000 || jitterMs < 0) {
+                throw new IllegalArgumentException("Invalid messenger stream timing");
+            }
+        }
+    }
+
+    private final Timing timing;
     private final ExecutorService streamIo = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "phaze-messenger-sse");
         thread.setDaemon(true);
@@ -32,7 +46,7 @@ public final class MessengerStream implements AutoCloseable {
         thread.setDaemon(true);
         return thread;
     });
-    private final AtomicReference<InputStream> activeStreamBody = new AtomicReference<>();
+    private InputStream activeStreamBody;
     private boolean started;
     private final MessengerSession session;
     private final Consumer<String> status;
@@ -43,6 +57,12 @@ public final class MessengerStream implements AutoCloseable {
 
     public MessengerStream(MessengerSession session, Consumer<String> status,
                            Consumer<Boolean> connected, BiConsumer<String, String> events) {
+        this(session, status, connected, events, Timing.DEFAULT);
+    }
+
+    public MessengerStream(MessengerSession session, Consumer<String> status,
+                           Consumer<Boolean> connected, BiConsumer<String, String> events, Timing timing) {
+        this.timing = timing;
         this.session = session;
         this.status = status;
         this.connected = connected;
@@ -57,24 +77,24 @@ public final class MessengerStream implements AutoCloseable {
         if (streamIo.isShutdown() || started) return;
         started = true;
         streamIo.execute(() -> {
-            long backoff = 5_000L;
+            long backoff = timing.reconnectMs();
             boolean resync = false;
             while (!streamIo.isShutdown() && !Thread.currentThread().isInterrupted()) {
                 try {
                     listenStream(resync);
-                    backoff = 5_000L;
+                    backoff = timing.reconnectMs();
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     return;
                 } catch (IOException | RuntimeException throwable) {
                     if (streamIo.isShutdown()) return;
-                    status.accept("Messenger reconnecting");
                     LOG.debug("Messenger SSE ended", throwable);
                 }
                 if (streamIo.isShutdown()) return;
+                status.accept("Messenger reconnecting");
                 resync = true;
                 try {
-                    Thread.sleep(backoff + (long) (Math.random() * 1_000L));
+                    Thread.sleep(backoff + (long) (Math.random() * timing.jitterMs()));
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     return;
@@ -90,53 +110,101 @@ public final class MessengerStream implements AutoCloseable {
         HttpResponse<InputStream> response = session.openStream(login);
         try (InputStream body = response.body()) {
             if (response.statusCode() != 200) throw new IOException("SSE " + response.statusCode());
-            lastActivity = System.nanoTime();
+            var types = response.headers().allValues("Content-Type");
+            if (types.size() != 1 || !"text/event-stream".equalsIgnoreCase(types.getFirst().split(";", 2)[0].trim())) {
+                throw new IOException("Expected an SSE response");
+            }
+            var encodings = response.headers().allValues("Content-Encoding");
+            String encoding = encodings.isEmpty() ? "identity" : encodings.getFirst().trim();
+            boolean gzip = "gzip".equalsIgnoreCase(encoding);
+            if (encodings.size() > 1 || (!gzip && !"identity".equalsIgnoreCase(encoding))) {
+                throw new IOException("Unsupported SSE encoding");
+            }
+            ScheduledFuture<?> watchdog;
             synchronized (this) {
                 if (streamIo.isShutdown() || !session.current(login)) return;
-                activeStreamBody.set(body);
+                activeStreamBody = body;
+                lastActivity = System.nanoTime();
+                watchdog = streamWatchdog.scheduleWithFixedDelay(() -> checkIdle(body, login),
+                        timing.watchdogMs(), timing.watchdogMs(), TimeUnit.MILLISECONDS);
             }
-            ScheduledFuture<?> watchdog = streamWatchdog.scheduleWithFixedDelay(() -> {
-                long idle = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - lastActivity);
-                // A read may still be blocked when an HTTP request expires this login.
-                if ((!session.current(login) || idle > SSE_STALL_TIMEOUT_MS) && activeStreamBody.compareAndSet(body, null)) {
-                    LOG.debug("Closing expired or idle messenger SSE after {} ms", idle);
-                    closeBody(body);
-                }
-            }, 15L, 15L, TimeUnit.SECONDS);
-            try {
+            // Some intermediaries still compress SSE. Reading the gzip header can block, so the
+            // watchdog and close() must already own the raw body before decoding starts.
+            try (Reader reader = new InputStreamReader(gzip ? streamingGzip(body) : body, StandardCharsets.UTF_8)) {
                 synchronized (this) {
-                    if (streamIo.isShutdown() || !session.current(login)) return;
+                    if (activeStreamBody != body || !session.current(login)) return;
                     online = login;
                 }
                 status.accept("Online");
                 connected.accept(resync);
-                readEvents(new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8)), login);
+                readEvents(reader, login);
             } finally {
                 watchdog.cancel(false);
+                synchronized (this) {
+                    activeStreamBody = null;
+                    online = null;
+                }
             }
-        } finally {
-            activeStreamBody.set(null);
-            online = null;
         }
     }
 
-    private void readEvents(BufferedReader reader, MessengerSession.Login login) throws IOException {
+    private static InputStream streamingGzip(InputStream body) throws IOException {
+        // InflaterInputStream.available() reports 1 until EOF, even between frames. Otherwise
+        // InputStreamReader can block fetching a second frame before delivering the first.
+        return new GZIPInputStream(body) {
+            @Override public int available() { return 0; }
+        };
+    }
+
+    private void checkIdle(InputStream body, MessengerSession.Login login) {
+        synchronized (this) {
+            if (activeStreamBody != body) return;
+            long idle = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - lastActivity);
+            if (session.current(login) && idle < timing.idleMs()) return;
+            // Invalidate buffered frames before unblocking the reader, including for an idle but valid login.
+            online = null;
+            activeStreamBody = null;
+        }
+        closeBody(body);
+    }
+
+    private void readEvents(Reader reader, MessengerSession.Login login) throws IOException {
+        // readLine() would allocate an unbounded string before we could inspect its length.
+        char[] buffer = new char[8192];
+        StringBuilder line = new StringBuilder();
         String event = null;
         StringBuilder data = null;
-        String line;
-        while (!streamIo.isShutdown() && session.current(login) && (line = reader.readLine()) != null) {
-            if (streamIo.isShutdown() || !session.current(login)) return;
-            lastActivity = System.nanoTime();
-            if (line.isEmpty()) {
-                if (event != null && data != null) events.accept(event, data.toString());
-                event = null;
-                data = null;
-            } else if (line.startsWith("event:")) {
-                event = line.substring(6).trim();
-            } else if (line.startsWith("data:")) {
-                String chunk = line.substring(5).trim();
-                if (data == null) data = new StringBuilder(chunk);
-                else data.append('\n').append(chunk);
+        boolean afterCR = false;
+        while (online == login && session.current(login)) {
+            int count = reader.read(buffer);
+            if (count < 0) return; // Discard a partial frame, including one without the final blank line.
+            for (int i = 0; i < count; i++) {
+                char ch = buffer[i];
+                boolean skipLF = afterCR && ch == '\n';
+                afterCR = ch == '\r';
+                if (skipLF) continue;
+                if (ch != '\n' && ch != '\r') {
+                    if (line.length() >= MAX_LINE_CHARS) throw new IOException("SSE line too long");
+                    line.append(ch);
+                    continue;
+                }
+                if (online != login || !session.current(login)) return;
+                lastActivity = System.nanoTime();
+                if (line.isEmpty()) {
+                    if (event != null && data != null) events.accept(event, data.toString());
+                    event = null;
+                    data = null;
+                } else if (line.indexOf("event:") == 0) {
+                    event = line.substring(6).trim();
+                } else if (line.indexOf("data:") == 0) {
+                    String chunk = line.substring(5).trim();
+                    if (data == null) data = new StringBuilder(chunk);
+                    else {
+                        if (data.length() + 1 + chunk.length() > MAX_DATA_CHARS) throw new IOException("SSE event too large");
+                        data.append('\n').append(chunk);
+                    }
+                }
+                line.setLength(0);
             }
         }
     }
@@ -150,11 +218,15 @@ public final class MessengerStream implements AutoCloseable {
     }
 
     @Override
-    public synchronized void close() {
-        streamIo.shutdownNow();
-        InputStream body = activeStreamBody.getAndSet(null);
+    public void close() {
+        InputStream body;
+        synchronized (this) {
+            online = null;
+            body = activeStreamBody;
+            activeStreamBody = null;
+            streamIo.shutdownNow();
+            streamWatchdog.shutdownNow();
+        }
         if (body != null) closeBody(body);
-        streamWatchdog.shutdownNow();
-        online = null;
     }
 }

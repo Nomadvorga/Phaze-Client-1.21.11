@@ -15,6 +15,10 @@ import vorga.phazeclient.base.util.SkinAvatarService;
 import vorga.phazeclient.implement.features.modules.feedback.PhazeSounds;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuStyle;
+import vorga.phazeclient.implement.messenger.model.Group;
+import vorga.phazeclient.implement.messenger.model.Notice;
+import vorga.phazeclient.implement.messenger.model.NoticeKind;
+import vorga.phazeclient.implement.messenger.model.Ping;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -60,19 +64,19 @@ public final class MessengerToasts implements QuickImports {
         restartToastShownAt = System.currentTimeMillis();
     }
 
-    private void offer(MessengerService.Notice notice) {
+    private void offer(Notice notice) {
         MessengerPrefs prefs = MessengerPrefs.get();
         if (prefs.doNotDisturb()) return;
-        if (notice.kind() == MessengerService.NoticeKind.POINT) {
+        if (notice.kind() == NoticeKind.POINT) {
             playSound(PhazeSounds.WAYPOINT, 1.0F);
             if (notice.conversationId() != null && notice.conversationId().equals(openConversation())) return;
         }
         if (!prefs.toasts()) return;
-        if (notice.kind() == MessengerService.NoticeKind.FRIEND_ONLINE && !prefs.friendOnlineToasts()) return;
-        MessengerService.Ping ping = notice.ping();
-        if (notice.kind() == MessengerService.NoticeKind.PING
+        if (notice.kind() == NoticeKind.FRIEND_ONLINE && !prefs.friendOnlineToasts()) return;
+        Ping ping = notice.ping();
+        if (notice.kind() == NoticeKind.PING
                 && (ping == null || !ChatWorld.isHere(ping.serverKey(), ping.dimension()))) return;
-        if (notice.kind() == MessengerService.NoticeKind.MENTION) {
+        if (notice.kind() == NoticeKind.MENTION) {
             playSound(PhazeSounds.PING, 0.9F);
             if (notice.conversationId() != null && notice.conversationId().equals(openConversation())) return;
         }
@@ -88,9 +92,9 @@ public final class MessengerToasts implements QuickImports {
             case PING -> (notice.text() == null || notice.text().isBlank() ? Lang.t("messenger.toast_ping") : notice.text())
                     + " · " + ping.x() + " " + ping.y() + " " + ping.z();
         };
-        boolean chat = notice.kind() == MessengerService.NoticeKind.MESSAGE
-                || notice.kind() == MessengerService.NoticeKind.MENTION
-                || notice.kind() == MessengerService.NoticeKind.POINT;
+        boolean chat = notice.kind() == NoticeKind.MESSAGE
+                || notice.kind() == NoticeKind.MENTION
+                || notice.kind() == NoticeKind.POINT;
         String title = chat && notice.conversationId() != null ? titleFor(notice.conversationId(), name) : name;
         synchronized (queue) {
             if (queue.size() >= MAX_QUEUED) queue.pollFirst();
@@ -99,7 +103,7 @@ public final class MessengerToasts implements QuickImports {
     }
 
     private static String titleFor(String conversationId, String sender) {
-        MessengerService.Group group = conversationId == null ? null : MessengerService.getInstance().getGroup(conversationId);
+        Group group = conversationId == null ? null : MessengerService.getInstance().getGroup(conversationId);
         return group == null ? sender : sender + " · " + group.name();
     }
 

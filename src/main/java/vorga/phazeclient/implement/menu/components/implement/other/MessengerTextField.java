@@ -2,7 +2,6 @@ package vorga.phazeclient.implement.menu.components.implement.other;
 
 import vorga.phazeclient.implement.menu.TextInput;
 
-import net.minecraft.client.MinecraftClient;
 import org.joml.Matrix3x2fc;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.system.animation.Animation;
@@ -138,11 +137,11 @@ final class MessengerTextField implements QuickImports {
             return true;
         }
         if (control && keyCode == GLFW.GLFW_KEY_C) {
-            if (allSelected) MinecraftClient.getInstance().keyboard.setClipboard(value);
+            if (allSelected) MessengerKeyboard.copy(value);
             return true;
         }
         if (control && keyCode == GLFW.GLFW_KEY_V) {
-            String clipboard = MinecraftClient.getInstance().keyboard.getClipboard();
+            String clipboard = MessengerKeyboard.paste();
             if (clipboard != null) insert(clipboard.replace('\r', ' ').replace('\n', ' '));
             return true;
         }

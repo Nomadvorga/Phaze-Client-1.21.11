@@ -7,7 +7,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.function.BiPredicate;
 
 /** Coalesce reads from the UI and stream. Only successful writes advance the per-chat receipt. */
-public final class ReadReceipts {
+public final class ReadReceipts implements AutoCloseable {
     private static final class Cursor {
         long desired;
         long confirmed;
@@ -18,6 +18,13 @@ public final class ReadReceipts {
     private final Executor io;
     private final BiPredicate<String, Long> post;
     private long reconnects;
+    private boolean closed;
+
+    @Override
+    public synchronized void close() {
+        closed = true;
+        chats.clear();
+    }
 
     public ReadReceipts(Executor io, BiPredicate<String, Long> post) {
         this.io = io;
@@ -25,7 +32,7 @@ public final class ReadReceipts {
     }
 
     public synchronized void mark(String chat, long sequence) {
-        if (sequence <= 0L) return;
+        if (closed || sequence <= 0L) return;
         Cursor cursor = chats.computeIfAbsent(chat, ignored -> new Cursor());
         cursor.desired = Math.max(sequence, cursor.desired);
         enqueue(chat, cursor);

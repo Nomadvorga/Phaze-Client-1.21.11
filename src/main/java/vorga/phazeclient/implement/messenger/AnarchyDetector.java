@@ -17,13 +17,12 @@ import java.util.regex.Pattern;
 
 public final class AnarchyDetector {
     private static final int SCAN_TICKS = 10;
-    public static final Pattern LABEL = Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N} #().-]{0,23}");
+    public static final Pattern LABEL = MessengerWorldKeys.LABEL;
     private static final Pattern FUNTIME = Pattern.compile("Анархия\\s*[-–—#№:]?\\s*(\\d{1,4})",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
     private static final Pattern HOLYWORLD = Pattern.compile(
             "(\\p{L}{3,16})\\s*(\\(\\s*\\d{1,2}(?:\\.\\d{1,2}){0,2}\\s*\\))?\\s*#\\s*(\\d{1,4})",
             Pattern.UNICODE_CHARACTER_CLASS);
-    private static final Pattern LEGACY_FUNTIME = Pattern.compile("Анархия-(\\d{1,4})");
 
     private enum Network { FUNTIME, HOLYWORLD }
 
@@ -104,9 +103,7 @@ public final class AnarchyDetector {
     }
 
     public static String normalize(String label) {
-        if (label == null) return null;
-        Matcher legacy = LEGACY_FUNTIME.matcher(label);
-        return legacy.matches() ? "Анархия " + legacy.group(1) : label;
+        return MessengerWorldKeys.normalize(label);
     }
 
     public static String parseFunTime(String line) {
@@ -122,6 +119,6 @@ public final class AnarchyDetector {
     }
 
     public static boolean isValidLabel(String label) {
-        return label != null && LABEL.matcher(label).matches();
+        return MessengerWorldKeys.isValidLabel(label);
     }
 }

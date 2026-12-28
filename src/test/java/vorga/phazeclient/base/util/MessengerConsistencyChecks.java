@@ -6,16 +6,22 @@ import vorga.phazeclient.implement.messenger.MessengerSession;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
 import vorga.phazeclient.implement.messenger.MessengerStream;
 import vorga.phazeclient.implement.messenger.ReadReceipts;
+import vorga.phazeclient.implement.messenger.model.Friend;
+import vorga.phazeclient.implement.messenger.model.Group;
+import vorga.phazeclient.implement.messenger.model.Notice;
+import vorga.phazeclient.implement.messenger.model.NoticeKind;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.lang.reflect.Proxy;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -39,7 +45,6 @@ public final class MessengerConsistencyChecks {
     private static final HttpResult SHARING = new HttpResult(200, "{\"privacy\":{\"shareServer\":true}}");
 
     public static void main(String[] args) throws Exception {
-        System.setProperty("phaze.rules.api", "http://127.0.0.1");
         readCoalescing();
         readReconnectDuringPost(false, false);
         readReconnectDuringPost(true, false);
@@ -48,6 +53,8 @@ public final class MessengerConsistencyChecks {
         staleTeammates();
         stoppedActions();
         stopDuringLogin();
+        stopDuringAcknowledgement();
+        renewalBeforePublication();
         stopDuringStream();
         delayedLoginResponse(401);
         delayedLoginResponse(200);
@@ -74,6 +81,14 @@ public final class MessengerConsistencyChecks {
         declinedBeforeOutgoing(false);
         incomingFriendRequests();
         System.out.println("Messenger consistency checks passed");
+    }
+
+    private static MessengerSession.Account account() {
+        return new MessengerSession.Account("fixture", "Me", null);
+    }
+
+    private static MessengerService service(Api api) {
+        return new MessengerService(api, MessengerConsistencyChecks::account, ignored -> {}, MessengerStream.Timing.DEFAULT);
     }
 
     private static void readCoalescing() {
@@ -127,7 +142,7 @@ public final class MessengerConsistencyChecks {
 
     private static void staleTeammates() throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         try {
             drain(service);
@@ -160,7 +175,7 @@ public final class MessengerConsistencyChecks {
     }
 
     private static void stoppedActions() {
-        MessengerService service = new MessengerService(new Api());
+        MessengerService service = service(new Api());
         AtomicInteger failures = new AtomicInteger();
         java.util.function.Consumer<Boolean> callback = success -> {
             require(Boolean.FALSE.equals(success), "unavailable action cannot report success");
@@ -181,7 +196,7 @@ public final class MessengerConsistencyChecks {
 
     private static void stopDuringLogin() throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         CountDownLatch entered = new CountDownLatch(1);
         CompletableFuture<HttpResult> login = new CompletableFuture<>();
         CompletableFuture<Boolean> running = new CompletableFuture<>();
@@ -214,6 +229,48 @@ public final class MessengerConsistencyChecks {
         }
     }
 
+    private static void stopDuringAcknowledgement() throws Exception {
+        Api api = new Api();
+        MessengerService service = service(api);
+        CountDownLatch entered = new CountDownLatch(1);
+        CompletableFuture<HttpResult> response = new CompletableFuture<>();
+        CompletableFuture<Boolean> sent = new CompletableFuture<>();
+        AtomicInteger posts = new AtomicInteger();
+        api.globalPost = () -> {
+            posts.incrementAndGet();
+            entered.countDown();
+            return response.join(); // The transport already has an ACK and ignores interruption.
+        };
+        try {
+            service.sendGlobal("sent", sent::complete);
+            await(entered);
+            get(CompletableFuture.runAsync(service::stop));
+            response.complete(new HttpResult(201, """
+                    {"message":{"id":1,"senderId":"me","senderUsername":"Me","text":"sent","createdAt":1}}
+                    """));
+            require(get(sent) && posts.get() == 1 && service.getGlobalMessages().isEmpty()
+                            && "Offline".equals(service.getStatus()), "keep the ACK without reviving a stopped service");
+        } finally {
+            response.complete(FAILURE);
+            service.stop();
+        }
+    }
+
+    private static void renewalBeforePublication() {
+        Api api = new Api();
+        api.globalPost = () -> OK;
+        api.friends = (path, body) -> new HttpResult(401, "{}");
+        try (var session = new MessengerSession(api, MessengerConsistencyChecks::account, ignored -> {}, ignored -> {})) {
+            require(session.ensure(), "original login");
+            var post = session.post("/api/chat/global/messages", "{}");
+            require(post.isCurrent(), "response arrived while the original login was active");
+            session.request("GET", "/api/chat/friends/requests", null);
+            require(session.ensure() && post.result() == OK, "renewal preserves the received acknowledgement");
+            require(!post.apply(() -> { throw new AssertionError("late publication"); }),
+                    "a login must be checked again at publication time");
+        }
+    }
+
     private static void stopDuringStream() throws Exception {
         Api api = new Api();
         CompletableFuture<Thread> reader = new CompletableFuture<>();
@@ -221,7 +278,7 @@ public final class MessengerConsistencyChecks {
         AtomicInteger events = new AtomicInteger();
         String frame = "event: presence\ndata: {}\n\n";
         api.stream = new ByteArrayInputStream(frame.repeat(2).getBytes(StandardCharsets.UTF_8));
-        MessengerSession session = new MessengerSession(api, ignored -> {}, ignored -> {});
+        MessengerSession session = new MessengerSession(api, MessengerConsistencyChecks::account, ignored -> {}, ignored -> {});
         MessengerStream stream = new MessengerStream(session, ignored -> {}, ignored -> {}, (event, data) -> {
             events.incrementAndGet();
             reader.complete(Thread.currentThread());
@@ -252,7 +309,7 @@ public final class MessengerConsistencyChecks {
             return new HttpResult(status, "{}");
         };
         api.globalPost = () -> new HttpResult(401, "{}");
-        try (MessengerSession session = new MessengerSession(api, ignored -> {}, ignored -> {})) {
+        try (MessengerSession session = new MessengerSession(api, MessengerConsistencyChecks::account, ignored -> {}, ignored -> {})) {
             require(session.ensure(), "establish original login");
             CompletableFuture<HttpResult> late = CompletableFuture.supplyAsync(
                     () -> session.request("GET", "/api/chat/friends/requests", null));
@@ -276,7 +333,7 @@ public final class MessengerConsistencyChecks {
             @Override public void close() { closed.countDown(); }
         };
         api.globalPost = () -> new HttpResult(401, "{}");
-        try (MessengerSession session = new MessengerSession(api, ignored -> {}, ignored -> {});
+        try (MessengerSession session = new MessengerSession(api, MessengerConsistencyChecks::account, ignored -> {}, ignored -> {});
              MessengerStream stream = new MessengerStream(session, ignored -> {}, ignored -> {}, (event, data) -> {
                  events.incrementAndGet();
                  entered.countDown();
@@ -297,7 +354,7 @@ public final class MessengerConsistencyChecks {
 
     private static void readRecovery() throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         try {
             service.selectConversation(CHAT);
             drain(service);
@@ -313,7 +370,7 @@ public final class MessengerConsistencyChecks {
 
     private static void directConversationOwnership() throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         try {
             CompletableFuture<String> opened = new CompletableFuture<>();
             service.openConversation("bob", opened::complete);
@@ -338,7 +395,7 @@ public final class MessengerConsistencyChecks {
 
     private static void privacyWrites() throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         try {
             api.privacy.add(() -> SHARING);
@@ -373,7 +430,7 @@ public final class MessengerConsistencyChecks {
 
     private static void removedGroupAcknowledgement(GroupRemoval order) throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         AtomicInteger posts = new AtomicInteger();
         String joined = """
@@ -417,7 +474,7 @@ public final class MessengerConsistencyChecks {
             drain(service);
             require(service.getMessages(CHAT).isEmpty() && service.sharedPoints().isEmpty() && api.groupReads.get() == 0,
                     "an old acknowledgement cannot restore history, waypoints or trigger a group reload: " + order);
-            MessengerService.Group group = service.getGroup(CHAT);
+            Group group = service.getGroup(CHAT);
             if (order == GroupRemoval.REJOIN_BEFORE_ACK) {
                 require(group != null && group.lastText().isEmpty(), "a rejoined group keeps its new preview");
                 CompletableFuture<Boolean> current = new CompletableFuture<>();
@@ -433,7 +490,7 @@ public final class MessengerConsistencyChecks {
 
     private static void groupFailures() throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         AtomicInteger callbacks = new AtomicInteger();
         try {
             rejectGroup(service, "{}", "group.id");
@@ -442,7 +499,7 @@ public final class MessengerConsistencyChecks {
             rejectGroup(service, GROUP.replace("[]", "[{}]"), "group.members[].id");
             var row = JsonParser.parseString(GROUP).getAsJsonObject();
             row.add("lastMessage", JsonParser.parseString("{\"text\":\"\",\"createdAt\":42}"));
-            MessengerService.Group parsed = service.groupOf(row, true, null);
+            Group parsed = service.groupOf(row, true, null);
             require(parsed.lastSender() == null && parsed.lastCreatedAt() == 42, "sender name may be omitted");
             service.handleEvent("group_invite", "{\"invite\":" + INVITE + "}");
             CompletableFuture<String> accept = new CompletableFuture<>();
@@ -478,7 +535,7 @@ public final class MessengerConsistencyChecks {
 
     private static void pointPreviews(boolean newerSnapshot) throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         String point = """
                 {"id":%d,"sequence":%d,"senderId":"me","senderUsername":"Me","text":"%s","createdAt":%d,
@@ -522,7 +579,7 @@ public final class MessengerConsistencyChecks {
                     "editing and deleting the latest points must immediately update both chat previews");
             release.countDown();
             require(get(pending), "delayed point snapshot succeeds");
-            MessengerService.Group preview = service.getGroup(CHAT);
+            Group preview = service.getGroup(CHAT);
             var conversation = service.getConversations().getFirst();
             require(conversation.lastText().equals(newerSnapshot ? "newer" : "Lake")
                             && conversation.unreadCount() == (newerSnapshot ? 1 : 0) && preview.unreadCount() == 0
@@ -546,7 +603,7 @@ public final class MessengerConsistencyChecks {
 
     private static void deleteBeforeHistory(boolean paged) throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         String previous = """
                 {"id":7,"senderId":"bob","senderUsername":"Bob","text":"previous","createdAt":7}
                 """;
@@ -585,7 +642,7 @@ public final class MessengerConsistencyChecks {
 
     private static void delayedSnapshot(boolean alreadyCounted) throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         String pushed = """
                 {"id":9,"sequence":9,"senderId":"bob","senderUsername":"Bob","text":"fresh","createdAt":9}
@@ -640,7 +697,7 @@ public final class MessengerConsistencyChecks {
 
     private static void outgoingFriendRequests() throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         AtomicInteger posts = new AtomicInteger(), logins = new AtomicInteger();
         List<String> calls = new ArrayList<>();
@@ -715,7 +772,7 @@ public final class MessengerConsistencyChecks {
 
     private static void declinedBeforeOutgoing(boolean beforeAck) throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         AtomicInteger posts = new AtomicInteger(), reads = new AtomicInteger();
         api.friends = (route, body) -> switch (route) {
@@ -777,7 +834,7 @@ public final class MessengerConsistencyChecks {
 
     private static void incomingFriendRequests() throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         AtomicInteger reads = new AtomicInteger(), accepts = new AtomicInteger(), declines = new AtomicInteger();
         api.friends = (route, body) -> switch (route) {
@@ -802,13 +859,13 @@ public final class MessengerConsistencyChecks {
                  "requester":{"id":"bob","username":"B+b"},"target":{"id":"me","username":"Me"}}}
                 """;
         try {
-            List<MessengerService.Notice> notices = new ArrayList<>();
+            List<Notice> notices = new ArrayList<>();
             service.setNoticeListener(notices::add);
             service.refreshRequestsAsync();
             await(entered);
             service.refreshRequestsAsync();
             service.handleEvent("friend_request", push);
-            require(notices.size() == 1 && notices.getFirst().kind() == MessengerService.NoticeKind.FRIEND_REQUEST
+            require(notices.size() == 1 && notices.getFirst().kind() == NoticeKind.FRIEND_REQUEST
                     && service.getRequests().size() == 1, "a pushed request is visible during refresh");
             release.countDown();
             drain(service);
@@ -838,9 +895,9 @@ public final class MessengerConsistencyChecks {
 
     private static void friendOrder() {
         ChatRoster roster = new ChatRoster();
-        var alice = new MessengerService.Friend("alice", "Alice", 1);
-        var bob = new MessengerService.Friend("bob", "Bob", 2);
-        var carol = new MessengerService.Friend("carol", "Carol", 3);
+        var alice = new Friend("alice", "Alice", 1);
+        var bob = new Friend("bob", "Bob", 2);
+        var carol = new Friend("carol", "Carol", 3);
         roster.addFriend(bob, true);
         roster.addFriend(alice, false);
         roster.addFriend(carol, true);
@@ -863,7 +920,7 @@ public final class MessengerConsistencyChecks {
 
     private static void malformedBootstrap() throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         try {
             drain(service);
             String profile = """
@@ -903,7 +960,7 @@ public final class MessengerConsistencyChecks {
 
     private static void pagePriority() throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         String global = MessengerService.GLOBAL_CONVERSATION_ID;
         List<String> order = new ArrayList<>();
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1), last = new CountDownLatch(1);
@@ -956,7 +1013,7 @@ public final class MessengerConsistencyChecks {
 
     private static void retryHistory(boolean expire) throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         AtomicInteger requests = new AtomicInteger();
         try {
             drain(service);
@@ -980,7 +1037,7 @@ public final class MessengerConsistencyChecks {
 
     private static void malformedHistory() throws Exception {
         Api api = new Api();
-        MessengerService service = new MessengerService(api);
+        MessengerService service = service(api);
         try {
             drain(service);
             api.snapshot = () -> new HttpResult(200, """
@@ -1019,7 +1076,7 @@ public final class MessengerConsistencyChecks {
 
     private static void partialSnapshots() {
         ChatRoster roster = new ChatRoster();
-        var friend = new MessengerService.Friend("bob", "Bob", 1);
+        var friend = new Friend("bob", "Bob", 1);
         roster.addFriend(friend, false);
         try (var snapshot = roster.beginRefresh(false)) {
             roster.removeFriend("bob");
@@ -1116,6 +1173,8 @@ public final class MessengerConsistencyChecks {
                     new Class<?>[]{HttpResponse.class}, (proxy, method, args) -> switch (method.getName()) {
                         case "statusCode" -> 200;
                         case "body" -> stream;
+                        case "headers" -> HttpHeaders.of(Map.of("Content-Type", List.of("text/event-stream")),
+                                (name, value) -> true);
                         default -> throw new AssertionError(method);
                     });
         }

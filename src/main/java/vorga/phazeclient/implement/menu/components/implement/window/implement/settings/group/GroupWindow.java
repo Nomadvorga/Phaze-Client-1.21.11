@@ -18,6 +18,7 @@ import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
 import vorga.phazeclient.implement.menu.components.implement.window.AbstractWindow;
+import vorga.phazeclient.implement.menu.components.implement.window.WindowManager;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.math.MathHelper;
 
@@ -91,7 +92,7 @@ public class GroupWindow extends AbstractWindow {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (MathUtil.isHovered(mouseX, mouseY, x, y, width, HEADER) && button == 1) {
             closeChildGroupWindows(setting);
-            windowManager.delete(this);
+            WindowManager.INSTANCE.delete(this);
             return true;
         }
 
@@ -108,7 +109,7 @@ public class GroupWindow extends AbstractWindow {
     }
 
     private void closeChildGroupWindows(GroupSetting parentSetting) {
-        List<AbstractWindow> windowsCopy = new ArrayList<>(windowManager.getWindows());
+        List<AbstractWindow> windowsCopy = new ArrayList<>(WindowManager.INSTANCE.getWindows());
 
         for (Setting childSetting : parentSetting.getSubSettings()) {
             if (childSetting instanceof GroupSetting groupSetting) {
@@ -117,7 +118,7 @@ public class GroupWindow extends AbstractWindow {
                 for (AbstractWindow window : windowsCopy) {
                     if (window instanceof GroupWindow groupWindow) {
                         if (groupWindow.getSetting() == groupSetting) {
-                            windowManager.delete(window);
+                            WindowManager.INSTANCE.delete(window);
                             break;
                         }
                     }

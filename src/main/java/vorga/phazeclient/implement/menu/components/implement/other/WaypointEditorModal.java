@@ -39,6 +39,7 @@ import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.implement.menu.components.AbstractComponent;
 import vorga.phazeclient.implement.menu.components.implement.window.AbstractWindow;
+import vorga.phazeclient.implement.menu.components.implement.window.WindowManager;
 import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.color.SettingColorPickerWindow;
 import vorga.phazeclient.implement.messenger.ChatWorld;
 import vorga.phazeclient.implement.waypoints.Waypoint;
@@ -820,9 +821,9 @@ public class WaypointEditorModal extends AbstractComponent {
     }
 
     private void toggleColorPicker(float[] anchor) {
-        for (AbstractWindow window : windowManager.getWindows()) {
+        for (AbstractWindow window : WindowManager.INSTANCE.getWindows()) {
             if (window instanceof SettingColorPickerWindow picker && picker.getSetting() == colorSetting) {
-                windowManager.delete(window);
+                WindowManager.INSTANCE.delete(window);
                 colorSetting = null;
                 return;
             }
@@ -833,7 +834,7 @@ public class WaypointEditorModal extends AbstractComponent {
         int windowH = Math.round(SettingColorPickerWindow.getWindowHeight(colorSetting));
         int windowX = MenuScreen.INSTANCE.clampOverlayX(anchor[0] + anchor[2] + 70.0F, windowW);
         int windowY = MenuScreen.INSTANCE.clampOverlayY(anchor[1] + anchor[3] / 2.0F - windowH / 2.0F, windowH);
-        windowManager.add(new SettingColorPickerWindow(colorSetting)
+        WindowManager.INSTANCE.add(new SettingColorPickerWindow(colorSetting)
                 .position(windowX, windowY)
                 .size(windowW, windowH)
                 .draggable(false));
@@ -841,9 +842,9 @@ public class WaypointEditorModal extends AbstractComponent {
 
     private void closeColorPicker() {
         if (colorSetting == null) return;
-        for (AbstractWindow window : windowManager.getWindows()) {
+        for (AbstractWindow window : WindowManager.INSTANCE.getWindows()) {
             if (window instanceof SettingColorPickerWindow picker && picker.getSetting() == colorSetting) {
-                windowManager.delete(window);
+                WindowManager.INSTANCE.delete(window);
             }
         }
         colorSetting = null;

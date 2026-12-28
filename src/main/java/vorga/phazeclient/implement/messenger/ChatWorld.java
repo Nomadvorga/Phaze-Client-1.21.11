@@ -16,9 +16,6 @@ import vorga.phazeclient.base.util.MessengerPrefs;
 import vorga.phazeclient.base.util.MessengerService;
 import vorga.phazeclient.base.util.ServerUtil;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 import java.util.Objects;
 
 public final class ChatWorld {
@@ -57,12 +54,7 @@ public final class ChatWorld {
     }
 
     public static String keyOf(String host) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(("phaze-server-v1:" + host).getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception unavailable) {
-            return null;
-        }
+        return MessengerWorldKeys.keyOf(host);
     }
 
     public static String realm() {

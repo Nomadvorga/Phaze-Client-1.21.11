@@ -2,6 +2,9 @@ package vorga.phazeclient.implement.menu.components.implement.other;
 
 import com.google.gson.JsonObject;
 import vorga.phazeclient.api.system.font.msdf.MsdfFonts;
+import vorga.phazeclient.implement.messenger.model.Attachment;
+import vorga.phazeclient.implement.messenger.model.ChatUser;
+import vorga.phazeclient.implement.messenger.model.Message;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.MessengerPrefs;
 import vorga.phazeclient.base.util.MessengerService;
@@ -26,6 +29,9 @@ final class MessengerAttachments {
     private static final int DEATH_POINT_COLOR = 0xFFFF6B6B;
     record AttachAction(String label, boolean enabled) {}
 
+    private final Supplier<MessengerPrefs> preferences;
+    private final Supplier<MenuScreen> menu;
+    private final Supplier<ConfigManager> configs;
     private final MessengerService service;
     private final MessageComposer composer;
     private final MessengerActions.Channel point;
@@ -33,7 +39,11 @@ final class MessengerAttachments {
     private final Consumer<String> notice;
 
     MessengerAttachments(MessengerService service, MessageComposer composer, MessengerActions.Channel point,
-                         Supplier<String> currentChat, Consumer<String> notice) {
+                         Supplier<String> currentChat, Consumer<String> notice, Supplier<MessengerPrefs> preferences,
+                         Supplier<MenuScreen> menu, Supplier<ConfigManager> configs) {
+        this.preferences = preferences;
+        this.menu = menu;
+        this.configs = configs;
         this.service = service;
         this.composer = composer;
         this.point = point;
@@ -41,7 +51,7 @@ final class MessengerAttachments {
         this.notice = notice;
     }
 
-    static String attachmentDetail(MessengerService.Attachment attachment) {
+    static String attachmentDetail(Attachment attachment) {
         if ("config".equals(attachment.type())) return Lang.t("messenger.config_card") + " · " + attachment.configId();
         String detail = attachment.x() + " " + attachment.y() + " " + attachment.z();
         String dimension = dimensionLabel(attachment.dimension());
@@ -59,14 +69,14 @@ final class MessengerAttachments {
         };
     }
 
-    AttachAction attachmentAction(MessengerService.Message message) {
-        MessengerService.Attachment attachment = message.attachment();
+    AttachAction attachmentAction(Message message) {
+        Attachment attachment = message.attachment();
         if ("config".equals(attachment.type())) return new AttachAction(Lang.t("messenger.config_apply"), true);
         if (attachment.serverKey() == null || attachment.dimension() == null) {
             return new AttachAction(Lang.t("messenger.point_elsewhere"), false);
         }
         if (service.isSelf(message.senderId())) return new AttachAction(Lang.t("messenger.point_edit"), true);
-        boolean hidden = MessengerPrefs.get().isPointHidden(message.id());
+        boolean hidden = preferences.get().isPointHidden(message.id());
         return new AttachAction(Lang.t(hidden ? "messenger.point_show" : "messenger.point_hide"), true);
     }
 
@@ -80,16 +90,16 @@ final class MessengerAttachments {
         return new float[]{cardX + cardW - inset - w, cardY + inset, w, ATTACH_BUTTON_HEIGHT};
     }
 
-    void runAttachment(MessengerService.Message message) {
-        MessengerService.Attachment attachment = message.attachment();
+    void runAttachment(Message message) {
+        Attachment attachment = message.attachment();
         if ("config".equals(attachment.type())) {
-            MenuScreen.INSTANCE.openConfigImportModal(attachment.configId());
+            menu.get().openConfigImportModal(attachment.configId());
             return;
         }
         String world = attachment.serverKey();
         if (!WaypointStore.isValidWorldKey(world) || !WaypointStore.isValidDimension(attachment.dimension())) return;
         if (!service.isSelf(message.senderId())) {
-            MessengerPrefs prefs = MessengerPrefs.get();
+            MessengerPrefs prefs = preferences.get();
             prefs.setPointHidden(message.id(), !prefs.isPointHidden(message.id()));
             return;
         }
@@ -103,7 +113,7 @@ final class MessengerAttachments {
                 message.createdAt(), message.id());
         if (attachment.display() >= 0) card = card.withDisplayBits(attachment.display());
         String originalServer = attachment.server();
-        MenuScreen.INSTANCE.openWaypointCardEditor(world, attachment.realm(), card,
+        menu.get().openWaypointCardEditor(world, attachment.realm(), card,
                 ChatWorld.label(originalServer, attachment.realm()),
                 (serverKey, realm, edited) -> {
                     String name = serverKey.equals(world) ? originalServer : ChatWorld.nameableHost();
@@ -152,7 +162,7 @@ final class MessengerAttachments {
         if (index == 0) {
             String serverKey = ChatWorld.serverKey();
             if (serverKey == null || ChatWorld.here() == null) return;
-            MenuScreen.INSTANCE.openWaypointSender(WaypointEditorModal.draftHere(input.isBlank() ? "" : caption), (key, realm, waypoint) -> {
+            menu.get().openWaypointSender(WaypointEditorModal.draftHere(input.isBlank() ? "" : caption), (key, realm, waypoint) -> {
                 if (!composer.idle(System.currentTimeMillis()) || !conversationId.equals(currentChat.get())
                         || !serverKey.equals(key) || !serverKey.equals(ChatWorld.serverKey())) return;
                 ChatWorld.Point point = new ChatWorld.Point(serverKey, realm, waypoint.dimension(),
@@ -169,13 +179,13 @@ final class MessengerAttachments {
             service.sendWithAttachment(conversationId, caption, ChatWorld.attachment("death", point), composer.beginSend());
             return;
         }
-        ConfigManager manager = ConfigManager.getInstance();
+        ConfigManager manager = configs.get();
         if (manager.isProfileBusy()) {
             notice.accept(Lang.t("status.profile_busy"));
             return;
         }
         String configName = manager.getCurrentConfigName();
-        MessengerService.ChatUser user = service.getCurrentUser();
+        ChatUser user = service.getCurrentUser();
         String author = user == null ? null : user.username();
         String label = input.isBlank() ? (configName == null || configName.isBlank() ? caption : configName) : caption;
         MessageComposer.Pending attempt = composer.beginSend();

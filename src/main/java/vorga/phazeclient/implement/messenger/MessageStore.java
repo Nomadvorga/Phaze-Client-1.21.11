@@ -1,7 +1,7 @@
 package vorga.phazeclient.implement.messenger;
 
-import vorga.phazeclient.base.util.MessengerService.Message;
-import vorga.phazeclient.base.util.MessengerService.SharedPoint;
+import vorga.phazeclient.implement.messenger.model.Message;
+import vorga.phazeclient.implement.messenger.model.SharedPoint;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -12,13 +12,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-import static vorga.phazeclient.base.util.MessengerService.GLOBAL_CONVERSATION_ID;
+import static vorga.phazeclient.implement.messenger.model.Conversation.GLOBAL_CONVERSATION_ID;
 
 /**
  * Each read returns an immutable snapshot. The IO worker fetches history outside the lock,
  * while stream events are visible immediately and replayed over the pending response.
  */
-public final class MessageStore {
+public final class MessageStore implements AutoCloseable {
     public static final int HISTORY_LIMIT = 100;
     private static final int MAX_SHARED_POINTS = 300;
     private final Map<String, List<Message>> messages = new HashMap<>();
@@ -26,6 +26,17 @@ public final class MessageStore {
     private List<SharedPoint> points;
     private volatile int version;
     private Refresh active;
+    private boolean closed;
+
+    @Override
+    public synchronized void close() {
+        closed = true;
+        active = null;
+        loaded.clear();
+        messages.clear();
+        points = null;
+        version++;
+    }
 
     public synchronized List<Message> get(String conversationId) {
         return messages.getOrDefault(conversationId, List.of());
@@ -58,6 +69,7 @@ public final class MessageStore {
     /** The HTTP acknowledgement and SSE echo can arrive in either order. Only the first is fresh. */
     public synchronized boolean append(String conversationId, Message message) {
         List<Message> current = get(conversationId);
+        if (closed) return false;
         int index = current.size();
         while (index > 0 && current.get(index - 1).id() > message.id()) index--;
         if (index > 0 && current.get(index - 1).id() == message.id()) return false;
@@ -136,7 +148,7 @@ public final class MessageStore {
 
         public void install(String conversationId, List<Message> history) {
             synchronized (MessageStore.this) {
-                if (active != this || removed.contains(conversationId)) return;
+                if (closed || active != this || removed.contains(conversationId)) return;
                 // The API paginates with before=<id>, including global history without a sequence.
                 Map<Long, Message> merged = new TreeMap<>();
                 for (Message message : history) merged.put(message.id(), message);

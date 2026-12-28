@@ -1,6 +1,8 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
 import vorga.phazeclient.base.util.Lang;
+import vorga.phazeclient.implement.messenger.model.Friend;
+import vorga.phazeclient.implement.messenger.model.Group;
 import vorga.phazeclient.base.util.MessengerService;
 
 import java.util.ArrayList;
@@ -41,7 +43,7 @@ final class MessengerForms {
     boolean picked(String id) { return picked.contains(id); }
     int count() { return picked.size(); }
 
-    void open(Form next, MessengerService.Group group) {
+    void open(Form next, Group group) {
         actions.navigation.detach();
         actions.form.detach();
         actions.nick.detach();
@@ -73,14 +75,14 @@ final class MessengerForms {
         };
     }
 
-    List<MessengerService.Friend> friends() {
-        List<MessengerService.Friend> friends = service.getFriends();
+    List<Friend> friends() {
+        List<Friend> friends = service.getFriends();
         if (kind == Form.CREATE_GROUP) return friends;
         if (kind != Form.INVITE) return List.of();
-        MessengerService.Group group = service.getGroup(groupId);
+        Group group = service.getGroup(groupId);
         if (group == null) return List.of();
-        List<MessengerService.Friend> outside = new ArrayList<>();
-        for (MessengerService.Friend friend : friends) if (group.member(friend.id()) == null) outside.add(friend);
+        List<Friend> outside = new ArrayList<>();
+        for (Friend friend : friends) if (group.member(friend.id()) == null) outside.add(friend);
         return outside;
     }
 

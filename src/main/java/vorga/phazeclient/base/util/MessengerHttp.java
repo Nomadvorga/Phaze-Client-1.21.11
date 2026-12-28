@@ -11,17 +11,26 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /** Adapter for the package-private shared transport. Only GET requests can be retried here. */
 final class MessengerHttp implements MessengerSession.Transport {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
+
+    private final Supplier<String> apiBase;
+    private final int streamTimeoutMs;
+
+    MessengerHttp(Supplier<String> apiBase, int streamTimeoutMs) {
+        this.apiBase = apiBase;
+        this.streamTimeoutMs = streamTimeoutMs;
+    }
 
     @Override
     public HttpResult send(String method, String path, String body, String token,
                            int timeoutMs, HttpClient.Version freshProtocol) {
         long startedAt = System.nanoTime();
         try {
-            String base = RemoteRulesService.getInstance().getApiBase();
+            String base = apiBase.get();
             var request = PhazeHttpTransport.request(URI.create(base + path), method, body, timeoutMs);
             if (token != null) request.header("Authorization", "Bearer " + token);
             HttpResponse<byte[]> response = "GET".equals(method)
@@ -44,10 +53,12 @@ final class MessengerHttp implements MessengerSession.Transport {
     @Override
     public HttpResponse<InputStream> openStream(String token) throws IOException, InterruptedException {
         var request = PhazeHttpTransport.request(
-                URI.create(RemoteRulesService.getInstance().getApiBase() + "/api/chat/events"),
-                "GET", null, 40_000
+                URI.create(apiBase.get() + "/api/chat/events"),
+                "GET", null, streamTimeoutMs
         ).header("Authorization", "Bearer " + token)
                 .setHeader("Accept", "text/event-stream")
+                // Avoid response buffering by compressors on long-lived streams. JSON still requests gzip.
+                .setHeader("Accept-Encoding", "identity")
                 .header("Cache-Control", "no-cache")
                 .build();
         return PhazeHttpTransport.sendStream(request);

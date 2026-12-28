@@ -4,7 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import vorga.phazeclient.base.util.MessengerService.*;
+import vorga.phazeclient.implement.messenger.model.*;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -132,15 +132,15 @@ public final class MessengerPayloads {
                     String server = object.has("server") && object.get("server").isJsonPrimitive()
                             ? object.get("server").getAsString() : null;
                     if (server != null && (server.length() > 253 || !HOST.matcher(server).matches()
-                            || !serverKey.equals(ChatWorld.keyOf(server)))) {
+                            || !serverKey.equals(MessengerWorldKeys.keyOf(server)))) {
                         server = null;
                     }
                     int color = object.has("color") ? object.get("color").getAsInt() : -1;
                     int display = object.has("display") ? object.get("display").getAsInt() : -1;
                     String realm = object.has("realm") && object.get("realm").isJsonPrimitive()
                             ? object.get("realm").getAsString() : null;
-                    realm = AnarchyDetector.isValidLabel(realm)
-                            ? AnarchyDetector.normalize(realm) : null;
+                    realm = MessengerWorldKeys.isValidLabel(realm)
+                            ? MessengerWorldKeys.normalize(realm) : null;
                     yield new Attachment(type, serverKey, dimension, x, y, z, null, server,
                             color >= 0 && color <= 0xFFFFFF ? color : -1, display >= 0 && display <= 15 ? display : -1, realm);
                 }
@@ -232,7 +232,7 @@ public final class MessengerPayloads {
             throw new IllegalStateException("Missing or invalid group.lastMessage.text or group.lastMessage.createdAt");
         }
         JsonElement sender = last == null ? null : last.get("senderUsername");
-        return new Group(id, name, owner, List.copyOf(members),
+        return new Group(id, name, owner, members,
                 sender == null || sender.isJsonNull() ? null : sender.getAsString(),
                 last == null ? "" : last.get("text").getAsString(),
                 last == null ? 0L : last.get("createdAt").getAsLong(), withPreview ? intOf(row, "unreadCount") : 0);

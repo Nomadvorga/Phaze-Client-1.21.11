@@ -2,25 +2,24 @@ package vorga.phazeclient.implement.messenger;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.client.MinecraftClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import vorga.phazeclient.base.util.ChatIdentity;
-import vorga.phazeclient.base.util.MessengerService.ChatUser;
-import vorga.phazeclient.base.util.RemoteRulesService;
+import vorga.phazeclient.implement.messenger.model.ChatUser;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.security.GeneralSecurityException;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
-import static vorga.phazeclient.base.util.MessengerService.MESSAGE_BLOCKED;
+import static vorga.phazeclient.implement.messenger.MessengerPayloads.usernameOf;
 
 /** Owns authentication for the HTTP worker and event stream. No network work on UI accessors. */
 public final class MessengerSession implements AutoCloseable {
+    public static final String MESSAGE_BLOCKED = "Message blocked: ";
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
     private static final int READ_TIMEOUT_MS = 15_000;
     private static final int SESSION_TIMEOUT_MS = 10_000;
@@ -28,12 +27,20 @@ public final class MessengerSession implements AutoCloseable {
 
     public record HttpResult(int status, String body) {}
 
+    @FunctionalInterface
+    public interface Signer {
+        JsonObject sign(String challenge) throws GeneralSecurityException;
+    }
+
+    public record Account(String clientId, String username, Signer signer) {}
+
     public interface Transport {
         HttpResult send(String method, String path, String body, String token, int timeoutMs, HttpClient.Version freshProtocol);
         HttpResponse<InputStream> openStream(String token) throws IOException, InterruptedException;
     }
 
     private final Transport transport;
+    private final Supplier<Account> accountProvider;
     private final Consumer<String> status;
     private final Consumer<ChatUser> onLogin;
     // Token text can be reused. Each successful login publishes a distinct identity.
@@ -45,48 +52,116 @@ public final class MessengerSession implements AutoCloseable {
         }
     }
 
-    private final AtomicReference<Login> login = new AtomicReference<>();
+    // Separate from ensure()'s monitor: a login may block on the network. Only short local
+    // mutations take this lock, before store locks. Never do I/O or invoke a UI listener here.
+    private final Object publication = new Object();
+    private volatile Login login;
     private volatile boolean closed;
 
     Login generation() {
-        return login.get();
+        return login;
     }
 
     boolean current(Login expected) {
-        return expected != null && !closed && login.get() == expected;
+        return expected != null && !closed && login == expected;
     }
 
-    public MessengerSession(Transport transport, Consumer<String> status, Consumer<ChatUser> onLogin) {
+    public MessengerSession(Transport transport, Supplier<Account> accountProvider,
+                            Consumer<String> status, Consumer<ChatUser> onLogin) {
+        this.accountProvider = accountProvider;
         this.transport = transport;
         this.status = status;
         this.onLogin = onLogin;
     }
 
     public boolean active() {
-        return !closed && login.get() != null;
+        return !closed && login != null;
     }
 
     // ensure() holds the session monitor during network I/O. Shutdown must never wait for it.
     @Override
     public void close() {
-        closed = true;
-        login.set(null);
+        synchronized (publication) {
+            closed = true;
+            login = null;
+        }
+    }
+
+    private boolean expire(Login expected, boolean report) {
+        synchronized (publication) {
+            if (!current(expected)) return false;
+            login = null;
+            if (report) status.accept("Session expired");
+            return true;
+        }
+    }
+
+    /** The server's acknowledgement survives renewal. Only this login may apply it locally. */
+    public final class Post {
+        private final Login owner;
+        private final HttpResult result;
+        private final boolean expired;
+
+        private Post(Login owner, HttpResult result) {
+            this.owner = owner;
+            this.result = result;
+            expired = result.status() == 401 && expire(owner, true);
+        }
+
+        public HttpResult result() { return result; }
+        public boolean isCurrent() { return current(owner); }
+        boolean expiredLogin() { return expired; }
+
+        public void reportFailure(String fallback) {
+            String reason = parseError(result.body(), fallback);
+            apply(() -> status.accept(reason));
+        }
+
+        // Validate the acknowledgement even after renewal. A malformed reply is not success.
+        public <T> T decode(String error, Function<JsonObject, T> parser) {
+            try {
+                return parser.apply(JsonParser.parseString(result.body()).getAsJsonObject());
+            } catch (RuntimeException malformed) {
+                apply(() -> status.accept(error));
+                return null;
+            }
+        }
+
+        public boolean apply(Runnable mutation) {
+            synchronized (publication) {
+                if (!isCurrent()) return false;
+                mutation.run();
+                return true;
+            }
+        }
+    }
+
+    public Post post(String path, String body) {
+        Login owner = generation();
+        return new Post(owner, send(owner, "POST", path, body));
     }
 
     public HttpResult request(String method, String path, String body) {
+        if ("POST".equals(method)) return post(path, body).result();
         Login expected = generation();
-        if (closed || expected == null) return new HttpResult(401, "{}");
-        HttpResult result = transport.send(method, path, body, expected.token, READ_TIMEOUT_MS, null);
+        HttpResult result = send(expected, method, path, body);
         if (closed) return new HttpResult(599, "{}");
-        if (result.status() == 401) login.compareAndSet(expected, null);
-        else if ("GET".equals(method) && !current(expected)) return new HttpResult(599, "{}");
+        if (result.status() == 401) expire(expected, false);
+        else if (!current(expected)) return new HttpResult(599, "{}");
         return result;
+    }
+
+    private HttpResult send(Login expected, String method, String path, String body) {
+        if (!current(expected)) return new HttpResult(401, "{}");
+        // A transport may complete despite cancellation. Preserve a received POST acknowledgement
+        // for the caller. Post.apply and the read path separately reject obsolete local writes.
+        return transport.send(method, path, body, expected.token, READ_TIMEOUT_MS, null);
     }
 
     HttpResponse<InputStream> openStream(Login expected) throws IOException, InterruptedException {
         if (!current(expected)) throw new IOException("Session expired");
         HttpResponse<InputStream> response = transport.openStream(expected.token);
-        if (response.statusCode() == 401) login.compareAndSet(expected, null);
+        if (response.statusCode() == 401) expire(expected, false);
         return response;
     }
 
@@ -94,37 +169,27 @@ public final class MessengerSession implements AutoCloseable {
         if (closed) return false;
         if (active()) return true;
         try {
-            String base = RemoteRulesService.getInstance().getApiBase();
-            if (base == null || base.isBlank()) {
+            Account account = accountProvider.get();
+            if (account == null) {
                 status.accept("Messenger disabled");
                 return false;
             }
-            String clientId = RemoteRulesService.getInstance().getClientId();
-            String username = chatUsername();
-            ChatIdentity identity = ChatIdentity.get();
             String lastFailure = "Session unavailable";
             for (int attempt = 0; attempt < SESSION_ATTEMPTS; attempt++) {
                 if (closed || Thread.currentThread().isInterrupted()) return false;
                 HttpClient.Version protocol = attempt == 1
                         ? HttpClient.Version.HTTP_2 : HttpClient.Version.HTTP_1_1;
                 JsonObject body = new JsonObject();
-                body.addProperty("clientId", clientId);
-                body.addProperty("username", username);
-                if (identity != null) {
+                body.addProperty("clientId", account.clientId());
+                body.addProperty("username", account.username());
+                if (account.signer() != null) {
                     HttpResult challenge = transport.send("POST", "/api/chat/challenge", "{}", null,
                             SESSION_TIMEOUT_MS, protocol);
                     if (closed) return false;
                     if (challenge.status() == 200) {
                         String value = JsonParser.parseString(challenge.body()).getAsJsonObject()
                                 .get("challenge").getAsString();
-                        ChatIdentity.Proof signed = identity.sign(value, clientId, username);
-                        JsonObject proof = new JsonObject();
-                        proof.addProperty("challenge", value);
-                        proof.addProperty("deviceKey", signed.deviceKey());
-                        proof.addProperty("deviceSignature", signed.deviceSignature());
-                        proof.addProperty("machineKey", signed.machineKey());
-                        proof.addProperty("machineSignature", signed.machineSignature());
-                        body.add("proof", proof);
+                        body.add("proof", account.signer().sign(value));
                     } else if (challenge.status() != 404) {
                         lastFailure = parseError(challenge.body(), "Session unavailable");
                         if (!isTransientSessionStatus(challenge.status()) || !retrySession(attempt)) {
@@ -144,10 +209,9 @@ public final class MessengerSession implements AutoCloseable {
                     if (nextToken.isBlank()) throw new IllegalStateException("Empty messenger token");
                     JsonObject user = root.getAsJsonObject("user");
                     onLogin.accept(new ChatUser(user.get("id").getAsString(), usernameOf(user)));
-                    login.set(new Login(nextToken));
-                    if (closed) {
-                        login.set(null);
-                        return false;
+                    synchronized (publication) {
+                        if (closed) return false;
+                        login = new Login(nextToken);
                     }
                     status.accept("Online");
                     return true;
@@ -183,28 +247,6 @@ public final class MessengerSession implements AutoCloseable {
     private static boolean isTransientSessionStatus(int status) {
         return status == 599 || status == 408 || status == 425 || status == 500
                 || status == 502 || status == 503 || status == 504;
-    }
-
-    private static String currentUsername() {
-        try {
-            MinecraftClient client = MinecraftClient.getInstance();
-            return client == null || client.getSession() == null ? "Player" : client.getSession().getUsername();
-        } catch (RuntimeException | LinkageError unavailable) {
-            LOG.debug("Messenger username unavailable", unavailable);
-            return "Player";
-        }
-    }
-
-    private static String chatUsername() {
-        String name = currentUsername();
-        if (name == null) return null;
-        String trimmed = name.trim();
-        return trimmed.matches("[A-Za-z0-9_]{1,16}") ? trimmed : null;
-    }
-
-    private static String usernameOf(JsonObject object) {
-        return object != null && object.has("username") && !object.get("username").isJsonNull()
-                ? object.get("username").getAsString() : "Unknown";
     }
 
     public static String parseError(String body, String fallback) {

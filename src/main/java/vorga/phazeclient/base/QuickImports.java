@@ -6,7 +6,6 @@ import net.minecraft.client.util.Window;
 import net.minecraft.client.render.RenderTickCounter;
 import vorga.phazeclient.api.system.draw.DrawEngineImpl;
 import vorga.phazeclient.api.system.shape.implement.*;
-import vorga.phazeclient.implement.menu.components.implement.window.WindowManager;
 
 public interface QuickImports {
     DrawEngineImpl drawEngine = new DrawEngineImpl();
@@ -15,7 +14,6 @@ public interface QuickImports {
     InvertedArc invertedArc = new InvertedArc();
     InvertedRectangle invertedRectangle = new InvertedRectangle();
     Image image = new Image();
-    WindowManager windowManager = WindowManager.INSTANCE;
 
     default MinecraftClient client() {
         return MinecraftClient.getInstance();

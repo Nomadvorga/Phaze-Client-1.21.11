@@ -11,6 +11,7 @@ import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.components.implement.window.AbstractWindow;
+import vorga.phazeclient.implement.menu.components.implement.window.WindowManager;
 import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.color.SettingColorPickerWindow;
 
 import static vorga.phazeclient.api.system.font.Fonts.Type.*;
@@ -98,7 +99,7 @@ public class MultiColorComponent extends AbstractSettingComponent {
                     if (selectedColor != null) {
                         AbstractWindow existingWindow = null;
 
-                        for (AbstractWindow window : windowManager.getWindows()) {
+                        for (AbstractWindow window : WindowManager.INSTANCE.getWindows()) {
                             if (window instanceof SettingColorPickerWindow) {
                                 existingWindow = window;
                                 break;
@@ -106,7 +107,7 @@ public class MultiColorComponent extends AbstractSettingComponent {
                         }
 
                         if (existingWindow != null) {
-                            windowManager.delete(existingWindow);
+                            WindowManager.INSTANCE.delete(existingWindow);
                         } else {
 
                             int windowWidth = Math.round(SettingColorPickerWindow.WINDOW_WIDTH);
@@ -123,7 +124,7 @@ public class MultiColorComponent extends AbstractSettingComponent {
                                     .size(windowWidth, windowHeight)
                                     .draggable(false);
 
-                            windowManager.add(colorWindow);
+                            WindowManager.INSTANCE.add(colorWindow);
                         }
                     }
                     return true;

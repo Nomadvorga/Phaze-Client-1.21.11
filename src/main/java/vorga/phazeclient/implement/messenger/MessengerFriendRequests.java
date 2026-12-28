@@ -2,9 +2,10 @@ package vorga.phazeclient.implement.messenger;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import vorga.phazeclient.base.util.MessengerService.Friend;
-import vorga.phazeclient.base.util.MessengerService.FriendRequest;
+import vorga.phazeclient.implement.messenger.model.Friend;
+import vorga.phazeclient.implement.messenger.model.FriendRequest;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
+import vorga.phazeclient.implement.messenger.MessengerSession.Post;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -16,7 +17,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-import static vorga.phazeclient.base.util.MessengerService.FRIEND_REQUEST_SELF;
 import static vorga.phazeclient.implement.messenger.MessengerPayloads.friendOf;
 import static vorga.phazeclient.implement.messenger.MessengerPayloads.onlineOf;
 import static vorga.phazeclient.implement.messenger.MessengerPayloads.requestOf;
@@ -26,6 +26,7 @@ import static vorga.phazeclient.implement.messenger.MessengerSession.parseError;
 
 /** Friend requests share the HTTP worker with other actions. SSE can resolve a request between HTTP calls. */
 public final class MessengerFriendRequests {
+    public static final String FRIEND_REQUEST_SELF = "friend_request_self";
     private final MessengerSession session;
     private final MessengerRequests requests;
     private final MessengerSync sync;
@@ -88,9 +89,7 @@ public final class MessengerFriendRequests {
             }
             JsonObject user = JsonParser.parseString(lookup.body()).getAsJsonObject().getAsJsonObject("user");
             String userId = user.get("id").getAsString();
-            boolean success = sendSync(userId);
-            if (success && !isFriend(userId)) refresh();
-            return success;
+            return sendSync(userId, true);
         });
     }
 
@@ -102,14 +101,14 @@ public final class MessengerFriendRequests {
         requests.submit("Friend request failed", success -> {
             sending.remove(userId);
             complete(completion, success);
-        }, () -> sendSync(userId));
+        }, () -> sendSync(userId, false));
     }
 
     public boolean hasSent(String userId) {
         return userId != null && roster.hasOutgoing(userId);
     }
 
-    private boolean sendSync(String userId) {
+    private boolean sendSync(String userId, boolean refreshPending) {
         if (self.test(userId)) {
             status.accept(FRIEND_REQUEST_SELF);
             return false;
@@ -119,27 +118,31 @@ public final class MessengerFriendRequests {
         }
         if (hasSent(userId)) {
             status.accept("Friend request pending");
+            if (refreshPending) refresh();
             return true;
         }
         JsonObject body = new JsonObject();
         body.addProperty("targetUserId", userId);
-        HttpResult result = session.request("POST", "/api/chat/friends/requests", body.toString());
-        if (result.status() == 401) {
-            if (!session.ensure()) return false;
-            result = session.request("POST", "/api/chat/friends/requests", body.toString());
-        }
-        if (result.status() != 201 && result.status() != 200) {
-            status.accept(parseError(result.body(), "Friend request failed"));
+        String path = "/api/chat/friends/requests";
+        Post first = session.post(path, body.toString());
+        // Only a definitive rejection of the current login permits the legacy one-time retry.
+        if (first.expiredLogin() && !session.ensure()) return false;
+        Post post = first.expiredLogin() ? session.post(path, body.toString()) : first;
+        if (post.result().status() != 201 && post.result().status() != 200) {
+            post.reportFailure("Friend request failed");
             return false;
         }
-        String outcome = stringField(result.body(), "status");
+        String outcome = stringField(post.result().body(), "status");
         if ("already_friends".equals(outcome)) {
-            sync.refreshFriends();
-            status.accept("Friend added");
+            if (post.isCurrent()) sync.refreshFriends();
+            post.apply(() -> status.accept("Friend added"));
         } else {
-            roster.sentRequest(userId);
-            status.accept("pending".equals(outcome) ? "Friend request pending" : "Friend request sent");
+            post.apply(() -> {
+                roster.sentRequest(userId);
+                status.accept("pending".equals(outcome) ? "Friend request pending" : "Friend request sent");
+            });
         }
+        if (refreshPending && post.isCurrent() && !isFriend(userId)) refresh();
         return true;
     }
 
@@ -156,15 +159,22 @@ public final class MessengerFriendRequests {
     private boolean acceptSync(long requestId) {
         JsonObject body = new JsonObject();
         body.addProperty("requestId", requestId);
-        HttpResult result = session.request("POST", "/api/chat/friends/accept", body.toString());
-        if (result.status() != 200) {
-            status.accept(parseError(result.body(), "Request failed"));
+        Post post = session.post("/api/chat/friends/accept", body.toString());
+        if (post.result().status() != 200) {
+            post.reportFailure("Request failed");
             return false;
         }
-        status.accept("Friend added");
-        JsonObject friend = JsonParser.parseString(result.body()).getAsJsonObject().getAsJsonObject("friend");
-        if (friend != null) friendAdded(friendOf(friend), onlineOf(friend));
-        roster.removeRequest(requestId);
+        record Accepted(Friend friend, boolean online) {}
+        Accepted accepted = post.decode("Request failed", root -> {
+            JsonObject row = root.getAsJsonObject("friend");
+            return row == null ? new Accepted(null, false) : new Accepted(friendOf(row), onlineOf(row));
+        });
+        if (accepted == null) return false;
+        post.apply(() -> {
+            status.accept("Friend added");
+            if (accepted.friend() != null) friendAdded(accepted.friend(), accepted.online());
+            roster.removeRequest(requestId);
+        });
         return true;
     }
 
@@ -176,13 +186,15 @@ public final class MessengerFriendRequests {
         requests.submit("Request failed", completion, () -> {
             JsonObject body = new JsonObject();
             body.addProperty("requestId", requestId);
-            HttpResult result = session.request("POST", "/api/chat/friends/" + action, body.toString());
-            if (result.status() != 200) {
-                status.accept(parseError(result.body(), "Request failed"));
+            Post post = session.post("/api/chat/friends/" + action, body.toString());
+            if (post.result().status() != 200) {
+                post.reportFailure("Request failed");
                 return false;
             }
-            if ("decline".equals(action)) status.accept("Friend request declined");
-            roster.removeRequest(requestId);
+            post.apply(() -> {
+                if ("decline".equals(action)) status.accept("Friend request declined");
+                roster.removeRequest(requestId);
+            });
             return true;
         });
     }

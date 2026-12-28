@@ -3,7 +3,6 @@ package vorga.phazeclient.base.util.other;
 import lombok.experimental.UtilityClass;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.system.font.Fonts;
-import vorga.phazeclient.base.QuickImports;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -14,7 +13,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 @UtilityClass
-public class StringUtil implements QuickImports {
+public class StringUtil {
 
     private static final Map<Integer, String> SPECIAL_KEY_NAMES = buildSpecialKeyNames();
 

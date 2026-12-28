@@ -1,6 +1,10 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
 import vorga.phazeclient.base.util.Lang;
+import vorga.phazeclient.implement.messenger.model.ChatUser;
+import vorga.phazeclient.implement.messenger.model.Group;
+import vorga.phazeclient.implement.messenger.model.GroupMember;
+import vorga.phazeclient.implement.messenger.model.ServerInfo;
 import vorga.phazeclient.base.util.MessengerService;
 import vorga.phazeclient.base.util.ServerEndpoint;
 import vorga.phazeclient.base.util.ServerUtil;
@@ -33,7 +37,7 @@ final class MessengerDetails {
         this.openForm = openForm;
     }
 
-    List<DetailButton> profile(String id, boolean active, MessengerService.Group group, MessengerService.ChatUser me) {
+    List<DetailButton> profile(String id, boolean active, Group group, ChatUser me) {
         List<DetailButton> buttons = new ArrayList<>();
         boolean self = me != null && me.id().equals(id);
         if (service.isBlocked(id)) {
@@ -53,7 +57,7 @@ final class MessengerDetails {
                 clearProfile.run();
             }));
         }
-        MessengerService.ServerInfo server = service.getServer(id);
+        ServerInfo server = service.getServer(id);
         if (server != null && !self && !isCurrentServer(server.address())) {
             buttons.add(new DetailButton("details:join", Lang.t("messenger.join"), Style.ACTIVE,
                     () -> ChatWorld.join(server.address(), server.name())));
@@ -62,11 +66,11 @@ final class MessengerDetails {
         return buttons;
     }
 
-    private void appendModeration(List<DetailButton> buttons, MessengerService.Group group,
-                                  String id, MessengerService.ChatUser me) {
+    private void appendModeration(List<DetailButton> buttons, Group group,
+                                  String id, ChatUser me) {
         if (me == null || me.id().equals(id)) return;
-        MessengerService.GroupMember mine = group.member(me.id());
-        MessengerService.GroupMember target = group.member(id);
+        GroupMember mine = group.member(me.id());
+        GroupMember target = group.member(id);
         if (mine == null || target == null || target.isOwner()) return;
         if (mine.isOwner()) {
             boolean admin = target.isAdmin();
@@ -102,9 +106,9 @@ final class MessengerDetails {
         }
     }
 
-    List<DetailButton> group(MessengerService.Group group, MessengerService.ChatUser me) {
+    List<DetailButton> group(Group group, ChatUser me) {
         List<DetailButton> buttons = new ArrayList<>();
-        MessengerService.GroupMember mine = me == null ? null : group.member(me.id());
+        GroupMember mine = me == null ? null : group.member(me.id());
         buttons.add(new DetailButton("group:invite", Lang.t("messenger.invite"), Style.ACTIVE, () -> openForm.accept(Form.INVITE)));
         if (mine != null && (mine.isAdmin() || mine.isOwner())) {
             buttons.add(new DetailButton("group:rename", Lang.t("messenger.rename"), Style.NORMAL, () -> openForm.accept(Form.RENAME)));

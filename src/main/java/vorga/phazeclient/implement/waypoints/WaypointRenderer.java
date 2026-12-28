@@ -18,6 +18,10 @@ import vorga.phazeclient.base.util.MessengerPrefs;
 import vorga.phazeclient.base.util.MessengerService;
 import vorga.phazeclient.implement.features.modules.world.Waypoints;
 import vorga.phazeclient.implement.messenger.ChatWorld;
+import vorga.phazeclient.implement.messenger.model.Attachment;
+import vorga.phazeclient.implement.messenger.model.Message;
+import vorga.phazeclient.implement.messenger.model.Ping;
+import vorga.phazeclient.implement.messenger.model.SharedPoint;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -173,7 +177,7 @@ public final class WaypointRenderer {
                         (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0, distanceSq);
             }
         }
-        for (MessengerService.Ping ping : MessengerService.getInstance().getActivePings()) {
+        for (Ping ping : MessengerService.getInstance().getActivePings()) {
             if (!server.equals(ping.serverKey()) || !dimension.equals(ping.dimension())) continue;
             String name = ping.label() == null || ping.label().isBlank() ? ping.username() : ping.username() + " · " + ping.label();
             double dx = ping.x() + 0.5D - px, dy = ping.y() + 0.5D - py, dz = ping.z() + 0.5D - pz;
@@ -210,9 +214,9 @@ public final class WaypointRenderer {
         sharedRealm = realm;
         sharedDimension = dimension;
         List<SharedView> views = new ArrayList<>();
-        for (MessengerService.SharedPoint point : service.sharedPoints()) {
-            MessengerService.Message message = point.message();
-            MessengerService.Attachment card = message.attachment();
+        for (SharedPoint point : service.sharedPoints()) {
+            Message message = point.message();
+            Attachment card = message.attachment();
             if (!server.equals(card.serverKey()) || !dimension.equals(card.dimension())) continue;
             if (card.realm() != null && !card.realm().equals(realm)) continue;
             if (prefs.isPointHidden(message.id()) || store.findByMessage(server, message.id()) != null) continue;

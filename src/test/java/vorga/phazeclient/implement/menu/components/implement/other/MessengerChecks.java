@@ -5,6 +5,10 @@ import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import vorga.phazeclient.base.util.Lang;
+import vorga.phazeclient.implement.messenger.model.Attachment;
+import vorga.phazeclient.implement.messenger.model.Friend;
+import vorga.phazeclient.implement.messenger.model.Group;
+import vorga.phazeclient.implement.messenger.model.Message;
 import vorga.phazeclient.base.util.MessengerService;
 import vorga.phazeclient.implement.messenger.ChatWorld;
 import vorga.phazeclient.implement.messenger.MessageStore;
@@ -250,8 +254,8 @@ public final class MessengerChecks {
         check(!ui.nick.pending() && events.toString().equals("invite failed"), "closing the view detaches old nick callbacks");
     }
 
-    private static MessengerService.Message row(long id, String text) {
-        return new MessengerService.Message(id, id, "bob", "Bob", text, null, id);
+    private static Message row(long id, String text) {
+        return new Message(id, id, "bob", "Bob", text, null, id);
     }
 
     private static void historyMerge() {
@@ -260,7 +264,7 @@ public final class MessengerChecks {
         try (var refresh = store.beginRefresh()) {
             store.append("chat", row(4, "live"));
             store.append(global, row(8, "live"));
-            List<MessengerService.Message> before = store.get("chat");
+            List<Message> before = store.get("chat");
             check(!store.hasHistory("chat"), "a live event is not a complete history");
             store.edit("chat", row(2, "newer"));
             store.delete("chat", 3L);
@@ -386,7 +390,7 @@ public final class MessengerChecks {
     private static final String GROUP_ID = "abcdef0123456789abcdef0123456789";
     private static final String JOINED_ID = "fedcba9876543210fedcba9876543210";
 
-    private static void mentionsAndSharedPoints(MessengerService service, MessengerService.Message card) throws Exception {
+    private static void mentionsAndSharedPoints(MessengerService service, Message card) throws Exception {
         check(service.mentionsMe("@Tester глянь") && service.mentionsMe("эй, @tester!") && service.mentionsMe("(@TESTER)"),
                 "a mention matches the nick case-insensitively at word bounds");
         check(!service.mentionsMe("@Tester2 нет") && !service.mentionsMe("mail@Tester") && !service.mentionsMe("Tester")
@@ -409,7 +413,7 @@ public final class MessengerChecks {
                 + "\"attachment\":{\"type\":\"waypoint\",\"serverKey\":\"" + "a".repeat(64) + "\","
                 + "\"dimension\":\"minecraft:overworld\",\"x\":99,\"y\":64,\"z\":-5,\"color\":1193046,\"display\":5}}}";
         handle.invoke(service, "message_update", moved);
-        MessengerService.Message updated = service.getMessages(JOINED_ID).stream()
+        Message updated = service.getMessages(JOINED_ID).stream()
                 .filter(message -> message.id() == id).findFirst().orElseThrow();
         check(updated.text().equals("Шахта") && updated.attachment().x() == 99 && updated.attachment().color() == 1193046
                 && service.messagesVersion() > version, "an edit from its author replaces the card in place");
@@ -430,12 +434,12 @@ public final class MessengerChecks {
             measurements.incrementAndGet();
             return text.codePointCount(0, text.length()) * 5.0F;
         });
-        var first = new MessengerService.Message(1, 1, "a", "A", "one", null, 1);
-        var second = new MessengerService.Message(2, 2, "b", "B", "two", null, 2);
-        var third = new MessengerService.Message(3, 3, "b", "B", "three", null, 3);
-        var fourth = new MessengerService.Message(4, 4, "a", "A", "four", null, 4);
+        var first = new Message(1, 1, "a", "A", "one", null, 1);
+        var second = new Message(2, 2, "b", "B", "two", null, 2);
+        var third = new Message(3, 3, "b", "B", "three", null, 3);
+        var fourth = new Message(4, 4, "a", "A", "four", null, 4);
         var rows = List.of(first, second, third);
-        List<MessengerService.Friend> visible = List.of();
+        List<Friend> visible = List.of();
         layout.layout("chat", rows, visible, 100, "hidden", 0, 22);
         check(layout.size() == 3 && layout.top() == -44, "new chat begins at the last row");
         layout.scrollBy(1);
@@ -448,7 +452,7 @@ public final class MessengerChecks {
         layout.layout("chat", next, visible, 100, "hidden", 0, 22);
         check(layout.top() == 0 && layout.row(1) == tail && measurements.get() == measured + 1,
                 "evicting an old row preserves the reader position and measures only the new row");
-        var blocked = List.of(new MessengerService.Friend("b", "B", 0));
+        var blocked = List.of(new Friend("b", "B", 0));
         layout.layout("chat", next, blocked, 100, "hidden", 0, 22);
         check(layout.row(0).hidden && layout.row(0).lines.equals(List.of("hidden")), "muting refreshes cached text");
         layout.layout("chat", next, blocked, 100, "скрыто", 0, 22);
@@ -479,18 +483,18 @@ public final class MessengerChecks {
             check(MessengerPayloads.attachmentOf(JsonParser.parseString(invalid)) == null,
                     "waypoints cannot wrap, overflow or truncate coordinates: " + coordinate);
         }
-        MessengerService.Attachment named = MessengerPayloads.attachmentOf(JsonParser.parseString(
+        Attachment named = MessengerPayloads.attachmentOf(JsonParser.parseString(
                 base + "\"serverKey\":\"" + key + "\",\"server\":\"" + host + "\",\"color\":9366475,\"display\":5}"));
         check(named != null && host.equals(named.server()) && named.color() == 9366475 && named.display() == 5,
                 "a named, styled card keeps its server, colour and switches");
-        MessengerService.Attachment spoofed = MessengerPayloads.attachmentOf(JsonParser.parseString(
+        Attachment spoofed = MessengerPayloads.attachmentOf(JsonParser.parseString(
                 base + "\"serverKey\":\"" + "a".repeat(64) + "\",\"server\":\"" + host + "\",\"color\":99999999,\"display\":40}"));
         check(spoofed != null && spoofed.server() == null && spoofed.color() == -1 && spoofed.display() == -1,
                 "a server name that is not the card's server, and out-of-range styles, are dropped");
-        MessengerService.Attachment malformed = MessengerPayloads.attachmentOf(JsonParser.parseString(
+        Attachment malformed = MessengerPayloads.attachmentOf(JsonParser.parseString(
                 base + "\"serverKey\":\"" + key + "\",\"server\":{\"x\":1}}"));
         check(malformed != null && malformed.server() == null, "a non-text server name is ignored");
-        MessengerService.Attachment missing = MessengerPayloads.attachmentOf(JsonParser.parseString(
+        Attachment missing = MessengerPayloads.attachmentOf(JsonParser.parseString(
                 "{\"type\":\"waypoint\",\"serverKey\":\"" + key + "\"}"));
         check(missing == null, "a card without coordinates is dropped instead of throwing");
     }
@@ -511,14 +515,14 @@ public final class MessengerChecks {
         service.createGroup("  Squad ", List.of("carol"), created::complete);
         check(GROUP_ID.equals(created.get(10, TimeUnit.SECONDS)), "a created group reports its id");
         check(lastBody.contains("\"name\":\"Squad\"") && lastBody.contains("carol"), "the name is trimmed, invites ride along");
-        MessengerService.Group group = service.getGroup(GROUP_ID);
+        Group group = service.getGroup(GROUP_ID);
         check(group != null && group.member("me").isOwner(), "the creator is the owner");
 
         CompletableFuture<String> joined = new CompletableFuture<>();
         service.acceptGroupInvite(4L, joined::complete);
         check(JOINED_ID.equals(joined.get(10, TimeUnit.SECONDS)), "accepting an invite joins its group");
         waitFor(() -> !service.getMessages(JOINED_ID).isEmpty(), "the joined group's history loads");
-        MessengerService.Message card = service.getMessages(JOINED_ID).get(0);
+        Message card = service.getMessages(JOINED_ID).get(0);
         check(card.attachment() != null && card.attachment().isPoint() && card.attachment().x() == 10,
                 "a waypoint card is parsed");
         check(card.attachment().server() == null && card.attachment().color() == -1 && card.attachment().display() == -1,

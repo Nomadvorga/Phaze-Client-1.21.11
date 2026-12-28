@@ -20,6 +20,7 @@ import vorga.phazeclient.implement.menu.components.implement.other.SearchCompone
 import vorga.phazeclient.implement.menu.components.implement.settings.TextComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.multiselect.MultiSelectComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.select.SelectComponent;
+import vorga.phazeclient.implement.menu.components.implement.window.WindowManager;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
@@ -178,7 +179,7 @@ public class MenuScreen extends Screen implements QuickImports {
                     boolean cosmeticsViewOpen = cosmeticsView.isOpen();
                     boolean messengerViewOpen = messengerView.isOpen();
                     boolean configModalVisible = configShareModal.shouldRender();
-                    boolean windowVisible = windowManager.hasVisibleWindows();
+                    boolean windowVisible = WindowManager.INSTANCE.hasVisibleWindows();
                     boolean backgroundBlocked = configModalVisible || windowVisible || waypointEditor.shouldRender();
                     int routedMouseX = backgroundBlocked ? AbstractComponent.INACTIVE_MOUSE : overlayMouseX;
                     int routedMouseY = backgroundBlocked ? AbstractComponent.INACTIVE_MOUSE : overlayMouseY;
@@ -210,7 +211,7 @@ public class MenuScreen extends Screen implements QuickImports {
                     waypointEditor.globalAlpha = alphaAnimation;
                     waypointEditor.render(context, configModalVisible || windowVisible ? AbstractComponent.INACTIVE_MOUSE : overlayMouseX,
                             configModalVisible || windowVisible ? AbstractComponent.INACTIVE_MOUSE : overlayMouseY, delta);
-                    windowManager.render(context, configModalVisible ? AbstractComponent.INACTIVE_MOUSE : overlayMouseX,
+                    WindowManager.INSTANCE.render(context, configModalVisible ? AbstractComponent.INACTIVE_MOUSE : overlayMouseX,
                             configModalVisible ? AbstractComponent.INACTIVE_MOUSE : overlayMouseY, delta);
 
                     configShareModal.position(x, y).size(width, height);
@@ -259,7 +260,7 @@ public class MenuScreen extends Screen implements QuickImports {
     }
 
     private boolean isFrameCacheable() {
-        return !startupWarmup && !windowManager.hasVisibleWindows() && !configShareModal.shouldRender()
+        return !startupWarmup && !WindowManager.INSTANCE.hasVisibleWindows() && !configShareModal.shouldRender()
                 && !waypointEditor.shouldRender() && !menuDragging;
     }
 
@@ -331,7 +332,7 @@ public class MenuScreen extends Screen implements QuickImports {
         closeCosmeticsView();
         closeConfigsView();
         closeMessengerView();
-        windowManager.closeAll();
+        WindowManager.INSTANCE.closeAll();
         SelectComponent.closeAllDropdowns();
         MultiSelectComponent.closeAllDropdowns();
         moduleDescriptionComponent.hide();
@@ -339,7 +340,7 @@ public class MenuScreen extends Screen implements QuickImports {
     }
 
     public void closeModuleDetail() {
-        windowManager.closeAll();
+        WindowManager.INSTANCE.closeAll();
         moduleDetailComponent.closeDetail();
     }
 
@@ -392,7 +393,7 @@ public class MenuScreen extends Screen implements QuickImports {
     }
 
     private void prepareWaypointEditor() {
-        windowManager.closeAll();
+        WindowManager.INSTANCE.closeAll();
         SelectComponent.closeAllDropdowns();
         MultiSelectComponent.closeAllDropdowns();
         waypointEditor.position(x, y).size(width, height);
@@ -490,7 +491,7 @@ public class MenuScreen extends Screen implements QuickImports {
         double overlayMouseX = toMenuCoordinateX(mouseX);
         double overlayMouseY = toMenuCoordinateY(mouseY);
         boolean insideMenu = MathUtil.isHovered(overlayMouseX, overlayMouseY, x, y, width, height);
-        boolean clickInsideWindow = windowManager.isMouseOverAnyWindow(overlayMouseX, overlayMouseY);
+        boolean clickInsideWindow = WindowManager.INSTANCE.isMouseOverAnyWindow(overlayMouseX, overlayMouseY);
 
         if (configShareModal.shouldRender()) {
             if (configShareModal.isOpen()) {
@@ -502,11 +503,11 @@ public class MenuScreen extends Screen implements QuickImports {
 
         if (waypointEditor.shouldRender() && !waypointEditor.isOpen()) return true;
         if (!clickInsideWindow) {
-            windowManager.closeAll();
+            WindowManager.INSTANCE.closeAll();
         }
 
         if (waypointEditor.isOpen()) {
-            if (clickInsideWindow) windowManager.mouseClicked(overlayMouseX, overlayMouseY, button);
+            if (clickInsideWindow) WindowManager.INSTANCE.mouseClicked(overlayMouseX, overlayMouseY, button);
             else waypointEditor.mouseClicked(overlayMouseX, overlayMouseY, button);
             return true;
         }
@@ -540,7 +541,7 @@ public class MenuScreen extends Screen implements QuickImports {
         }
 
         if (moduleDetailComponent.isOpen()) {
-            if (!clickInsideWindow || !windowManager.mouseClicked(overlayMouseX, overlayMouseY, button)) {
+            if (!clickInsideWindow || !WindowManager.INSTANCE.mouseClicked(overlayMouseX, overlayMouseY, button)) {
                 moduleDetailComponent.mouseClicked(overlayMouseX, overlayMouseY, button);
             }
             SelectComponent.handleGlobalClick(overlayMouseX, overlayMouseY);
@@ -549,7 +550,7 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
-        if (!clickInsideWindow || !windowManager.mouseClicked(overlayMouseX, overlayMouseY, button)) {
+        if (!clickInsideWindow || !WindowManager.INSTANCE.mouseClicked(overlayMouseX, overlayMouseY, button)) {
             for (AbstractComponent component : components) {
                 if (component != backgroundComponent && component.mouseClicked(overlayMouseX, overlayMouseY, button)) {
                     return true;
@@ -586,12 +587,12 @@ public class MenuScreen extends Screen implements QuickImports {
         }
         if (waypointEditor.shouldRender()) {
             // A color picker can still own a drag when the pointer leaves its bounds.
-            windowManager.mouseReleased(overlayMouseX, overlayMouseY, button);
+            WindowManager.INSTANCE.mouseReleased(overlayMouseX, overlayMouseY, button);
             if (waypointEditor.isOpen()) waypointEditor.mouseReleased(overlayMouseX, overlayMouseY, button);
             return true;
         }
         if (moduleDetailComponent.isOpen()) {
-            windowManager.mouseReleased(overlayMouseX, overlayMouseY, button);
+            WindowManager.INSTANCE.mouseReleased(overlayMouseX, overlayMouseY, button);
             moduleDetailComponent.mouseReleased(overlayMouseX, overlayMouseY, button);
             return true;
         }
@@ -607,7 +608,7 @@ public class MenuScreen extends Screen implements QuickImports {
         }
 
         components.forEach(component -> component.mouseReleased(overlayMouseX, overlayMouseY, button));
-        windowManager.mouseReleased(overlayMouseX, overlayMouseY, button);
+        WindowManager.INSTANCE.mouseReleased(overlayMouseX, overlayMouseY, button);
         return super.mouseReleased(click);
     }
 
@@ -631,7 +632,7 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
         if (waypointEditor.shouldRender()) {
-            if (waypointEditor.isOpen() && !windowManager.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY)) {
+            if (waypointEditor.isOpen() && !WindowManager.INSTANCE.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY)) {
                 waypointEditor.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY);
             }
             return true;
@@ -645,7 +646,7 @@ public class MenuScreen extends Screen implements QuickImports {
         }
 
         if (moduleDetailComponent.isOpen()) {
-            if (windowManager.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY)) {
+            if (WindowManager.INSTANCE.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY)) {
                 return true;
             }
             moduleDetailComponent.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY);
@@ -664,7 +665,7 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
-        if (!windowManager.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY)) {
+        if (!WindowManager.INSTANCE.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY)) {
             components.forEach(component -> component.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY));
         }
         return super.mouseDragged(click, deltaX, deltaY);
@@ -687,11 +688,11 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
         if (waypointEditor.shouldRender()) {
-            if (waypointEditor.isOpen()) windowManager.mouseScrolled(overlayMouseX, overlayMouseY, vertical);
+            if (waypointEditor.isOpen()) WindowManager.INSTANCE.mouseScrolled(overlayMouseX, overlayMouseY, vertical);
             return true;
         }
         if (moduleDetailComponent.isOpen()) {
-            if (windowManager.mouseScrolled(overlayMouseX, overlayMouseY, vertical)) {
+            if (WindowManager.INSTANCE.mouseScrolled(overlayMouseX, overlayMouseY, vertical)) {
                 return true;
             }
             backgroundComponent.position(x, y).size(width, height);
@@ -715,7 +716,7 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
-        if (!windowManager.mouseScrolled(overlayMouseX, overlayMouseY, vertical)) {
+        if (!WindowManager.INSTANCE.mouseScrolled(overlayMouseX, overlayMouseY, vertical)) {
             components.forEach(component -> component.mouseScrolled(overlayMouseX, overlayMouseY, vertical));
         }
         return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
@@ -757,20 +758,20 @@ public class MenuScreen extends Screen implements QuickImports {
 
         if (keyCode == 256 && shouldCloseOnEsc()) {
             if (animation.isDirection(FORWARDS)) {
-                windowManager.closeAll();
+                WindowManager.INSTANCE.closeAll();
                 animation.setDirection(BACKWARDS);
             }
             return true;
         }
 
         if (keyCode == GLFW.GLFW_KEY_F && input.hasCtrlOrCmd() && !SearchComponent.typing
-                && !backgroundComponent.isEditingConfigName() && !windowManager.hasVisibleWindows()
+                && !backgroundComponent.isEditingConfigName() && !WindowManager.INSTANCE.hasVisibleWindows()
                 && navigation.moduleGridActive()) {
             searchComponent.beginSearch();
             return true;
         }
 
-        if (!windowManager.keyPressed(keyCode, scanCode, modifiers)) {
+        if (!WindowManager.INSTANCE.keyPressed(keyCode, scanCode, modifiers)) {
             components.forEach(component -> component.keyPressed(keyCode, scanCode, modifiers));
         }
         return super.keyPressed(input);
@@ -779,7 +780,7 @@ public class MenuScreen extends Screen implements QuickImports {
     void routeClipboard(KeyInput input, ModuleClipboard clipboard) {
         if (waypointEditor.shouldRender() || configsView.shouldRender() || cosmeticsView.shouldRender()
                 || messengerView.shouldRender() || backgroundComponent.isEditingConfigName()) return;
-        if (windowManager.keyPressedOnTop(input.key(), input.scancode(), input.modifiers())) return;
+        if (WindowManager.INSTANCE.keyPressedOnTop(input.key(), input.scancode(), input.modifiers())) return;
         boolean paste = input.key() == GLFW.GLFW_KEY_V;
         if (moduleDetailComponent.isOpen()) {
             if (moduleDetailComponent.keyPressedOnSetting(input.key(), input.scancode(), input.modifiers())) return;
@@ -816,7 +817,7 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
-        if (!windowManager.keyReleased(keyCode, scanCode, modifiers)) {
+        if (!WindowManager.INSTANCE.keyReleased(keyCode, scanCode, modifiers)) {
             components.forEach(component -> component.keyReleased(keyCode, scanCode, modifiers));
         }
         return super.keyReleased(input);
@@ -850,7 +851,7 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
-        if (!windowManager.charTyped(chr, modifiers)) {
+        if (!WindowManager.INSTANCE.charTyped(chr, modifiers)) {
             components.forEach(component -> component.charTyped(chr, modifiers));
         }
         return super.charTyped(input);
@@ -886,7 +887,7 @@ public class MenuScreen extends Screen implements QuickImports {
             if (category == ModuleCategory.SEARCH) {
                 category = searchComponent.getPreviousCategory();
             }
-            windowManager.clear();
+            WindowManager.INSTANCE.clear();
             super.close();
         }
     }
@@ -917,7 +918,7 @@ public class MenuScreen extends Screen implements QuickImports {
             x = (overlayViewportWidth - width) / 2;
             y = (overlayViewportHeight - height) / 2;
         }
-        windowManager.getWindows().forEach(window -> window.fitToViewport());
+        WindowManager.INSTANCE.getWindows().forEach(window -> window.fitToViewport());
     }
 
     public int getOverlayViewportWidth() {
@@ -954,7 +955,7 @@ public class MenuScreen extends Screen implements QuickImports {
 
     private boolean shouldStartMenuDrag(double mx, double my, int button, boolean insideMenu) {
         if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !insideMenu || configShareModal.isOpen()
-                || configsView.isPopupOpen() || windowManager.isMouseOverAnyWindow(mx, my)
+                || configsView.isPopupOpen() || WindowManager.INSTANCE.isMouseOverAnyWindow(mx, my)
                 || backgroundComponent.isInteractiveHover(mx, my)) {
             return false;
         }

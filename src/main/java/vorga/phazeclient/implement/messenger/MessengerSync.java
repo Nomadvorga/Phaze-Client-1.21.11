@@ -6,10 +6,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import vorga.phazeclient.base.util.MessengerService.ChatUser;
-import vorga.phazeclient.base.util.MessengerService.Conversation;
-import vorga.phazeclient.base.util.MessengerService.Group;
-import vorga.phazeclient.base.util.MessengerService.Message;
+import vorga.phazeclient.implement.messenger.model.ChatUser;
+import vorga.phazeclient.implement.messenger.model.Conversation;
+import vorga.phazeclient.implement.messenger.model.Group;
+import vorga.phazeclient.implement.messenger.model.Message;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
 import vorga.phazeclient.implement.messenger.MessengerSession.Login;
 
@@ -24,7 +24,7 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import static vorga.phazeclient.base.util.MessengerService.GLOBAL_CONVERSATION_ID;
+import static vorga.phazeclient.implement.messenger.model.Conversation.GLOBAL_CONVERSATION_ID;
 import static vorga.phazeclient.implement.messenger.MessageStore.HISTORY_LIMIT;
 import static vorga.phazeclient.implement.messenger.MessengerPayloads.*;
 import static vorga.phazeclient.implement.messenger.MessengerSession.parseError;

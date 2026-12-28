@@ -41,10 +41,12 @@ public final class ArchitectureChecks {
             SHAPES + "HudBlurCache", SHAPES + "HudBlurCadence");
     private static final Set<String> MESSAGE_MODELS = Set.of(MESSENGER + "MessageStore",
             MESSENGER + "ChatRoster", MESSENGER + "ReadReceipts");
-    // The public message records are still nested in the facade. The facade itself is not a DTO.
-    private static final Set<String> MESSAGE_RECORDS = Set.of("Friend", "ServerInfo", "FriendRequest", "Conversation",
-            "Group", "GroupInvite", "Message", "GroupMember", "SharedPoint", "Attachment");
-    private static final Set<String> SESSION_AND_NOTICE_TYPES = Set.of("ChatUser", "Ping", "Notice", "NoticeKind");
+    private static final String DTO = MESSENGER + "model/";
+    private static final String MENU = ROOT + "implement/menu/";
+    // Only roots that dispatch to multiple feature packages terminate a graph walk.
+    private static final Set<String> DISPATCH = Set.of(MENU + "MenuScreen", MENU + "MenuUiSettings",
+            ROOT + "core/Main", SERVICE, MODULE, PROVIDER, HUD + "ExordiumAnimationBridge",
+            ROOT + "api/system/render/WorldOverlayRenderer", SHAPES + "Blur");
     // This picker is a registry adapter. Core settings must not gain a client, screen or renderer dependency.
     private static final Set<String> ITEM_TYPES = Set.of("net/minecraft/item/Item", "net/minecraft/item/ItemConvertible",
             "net/minecraft/item/Items", "net/minecraft/item/ItemStack", "net/minecraft/registry/Registries",
@@ -68,6 +70,9 @@ public final class ArchitectureChecks {
         for (var group : List.of(HUD_PLANS, MESSAGE_MODELS, Set.of(SETTINGS + "Setting", CONFIG + "SettingSerializer",
                 SHUTDOWN, RELOAD, PROVIDER, SCOPED, HTTP_TRANSPORT, MESSENGER_HTTP))) {
             for (String name : group) if (!checks.models.containsKey(name)) throw new AssertionError("Missing guarded class: " + name);
+        }
+        if (!checks.models.containsKey(DTO + "Message") || !checks.models.containsKey(DTO + "Conversation")) {
+            throw new AssertionError("Missing independent messenger models");
         }
         // The entry point includes its anonymous Fabric listener. The helpers alone can pass in isolation
         // even when the listener silently reverts to a sequence of unprotected calls.
@@ -99,9 +104,8 @@ public final class ArchitectureChecks {
             }
         }) {
             @Override public void visitInnerClass(String name, String outerName, String innerName, int access) {
-                // InnerClasses also names the enclosing facade of each nested record. Its presence
-                // alone does not mean the model calls the facade. Actual type references are visited.
-                if (SERVICE.equals(outerName) || (SHAPES + "Blur").equals(outerName)) return;
+                // The enclosing class metadata alone is not a call to the renderer.
+                if ((SHAPES + "Blur").equals(outerName)) return;
                 super.visitInnerClass(name, outerName, innerName, access);
             }
         }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
@@ -128,11 +132,7 @@ public final class ArchitectureChecks {
     // Follow helpers up to the next module or guarded class. Composition roots, UI and
     // shared render dispatchers deliberately know multiple modules in both directions.
     private static boolean boundary(String name) {
-        return name.startsWith(ROOT + "implement/menu/") || name.startsWith(ROOT + "implement/hud/")
-                || name.equals(ROOT + "core/Main") || name.equals(SERVICE) || name.startsWith(MODULES)
-                || name.equals(MODULE) || name.equals(PROVIDER)
-                || name.equals(HUD + "ExordiumAnimationBridge") || name.equals(ROOT + "api/system/render/WorldOverlayRenderer")
-                || name.equals(SHAPES + "Blur");
+        return name.startsWith(MODULES) || DISPATCH.contains(name);
     }
 
     private void verifyGraphs() {
@@ -175,6 +175,12 @@ public final class ArchitectureChecks {
         String helper = ROOT + "helpers/Bridge", next = ROOT + "helpers/Delegate";
         String first = MODULES + "one/A", second = MODULES + "two/B";
         expectViolation("Module package cycle", first + "$Inner", helper, next, second, first);
+        expectViolation("Module package cycle", first, MENU + "helpers/Bridge", second, first);
+        expectViolation("Module package cycle", first, ROOT + "base/QuickImports", MENU + "components/implement/window/WindowManager", second, first);
+        expectViolation("Module package cycle", first, ROOT + "implement/hud/Layout", second, first);
+        expectViolation("Unexpected dependency", DTO + "Attachment", SERVICE + "$Holder");
+        expectViolation("Unexpected dependency", DTO + "Message", MESSENGER + "MessageStore");
+        expectViolation("Unexpected dependency", DTO + "Message", "net/minecraft/text/Text");
         String config = CONFIG + "A";
         expectViolation("Model class cycle", config, helper, CONFIG + "B", config);
         expectViolation("Model class cycle", config, helper, next, config + "$Inner");
@@ -206,11 +212,13 @@ public final class ArchitectureChecks {
         valid.link(CONFIG + "ConfigManager", ROOT + "core/Main", client, "net/minecraft/client/util/Window");
         valid.link(SERVICE, sync, MESSENGER_HTTP);
         valid.link(MESSENGER_HTTP, HTTP_TRANSPORT, session + "$Transport");
-        valid.link(session, client, SERVICE + "$ChatUser");
+        expectViolation("Unexpected dependency", session, client);
+        expectViolation("Unexpected dependency", session, SERVICE + "$ChatUser");
+        valid.link(session, DTO + "ChatUser");
         valid.link(MESSENGER + "ChatWorld", SERVICE);
         valid.link(MESSENGER + "MessengerToasts", SERVICE, ROOT + "implement/menu/MenuScreen");
         valid.link(sync, helper, sync + "$History");
-        valid.link(helper, SERVICE + "$Message");
+        valid.link(helper, DTO + "Message");
         valid.verifyGraphs();
         // A DTO seen first must never mask a subsequent reference to the facade in the same helper.
         expectViolation(valid, "Unexpected indirect dependency", sync, helper, SERVICE);
@@ -267,18 +275,11 @@ public final class ArchitectureChecks {
             // Only the immutable rectangle crosses from the shape renderer into pass planning.
             return HUD_PLANS.contains(to) || target.equals(SHAPES + "Blur$BlurRegion");
         }
-        if (MESSAGE_MODELS.contains(from)) {
-            return MESSAGE_MODELS.contains(to) || (target.startsWith(SERVICE + "$")
-                    && MESSAGE_RECORDS.contains(target.substring(SERVICE.length() + 1)));
-        }
+        if (from.startsWith(DTO)) return to.startsWith(DTO);
+        if (MESSAGE_MODELS.contains(from)) return MESSAGE_MODELS.contains(to) || to.startsWith(DTO);
         if (from.equals(SERVICE) || messengerWorker(from)) {
-            // World and toast adapters consume the facade. Background workers consume data
-            // and callbacks, and the session still uses the Minecraft account directly.
-            if (to.equals(SERVICE)) {
-                if (target.equals(SERVICE)) return false;
-                String nested = target.substring(SERVICE.length() + 1);
-                return MESSAGE_RECORDS.contains(nested) || SESSION_AND_NOTICE_TYPES.contains(nested);
-            }
+            if (to.equals(SERVICE)) return false;
+            if (messengerWorker(from) && to.startsWith("net/minecraft/")) return false;
             return !to.equals(ROOT + "core/Main") && !to.startsWith(ROOT + "core/client/")
                     && !to.startsWith(ROOT + "implement/menu/") && !to.startsWith(ROOT + "mixins/")
                     && !to.startsWith("net/minecraft/client/gui/");
@@ -287,7 +288,7 @@ public final class ArchitectureChecks {
             if (to.startsWith(SETTINGS)) return true;
             // Legacy adapters for registry items, translated labels, template previews and value bounds.
             return switch (from.substring(SETTINGS.length())) {
-                case "implement/ItemPickerSetting" -> ITEM_TYPES.contains(target) || to.equals(ROOT + "base/util/Lang");
+                case "implement/ItemPickerSetting" -> ITEM_TYPES.contains(target);
                 case "implement/DiscordTemplateSetting" -> to.equals(ROOT + "api/system/discord/DiscordPresenceRenderer");
                 case "implement/ColorSetting" -> to.equals(ROOT + "base/util/math/MathUtil");
                 case "SettingPresentation" -> to.equals(ROOT + "api/system/localization/LocalizationManager");

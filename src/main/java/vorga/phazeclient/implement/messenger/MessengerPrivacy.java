@@ -7,12 +7,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 import static vorga.phazeclient.implement.messenger.MessengerRequests.complete;
 
 /** Tracks the latest local choice independently of the last server-confirmed value. */
-public final class MessengerPrivacy {
+public final class MessengerPrivacy implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
     private final MessengerSession session;
     private final MessengerRequests requests;
@@ -21,6 +22,16 @@ public final class MessengerPrivacy {
     private boolean confirmedShareServer;
     private long privacyVersion;
     private long settledPrivacyVersion;
+    private boolean closed;
+
+    @Override
+    public void close() {
+        synchronized (privacyLock) {
+            closed = true;
+            settledPrivacyVersion = privacyVersion;
+            shareServer = confirmedShareServer = false;
+        }
+    }
 
     public MessengerPrivacy(MessengerSession session, MessengerRequests requests) {
         this.session = session;
@@ -36,38 +47,54 @@ public final class MessengerPrivacy {
     }
 
     public void setShareServer(boolean share, Consumer<Boolean> completion) {
+        // Register the UI callback after unlocking: a stopped worker may reject inline.
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
         synchronized (privacyLock) {
-            long version = ++privacyVersion;
-            shareServer = share;
-            // Enqueue in tap order. The IO worker serializes acknowledgements and bootstrap reads.
-            requests.submit("Privacy update failed", (Boolean acknowledged) -> {
-                synchronized (privacyLock) {
-                    if (version > settledPrivacyVersion) {
-                        settledPrivacyVersion = version;
-                        if (acknowledged != null) confirmedShareServer = acknowledged;
-                        if (version == privacyVersion) shareServer = confirmedShareServer;
-                    }
-                }
-                complete(completion, acknowledged != null && acknowledged == share);
-            }, null, () -> savePrivacy(share, version));
+            if (closed) {
+                result.complete(false);
+            } else {
+                long version = ++privacyVersion;
+                shareServer = share;
+                // Enqueue in tap order. A cancelled, failed or stale write only retires its optimistic value.
+                requests.submit("Privacy update failed", success -> {
+                    settle(version, null);
+                    result.complete(success);
+                }, () -> savePrivacy(share, version));
+            }
+        }
+        result.thenAccept(success -> complete(completion, success));
+    }
+
+    private void settle(long version, Boolean acknowledged) {
+        synchronized (privacyLock) {
+            if (version <= settledPrivacyVersion) return;
+            settledPrivacyVersion = version;
+            if (acknowledged != null) confirmedShareServer = acknowledged;
+            if (version == privacyVersion) shareServer = confirmedShareServer;
         }
     }
 
-    private Boolean savePrivacy(boolean share, long version) {
+    private boolean savePrivacy(boolean share, long version) {
         JsonObject body = new JsonObject();
         body.addProperty("shareServer", share);
-        HttpResult result = session.request("POST", "/api/chat/me/privacy", body.toString());
+        var post = session.post("/api/chat/me/privacy", body.toString());
+        HttpResult result = post.result();
         Boolean saved = privacyValue(result);
-        if (saved == null && (result.status() == 200 || result.status() == 408 || result.status() >= 500)) {
+        if (saved != null) {
+            post.apply(() -> settle(version, saved));
+            return saved == share;
+        }
+        if (result.status() == 200 || result.status() == 408 || result.status() >= 500) {
             requests.post(() -> {
                 synchronized (privacyLock) {
-                    if (privacyVersion != version) return;
+                    if (closed || privacyVersion != version) return;
                 }
-                HttpResult snapshot = session.request("GET", "/api/chat/bootstrap?history=none", null);
-                acceptPrivacySnapshot(privacyValue(snapshot));
+                if (!post.isCurrent()) return;
+                Boolean snapshot = privacyValue(session.request("GET", "/api/chat/bootstrap?history=none", null));
+                post.apply(() -> acceptPrivacySnapshot(snapshot));
             });
         }
-        return saved;
+        return false;
     }
 
     private static Boolean privacyValue(HttpResult result) {
@@ -91,6 +118,7 @@ public final class MessengerPrivacy {
     private void acceptPrivacySnapshot(Boolean saved) {
         if (saved == null) return;
         synchronized (privacyLock) {
+            if (closed) return;
             confirmedShareServer = saved;
             if (privacyVersion == settledPrivacyVersion) shareServer = saved;
         }

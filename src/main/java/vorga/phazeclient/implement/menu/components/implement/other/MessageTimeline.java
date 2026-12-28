@@ -1,7 +1,7 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
-import vorga.phazeclient.base.util.MessengerService.Friend;
-import vorga.phazeclient.base.util.MessengerService.Message;
+import vorga.phazeclient.implement.messenger.model.Friend;
+import vorga.phazeclient.implement.messenger.model.Message;
 
 import java.time.Instant;
 import java.time.ZoneId;

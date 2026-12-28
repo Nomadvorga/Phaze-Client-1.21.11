@@ -240,12 +240,23 @@ public final class GuiInteractionChecks {
     }
 
     private static void messengerContracts() throws Exception {
-        String owner = "vorga/phazeclient/implement/menu/components/implement/other/MessengerViewComponent";
+        String prefix = "vorga/phazeclient/implement/menu/components/implement/other/Messenger";
+        String owner = prefix + "Painter";
         ClassNode messenger = readClass(owner);
+        ClassNode view = readClass(prefix + "ViewComponent");
         for (String name : List.of("renderNavigation", "renderCompactFriend", "renderConversationHeader",
                 "renderConversationCard", "renderFriendRequestCard", "renderSelectableUser",
                 "renderMessage", "renderInput", "renderActionButton", "renderRequestActionButton")) {
-            check(calls(method(messenger, name)).stream().anyMatch(call -> call.owner.equals(owner)
+            String panel = switch (name) {
+                case "renderNavigation", "renderCompactFriend" -> "Sidebar";
+                case "renderConversationHeader" -> "Painter";
+                case "renderConversationCard", "renderFriendRequestCard", "renderSelectableUser", "renderRequestActionButton" -> "Directory";
+                case "renderMessage" -> "MessageList";
+                case "renderInput" -> "ComposerPanel";
+                case "renderActionButton" -> "DetailsPanel";
+                default -> throw new AssertionError("Missing messenger panel for " + name);
+            };
+            check(calls(method(readClass(prefix + panel), name)).stream().anyMatch(call -> call.owner.equals(owner)
                             && call.name.equals("animatedHover")),
                     "messenger interactive control has an independent smooth hover: " + name);
         }
@@ -295,11 +306,11 @@ public final class GuiInteractionChecks {
         }
         check(!dotSpacing, "centered status labels do not reserve the removed dot's horizontal space");
         for (String name : List.of("renderCenter", "mouseClicked")) {
-            check(calls(method(messenger, name)).stream().anyMatch(call -> call.owner.equals(owner)
+            check(calls(method(view, name)).stream().anyMatch(call -> call.owner.equals(prefix + "Layout")
                             && call.name.equals("listBottom")),
                     "rendering and clicks share the same list viewport: " + name);
         }
-        MethodNode center = method(messenger, "renderCenter");
+        MethodNode center = method(view, "renderCenter");
         int onlineReads = 0;
         for (AbstractInsnNode instruction : center.instructions) {
             if (!(instruction instanceof MethodInsnNode call) || !call.name.equals("getOnlineCount")) continue;
@@ -309,7 +320,7 @@ public final class GuiInteractionChecks {
             for (AbstractInsnNode guard : center.instructions) {
                 if (center.instructions.indexOf(guard) >= readIndex) break;
                 if (!(guard instanceof FieldInsnNode field) || field.getOpcode() != Opcodes.GETSTATIC
-                        || !field.owner.equals(owner + "$Section") || !field.name.equals("GLOBAL")) continue;
+                        || !field.owner.equals(prefix + "Navigation$Section") || !field.name.equals("GLOBAL")) continue;
                 AbstractInsnNode branch = guard.getNext();
                 while (branch != null && branch.getOpcode() < 0) branch = branch.getNext();
                 globalGuard |= branch instanceof JumpInsnNode jump && jump.getOpcode() == Opcodes.IF_ACMPNE
@@ -321,7 +332,7 @@ public final class GuiInteractionChecks {
     }
 
     private static void messengerCardBounds() throws Exception {
-        ClassNode messenger = readClass("vorga/phazeclient/implement/menu/components/implement/other/MessengerViewComponent");
+        ClassNode messenger = readClass("vorga/phazeclient/implement/menu/components/implement/other/MessengerLayout");
         check(constant(messenger, "DIRECT_CARD_HEIGHT") == constant(messenger, "FRIEND_CARD_HEIGHT")
                         && constant(messenger, "DIRECT_CARD_HEIGHT") < 44.0F,
                 "direct-message cards are compact and match friend-card height");

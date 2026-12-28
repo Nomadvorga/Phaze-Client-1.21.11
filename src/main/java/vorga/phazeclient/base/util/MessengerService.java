@@ -1,6 +1,5 @@
 package vorga.phazeclient.base.util;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -9,15 +8,18 @@ import org.slf4j.LoggerFactory;
 import vorga.phazeclient.implement.messenger.ChatRoster;
 import vorga.phazeclient.implement.messenger.MessageStore;
 import vorga.phazeclient.implement.messenger.MessengerFriendRequests;
+import vorga.phazeclient.implement.messenger.MessengerGroups;
 import vorga.phazeclient.implement.messenger.MessengerPayloads;
 import vorga.phazeclient.implement.messenger.MessengerPrivacy;
 import vorga.phazeclient.implement.messenger.MessengerRequests;
 import vorga.phazeclient.implement.messenger.MessengerTeammates;
 import vorga.phazeclient.implement.messenger.MessengerSession;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
+import vorga.phazeclient.implement.messenger.MessengerSession.Post;
 import vorga.phazeclient.implement.messenger.MessengerStream;
 import vorga.phazeclient.implement.messenger.MessengerSync;
 import vorga.phazeclient.implement.messenger.ReadReceipts;
+import vorga.phazeclient.implement.messenger.model.*;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -33,18 +35,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static vorga.phazeclient.implement.messenger.MessengerPayloads.*;
 import static vorga.phazeclient.implement.messenger.MessengerRequests.complete;
-import static vorga.phazeclient.implement.messenger.MessengerSession.parseError;
 
 public final class MessengerService {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
 
     public static final String BLOCKED_BY_RECIPIENT = "blocked_by_recipient";
     public static final String RECIPIENT_BLOCKED = "recipient_blocked";
-    public static final String MESSAGE_BLOCKED = "Message blocked: ";
-    public static final String FRIEND_REQUEST_SELF = "friend_request_self";
+    public static final String MESSAGE_BLOCKED = MessengerSession.MESSAGE_BLOCKED;
+    public static final String FRIEND_REQUEST_SELF = MessengerFriendRequests.FRIEND_REQUEST_SELF;
 
     private static final class Holder {
         private static final MessengerService INSTANCE = new MessengerService();
@@ -61,62 +63,13 @@ public final class MessengerService {
         return ADMIN_USER_ID.equals(userId);
     }
 
-    public record Conversation(String id, String participantId, String username,
-                               String lastText, long lastCreatedAt, int unreadCount) {}
-
-    public record Friend(String id, String username, long createdAt) {}
-
-    public record FriendRequest(long id, String requesterId, String requesterUsername,
-                                String targetId, String targetUsername, String status,
-                                long createdAt) {}
-
-    public record ChatUser(String id, String username) {}
-
-    public record ServerInfo(String name, String address) {}
-
-    public record Attachment(String type, String serverKey, String dimension, int x, int y, int z, String configId,
-                             String server, int color, int display, String realm) {
-        public boolean isPoint() {
-            return "waypoint".equals(type) || "death".equals(type);
-        }
-    }
-
-    public record Message(long id, long sequence, String senderId, String senderUsername,
-                          String text, Attachment attachment, long createdAt) {}
-
-    public record GroupMember(String id, String username, String role) {
-        public boolean isOwner() {
-            return "owner".equals(role);
-        }
-
-        public boolean isAdmin() {
-            return "admin".equals(role);
-        }
-    }
-
-    public record Group(String id, String name, String ownerId, List<GroupMember> members,
-                        String lastSender, String lastText, long lastCreatedAt, int unreadCount) {
-        public GroupMember member(String userId) {
-            for (GroupMember member : members) if (member.id().equals(userId)) return member;
-            return null;
-        }
-    }
-
-    public record GroupInvite(long id, String groupId, String groupName, String inviterId, String inviterUsername) {}
-
-    public record Ping(String userId, String username, String label, String serverKey, String dimension,
-                       int x, int y, int z, long expiresAt) {}
-
-    public enum NoticeKind { MESSAGE, FRIEND_ONLINE, FRIEND_REQUEST, GROUP_INVITE, PING, MENTION, POINT }
-
-    public record Notice(NoticeKind kind, String username, String text, String conversationId, Ping ping) {}
-
     private final AtomicBoolean started = new AtomicBoolean(false);
     private volatile boolean stopped;
     private final ChatRoster roster = new ChatRoster();
     private final MessageStore messages = new MessageStore();
     // Guarded by messages. Leaving invalidates queued and in-flight sends even if the same group is rejoined.
     private final Map<String, String> pendingGroupSends = new HashMap<>();
+    private final Consumer<Iterable<String>> preload;
     private final MessengerSession session;
     private final MessengerStream stream;
     private final MessengerRequests requests;
@@ -125,6 +78,7 @@ public final class MessengerService {
     private final ReadReceipts receipts;
     private final MessengerSync sync;
     private final MessengerFriendRequests friendRequests;
+    private final MessengerGroups groups;
     private final CopyOnWriteArrayList<Ping> pings = new CopyOnWriteArrayList<>();
 
     private volatile boolean firstRefreshComplete;
@@ -136,22 +90,27 @@ public final class MessengerService {
     private volatile ChatUser currentUser;
     private volatile Consumer<Notice> noticeListener;
 
-    public static final String GLOBAL_CONVERSATION_ID = "00000000000000000000000000000001";
+    public static final String GLOBAL_CONVERSATION_ID = Conversation.GLOBAL_CONVERSATION_ID;
     private static final long PING_LIFETIME_MS = 10_000L;
 
     private MessengerService() {
-        this(new MessengerHttp());
+        this(new MessengerHttp(() -> RemoteRulesService.getInstance().getApiBase(), 40_000),
+                MessengerAccount::current, names -> SkinAvatarService.getInstance().preload(names),
+                MessengerStream.Timing.DEFAULT);
     }
 
-    MessengerService(MessengerSession.Transport transport) {
-        session = new MessengerSession(transport, this::setStatus, this::loggedIn);
+    MessengerService(MessengerSession.Transport transport, Supplier<MessengerSession.Account> account,
+                     Consumer<Iterable<String>> preload, MessengerStream.Timing timing) {
+        this.preload = preload;
+        session = new MessengerSession(transport, account, this::setStatus, this::loggedIn);
         requests = new MessengerRequests(session, this::setStatus);
         receipts = requests.readReceipts(this::sendReadReceipt);
         privacy = new MessengerPrivacy(session, requests);
         sync = new MessengerSync(session, roster, messages, privacy, () -> currentUser, this::setStatus,
                 requests, () -> selectedConversation);
         friendRequests = new MessengerFriendRequests(session, requests, sync, roster, this::isSelf, this::setStatus,
-                names -> SkinAvatarService.getInstance().preload(names));
+                preload::accept);
+        groups = new MessengerGroups(session, requests, sync, roster, this::setStatus, this::removeGroupLocally);
         teammates = new MessengerTeammates(session, requests);
         stream = new MessengerStream(session, this::setStatus, resync -> {
             if (stopped) return;
@@ -160,7 +119,7 @@ public final class MessengerService {
                 boolean loaded = refreshState();
                 if (!loaded && !resync && !Thread.currentThread().isInterrupted()) refreshState();
             });
-        }, this::handleEvent);
+        }, this::handleEvent, timing);
     }
 
     public void start() {
@@ -173,8 +132,8 @@ public final class MessengerService {
         }, 2L, TimeUnit.SECONDS);
     }
 
-    public void setNoticeListener(Consumer<Notice> listener) {
-        noticeListener = listener;
+    public synchronized void setNoticeListener(Consumer<Notice> listener) {
+        if (!stopped) noticeListener = listener;
     }
 
     private void notice(NoticeKind kind, String username, String text, String conversationId) {
@@ -296,7 +255,7 @@ public final class MessengerService {
 
     public boolean isUserOnline(String userId) {
         if (userId == null || userId.isBlank()) return false;
-        if (currentUser != null && userId.equals(currentUser.id())) return stream.isConnected();
+        if (isSelf(userId)) return stream.isConnected();
         ChatRoster.Presence info = roster.presence(userId);
         return info != null && info.online();
     }
@@ -342,7 +301,10 @@ public final class MessengerService {
     }
 
     public void selectConversation(String conversationId) {
-        selectedConversation = conversationId;
+        synchronized (this) {
+            if (stopped) return;
+            selectedConversation = conversationId;
+        }
         if (conversationId == null) return;
         if (!messages.hasHistory(conversationId)) {
             requests.post(() -> {
@@ -403,23 +365,25 @@ public final class MessengerService {
             body.addProperty("clientMessageId", clientMessageId);
             body.addProperty("text", text.strip());
             if (attachment != null) body.add("attachment", attachment);
-            HttpResult result = session.request("POST", MessengerSync.messagesPath(conversationId), body.toString());
-            if (result.status() != 201 && result.status() != 200) {
-                setStatus(result.status() == 401 ? "Session expired" : parseError(result.body(), "Send failed"));
+            Post post = session.post(MessengerSync.messagesPath(conversationId), body.toString());
+            if (post.result().status() != 201 && post.result().status() != 200) {
+                post.reportFailure("Send failed");
                 return false;
             }
-            JsonObject message = acknowledgedMessage(result);
-            if (global) acceptGlobalMessage(message);
-            else acceptMessage(conversationId, message, groupSendId);
-            setStatus("Online");
+            Message message = post.decode("Send failed", root -> messageOf(root.getAsJsonObject("message")));
+            if (message == null) return false;
+            // Keep a valid ACK even if the session or group was replaced while the POST was in flight.
+            post.apply(() -> {
+                synchronized (messages) {
+                    if (groupSendId != null && !currentGroupSend(conversationId, groupSendId)) return;
+                    if (messages.append(conversationId, message) && !global && !roster.message(conversationId, message, 0)) {
+                        refreshUnknownConversation(conversationId, post);
+                    }
+                }
+                setStatus("Online");
+            });
             return true;
         });
-    }
-
-    private static JsonObject acknowledgedMessage(HttpResult result) {
-        JsonObject message = JsonParser.parseString(result.body()).getAsJsonObject().getAsJsonObject("message");
-        if (message == null || !message.has("id")) throw new IllegalStateException("Missing acknowledged message");
-        return message;
     }
 
     public void editPoint(String conversationId, long messageId, String text, JsonObject attachment, Consumer<Boolean> completion) {
@@ -432,12 +396,14 @@ public final class MessengerService {
             JsonObject body = new JsonObject();
             body.addProperty("text", text.strip());
             body.add("attachment", attachment);
-            HttpResult result = session.request("POST", MessengerSync.messagesPath(conversationId) + "/" + messageId + "/point", body.toString());
-            if (result.status() != 200) {
-                setStatus(parseError(result.body(), "Edit failed"));
+            Post post = session.post(MessengerSync.messagesPath(conversationId) + "/" + messageId + "/point", body.toString());
+            if (post.result().status() != 200) {
+                post.reportFailure("Edit failed");
                 return false;
             }
-            replaceMessage(conversationId, acknowledgedMessage(result));
+            Message edited = post.decode("Edit failed", root -> messageOf(root.getAsJsonObject("message")));
+            if (edited == null) return false;
+            post.apply(() -> changeMessage(conversationId, edited.id(), edited));
             return true;
         });
     }
@@ -448,17 +414,15 @@ public final class MessengerService {
             return;
         }
         requests.submit("Delete failed", completion, () -> {
-            HttpResult result = session.request("POST", MessengerSync.messagesPath(conversationId) + "/" + messageId + "/delete", "{}");
-            if (result.status() != 200) {
-                setStatus(parseError(result.body(), "Delete failed"));
+            Post post = session.post(MessengerSync.messagesPath(conversationId) + "/" + messageId + "/delete", "{}");
+            if (post.result().status() != 200) {
+                post.reportFailure("Delete failed");
                 return false;
             }
-            removeMessage(conversationId, messageId);
+            post.apply(() -> removeMessage(conversationId, messageId));
             return true;
         });
     }
-
-    public record SharedPoint(String conversationId, Message message) {}
 
     public int messagesVersion() {
         return messages.version();
@@ -545,19 +509,20 @@ public final class MessengerService {
         requests.submit("Conversation unavailable", completion, null, () -> {
             JsonObject body = new JsonObject();
             body.addProperty("participantId", participantId);
-            HttpResult result = session.request("POST", "/api/chat/conversations", body.toString());
-            if (result.status() != 201 && result.status() != 200) {
-                setStatus(parseError(result.body(), "Conversation unavailable"));
+            Post post = session.post("/api/chat/conversations", body.toString());
+            if (post.result().status() != 201 && post.result().status() != 200) {
+                post.reportFailure("Conversation unavailable");
                 return null;
             }
-            String id = JsonParser.parseString(result.body()).getAsJsonObject().get("conversationId").getAsString();
+            String id = post.decode("Conversation unavailable", root -> root.get("conversationId").getAsString());
+            if (id == null || !post.isCurrent()) return null;
             Conversation chat = findConversation(id);
             if (chat == null && sync.refreshConversations()) chat = findConversation(id);
             if (chat == null || !participantId.equals(chat.participantId())) {
-                setStatus("Conversation unavailable");
+                post.apply(() -> setStatus("Conversation unavailable"));
                 return null;
             }
-            return id;
+            return post.isCurrent() ? id : null;
         });
     }
 
@@ -567,14 +532,15 @@ public final class MessengerService {
             if (!ensureSessionSync()) return;
             JsonObject body = new JsonObject();
             body.addProperty("targetUserId", userId);
-            HttpResult result = session.request("POST", "/api/chat/friends/block", body.toString());
-            if (result.status() == 200) {
+            Post post = session.post("/api/chat/friends/block", body.toString());
+            if (post.result().status() != 200) {
+                post.reportFailure("Block failed");
+                return;
+            }
+            if (post.apply(() -> {
                 setStatus("User blocked");
                 roster.removeFriend(userId);
-                sync.refreshBlocked();
-            } else {
-                setStatus(parseError(result.body(), "Block failed"));
-            }
+            })) sync.refreshBlocked();
         });
     }
 
@@ -586,11 +552,16 @@ public final class MessengerService {
         requests.submit("Unblock failed", completion, () -> {
             JsonObject body = new JsonObject();
             body.addProperty("targetUserId", userId);
-            HttpResult result = session.request("POST", "/api/chat/friends/unblock", body.toString());
-            boolean success = result.status() == 200;
-            setStatus(success ? "User unblocked" : parseError(result.body(), "Unblock failed"));
-            if (success) roster.unblock(userId);
-            return success;
+            Post post = session.post("/api/chat/friends/unblock", body.toString());
+            if (post.result().status() != 200) {
+                post.reportFailure("Unblock failed");
+                return false;
+            }
+            post.apply(() -> {
+                setStatus("User unblocked");
+                roster.unblock(userId);
+            });
+            return true;
         });
     }
 
@@ -610,135 +581,53 @@ public final class MessengerService {
         requests.submit("Remove friend failed", completion, () -> {
             JsonObject body = new JsonObject();
             body.addProperty("targetUserId", userId);
-            HttpResult result = session.request("POST", "/api/chat/friends/remove", body.toString());
-            boolean success = result.status() == 200;
-            setStatus(success ? "Friend removed" : parseError(result.body(), "Remove friend failed"));
-            if (success) {
-                roster.removeFriend(userId);
-                refreshStatePart("conversations", sync::refreshConversations);
+            Post post = session.post("/api/chat/friends/remove", body.toString());
+            if (post.result().status() != 200) {
+                post.reportFailure("Remove friend failed");
+                return false;
             }
-            return success;
+            if (post.apply(() -> {
+                setStatus("Friend removed");
+                roster.removeFriend(userId);
+            })) refreshStatePart("conversations", sync::refreshConversations);
+            return true;
         });
     }
 
     public void createGroup(String name, Collection<String> inviteIds, Consumer<String> completion) {
-        requests.submit("Group failed", completion, null, () -> {
-            JsonObject body = new JsonObject();
-            body.addProperty("name", name == null ? "" : name.trim());
-            JsonArray invites = new JsonArray();
-            for (String id : inviteIds) invites.add(id);
-            body.add("inviteUserIds", invites);
-            Group group = acknowledgedGroup(session.request("POST", "/api/chat/groups", body.toString()), 201);
-            if (group == null) return null;
-            roster.upsertGroup(group, Map.of());
-            return group.id();
-        });
-    }
-
-    private Group acknowledgedGroup(HttpResult result, int expected) {
-        if (result.status() != expected) {
-            groupFailure(result);
-            return null;
-        }
-        try {
-            JsonElement row = JsonParser.parseString(result.body()).getAsJsonObject().get("group");
-            Group parsed = groupOf(row, false, null);
-            setStatus("Online");
-            return parsed;
-        } catch (RuntimeException malformed) {
-            reconcileGroups();
-            throw malformed;
-        }
-    }
-
-    private void groupFailure(HttpResult result) {
-        setStatus(parseError(result.body(), "Group failed"));
-        if (result.status() >= 500 || result.status() == 408) reconcileGroups();
-    }
-
-    // The server may already have acted. Re-read membership and invitations without repeating the POST.
-    private void reconcileGroups() {
-        requests.post(() -> refreshStatePart("groups", sync::refreshGroups));
+        groups.createGroup(name, inviteIds, completion);
     }
 
     public void renameGroup(String groupId, String name, Consumer<Boolean> completion) {
-        JsonObject body = new JsonObject();
-        body.addProperty("name", name == null ? "" : name.trim());
-        groupAction(groupId, "rename", body, completion);
+        groups.renameGroup(groupId, name, completion);
     }
 
     public void inviteToGroup(String groupId, String userId, Consumer<Boolean> completion) {
-        JsonObject body = new JsonObject();
-        body.addProperty("targetUserId", userId);
-        groupAction(groupId, "invite", body, completion);
+        groups.inviteToGroup(groupId, userId, completion);
     }
 
     public void kickFromGroup(String groupId, String userId, Consumer<Boolean> completion) {
-        JsonObject body = new JsonObject();
-        body.addProperty("targetUserId", userId);
-        groupAction(groupId, "kick", body, completion);
+        groups.kickFromGroup(groupId, userId, completion);
     }
 
     public void setGroupRole(String groupId, String userId, String role, Consumer<Boolean> completion) {
-        JsonObject body = new JsonObject();
-        body.addProperty("targetUserId", userId);
-        body.addProperty("role", role);
-        groupAction(groupId, "role", body, completion);
+        groups.setGroupRole(groupId, userId, role, completion);
     }
 
     public void leaveGroup(String groupId, Consumer<Boolean> completion) {
-        groupAction(groupId, "leave", new JsonObject(), success -> {
-            if (success) removeGroupLocally(groupId);
-            if (completion != null) completion.accept(success);
-        });
+        groups.leaveGroup(groupId, completion);
     }
 
     public void deleteGroup(String groupId, Consumer<Boolean> completion) {
-        groupAction(groupId, "delete", new JsonObject(), success -> {
-            if (success) removeGroupLocally(groupId);
-            if (completion != null) completion.accept(success);
-        });
-    }
-
-    private void groupAction(String groupId, String action, JsonObject body, Consumer<Boolean> completion) {
-        if (groupId == null || !groupId.matches("[0-9a-f]{32}")) {
-            if (completion != null) completion.accept(false);
-            return;
-        }
-        requests.submit("Group failed", completion, () -> {
-            HttpResult result = session.request("POST", "/api/chat/groups/" + groupId + "/" + action, body.toString());
-            boolean success = result.status() == 200 || result.status() == 201;
-            if (success) setStatus("Online");
-            else groupFailure(result);
-            return success;
-        });
+        groups.deleteGroup(groupId, completion);
     }
 
     public void acceptGroupInvite(long inviteId, Consumer<String> completion) {
-        requests.submit("Group failed", completion, null, () -> {
-            JsonObject body = new JsonObject();
-            body.addProperty("inviteId", inviteId);
-            Group group = acknowledgedGroup(session.request("POST", "/api/chat/groups/invites/accept", body.toString()), 200);
-            if (group == null) return null;
-            roster.upsertGroup(group, Map.of());
-            roster.removeInvite(inviteId);
-            sync.loadMessages(group.id());
-            return group.id();
-        });
+        groups.acceptGroupInvite(inviteId, completion);
     }
 
     public void declineGroupInvite(long inviteId, Consumer<Boolean> completion) {
-        requests.submit("Group failed", completion, () -> {
-            JsonObject body = new JsonObject();
-            body.addProperty("inviteId", inviteId);
-            HttpResult result = session.request("POST", "/api/chat/groups/invites/decline", body.toString());
-            if (result.status() != 200) {
-                groupFailure(result);
-                return false;
-            }
-            roster.removeInvite(inviteId);
-            return true;
-        });
+        groups.declineGroupInvite(inviteId, completion);
     }
 
     public void setShareServer(boolean share, Consumer<Boolean> completion) {
@@ -774,11 +663,21 @@ public final class MessengerService {
             setStatus("Offline");
             stopped = true;
             noticeListener = null;
+            currentUser = null;
+            selectedConversation = null;
+            pings.clear();
         }
         session.close();
         stream.close();
-        requests.close();
+        receipts.close();
         teammates.clear();
+        privacy.close();
+        synchronized (messages) {
+            pendingGroupSends.clear();
+            messages.close();
+            roster.close();
+        }
+        requests.close();
     }
 
     private boolean refreshState() {
@@ -845,7 +744,8 @@ public final class MessengerService {
 
     private void preloadAvatars() {
         Set<String> usernames = new HashSet<>();
-        if (currentUser != null) usernames.add(currentUser.username());
+        ChatUser self = currentUser;
+        if (self != null) usernames.add(self.username());
         roster.friends().forEach(friend -> usernames.add(friend.username()));
         roster.blocked().forEach(friend -> usernames.add(friend.username()));
         roster.conversations().forEach(conversation -> usernames.add(conversation.username()));
@@ -853,7 +753,7 @@ public final class MessengerService {
         roster.incoming().forEach(request -> usernames.add(request.requesterUsername()));
         roster.outgoing().forEach(request -> usernames.add(request.targetUsername()));
         getGlobalMessages().forEach(message -> usernames.add(message.senderUsername()));
-        SkinAvatarService.getInstance().preload(usernames);
+        preload.accept(usernames);
     }
 
     private boolean loadGlobalMessages() {
@@ -874,7 +774,7 @@ public final class MessengerService {
                     if (GLOBAL_CONVERSATION_ID.equals(conversationId)) {
                         acceptGlobalMessage(root.getAsJsonObject("message"));
                     } else {
-                        acceptMessage(conversationId, root.getAsJsonObject("message"), null);
+                        acceptMessage(conversationId, root.getAsJsonObject("message"));
                     }
                 }
                 case "message_update" -> replaceMessage(root.get("conversationId").getAsString(),
@@ -896,7 +796,7 @@ public final class MessengerService {
                     if ("added".equals(root.get("action").getAsString())) {
                         friendRequests.friendAdded(new Friend(userId, usernameOf(user), System.currentTimeMillis()),
                                 root.has("online") && root.get("online").getAsBoolean());
-                        SkinAvatarService.getInstance().preload(List.of(usernameOf(user)));
+                        preload.accept(List.of(usernameOf(user)));
                     } else {
                         roster.removeFriend(userId);
                     }
@@ -922,7 +822,7 @@ public final class MessengerService {
                     roster.upsertGroup(parsed, members);
                     List<String> names = new ArrayList<>();
                     parsed.members().forEach(member -> names.add(member.username()));
-                    SkinAvatarService.getInstance().preload(names);
+                    preload.accept(names);
                 }
                 case "group_invite" -> {
                     if (root.has("removedId")) {
@@ -949,9 +849,12 @@ public final class MessengerService {
                             root.get("serverKey").getAsString(), root.get("dimension").getAsString(),
                             root.get("x").getAsInt(), root.get("y").getAsInt(), root.get("z").getAsInt(),
                             System.currentTimeMillis() + lifetime);
-                    pings.removeIf(existing -> existing.userId().equals(userId));
-                    pings.add(ping);
-                    while (pings.size() > 16) pings.remove(0);
+                    synchronized (this) {
+                        if (stopped) return;
+                        pings.removeIf(existing -> existing.userId().equals(userId));
+                        pings.add(ping);
+                        while (pings.size() > 16) pings.remove(0);
+                    }
                     if (admin) notice(NoticeKind.PING, ping.username(), label, null, ping);
                 }
                 default -> {
@@ -986,7 +889,7 @@ public final class MessengerService {
         }
     }
 
-    private void acceptMessage(String conversationId, JsonObject message, String groupSendId) {
+    private void acceptMessage(String conversationId, JsonObject message) {
         if (message == null || !message.has("id")) return;
         Message parsed = messageOf(message);
         boolean own = isSelf(parsed.senderId());
@@ -994,20 +897,10 @@ public final class MessengerService {
         int bump = !own && !onScreen ? 1 : 0;
         boolean known;
         synchronized (messages) {
-            // The server may have accepted this send before a group removal arrived over SSE.
-            // Keep the successful acknowledgement, but never recreate the removed history.
-            if (groupSendId != null && !currentGroupSend(conversationId, groupSendId)) return;
             if (!messages.append(conversationId, parsed)) return;
             known = roster.message(conversationId, parsed, bump);
         }
-        if (!known) {
-            requests.post(() -> {
-                // A concurrent bootstrap may already have supplied the previously unknown chat.
-                if (findConversation(conversationId) != null || getGroup(conversationId) != null) return;
-                sync.refreshConversations();
-                sync.refreshGroups();
-            });
-        }
+        if (!known) refreshUnknownConversation(conversationId, null);
         if (onScreen && !own) markRead(conversationId);
         if (!own && mentionsMe(parsed.text())) {
             notice(NoticeKind.MENTION, parsed.senderUsername(), parsed.text(), conversationId);
@@ -1016,6 +909,16 @@ public final class MessengerService {
         } else if (!own && !onScreen) {
             notice(NoticeKind.MESSAGE, parsed.senderUsername(), parsed.text(), conversationId);
         }
+    }
+
+    private void refreshUnknownConversation(String conversationId, Post source) {
+        requests.post(() -> {
+            if (source != null && !source.isCurrent()) return;
+            // A concurrent bootstrap may already have supplied the previously unknown chat.
+            if (findConversation(conversationId) != null || getGroup(conversationId) != null) return;
+            sync.refreshConversations();
+            if (source == null || source.isCurrent()) sync.refreshGroups();
+        });
     }
 
     private Conversation findConversation(String conversationId) {

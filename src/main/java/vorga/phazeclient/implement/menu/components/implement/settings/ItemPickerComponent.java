@@ -19,6 +19,7 @@ import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.components.implement.other.CheckComponent;
 import vorga.phazeclient.implement.menu.components.implement.window.AbstractWindow;
+import vorga.phazeclient.implement.menu.components.implement.window.WindowManager;
 import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.itempicker.ItemPickerColorWindow;
 
 import static vorga.phazeclient.api.system.font.Fonts.Type.INTER_BOLD;
@@ -172,7 +173,7 @@ public final class ItemPickerComponent extends AbstractSettingComponent {
     private void toggleColorWindow(float colorX, float colorY) {
         AbstractWindow existingWindow = null;
 
-        for (AbstractWindow window : windowManager.getWindows()) {
+        for (AbstractWindow window : WindowManager.INSTANCE.getWindows()) {
             if (window instanceof ItemPickerColorWindow pickerWindow && pickerWindow.getSetting() == setting) {
                 existingWindow = window;
                 break;
@@ -180,13 +181,13 @@ public final class ItemPickerComponent extends AbstractSettingComponent {
         }
 
         if (existingWindow != null) {
-            windowManager.delete(existingWindow);
+            WindowManager.INSTANCE.delete(existingWindow);
             return;
         }
 
-        for (AbstractWindow window : windowManager.getWindows()) {
+        for (AbstractWindow window : WindowManager.INSTANCE.getWindows()) {
             if (window instanceof ItemPickerColorWindow) {
-                windowManager.delete(window);
+                WindowManager.INSTANCE.delete(window);
             }
         }
 
@@ -195,7 +196,7 @@ public final class ItemPickerComponent extends AbstractSettingComponent {
         int windowX = MenuScreen.INSTANCE.clampOverlayX(colorX + COLOR_SIZE + 8.0F, windowWidth);
         int windowY = MenuScreen.INSTANCE.clampOverlayY(y + ROW_HEIGHT / 2.0F - windowHeight / 2.0F, windowHeight);
 
-        windowManager.add(new ItemPickerColorWindow(setting)
+        WindowManager.INSTANCE.add(new ItemPickerColorWindow(setting)
                 .position(windowX, windowY)
                 .size(ItemPickerColorWindow.WINDOW_WIDTH, ItemPickerColorWindow.WINDOW_HEIGHT)
                 .draggable(false));

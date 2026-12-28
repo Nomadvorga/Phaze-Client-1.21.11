@@ -16,6 +16,7 @@ import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.components.implement.window.AbstractWindow;
+import vorga.phazeclient.implement.menu.components.implement.window.WindowManager;
 import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.color.ColorWindow;
 import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.color.SettingColorPickerWindow;
 import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.color.component.*;
@@ -250,7 +251,7 @@ public class ColorComponent extends AbstractSettingComponent {
 
     private void toggleColorWindow() {
         AbstractWindow existingWindow = null;
-        for (AbstractWindow window : windowManager.getWindows()) {
+        for (AbstractWindow window : WindowManager.INSTANCE.getWindows()) {
             if (window instanceof SettingColorPickerWindow pickerWindow && pickerWindow.getSetting() == setting) {
                 existingWindow = window;
                 break;
@@ -258,13 +259,13 @@ public class ColorComponent extends AbstractSettingComponent {
         }
 
         if (existingWindow != null) {
-            windowManager.delete(existingWindow);
+            WindowManager.INSTANCE.delete(existingWindow);
             return;
         }
 
-        for (AbstractWindow window : windowManager.getWindows()) {
+        for (AbstractWindow window : WindowManager.INSTANCE.getWindows()) {
             if (window instanceof SettingColorPickerWindow) {
-                windowManager.delete(window);
+                WindowManager.INSTANCE.delete(window);
             }
         }
 
@@ -274,7 +275,7 @@ public class ColorComponent extends AbstractSettingComponent {
         int windowX = MenuScreen.INSTANCE.clampOverlayX(colorX + COLOR_SIZE + 8.0F, windowWidth);
         int windowY = MenuScreen.INSTANCE.clampOverlayY(y + ROW_HEIGHT / 2.0F - windowHeight / 2.0F, windowHeight);
 
-        windowManager.add(new SettingColorPickerWindow(setting)
+        WindowManager.INSTANCE.add(new SettingColorPickerWindow(setting)
                 .position(windowX, windowY)
                 .size(windowWidth, windowHeight)
                 .draggable(false));

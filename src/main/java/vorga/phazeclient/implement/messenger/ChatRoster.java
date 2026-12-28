@@ -1,12 +1,12 @@
 package vorga.phazeclient.implement.messenger;
 
-import vorga.phazeclient.base.util.MessengerService.Conversation;
-import vorga.phazeclient.base.util.MessengerService.Friend;
-import vorga.phazeclient.base.util.MessengerService.FriendRequest;
-import vorga.phazeclient.base.util.MessengerService.Group;
-import vorga.phazeclient.base.util.MessengerService.GroupInvite;
-import vorga.phazeclient.base.util.MessengerService.Message;
-import vorga.phazeclient.base.util.MessengerService.ServerInfo;
+import vorga.phazeclient.implement.messenger.model.Conversation;
+import vorga.phazeclient.implement.messenger.model.Friend;
+import vorga.phazeclient.implement.messenger.model.FriendRequest;
+import vorga.phazeclient.implement.messenger.model.Group;
+import vorga.phazeclient.implement.messenger.model.GroupInvite;
+import vorga.phazeclient.implement.messenger.model.Message;
+import vorga.phazeclient.implement.messenger.model.ServerInfo;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -25,7 +25,7 @@ import java.util.function.Predicate;
  * The stream updates the visible roster immediately. A pending HTTP snapshot keeps only the
  * metadata changes it needs to replay. Notices, receipts and history writes are never replayed.
  */
-public final class ChatRoster {
+public final class ChatRoster implements AutoCloseable {
     public record Presence(boolean online, ServerInfo server) {}
 
     /** Older group rows omit one of these fields, while an explicit null clears the server. */
@@ -79,6 +79,15 @@ public final class ChatRoster {
     // A successful send may return only the status. The next complete outgoing list supplies the IDs.
     private final Set<String> unlistedOutgoing = new HashSet<>();
     private Refresh active;
+    private boolean closed;
+
+    @Override
+    public synchronized void close() {
+        closed = true;
+        active = null;
+        unlistedOutgoing.clear();
+        visible = new State();
+    }
 
     public List<Conversation> conversations() { return visible.conversations; }
     public List<Group> groups() { return visible.groups; }
@@ -91,7 +100,7 @@ public final class ChatRoster {
     public Presence presence(String user) { return visible.presence.get(user); }
 
     synchronized void sentRequest(String user) {
-        if (visible.friends.stream().noneMatch(friend -> friend.id().equals(user))) unlistedOutgoing.add(user);
+        if (!closed && visible.friends.stream().noneMatch(friend -> friend.id().equals(user))) unlistedOutgoing.add(user);
     }
 
     synchronized boolean hasOutgoing(String user) {
@@ -164,6 +173,7 @@ public final class ChatRoster {
 
         public void commit() {
             synchronized (ChatRoster.this) {
+                if (closed) return;
                 if (active != this) throw new IllegalStateException("Roster refresh is closed");
                 changes.forEach(change -> change.accept(next));
                 if (receivedOutgoing) unlistedOutgoing.clear();
@@ -181,6 +191,7 @@ public final class ChatRoster {
     }
 
     private synchronized void apply(Consumer<State> change) {
+        if (closed) return;
         change.accept(visible);
         if (active != null) active.changes.add(change);
     }
@@ -344,6 +355,7 @@ public final class ChatRoster {
     }
 
     public synchronized boolean message(String chat, Message message, int unread) {
+        if (closed) return false;
         boolean known = message(visible, chat, message, unread);
         if (active != null) active.changes.add(state -> message(state, chat, message, unread));
         return known;

@@ -1,6 +1,11 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
 import vorga.phazeclient.base.util.MessengerService;
+import vorga.phazeclient.implement.messenger.model.Conversation;
+import vorga.phazeclient.implement.messenger.model.Friend;
+import vorga.phazeclient.implement.messenger.model.Group;
+import vorga.phazeclient.implement.messenger.model.GroupMember;
+import vorga.phazeclient.implement.messenger.model.Message;
 
 import java.util.List;
 
@@ -9,7 +14,7 @@ final class MessengerSelection {
     private final MessengerService service;
     private final MessengerActions actions;
     private final Runnable finishNote;
-    private MessengerService.Friend explicitProfile;
+    private Friend explicitProfile;
     private String friendId;
     private String conversationId;
     private String groupId;
@@ -20,15 +25,15 @@ final class MessengerSelection {
         this.finishNote = finishNote;
     }
 
-    MessengerService.Group group() { return service.getGroup(groupId); }
+    Group group() { return service.getGroup(groupId); }
     boolean groupMissing() { return groupId != null && group() == null; }
     boolean hasProfile() { return explicitProfile != null; }
     boolean isFriendSelected(String id) { return id.equals(friendId); }
     boolean selected(String id) { return isFriendSelected(id) || id.equals(conversationId); }
 
-    MessengerService.Conversation direct() {
+    Conversation direct() {
         if (conversationId == null) return null;
-        for (MessengerService.Conversation conversation : service.getConversations()) {
+        for (Conversation conversation : service.getConversations()) {
             if (conversationId.equals(conversation.id())) return conversation;
         }
         return null;
@@ -39,22 +44,22 @@ final class MessengerSelection {
         return direct() == null ? null : conversationId;
     }
 
-    MessengerService.Friend profile() {
+    Friend profile() {
         if (explicitProfile != null) return explicitProfile;
         if (friendId != null) {
-            for (MessengerService.Friend friend : service.getFriends()) {
+            for (Friend friend : service.getFriends()) {
                 if (friendId.equals(friend.id())) return friend;
             }
         }
-        MessengerService.Conversation conversation = direct();
+        Conversation conversation = direct();
         return conversation == null ? null
-                : new MessengerService.Friend(conversation.participantId(), conversation.username(), 0L);
+                : new Friend(conversation.participantId(), conversation.username(), 0L);
     }
 
     void selectProfile(String id, String username) {
         if (MessengerService.isAdmin(id)) return;
         clearProfile();
-        explicitProfile = new MessengerService.Friend(id, username, 0L);
+        explicitProfile = new Friend(id, username, 0L);
         friendId = id;
     }
 
@@ -82,7 +87,7 @@ final class MessengerSelection {
         groupId = null;
         friendId = userId;
         if (username != null && !MessengerService.isAdmin(userId)) {
-            explicitProfile = new MessengerService.Friend(userId, username, 0L);
+            explicitProfile = new Friend(userId, username, 0L);
         }
     }
 
@@ -95,24 +100,24 @@ final class MessengerSelection {
 
     void collectMentions(MessengerMentions menu) {
         if (groupId != null) {
-            MessengerService.Group group = group();
+            Group group = group();
             if (group == null) return;
             // Stable online-first order without copying and sorting all members for each keystroke.
             for (int pass = 0; pass < 2; pass++) {
-                for (MessengerService.GroupMember member : group.members()) {
+                for (GroupMember member : group.members()) {
                     if (service.isUserOnline(member.id()) == (pass == 0) && menu.offer(member.id(), member.username())) return;
                 }
             }
         } else if (conversationId != null) {
-            MessengerService.Conversation direct = direct();
+            Conversation direct = direct();
             if (direct != null) menu.offer(direct.participantId(), direct.username());
         } else {
-            List<MessengerService.Message> recent = service.getGlobalMessages();
+            List<Message> recent = service.getGlobalMessages();
             for (int i = recent.size() - 1; i >= 0; i--) {
-                MessengerService.Message message = recent.get(i);
+                Message message = recent.get(i);
                 if (menu.offer(message.senderId(), message.senderUsername())) return;
             }
-            for (MessengerService.Friend friend : service.getFriends()) {
+            for (Friend friend : service.getFriends()) {
                 if (menu.offer(friend.id(), friend.username())) return;
             }
         }

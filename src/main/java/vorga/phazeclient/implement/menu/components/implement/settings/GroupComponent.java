@@ -8,6 +8,7 @@ import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.other.CheckComponent;
 import vorga.phazeclient.implement.menu.components.implement.other.SettingComponent;
 import vorga.phazeclient.implement.menu.components.implement.window.AbstractWindow;
+import vorga.phazeclient.implement.menu.components.implement.window.WindowManager;
 import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.group.GroupWindow;
 import net.minecraft.client.gui.DrawContext;
 
@@ -95,7 +96,7 @@ public class GroupComponent extends AbstractSettingComponent {
 
         if (existingWindow != null) {
             closeChildGroupWindows(setting);
-            windowManager.delete(existingWindow);
+            WindowManager.INSTANCE.delete(existingWindow);
         } else {
             int windowWidth = 137;
             int windowHeight = 200;
@@ -111,12 +112,12 @@ public class GroupComponent extends AbstractSettingComponent {
                     .size(windowWidth, 23)
                     .draggable(false);
 
-            windowManager.add(groupWindow);
+            WindowManager.INSTANCE.add(groupWindow);
         }
     }
 
     private void closeChildGroupWindows(GroupSetting parentSetting) {
-        java.util.List<AbstractWindow> windowsCopy = new java.util.ArrayList<>(windowManager.getWindows());
+        java.util.List<AbstractWindow> windowsCopy = new java.util.ArrayList<>(WindowManager.INSTANCE.getWindows());
 
         for (Setting childSetting : parentSetting.getSubSettings()) {
             if (childSetting instanceof GroupSetting groupSetting) {
@@ -124,7 +125,7 @@ public class GroupComponent extends AbstractSettingComponent {
 
                 AbstractWindow childWindow = findWindow(groupSetting, windowsCopy);
                 if (childWindow != null) {
-                    windowManager.delete(childWindow);
+                    WindowManager.INSTANCE.delete(childWindow);
                 }
             }
         }
@@ -135,7 +136,7 @@ public class GroupComponent extends AbstractSettingComponent {
     }
 
     private AbstractWindow findWindow(GroupSetting targetSetting) {
-        return findWindow(targetSetting, windowManager.getWindows());
+        return findWindow(targetSetting, WindowManager.INSTANCE.getWindows());
     }
 
     private AbstractWindow findWindow(GroupSetting targetSetting, java.util.List<AbstractWindow> windows) {
