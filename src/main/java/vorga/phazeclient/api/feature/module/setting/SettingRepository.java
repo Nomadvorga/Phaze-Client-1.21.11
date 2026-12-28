@@ -41,7 +41,8 @@ public class SettingRepository implements Setupable {
             for (Setting setting : settings) reserveId(ids, setting);
             Set<GroupSetting> parents = Collections.newSetFromMap(new IdentityHashMap<>());
             for (Setting setting : additions) validate(setting, ids, parents);
-            for (Setting setting : additions) bind(setting);
+            String path = "control." + moduleId;
+            for (Setting setting : additions) bind(setting, path);
         }
         Collections.addAll(settings, additions);
     }
@@ -65,11 +66,12 @@ public class SettingRepository implements Setupable {
         }
     }
 
-    private void bind(Setting setting) {
+    private void bind(Setting setting, String parent) {
+        String path = setting.bindPresentation(parent);
         setting.setModuleContext(moduleId);
         setting.captureDefault();
         if (setting instanceof GroupSetting group) {
-            for (Setting child : group.getSubSettings()) bind(child);
+            for (Setting child : group.getSubSettings()) bind(child, path);
         }
     }
 

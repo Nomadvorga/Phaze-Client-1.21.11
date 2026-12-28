@@ -55,6 +55,16 @@ public final class LocalizationManager {
         return getOrDefault(key, key);
     }
 
+    /** The default catalog is the schema. Registration is independent of the active locale. */
+    public boolean hasKey(String key) {
+        return english.containsKey(key);
+    }
+
+    /** Shared option keys must match the exact token, including case and punctuation. */
+    public boolean matchesEnglish(String key, String token) {
+        return token != null && token.equals(english.get(key));
+    }
+
     /** Resolve an explicit resource ID, falling back to the authored label if the catalog is incomplete. */
     public String getOrDefault(String key, String fallback) {
         if (key == null) return fallback;

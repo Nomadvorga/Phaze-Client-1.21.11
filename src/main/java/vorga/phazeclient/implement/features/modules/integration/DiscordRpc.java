@@ -45,6 +45,12 @@ public final class DiscordRpc extends Module {
         super("discord_rpc", "Discord RPC", ModuleCategory.OTHER, true, false);
         templateContext.setFullWidth(true);
         templateContext.setSaveToConfig(false);
+        for (TextSetting details : new TextSetting[]{detailsTemplate, menuDetails, singleplayerDetails}) {
+            details.setLocalizationKeys("setting.details", "setting.description.discord_rpc.template");
+        }
+        for (TextSetting state : new TextSetting[]{stateTemplate, menuState, singleplayerState}) {
+            state.setLocalizationKeys("setting.state", "setting.description.discord_rpc.template");
+        }
         TextSetting[] templates = {detailsTemplate, stateTemplate, menuDetails, menuState,
                 singleplayerDetails, singleplayerState};
         for (TextSetting template : templates) {

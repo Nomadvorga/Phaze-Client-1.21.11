@@ -12,7 +12,6 @@ import vorga.phazeclient.api.system.font.Fonts;
 import vorga.phazeclient.api.system.font.msdf.MsdfFonts;
 import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
 import vorga.phazeclient.api.system.shape.ShapeProperties;
-import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.base.util.render.ScissorManager;
 import vorga.phazeclient.core.Main;
@@ -178,10 +177,8 @@ public class SelectComponent extends AbstractSettingComponent {
         float textAreaWidth = boxWidth - ARROW_HIT_WIDTH * 2;
         float textY = MenuStyle.centerMsdfTextY(VALUE_TEXT_SIZE, boxY, SELECT_BOX_HEIGHT);
 
-        String selectedName = setting.getSelected();
-
-        String selectedDisplay = Lang.translate(selectedName);
-        String previousDisplay = previousValue == null ? null : Lang.translate(previousValue);
+        String selectedDisplay = setting.getSelectedLocalized();
+        String previousDisplay = previousValue == null ? null : setting.getOptionLabel(previousValue);
 
         if (previousValue != null && progress < 1.0F) {
             ScissorManager scissor = Main.getInstance().getScissorManager();

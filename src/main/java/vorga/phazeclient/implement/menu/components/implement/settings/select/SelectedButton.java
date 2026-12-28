@@ -51,7 +51,7 @@ public class SelectedButton extends AbstractComponent {
         Matrix3x2fStack matrices = context.getMatrices();
         isHovered = MathUtil.isHovered(mouseX, mouseY, x, y, width, height);
 
-        alphaAnimation.setDirection(setting.getSelected().contains(text) ? Direction.FORWARDS : Direction.BACKWARDS);
+        alphaAnimation.setDirection(setting.getSelected().equals(text) ? Direction.FORWARDS : Direction.BACKWARDS);
 
         float opacity = alphaAnimation.getOutputFloat();
         int selectedOpacity = MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, opacity * alpha);
@@ -65,7 +65,7 @@ public class SelectedButton extends AbstractComponent {
         }
         MsdfRenderer.renderText(
                 MsdfFonts.bold(),
-                text,
+                setting.getOptionLabel(text),
                 ITEM_TEXT_SIZE,
                 MenuStyle.withAlpha(MenuStyle.TEXT_PRIMARY, alpha),
                 GuiMatrix.mat4(matrices),
@@ -94,8 +94,8 @@ public class SelectedButton extends AbstractComponent {
 
     public static Vector4f getRound(List<String> list, String text) {
         if (list.size() == 1) return new Vector4f(4);
-        if (list.getLast().contains(text)) return new Vector4f(0, 4, 0, 4);
-        if (list.getFirst().contains(text)) return new Vector4f(4, 0, 4, 0);
+        if (list.getLast().equals(text)) return new Vector4f(0, 4, 0, 4);
+        if (list.getFirst().equals(text)) return new Vector4f(4, 0, 4, 0);
         return new Vector4f(0);
     }
 }

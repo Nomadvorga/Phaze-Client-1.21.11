@@ -55,12 +55,17 @@ public class MultiSelectSetting extends Setting {
         return selected.contains(name);
     }
 
+    @Override
+    protected List<String> fixedChoices() {
+        return list == null ? List.of() : list;
+    }
+
     public List<String> getListLocalized() {
-        return list;
+        return list.stream().map(this::getOptionLabel).toList();
     }
 
     public List<String> getSelectedLocalized() {
-        return selected;
+        return selected.stream().map(this::getOptionLabel).toList();
     }
 
     @Override

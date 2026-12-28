@@ -3,6 +3,7 @@ package vorga.phazeclient.api.feature.module.setting;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -20,7 +21,7 @@ public class Setting {
         this(configId, null);
     }
 
-    /** Historical wire IDs double as default English labels. Keep the first argument stable. */
+    /** Historical profile IDs also provide fallback text. Edit visible strings in the catalogs. */
     public Setting(String configId, String description) {
         this(configId, configId, description);
     }
@@ -58,6 +59,33 @@ public class Setting {
 
     public final String getDescriptionTranslationKey() {
         return presentation.descriptionTranslationKey;
+    }
+
+    final String bindPresentation(String parent) {
+        String path = presentation.bind(parent, configId);
+        presentation.bindOptions(path, fixedChoices());
+        return path;
+    }
+
+    /** Choices are indexed by the exact token persisted in profiles. */
+    protected List<String> fixedChoices() {
+        return List.of();
+    }
+
+    public final void setOptionLocalizationKey(String value, String key) {
+        if (moduleContext != null) throw new IllegalStateException("Option keys already registered: " + configId);
+        if (key == null || key.isBlank() || !fixedChoices().contains(value)) {
+            throw new IllegalArgumentException("Unknown option or empty translation key: " + configId + "/" + value);
+        }
+        presentation.setOptionKey(value, key);
+    }
+
+    public final String getOptionTranslationKey(String value) {
+        return presentation.optionKey(value);
+    }
+
+    public final String getOptionLabel(String value) {
+        return presentation.localizedOption(value);
     }
 
     public boolean isVisible() {

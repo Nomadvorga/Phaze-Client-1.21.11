@@ -405,12 +405,16 @@ public class CategoryComponent extends AbstractComponent {
             return true;
         }
 
-        if (setting instanceof SelectSetting selectSetting && selectSetting.getList() != null) {
-            return selectSetting.getList().stream().anyMatch(option -> option.toLowerCase(Locale.ROOT).contains(searchText));
-        }
-
-        if (setting instanceof MultiSelectSetting multiSelectSetting && multiSelectSetting.getList() != null) {
-            return multiSelectSetting.getList().stream().anyMatch(option -> option.toLowerCase(Locale.ROOT).contains(searchText));
+        List<String> options = switch (setting) {
+            case SelectSetting select -> select.getList();
+            case MultiSelectSetting multi -> multi.getList();
+            default -> null;
+        };
+        if (options != null) {
+            for (String option : options) {
+                if (option.toLowerCase(Locale.ROOT).contains(searchText)
+                        || setting.getOptionLabel(option).toLowerCase(Locale.ROOT).contains(searchText)) return true;
+            }
         }
 
         if (setting instanceof GroupSetting groupSetting) {

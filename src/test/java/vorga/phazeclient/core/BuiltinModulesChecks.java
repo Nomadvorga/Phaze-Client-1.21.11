@@ -9,6 +9,7 @@ import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.ModuleProvider;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.*;
+import vorga.phazeclient.api.system.localization.LocalizationManager;
 import vorga.phazeclient.implement.config.SettingSerializer;
 import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.SettingComponents;
@@ -43,13 +44,14 @@ public final class BuiltinModulesChecks {
                 SettingSerializer.CURRENT.prepareFlat(module, document);
                 collectKeys(schema, module.getName(), module.settings(), document);
                 verifyControls(module.settings());
+                verifyLanguages(module, document);
                 for (var setting : module.settings()) verifyDefault(module, setting);
             }
             if (names.size() != 108) throw new AssertionError("Unexpected module count " + names.size());
             verifyKeys(schema);
             resetAfterFirstEdit();
             selectionChanges();
-            System.out.println("Builtin registry, setting defaults and serialization passed for " + names.size() + " modules");
+            System.out.println("Builtin registry, localization, setting defaults and serialization passed for " + names.size() + " modules");
         } finally {
             gameDir.set(loader, previous);
         }
@@ -96,6 +98,64 @@ public final class BuiltinModulesChecks {
             var setting = settings.get(i);
             if (controls.get(i).getSetting() != setting) throw new AssertionError("Control order: " + setting.getConfigId());
             if (setting instanceof GroupSetting group) verifyControls(group.getSubSettings());
+        }
+    }
+
+    private static void verifyLanguages(Module module, JsonObject profile) {
+        var catalog = LocalizationManager.getInstance();
+        String previous = catalog.getActive();
+        try {
+            for (String locale : List.of(LocalizationManager.RUSSIAN, LocalizationManager.ENGLISH)) {
+                catalog.setActive(locale);
+                verifyTranslations(catalog, module.getIdentifier(), module.settings());
+                if (!profile.equals(SettingSerializer.writeFlat(module))) {
+                    throw new AssertionError("Locale changed serialized settings in " + module.getIdentifier());
+                }
+            }
+        } finally {
+            catalog.setActive(previous);
+        }
+    }
+
+    private static void verifyTranslations(LocalizationManager catalog, String parent, List<Setting> settings) {
+        for (Setting setting : settings) {
+            String path = parent + "/" + setting.getConfigId();
+            String name = setting.getNameTranslationKey();
+            if (name == null || !catalog.hasKey(name) || !catalog.get(name).equals(setting.getName()) || setting.getName().isBlank()) {
+                throw new AssertionError("Missing or unused label for " + path + " in " + catalog.getActive());
+            }
+            if (!setting.getRawDescription().isEmpty()) {
+                String hint = setting.getDescriptionTranslationKey();
+                // Discord narrows the list of supported template variables at runtime.
+                if (hint == null || !catalog.hasKey(hint) || setting.getDescription().isBlank()
+                        || (!(setting instanceof DiscordTemplateSetting) && !catalog.get(hint).equals(setting.getDescription()))) {
+                    throw new AssertionError("Missing or unused description for " + path + " in " + catalog.getActive());
+                }
+            }
+            if (setting instanceof SelectSetting select && !select.hasDynamicValues()) {
+                verifyOptions(catalog, path, setting, select.getList(), select.getListLocalized());
+            } else if (setting instanceof MultiSelectSetting multi) {
+                verifyOptions(catalog, path, setting, multi.getList(), multi.getListLocalized());
+            }
+            if (setting instanceof GroupSetting group) verifyTranslations(catalog, path, group.getSubSettings());
+        }
+    }
+
+    private static void verifyOptions(LocalizationManager catalog, String path, Setting setting,
+                                      List<String> values, List<String> captions) {
+        if (captions.size() != values.size()) throw new AssertionError("Missing option in " + path);
+        for (int i = 0; i < values.size(); i++) {
+            String token = values.get(i);
+            String key = setting.getOptionTranslationKey(token);
+            // Keep format samples, symbols, exact outgoing messages and language names literal.
+            if (key == null && !(Character.isDigit(token.charAt(0))
+                    || List.of("X", "Y", "Z", "C", "GPU", "FPS", "gg", "GG", "Русский").contains(token))) {
+                throw new AssertionError("Missing option label: " + path + "/" + token);
+            }
+            String caption = key == null ? token : catalog.get(key);
+            if ((key != null && !catalog.hasKey(key)) || caption.isBlank() || !caption.equals(captions.get(i))) {
+                throw new AssertionError("Invalid option label: " + path + "/" + token + " in " + catalog.getActive());
+            }
         }
     }
 

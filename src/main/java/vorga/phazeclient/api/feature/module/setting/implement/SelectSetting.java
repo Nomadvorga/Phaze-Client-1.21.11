@@ -110,12 +110,17 @@ public class SelectSetting extends Setting {
         if (changed && onChangeCallback != null) onChangeCallback.accept(effective);
     }
 
+    @Override
+    protected List<String> fixedChoices() {
+        return hasDynamicValues() || list == null ? List.of() : list;
+    }
+
     public String getSelectedLocalized() {
-        return getSelected();
+        return getOptionLabel(getSelected());
     }
 
     public List<String> getListLocalized() {
-        return getList();
+        return getList().stream().map(this::getOptionLabel).toList();
     }
 
     @Override

@@ -3,6 +3,10 @@ package vorga.phazeclient.api.system.localization;
 import com.google.gson.stream.JsonReader;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.api.feature.module.setting.Setting;
+import vorga.phazeclient.api.feature.module.setting.SettingRepository;
+import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.MultiSelectSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -26,6 +30,8 @@ public final class LocalizationCatalogChecks {
             verifyLegacyLabels();
             verifyFallback();
             verifySettingPresentationKeys();
+            verifyRegistration();
+            verifyOptions();
             reject("{\"id\":\"one\",\"id\":\"two\"}");
             reject("{\"id\":123}");
             reject("{\"id\":null}");
@@ -124,6 +130,62 @@ public final class LocalizationCatalogChecks {
         Lang.setActive(Lang.RU);
         equal(missing.getName(), "Fallback", "missing explicit setting key falls back to label");
         equal(missing.getDescription(), "Fallback description", "missing explicit description key falls back");
+    }
+
+    private static void verifyRegistration() {
+        Lang.setActive(Lang.RU);
+        var scale = new Setting("GUI Scale", "New fallback", "Different hint");
+        new SettingRepository("themes") {}.setup(scale);
+        equal(scale.getName(), "Масштаб интерфейса", "registration in Russian uses stable ID");
+        equal(scale.getConfigId(), "GUI Scale", "profile ID preserved");
+        equal(scale.getRawName(), "New fallback", "fallback available for legacy callers");
+        Lang.setActive(Lang.EN);
+        equal(scale.getName(), "GUI Scale", "English caption comes from the catalog");
+        equal(scale.getDescription(), "Scale the entire Phaze GUI", "catalog hint independent of fallback");
+        var outer = new Setting("Background", "Outer");
+        var inner = new Setting("Background", "Inner");
+        new SettingRepository("better_f3") {}.setup(outer, new GroupSetting("Game Info", "").settings(inner));
+        equal(outer.getDescription(), "Draw a background behind each line", "scope overrides shared description");
+        equal(inner.getDescription(), "Draw a background", "nested scope is distinct");
+        var custom = new Setting("background", "Third party title", "Third party description");
+        new SettingRepository("addon") {}.setup(custom);
+        equal(custom.getName(), "Third party title", "unrelated shared key cannot replace an explicit label");
+        equal(custom.getDescription(), "Third party description", "unrelated shared hint cannot override fallback");
+    }
+
+    private static void verifyOptions() {
+        Lang.setActive(Lang.RU);
+        var alignment = new SelectSetting("Alignment", "").value("Left", "Right").selected("Right");
+        var hand = new SelectSetting("Hand", "").value("Left", "Right").selected("Right");
+        new SettingRepository("mouseclicker") {}.setup(alignment, hand);
+        equal(alignment.getSelectedLocalized(), "Справа", "shared choice translation");
+        equal(hand.getSelectedLocalized(), "Правая", "scoped hand translation");
+        equal(hand.getListLocalized(), List.of("Левая", "Правая"), "scoped list in original order");
+        equal(hand.getSerializedSelection(), "Right", "selection token is language independent");
+        hand.restoreSelection("Unavailable");
+        equal(hand.getSelectedLocalized(), "Правая", "unavailable single option shows localized default");
+        equal(hand.getSerializedSelection(), "Unavailable", "unavailable profile value stays intact");
+        var multi = new MultiSelectSetting("Options", "").value("Left", "Right", "RIGHT", "right!");
+        multi.selected("Right", "Future", "Left");
+        var dynamic = new SelectSetting("Files", "").dynamicValues(() -> List.of("Blue"), "Blue");
+        var order = new SelectSetting("Порядок паков", "").value("Первый", "Последний").selected("Первый");
+        order.setOptionLocalizationKey("Первый", "control.pack_display_hud.pack_order.option.first");
+        new SettingRepository("example") {}.setup(multi, dynamic, order);
+        equal(multi.getListLocalized(), List.of("Слева", "Справа", "RIGHT", "right!"), "exact shared keys only");
+        equal(multi.getSelectedLocalized(), List.of("Справа", "Future", "Слева"), "selected order and unknown options");
+        equal(multi.getSelected(), List.of("Right", "Future", "Left"), "raw multi-selection unchanged");
+        equal(dynamic.getSelectedLocalized(), "Blue", "dynamic resource names remain literal");
+        equal(order.getSelectedLocalized(), "Первый", "explicit option in Russian");
+        Lang.setActive(Lang.EN);
+        equal(order.getSelectedLocalized(), "First", "explicit option follows locale changes");
+        equal(order.getSerializedSelection(), "Первый", "legacy Cyrillic token preserved");
+        equal(hand.getListLocalized(), List.of("Left", "Right"), "list follows locale changes");
+        try {
+            order.setOptionLocalizationKey("Первый", "control.invalid");
+            throw new AssertionError("Registered option accepted a different translation key");
+        } catch (IllegalStateException expected) {
+            equal(order.getSelectedLocalized(), "First", "registered option remains bound");
+        }
     }
 
     private static void reject(String json) throws IOException {

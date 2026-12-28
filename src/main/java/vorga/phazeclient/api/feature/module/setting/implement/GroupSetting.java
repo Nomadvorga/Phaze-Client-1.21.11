@@ -57,26 +57,6 @@ public class GroupSetting extends Setting {
         this.popupMaxHeight = popupMaxHeight;
         return this;
     }
-    @Override
-    public String getName() {
-        return getNameKey();
-    }
-    @Override
-    public String getDescription() {
-        String descriptionKey = getDescriptionKey();
-        if (descriptionKey == null || descriptionKey.isEmpty()) {
-            return "";
-        }
-        return descriptionKey;
-    }
-    @Override
-    public String getLocalizedName() {
-        return super.getName();
-    }
-    @Override
-    public String getLocalizedDescription() {
-        return super.getDescription();
-    }
     public GroupSetting setValue(boolean value) {
         if (defaultValue == null) {
             defaultValue = value;

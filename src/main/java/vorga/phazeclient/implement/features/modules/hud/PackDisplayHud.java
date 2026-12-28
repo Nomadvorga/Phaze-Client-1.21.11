@@ -84,6 +84,15 @@ public class PackDisplayHud extends RectHudModule {
         super("pack_display_hud", "Pack Display", 20, 140, 1);
         cornerRounding.setValue(4);
         removeSetting(textColor);
+        // Preserve the original Cyrillic keys and selected values in saved profiles.
+        String prefix = "control.pack_display_hud.";
+        packOrder.setLocalizationKeys(prefix + "pack_order.name", prefix + "pack_order.description");
+        packOrder.setOptionLocalizationKey("Первый", prefix + "pack_order.option.first");
+        packOrder.setOptionLocalizationKey("Последний", prefix + "pack_order.option.last");
+        ignoreServerPack.setLocalizationKeys(prefix + "ignore_server_pack.name", prefix + "ignore_server_pack.description");
+        displayPackIcon.setLocalizationKeys(prefix + "display_pack_icon.name", prefix + "display_pack_icon.description");
+        displayDescription.setLocalizationKeys(prefix + "display_description.name", prefix + "display_description.description");
+        contentHeight.setLocalizationKeys(prefix + "content_height.name", prefix + "content_height.description");
         setup(new SectionSetting("Resource Packs"), packOrder, ignoreServerPack, packExtension,
                 new SectionSetting("Display"), displayPackIcon, displayDescription, moveTitleDown, contentHeight,
                 new SectionSetting("Formatting"), titleReplacement, descriptionReplacement, textColor, descriptionColor, keepFormatting,
