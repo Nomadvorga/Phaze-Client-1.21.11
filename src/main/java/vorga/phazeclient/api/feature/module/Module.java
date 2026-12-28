@@ -9,11 +9,7 @@ import vorga.phazeclient.api.feature.module.setting.SettingRepository;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
 import vorga.phazeclient.api.system.animation.implement.DecelerateAnimation;
-import vorga.phazeclient.base.QuickImports;
-import vorga.phazeclient.base.util.HolyWorldFeatureControlService;
-import vorga.phazeclient.base.util.RemoteRulesService;
-import vorga.phazeclient.base.util.ServerUtil;
-import net.minecraft.client.MinecraftClient;
+import vorga.phazeclient.api.system.localization.LocalizationManager;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.function.Consumer;
@@ -21,7 +17,15 @@ import java.util.function.Consumer;
 @Getter
 @Setter
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
-public class Module extends SettingRepository implements QuickImports {
+public class Module extends SettingRepository {
+    /** Client services are attached only after the complete registry has been validated. */
+    public interface Policy {
+        boolean isServerLocked(Module module);
+        boolean inWorld();
+        void requestFeatureStatus(String identifier);
+        void moduleChanged(Module module);
+    }
+
     String name;
     String visibleName;
     ModuleCategory category;
@@ -81,7 +85,20 @@ public class Module extends SettingRepository implements QuickImports {
     boolean batchingState;
 
     @Setter
-    private static Consumer<Module> globalStateChangeListener;
+    private static volatile Consumer<Module> globalStateChangeListener;
+
+    @NonFinal
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    Policy policy;
+
+    final boolean hasPolicy() {
+        return policy != null;
+    }
+
+    final void bindPolicy(Policy policy) {
+        this.policy = policy;
+    }
 
     public void switchState() {
         setState(!state);
@@ -91,25 +108,22 @@ public class Module extends SettingRepository implements QuickImports {
         if (state && isServerLocked()) {
             return;
         }
-        if (state) {
-            HolyWorldFeatureControlService.getInstance().requestFeatureStatus(getIdentifier());
-        }
+        if (state && policy != null) policy.requestFeatureStatus(getIdentifier());
         animation.setDirection(state ? Direction.FORWARDS : Direction.BACKWARDS);
         if (state != this.state) {
             this.state = state;
-            handleStateChange();
+            // An enable may arrive after a lock was lifted but before the next sync tick.
+            if (state) serverSuppressed = false;
+            if (!serverSuppressed) runLifecycle(state);
             notifyStateChange();
         }
     }
 
     private void notifyStateChange() {
         if (batchingState) return;
-        if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
-            vorga.phazeclient.api.system.logging.FullLogRuntime.moduleChanged(this);
-        }
-        if (globalStateChangeListener != null) {
-            globalStateChangeListener.accept(this);
-        }
+        if (policy != null) policy.moduleChanged(this);
+        Consumer<Module> listener = globalStateChangeListener;
+        if (listener != null) listener.accept(this);
     }
 
     /** Keep normal activation callbacks but publish only the final enabled flag and key. */
@@ -143,9 +157,8 @@ public class Module extends SettingRepository implements QuickImports {
         animation.setDirection(state ? Direction.FORWARDS : Direction.BACKWARDS);
         if (state != this.state) {
             this.state = state;
-            if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
-                vorga.phazeclient.api.system.logging.FullLogRuntime.moduleChanged(this);
-            }
+            if (state) serverSuppressed = false;
+            if (policy != null) policy.moduleChanged(this);
         }
     }
 
@@ -159,7 +172,7 @@ public class Module extends SettingRepository implements QuickImports {
 
     private void restoreState(boolean state, boolean silent) {
         if (state && isServerLocked()) {
-            syncServerLock();
+            syncServerLock(true);
             this.state = true;
             return;
         }
@@ -171,34 +184,21 @@ public class Module extends SettingRepository implements QuickImports {
     }
 
     public void syncServerLock() {
-        boolean locked = isServerLocked();
+        syncServerLock(isServerLocked());
+    }
+
+    private void syncServerLock(boolean locked) {
         if (locked == serverSuppressed) {
             return;
         }
         serverSuppressed = locked;
-        if (!showEnable || !state) {
-            return;
-        }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.player == null || mc.world == null) {
-            return;
-        }
-        if (locked) {
-            deactivate();
-        } else {
-            activate();
-        }
+        if (showEnable && state) runLifecycle(!locked);
     }
 
-    private void handleStateChange() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc != null && mc.player != null && mc.world != null && !serverSuppressed) {
-            if (state) {
-                activate();
-            } else {
-                deactivate();
-            }
-        }
+    private void runLifecycle(boolean active) {
+        if (policy == null || !policy.inWorld()) return;
+        if (active) activate();
+        else deactivate();
     }
 
     public boolean isEnabled() {
@@ -214,9 +214,6 @@ public class Module extends SettingRepository implements QuickImports {
     }
 
     public boolean isVisible() {
-        if (RemoteRulesService.getInstance().shouldHideModuleWhenOffline(getIdentifier())) {
-            return false;
-        }
         return !isServerLocked();
     }
 
@@ -227,9 +224,10 @@ public class Module extends SettingRepository implements QuickImports {
     }
 
     private static String extractModuleContext(String moduleName) {
-        if (moduleName != null && moduleName.startsWith("module.") && moduleName.endsWith(".name")) {
-            String withoutPrefix = moduleName.substring(7);
-            return withoutPrefix.substring(0, withoutPrefix.length() - 5);
+        String prefix = "module.", suffix = ".name";
+        if (moduleName != null && moduleName.startsWith(prefix) && moduleName.endsWith(suffix)) {
+            int end = moduleName.length() - suffix.length();
+            return end <= prefix.length() ? "" : moduleName.substring(prefix.length(), end);
         }
         return moduleName;
     }
@@ -244,7 +242,7 @@ public class Module extends SettingRepository implements QuickImports {
     }
 
     public String getDisplayDescription() {
-        return vorga.phazeclient.base.util.Lang.translate(getDescription());
+        return LocalizationManager.getInstance().translate(getDescription());
     }
 
     public String getDescription() {
@@ -280,27 +278,6 @@ public class Module extends SettingRepository implements QuickImports {
     }
 
     public boolean isServerLocked() {
-        if (RemoteRulesService.getInstance().shouldHideModuleWhenOffline(getIdentifier())) {
-            return true;
-        }
-        String host = ServerUtil.getCurrentServerHost();
-        if (host == null || host.isEmpty()) {
-            return false;
-        }
-
-        String identifier = getIdentifier();
-
-        if (RemoteRulesService.getInstance().isModuleExplicitlyAllowed(identifier)) {
-            return false;
-        }
-
-        if (!isServerAllowed()) {
-            return true;
-        }
-        if (!ServerUtil.isModuleAllowedByMirroredRules(identifier)) {
-            return true;
-        }
-        return RemoteRulesService.getInstance().isModuleBlocked(identifier)
-                || HolyWorldFeatureControlService.getInstance().isFeatureDisabled(identifier);
+        return policy != null && policy.isServerLocked(this);
     }
 }

@@ -11,6 +11,7 @@ public final class ClientLifetimeChecks {
         } catch (IllegalStateException expected) {
             if (Main.getExistingInstance() != null) throw new AssertionError("Early lookup mutated the owner");
         }
+        cleanupRegistration();
         var steps = new ShutdownSteps();
         var stopped = new AtomicInteger();
         steps.once(() -> {
@@ -28,6 +29,22 @@ public final class ClientLifetimeChecks {
         }
         independentReloads();
         System.out.println("Early access, independent resource reload and shutdown checks passed");
+    }
+
+    private static void cleanupRegistration() {
+        Main owner = new Main();
+        try {
+            owner.registerClientCleanup(null);
+            throw new AssertionError("Null cleanup accepted");
+        } catch (NullPointerException expected) {
+            owner.registerClientCleanup(() -> {});
+        }
+        try {
+            owner.registerClientCleanup(() -> {});
+            throw new AssertionError("Cleanup replaced");
+        } catch (IllegalStateException expected) {
+            if (Main.getExistingInstance() != null) throw new AssertionError("Uninitialized owner published");
+        }
     }
 
     private static void independentReloads() {

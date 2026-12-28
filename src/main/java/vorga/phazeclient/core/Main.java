@@ -14,6 +14,8 @@ import vorga.phazeclient.implement.config.MenuPreferences;
 import vorga.phazeclient.implement.menu.MenuUiSettings;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 
+import java.util.Objects;
+
 @Getter
 public final class Main implements ModInitializer {
     private static volatile Main instance;
@@ -22,7 +24,7 @@ public final class Main implements ModInitializer {
     private final ModuleProvider moduleProvider = new ModuleProvider();
     private ConfigManager configManager;
     @Getter(lombok.AccessLevel.NONE)
-    private Runnable clientCleanup = () -> {};
+    private Runnable clientCleanup;
     private final DiscordManager discordManager = new DiscordManager();
 
     public static Main getInstance() {
@@ -36,6 +38,8 @@ public final class Main implements ModInitializer {
         if (instance != null) throw new IllegalStateException("Duplicate Phaze entry point");
         // Only the accepted entry point can start profile I/O. Publish its dependencies together.
         owner.configManager = ConfigManager.open(MinecraftClient.getInstance(), owner.moduleProvider, menuPreferences());
+        BuiltinModules.registerAll(owner.moduleProvider);
+        owner.moduleProvider.seal(ClientModulePolicy.create());
         instance = owner;
         return true;
     }
@@ -49,7 +53,8 @@ public final class Main implements ModInitializer {
     }
 
     public void registerClientCleanup(Runnable cleanup) {
-        clientCleanup = cleanup;
+        if (clientCleanup != null) throw new IllegalStateException("Client cleanup already registered");
+        clientCleanup = Objects.requireNonNull(cleanup, "cleanup");
     }
 
     @Override
@@ -57,7 +62,6 @@ public final class Main implements ModInitializer {
         if (!claim(this)) return;
         HolyWorldFeatureControlService.getInstance().init();
 
-        BuiltinModules.registerAll(moduleProvider);
         // Wiring events does not consume settings. Give the startup reader this time too.
         registerLifecycle();
         configManager.loadCurrentConfig();
@@ -98,7 +102,7 @@ public final class Main implements ModInitializer {
                         () -> configManager.beginShutdown(),
                         () -> {
                             ShutdownSteps.run("full log", () -> vorga.phazeclient.api.system.logging.FullLog.stop());
-                            clientCleanup.run();
+                            if (clientCleanup != null) clientCleanup.run();
                         },
                         () -> configManager.saveOnShutdown())
         );

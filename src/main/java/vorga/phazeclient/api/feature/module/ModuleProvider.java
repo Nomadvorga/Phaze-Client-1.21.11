@@ -14,6 +14,7 @@ import java.util.Set;
 
 /** Populated during client initialization. Consumers share an ordered read-only view. */
 public final class ModuleProvider {
+    private Module.Policy policy;
     private final List<Module> modules = new ArrayList<>();
     private final List<Module> view = Collections.unmodifiableList(modules);
     private final List<Reset> scoped = new ArrayList<>();
@@ -24,9 +25,14 @@ public final class ModuleProvider {
 
     public void register(Module module) {
         Objects.requireNonNull(module, "module");
-        String id = module.getIdentifier().toLowerCase(Locale.ROOT);
+        String identifier = module.getIdentifier();
+        if (identifier == null || identifier.isBlank() || !identifier.equals(identifier.strip())) {
+            throw new IllegalArgumentException("Invalid module ID: " + identifier);
+        }
+        String id = identifier.toLowerCase(Locale.ROOT);
         if (byId.get(id) == module) return;
-        if (id.isBlank() || byId.containsKey(id)) throw new IllegalArgumentException("Invalid or duplicate module ID: " + id);
+        if (policy != null) throw new IllegalStateException("Module registration is closed");
+        if (byId.containsKey(id)) throw new IllegalArgumentException("Duplicate module ID: " + id);
         if (!registeredClasses.add(module.getClass())) {
             throw new IllegalArgumentException("Duplicate module class: " + module.getClass().getName());
         }
@@ -41,6 +47,18 @@ public final class ModuleProvider {
         for (Class<?> type = module.getClass(); Module.class.isAssignableFrom(type); type = type.getSuperclass()) {
             byType.putIfAbsent(type, module);
         }
+    }
+
+    /** Close registration before publishing the provider or applying a profile. */
+    public void seal(Module.Policy policy) {
+        Objects.requireNonNull(policy, "policy");
+        if (this.policy == policy) return;
+        if (this.policy != null) throw new IllegalStateException("Module registration is closed");
+        for (Module module : modules) {
+            if (module.hasPolicy()) throw new IllegalStateException("Module already bound: " + module.getIdentifier());
+        }
+        for (Module module : modules) module.bindPolicy(policy);
+        this.policy = policy;
     }
 
     public void resetConnectionState() {
