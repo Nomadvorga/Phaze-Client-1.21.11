@@ -223,7 +223,9 @@ public final class MenuPanoramaRegistry {
         if (!(preset instanceof CustomPanoramaDescriptor custom) || CUSTOM_PANORAMAS.get(custom.id) != custom) {
             return CompletableFuture.completedFuture(false);
         }
-        custom.ensureFaceTexturesLoaded(MinecraftClient.getInstance());
+        MinecraftClient client = MinecraftClient.getInstance();
+        custom.ensureFaceTexturesLoaded(client, true);
+        custom.loadPreviewTexture(client, true);
         return custom.faceLoad.thenApply(ok -> ok && !custom.closed && !stopped && custom.facesLoaded
                 && custom.cubeMapTexture != null && custom.cubeMapTexture.isUploaded());
     }
@@ -299,6 +301,9 @@ public final class MenuPanoramaRegistry {
         });
         CUSTOM_PANORAMAS.clear();
         CUSTOM_PANORAMAS.putAll(next);
+        for (var remote : REMOTE_PANORAMAS.values()) {
+            remote.installedId = remote.download.installedId(next.keySet());
+        }
         lastRefreshCheckMs = System.currentTimeMillis();
         String selected = MenuUiSettings.getInstance().getSelectedPanoramaPresetId();
         for (var panorama : next.values()) {
@@ -398,8 +403,9 @@ public final class MenuPanoramaRegistry {
         private boolean facesLoaded;
         private boolean faceLoadAttempted;
         private volatile boolean closed;
-        private boolean previewLoading;
-        private long retryPreviewAtMs;
+        private volatile boolean previewLoading;
+        private final PanoramaJobs.Retry previewRetry = new PanoramaJobs.Retry();
+        private final PanoramaJobs.Retry faceRetry = new PanoramaJobs.Retry();
         private CompletableFuture<Boolean> faceLoad = CompletableFuture.completedFuture(false);
 
         private CustomPanoramaDescriptor(PanoramaCatalog.Entry archive) {
@@ -485,8 +491,12 @@ public final class MenuPanoramaRegistry {
         }
 
         private void loadPreviewTexture(MinecraftClient client) {
+            loadPreviewTexture(client, false);
+        }
+
+        private void loadPreviewTexture(MinecraftClient client, boolean manual) {
             if (closed || stopped || previewTexture != null || previewLoading || client == null
-                    || client.getTextureManager() == null || System.currentTimeMillis() < retryPreviewAtMs) return;
+                    || client.getTextureManager() == null || !previewRetry.ready(manual)) return;
             previewLoading = true;
             var read = JOBS.submit(this::readPreview, image -> {
                 if (closed || stopped) return;
@@ -500,10 +510,7 @@ public final class MenuPanoramaRegistry {
                     throw failure;
                 }
             }, NativeImage::close, false);
-            read.completion().thenAccept(success -> {
-                previewLoading = false;
-                if (!success) retryPreviewAtMs = read.accepted() ? Long.MAX_VALUE : System.currentTimeMillis() + RESCAN_INTERVAL_MS;
-            });
+            previewRetry.track(read).thenRun(() -> previewLoading = false);
         }
 
         private NativeImage readPreview() throws Exception {
@@ -529,7 +536,13 @@ public final class MenuPanoramaRegistry {
         }
 
         private void ensureFaceTexturesLoaded(MinecraftClient client) {
-            if (closed || stopped || faceLoadAttempted || client == null || client.getTextureManager() == null) return;
+            ensureFaceTexturesLoaded(client, false);
+        }
+
+        private void ensureFaceTexturesLoaded(MinecraftClient client, boolean manual) {
+            if (closed || stopped || client == null || client.getTextureManager() == null
+                    || (faceLoadAttempted && (facesLoaded || !faceLoad.isDone()))
+                    || !faceRetry.ready(manual)) return;
             com.mojang.blaze3d.systems.RenderSystem.assertOnRenderThread();
             var request = JOBS.submit(() -> closed || stopped ? null
                     : archive.readIfUnchanged(() -> PanoramaFaces.decode(archive.path())), images -> {
@@ -544,7 +557,7 @@ public final class MenuPanoramaRegistry {
                     throw failure;
                 }
             }, PanoramaFaces::close, true);
-            faceLoad = request.completion();
+            faceLoad = faceRetry.track(request);
             faceLoadAttempted = request.accepted();
         }
     }
@@ -552,8 +565,8 @@ public final class MenuPanoramaRegistry {
     private static final class RemotePanoramaDescriptor implements MenuUiSettings.PanoramaDescriptor {
         private final String id;
         private final String displayName;
-        private final String archiveName;
-        private final String customId;
+        private final PanoramaCatalog.Download download;
+        private String installedId;
         private final URI downloadUri;
         private final URI previewUri;
         private final Identifier previewTextureId;
@@ -569,8 +582,7 @@ public final class MenuPanoramaRegistry {
         private RemotePanoramaDescriptor(String id, String displayName, String archiveName, String downloadUrl, String previewUrl) {
             this.id = id;
             this.displayName = displayName;
-            this.archiveName = archiveName;
-            this.customId = PanoramaCatalog.idForArchiveName(archiveName);
+            this.download = new PanoramaCatalog.Download(archiveName);
             this.downloadUri = URI.create(downloadUrl);
             this.previewUri = URI.create(previewUrl);
             this.previewTextureId = Identifier.of("phaze", "dynamic/remote-panoramas/" + sanitizeTextureToken(id) + "/preview");
@@ -592,7 +604,7 @@ public final class MenuPanoramaRegistry {
         }
 
         private boolean isDownloaded() {
-            return CUSTOM_PANORAMAS.containsKey(customId);
+            return installedId != null && CUSTOM_PANORAMAS.containsKey(installedId);
         }
 
         private void ensurePreview() {
@@ -691,7 +703,7 @@ public final class MenuPanoramaRegistry {
         private void activate() {
             if (stopped) return;
             selectionRequest = MenuUiSettings.getInstance().beginPanoramaSelection();
-            Path target = getPanoramasDirectory().resolve(archiveName);
+            Path directory = getPanoramasDirectory();
             if (!downloading.compareAndSet(false, true)) return;
             downloadedBytes.set(0L);
             totalBytes = -1L;
@@ -701,14 +713,15 @@ public final class MenuPanoramaRegistry {
                 HttpURLConnection connection = null;
                 try {
                     if (stopped) return;
-                    Files.createDirectories(target.getParent());
-                    if (Files.isRegularFile(target)) {
-                        selectDownloaded();
+                    Files.createDirectories(directory);
+                    Path existing = download.existing(directory);
+                    if (existing != null) {
+                        selectDownloaded(existing);
                         return;
                     }
                     connection = openDownload(downloadUri);
                     totalBytes = connection.getContentLengthLong();
-                    temporary = Files.createTempFile(target.getParent(), "panorama-", ".part");
+                    temporary = Files.createTempFile(directory, "panorama-", ".part");
                     try (InputStream input = connection.getInputStream();
                          OutputStream output = Files.newOutputStream(temporary)) {
                         byte[] buffer = new byte[64 * 1024];
@@ -721,8 +734,7 @@ public final class MenuPanoramaRegistry {
                     }
                     if (totalBytes >= 0 && totalBytes != downloadedBytes.get()) throw new IOException("incomplete panorama");
                     if (stopped) return;
-                    PanoramaArchive.publish(temporary, target);
-                    selectDownloaded();
+                    selectDownloaded(download.publish(temporary, directory));
                 } catch (IOException | RuntimeException error) {
                     if (!stopped) System.err.println("[Phaze] remote panorama download failed: " + error);
                 } finally {
@@ -733,9 +745,10 @@ public final class MenuPanoramaRegistry {
             });
         }
 
-        private void selectDownloaded() {
+        private void selectDownloaded(Path published) {
             MinecraftClient client = MinecraftClient.getInstance();
             if (client == null) return;
+            String customId = PanoramaCatalog.idForArchiveName(published.getFileName().toString());
             client.execute(() -> {
                 if (stopped) return;
                 long request = selectionRequest;

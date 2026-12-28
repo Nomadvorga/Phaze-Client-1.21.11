@@ -12,6 +12,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /** Serialize disk work. Next decode starts after the previous upload, so even a paused client owns
@@ -37,6 +38,41 @@ final class PanoramaJobs implements AutoCloseable {
 
     /** Queue pressure is retryable. A failed decode of an accepted job has different semantics. */
     record Submission<R>(boolean accepted, CompletableFuture<R> completion) {}
+
+    /** One budget per resource and archive revision. Only a user action may retry after exhaustion. */
+    static final class Retry {
+        private static final int MAX_FAILURES = 3;
+        private final LongSupplier nowMs;
+        private int failures;
+        private long retryAtMs = Long.MIN_VALUE;
+
+        Retry() {
+            this(() -> System.nanoTime() / 1_000_000L);
+        }
+
+        Retry(LongSupplier nowMs) {
+            this.nowMs = nowMs;
+        }
+
+        boolean ready(boolean manual) {
+            return (manual || failures < MAX_FAILURES) && nowMs.getAsLong() >= retryAtMs;
+        }
+
+        CompletableFuture<Boolean> track(Submission<Boolean> request) {
+            return request.completion().thenApply(success -> {
+                if (success) {
+                    failures = 0;
+                    retryAtMs = Long.MIN_VALUE;
+                } else if (!request.accepted()) {
+                    retryAtMs = nowMs.getAsLong() + 1000L;
+                } else {
+                    failures = Math.min(MAX_FAILURES, failures + 1);
+                    retryAtMs = nowMs.getAsLong() + (1000L << (failures - 1));
+                }
+                return success;
+            });
+        }
+    }
 
     <T> Submission<Boolean> submit(Callable<T> read, Consumer<T> install) {
         return submit(read, install, unused -> {}, false);

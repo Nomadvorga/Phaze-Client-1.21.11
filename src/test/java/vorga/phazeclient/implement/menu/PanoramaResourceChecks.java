@@ -3,9 +3,12 @@ package vorga.phazeclient.implement.menu;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -13,7 +16,9 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
 
 /** Explicit client queue. No game instance, GPU or timing sleeps. */
@@ -23,6 +28,9 @@ public final class PanoramaResourceChecks {
     public static void main(String[] args) throws Exception {
         previewOwnership();
         changeDuringDecode();
+        downloadCollision();
+        transientResourceFailures();
+        boundedRetries();
         closeBeforePublish();
         closeDuringDecode();
         closeDuringInstall();
@@ -56,16 +64,24 @@ public final class PanoramaResourceChecks {
         }
     }
 
+    private static void writeArchive(Path archive) throws IOException {
+        writeArchive(archive, 0);
+    }
+
+    private static void writeArchive(Path archive, int firstFace) throws IOException {
+        try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
+            for (int i = firstFace; i < 6; i++) {
+                zip.putNextEntry(new ZipEntry("panorama_" + i + ".png"));
+                zip.closeEntry();
+            }
+        }
+    }
+
     private static void changeDuringDecode() throws Exception {
         var dir = Files.createTempDirectory("phaze-panorama-");
         var archive = dir.resolve("test.zip");
         try {
-            try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
-                for (int i = 0; i < 6; i++) {
-                    zip.putNextEntry(new ZipEntry("panorama_" + i + ".png"));
-                    zip.closeEntry();
-                }
-            }
+            writeArchive(archive);
             var catalog = new PanoramaCatalog();
             var initial = catalog.scan(dir).getFirst();
             var releases = new AtomicInteger();
@@ -90,6 +106,113 @@ public final class PanoramaResourceChecks {
             Files.deleteIfExists(archive);
             Files.deleteIfExists(dir);
         }
+    }
+
+    private static void downloadCollision() throws Exception {
+        var dir = Files.createTempDirectory("phaze-download-");
+        var primary = dir.resolve("chateau.zip");
+        var first = dir.resolve("chateau (Phaze 1).zip");
+        var second = dir.resolve("chateau (Phaze 2).zip");
+        var pending = dir.resolve("download.part");
+        try {
+            var download = new PanoramaCatalog.Download("chateau.zip");
+            var catalog = new PanoramaCatalog();
+            writeArchive(primary, 1); // A valid ZIP, but missing panorama_0.png.
+            byte[] original = Files.readAllBytes(primary);
+            check(catalog.scan(dir).isEmpty() && download.existing(dir) == null,
+                    "an invalid namesake must not block the download");
+            Files.writeString(pending, "bad response");
+            try {
+                download.publish(pending, dir);
+                throw new AssertionError("invalid download published");
+            } catch (ZipException expected) {
+                check(Files.notExists(first), "validate downloaded data before publication");
+            }
+            writeArchive(pending);
+            Files.writeString(first, "concurrent import");
+            var published = download.publish(pending, dir);
+            check(published.equals(second) && Files.notExists(pending), "skip occupied names on publication");
+            check(Arrays.equals(Files.readAllBytes(primary), original) && Files.readString(first).equals("concurrent import"),
+                    "both user files survive a competing publication");
+            var entries = catalog.scan(dir);
+            String id = PanoramaCatalog.idForArchiveName(published.getFileName().toString());
+            check(entries.size() == 1 && entries.getFirst().id().equals(id), "select the actual published name");
+            var restored = new PanoramaCatalog.Download("chateau.zip");
+            var fresh = new PanoramaCatalog().scan(dir).getFirst();
+            check(id.equals(restored.installedId(Set.of(fresh.id()))) && published.equals(restored.existing(dir)),
+                    "rediscover the alternate ZIP across a restart without redownloading");
+            check(restored.installedId(Set.of("custom:chateau (2).zip", "custom:castle (phaze 2).zip")) == null,
+                    "unrelated imports do not hide the download");
+        } finally {
+            Files.deleteIfExists(pending);
+            Files.deleteIfExists(second);
+            Files.deleteIfExists(first);
+            Files.deleteIfExists(primary);
+            Files.deleteIfExists(dir);
+        }
+    }
+
+    private static void transientResourceFailures() throws Exception {
+        var dir = Files.createTempDirectory("phaze-retry-");
+        var archive = dir.resolve("test.zip");
+        var client = new ClientQueue();
+        var clock = new AtomicLong();
+        var retry = new PanoramaJobs.Retry(clock::get);
+        var releases = new AtomicInteger();
+        record Pixels(AtomicInteger releases) implements AutoCloseable {
+            @Override public void close() { releases.incrementAndGet(); }
+        }
+        try (var jobs = new PanoramaJobs(() -> client)) {
+            writeArchive(archive);
+            var catalog = new PanoramaCatalog();
+            var entry = catalog.scan(dir).getFirst();
+            var locked = retry.track(jobs.submit(() -> entry.<Pixels>readIfUnchanged(() -> {
+                throw new IOException("temporarily locked");
+            }), pixels -> { throw new AssertionError("installed missing pixels"); }, Pixels::close, true));
+            client.take().run();
+            clock.set(999);
+            check(!locked.getNow(true) && !retry.ready(false) && !retry.ready(true), "debounce failed read");
+            clock.set(1000);
+            check(retry.ready(false), "retry the same archive after a transient read failure");
+            var failed = retry.track(jobs.submit(() -> entry.readIfUnchanged(() -> new Pixels(releases)),
+                    pixels -> { throw new IllegalStateException("temporary upload failure"); }, Pixels::close, true));
+            client.take().run();
+            clock.set(2999);
+            check(!failed.getNow(true) && !retry.ready(false) && releases.get() == 1, "back off after failed upload");
+            clock.set(3000);
+            check(retry.ready(false) && catalog.scan(dir).getFirst() == entry, "retry without a new archive revision");
+            var installed = retry.track(jobs.submit(() -> entry.readIfUnchanged(() -> new Pixels(releases)),
+                    pixels -> check(releases.get() == 1, "retry installs live pixels"), Pixels::close, true));
+            client.take().run();
+            check(installed.getNow(false) && releases.get() == 2, "successful retry releases the second resource");
+        } finally {
+            Files.deleteIfExists(archive);
+            Files.deleteIfExists(dir);
+        }
+    }
+
+    private static void boundedRetries() {
+        var clock = new AtomicLong();
+        var preview = new PanoramaJobs.Retry(clock::get);
+        var faces = new PanoramaJobs.Retry(clock::get);
+        var failed = new PanoramaJobs.Submission<>(true, CompletableFuture.completedFuture(false));
+        preview.track(new PanoramaJobs.Submission<>(false, CompletableFuture.completedFuture(false)));
+        check(!preview.ready(false) && faces.ready(false), "a full preview queue does not throttle faces");
+        for (long time : new long[] {1000, 2000, 4000}) {
+            clock.set(time);
+            check(preview.ready(false), "allow three accepted attempts despite queue pressure");
+            preview.track(failed);
+        }
+        clock.set(7999);
+        check(!preview.ready(true), "manual retry still observes the cooldown");
+        clock.set(8000);
+        check(!preview.ready(false) && preview.ready(true), "only explicit selection retries an exhausted resource");
+        clock.set(100_000);
+        check(!preview.ready(false) && faces.ready(false), "permanent errors cannot loop on rescan");
+        preview.track(new PanoramaJobs.Submission<>(true, CompletableFuture.completedFuture(true)));
+        preview.track(failed);
+        clock.addAndGet(1000);
+        check(preview.ready(false), "success resets the resource retry budget");
     }
 
     private static void closeBeforePublish() throws Exception {

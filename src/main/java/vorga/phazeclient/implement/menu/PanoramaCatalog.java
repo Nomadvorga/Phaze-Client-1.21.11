@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -16,8 +17,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import java.util.zip.ZipException;
 
 /** Worker-confined archive metadata. A failed directory read never replaces a valid listing. */
@@ -63,6 +66,54 @@ final class PanoramaCatalog {
 
     static String idForArchiveName(String name) {
         return "custom:" + name.toLowerCase(Locale.ROOT);
+    }
+
+    /** An occupied name can belong to a user. Keep alternate downloads discoverable across restarts. */
+    static final class Download {
+        private final String name;
+        private final String stem;
+        private final String preferredId;
+        private final Pattern alternative;
+
+        Download(String name) {
+            this.name = name;
+            stem = name.substring(0, name.length() - ".zip".length());
+            preferredId = idForArchiveName(name);
+            alternative = Pattern.compile(Pattern.quote(idForArchiveName(stem)) + " \\(phaze [1-9][0-9]*\\)\\.zip");
+        }
+
+        String installedId(Set<String> ids) {
+            if (ids.contains(preferredId)) return preferredId;
+            for (String id : ids) if (alternative.matcher(id).matches()) return id;
+            return null;
+        }
+
+        Path existing(Path directory) throws IOException {
+            Path primary = directory.resolve(name);
+            if (Files.isRegularFile(primary) && validateArchive(primary)) return primary;
+            // The first click can precede catalog publication, including after a restart.
+            try (var files = Files.list(directory)) {
+                var matches = files.filter(path -> alternative.matcher(idForArchiveName(path.getFileName().toString())).matches())
+                        .sorted().toList();
+                for (Path path : matches) {
+                    if (Files.isRegularFile(path) && validateArchive(path)) return path;
+                }
+            }
+            return null;
+        }
+
+        Path publish(Path pending, Path directory) throws IOException {
+            PanoramaArchive.validate(pending);
+            // A competing import may have taken the name while the HTTP request was in flight.
+            for (int suffix = 0; ; suffix++) {
+                Path target = directory.resolve(suffix == 0 ? name : stem + " (Phaze " + suffix + ").zip");
+                try {
+                    return Files.move(pending, target);
+                } catch (FileAlreadyExistsException occupied) {
+                    // No replacement or deletion of an existing file, even if its ZIP is unreadable.
+                }
+            }
+        }
     }
 
     List<Entry> scan() throws IOException {
