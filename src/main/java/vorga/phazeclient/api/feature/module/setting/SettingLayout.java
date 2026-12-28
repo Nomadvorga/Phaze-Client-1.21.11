@@ -19,13 +19,16 @@ public final class SettingLayout {
     }
 
     void pair(Setting left, Setting right) {
-        if (left == right) throw new IllegalArgumentException("A row needs two different controls");
+        if (left == null || right == null || left == right) {
+            throw new IllegalArgumentException("A row needs two different controls");
+        }
         enablePairedRows();
         partners.put(left, right);
         partners.put(right, left);
     }
 
     public boolean shareRow(Setting left, Setting right) {
+        if (left == null || right == null || left == right || left.isFullWidth() || right.isFullWidth()) return false;
         Setting partner = partners.get(left);
         if (partner != null || partners.containsKey(right)) {
             // Subclasses can override a base declaration. Keep orphaned controls full width.

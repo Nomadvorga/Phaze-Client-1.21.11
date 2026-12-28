@@ -2,6 +2,7 @@ package vorga.phazeclient.api.feature.module.setting;
 
 import vorga.phazeclient.api.feature.module.setting.implement.ButtonSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.MultiColorSetting;
 import vorga.phazeclient.base.trait.Setupable;
 
 import java.util.ArrayList;
@@ -37,33 +38,41 @@ public class SettingRepository implements Setupable {
     public final void setup(Setting... additions) {
         if (moduleId != null) {
             // Validate the whole batch before capturing a default or sealing any group.
-            Set<String> ids = new HashSet<>();
-            for (Setting setting : settings) reserveId(ids, setting);
-            Set<GroupSetting> parents = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (Setting setting : additions) validate(setting, ids, parents);
+            // Flat profiles store module state and key alongside the root settings.
+            Set<String> ids = new HashSet<>(List.of("enabled", "bind"));
+            Set<Setting> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Setting setting : settings) validate(setting, ids, seen);
+            for (Setting setting : additions) validate(setting, ids, seen);
             String path = "control." + moduleId;
             for (Setting setting : additions) bind(setting, path);
         }
         Collections.addAll(settings, additions);
     }
 
-    private void validate(Setting setting, Set<String> siblings, Set<GroupSetting> parents) {
-        if (setting.getModuleContext() != null && !moduleId.equals(setting.getModuleContext())) {
-            throw new IllegalStateException("Setting already bound to " + setting.getModuleContext() + "/" + setting.getConfigId());
+    private void validate(Setting setting, Set<String> siblings, Set<Setting> seen) {
+        validateOwner(setting, seen);
+        if (persisted(setting) && !siblings.add(setting.getConfigId())) {
+            throw new IllegalStateException("Duplicate setting ID in " + moduleId + ": " + setting.getConfigId());
         }
-        reserveId(siblings, setting);
         if (setting instanceof GroupSetting group) {
-            if (!parents.add(group)) throw new IllegalStateException("Cyclic setting group: " + group.getConfigId());
             Set<String> children = new HashSet<>();
-            for (Setting child : group.getSubSettings()) validate(child, children, parents);
-            parents.remove(group);
+            if (group.isSaveToConfig()) children.add("state");
+            for (Setting child : group.getSubSettings()) validate(child, children, seen);
+        } else if (setting instanceof MultiColorSetting palette) {
+            // Colors are bound during default capture, but stored by position in an array.
+            for (Setting color : palette.getColors()) validateOwner(color, seen);
         }
     }
 
-    private void reserveId(Set<String> ids, Setting setting) {
-        if (setting.isSaveToConfig() && !(setting instanceof ButtonSetting) && !ids.add(setting.getConfigId())) {
-            throw new IllegalStateException("Duplicate setting ID in " + moduleId + ": " + setting.getConfigId());
+    private void validateOwner(Setting setting, Set<Setting> seen) {
+        setting.checkModuleContext(moduleId);
+        if (!seen.add(setting)) {
+            throw new IllegalStateException("Repeated or cyclic setting in " + moduleId + ": " + setting.getConfigId());
         }
+    }
+
+    private static boolean persisted(Setting setting) {
+        return setting.isSaveToConfig() && !(setting instanceof ButtonSetting);
     }
 
     private void bind(Setting setting, String parent) {
@@ -92,10 +101,13 @@ public class SettingRepository implements Setupable {
 
     /** Stable, case-sensitive lookup. Never consults UI captions or the active locale. */
     public final Setting getByConfigId(String id) {
+        Setting fallback = null;
         for (Setting setting : settings) {
-            if (setting.getConfigId().equals(id)) return setting;
+            if (!setting.getConfigId().equals(id)) continue;
+            if (persisted(setting)) return setting;
+            if (fallback == null) fallback = setting;
         }
-        return null;
+        return fallback;
     }
 
     public Setting get(String name) {

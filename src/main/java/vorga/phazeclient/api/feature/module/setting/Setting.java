@@ -4,6 +4,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -38,10 +39,14 @@ public class Setting {
     }
 
     public final void setModuleContext(String moduleContext) {
+        checkModuleContext(moduleContext);
+        this.moduleContext = moduleContext;
+    }
+
+    final void checkModuleContext(String moduleContext) {
         if (this.moduleContext != null && !this.moduleContext.equals(moduleContext)) {
             throw new IllegalStateException("Setting already bound to " + this.moduleContext + "/" + configId);
         }
-        this.moduleContext = moduleContext;
     }
 
     /** Assign stable resource IDs for visible text without changing the profile ID or fallback label. */
@@ -70,6 +75,14 @@ public class Setting {
     /** Choices are indexed by the exact token persisted in profiles. */
     protected List<String> fixedChoices() {
         return List.of();
+    }
+
+    /** Validate declaration tokens only. A profile may contain repeated or unavailable values. */
+    protected final void prepareFixedChoices(List<String> choices) {
+        if (moduleContext != null) throw new IllegalStateException("Choices already registered: " + configId);
+        Set<String> tokens = Set.copyOf(choices);
+        if (tokens.size() != choices.size()) throw new IllegalArgumentException("Duplicate option in " + configId);
+        presentation.retainOptionKeys(tokens);
     }
 
     public final void setOptionLocalizationKey(String value, String key) {

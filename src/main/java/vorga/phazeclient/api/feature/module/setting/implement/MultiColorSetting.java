@@ -24,11 +24,14 @@ public class MultiColorSetting extends Setting {
 
     public MultiColorSetting colors(String... colorNames) {
         if (getModuleContext() != null) throw new IllegalStateException("Palette already registered");
-        selectedColorIndex = 0;
-        colors.clear();
+        var replacement = new ArrayList<ColorSetting>(colorNames.length);
         for (int i = 0; i < colorNames.length; i++) {
-            colors.add(new ColorSetting(colorNames[i], "Color " + (i + 1) + " for " + getName()));
+            replacement.add(new ColorSetting(colorNames[i], "Color " + (i + 1) + " for " + getName()).visible(getVisible()));
         }
+        colors.clear();
+        colors.addAll(replacement);
+        selectedColorIndex = 0;
+        defaultSelectedColorIndex = null;
         return this;
     }
 
@@ -41,10 +44,15 @@ public class MultiColorSetting extends Setting {
 
     public MultiColorSetting visible(Supplier<Boolean> visible) {
         setVisible(visible);
+        return this;
+    }
+
+    @Override
+    public void setVisible(Supplier<Boolean> visible) {
+        super.setVisible(visible);
         for (ColorSetting color : colors) {
             color.setVisible(visible);
         }
-        return this;
     }
 
     public ColorSetting getColor1() {

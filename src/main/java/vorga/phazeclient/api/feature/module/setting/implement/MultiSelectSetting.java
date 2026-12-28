@@ -29,7 +29,8 @@ public class MultiSelectSetting extends Setting {
 
     public void setList(List<String> values) {
         List<String> choices = List.copyOf(values);
-        if (getModuleContext() != null && !list.equals(choices)) {
+        if (getModuleContext() != null) {
+            if (list.equals(choices)) return;
             throw new IllegalStateException("Choices already registered: " + getConfigId());
         }
         for (String option : choices) {
@@ -37,6 +38,7 @@ public class MultiSelectSetting extends Setting {
                 throw new IllegalArgumentException("Unencodable option in " + getConfigId() + ": " + option);
             }
         }
+        prepareFixedChoices(choices);
         list = choices;
         if (defaultSelected != null) defaultSelected = known(defaultSelected);
         update(serializedSelection, known(serializedSelection));

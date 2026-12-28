@@ -38,7 +38,7 @@ public class GroupSetting extends Setting {
     }
     public GroupSetting settings(Setting... setting) {
         if (getModuleContext() != null) throw new IllegalStateException("Cannot add children after registration: " + getNameKey());
-        Collections.addAll(children, setting);
+        children.addAll(List.of(setting));
         return this;
     }
     public GroupSetting visible(Supplier<Boolean> visible) {

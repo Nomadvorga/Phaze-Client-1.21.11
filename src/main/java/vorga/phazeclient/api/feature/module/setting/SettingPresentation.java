@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -72,6 +73,10 @@ final class SettingPresentation {
         optionKeys.put(value, key);
     }
 
+    void retainOptionKeys(Set<String> tokens) {
+        if (!optionKeys.isEmpty()) optionKeys.keySet().retainAll(tokens);
+    }
+
     // Resolve fixed profile tokens once at registration. Dynamic provider names are literal user data.
     void bindOptions(String path, List<String> values) {
         if (values == null || values.isEmpty()) return;
@@ -81,7 +86,7 @@ final class SettingPresentation {
             String id = segment(value);
             if (id.isEmpty()) continue;
             String scoped = path + ".option." + id;
-            if (catalog.hasKey(scoped)) setOptionKey(value, scoped);
+            if (catalog.matchesEnglish(scoped, value)) setOptionKey(value, scoped);
             else if (catalog.matchesEnglish("choice." + id, value)) setOptionKey(value, "choice." + id);
             else if (catalog.matchesEnglish("setting." + id, value)) setOptionKey(value, "setting." + id);
         }

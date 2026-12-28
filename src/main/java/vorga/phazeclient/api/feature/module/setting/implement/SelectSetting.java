@@ -30,7 +30,9 @@ public class SelectSetting extends Setting {
     public SelectSetting value(String... values) {
         checkUnregistered();
         if (values.length == 0) throw new IllegalArgumentException("Empty choices for " + getConfigId());
-        list = List.of(values);
+        List<String> choices = List.of(values);
+        prepareFixedChoices(choices);
+        list = choices;
         dynamicValues = null;
         defaultSelected = null;
         selected = serializedSelection = list.getFirst();
@@ -40,8 +42,11 @@ public class SelectSetting extends Setting {
     /** The supplier can temporarily be empty, e.g. while a resource pack is reloading. */
     public SelectSetting dynamicValues(Supplier<List<String>> values, String fallback) {
         checkUnregistered();
-        dynamicValues = Objects.requireNonNull(values);
-        list = List.of(fallback);
+        Objects.requireNonNull(values);
+        List<String> defaults = List.of(fallback);
+        prepareFixedChoices(List.of());
+        dynamicValues = values;
+        list = defaults;
         defaultSelected = selected = serializedSelection = fallback;
         return this;
     }
