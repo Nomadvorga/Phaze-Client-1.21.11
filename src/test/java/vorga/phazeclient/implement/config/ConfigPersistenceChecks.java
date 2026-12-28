@@ -77,6 +77,7 @@ public final class ConfigPersistenceChecks {
             metadataCache(root.resolve("metadata"));
             concurrentSaves(root.resolve("concurrent"));
             dirtyNotificationDuringSave(root.resolve("dirty"));
+            backgroundLifecycle(root.resolve("background-lifecycle"));
             shutdownBarrier(root.resolve("shutdown"));
             failureRetry(root.resolve("retry"));
             backupRecovery(root.resolve("backup"));
@@ -1019,6 +1020,91 @@ public final class ConfigPersistenceChecks {
         check(dirtyAt(manager) != 0, "a notification racing a save is not cleared by that older save");
     }
 
+    private static void backgroundLifecycle(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        Thread client = Thread.currentThread();
+        var jobs = new ArrayDeque<Runnable>();
+        AtomicInteger snapshots = new AtomicInteger();
+        var menu = vorga.phazeclient.core.Main.menuPreferences();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> {
+            check(Thread.currentThread() == client, "startup and shutdown inspect modules only on the client");
+            snapshots.incrementAndGet();
+            return List.of(fixture.module);
+        }, jobs::add, menu, Runnable::run, true);
+        manager.saveCurrentConfig();
+        check(manager.isProfileBusy() && jobs.size() == 1 && Files.notExists(root) && snapshots.get() == 0,
+                "early initialization queues one read without creating folders or publishing defaults");
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+            ConfigManager seed = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+            seed.setCurrentConfigName("chosen");
+            fixture.text.setText("before launch");
+            seed.saveCurrentConfig();
+            Path target = seed.getConfigFile("chosen").toPath();
+            fixture.text.setText("not loaded");
+            worker.submit(jobs.removeFirst()).get(5, TimeUnit.SECONDS);
+            check(snapshots.get() == 0 && fixture.text.getText().equals("not loaded"),
+                    "the writer reads the active marker and both generations without applying settings");
+            manager.loadCurrentConfig();
+            check(!manager.isProfileBusy() && manager.getCurrentConfigName().equals("chosen")
+                            && fixture.text.getText().equals("before launch"),
+                    "registration barrier applies the prefetched profile before services start");
+            snapshots.set(0);
+            fixture.text.setText("before close");
+            manager.beginShutdown();
+            manager.beginShutdown();
+            check(jobs.size() == 1 && snapshots.get() == 1 && textOf(read(target)).equals("before launch"),
+                    "shutdown queues one detached snapshot and lets other shutdown steps run");
+            worker.submit(jobs.removeFirst()).get(5, TimeUnit.SECONDS);
+            manager.saveOnShutdown();
+            manager.saveOnShutdown();
+            check(snapshots.get() == 1 && textOf(read(target)).equals("before close")
+                            && textOf(read(JsonFiles.backup(target))).equals("before launch"),
+                    "the normal barrier never rotates a successfully queued final save twice");
+
+            ConfigManager late = new ConfigManager(root.toFile(), () -> List.of(fixture.module), jobs::add);
+            late.loadCurrentConfig();
+            fixture.text.setText("snapshot");
+            late.beginShutdown();
+            fixture.text.setText("late edit");
+            late.markDirty();
+            worker.submit(jobs.removeFirst()).get(5, TimeUnit.SECONDS);
+            late.saveOnShutdown();
+            check(textOf(read(target)).equals("late edit") && textOf(read(JsonFiles.backup(target))).equals("snapshot"),
+                    "an edit between shutdown steps survives the durability barrier");
+
+            ConfigManager retry = new ConfigManager(root.toFile(), () -> List.of(fixture.module), jobs::add);
+            retry.loadCurrentConfig();
+            fixture.text.setText("retry");
+            Path blocker = Files.createDirectory(JsonFiles.temporary(target));
+            retry.beginShutdown();
+            worker.submit(jobs.removeFirst()).get(5, TimeUnit.SECONDS);
+            Files.delete(blocker);
+            retry.saveOnShutdown();
+            check(jobs.isEmpty() && textOf(read(target)).equals("retry") && textOf(read(JsonFiles.backup(target))).equals("late edit"),
+                    "a failed shutdown job is retried synchronously before exit");
+
+            ConfigManager waiting = new ConfigManager(root.toFile(), () -> List.of(fixture.module), jobs::add);
+            waiting.loadCurrentConfig();
+            waiting.enableAutoSave();
+            fixture.text.setText("auto");
+            waiting.requestAutoSave();
+            waiting.flushIfDirty();
+            fixture.text.setText("final");
+            waiting.markDirty();
+            // A timeout here must fail the test instead of hanging a verification JVM on join().
+            var closing = new java.util.concurrent.FutureTask<Void>(() -> { waiting.beginShutdown(); return null; });
+            Thread.ofPlatform().daemon().start(closing);
+            closing.get(5, TimeUnit.SECONDS);
+            check(jobs.size() == 1, "the final snapshot queues behind an unfinished autosave without waiting on it");
+            worker.submit(jobs.removeFirst()).get(5, TimeUnit.SECONDS);
+            check(jobs.size() == 1 && textOf(read(target)).equals("auto"), "the first write publishes before the final one");
+            worker.submit(jobs.removeFirst()).get(5, TimeUnit.SECONDS);
+            waiting.saveOnShutdown();
+            check(jobs.isEmpty() && textOf(read(target)).equals("final") && textOf(read(JsonFiles.backup(target))).equals("auto"),
+                    "shutdown preserves the newest edit and its predecessor in publication order");
+        }
+    }
+
     private static void shutdownBarrier(Path root) throws Exception {
         Fixture fixture = new Fixture();
         AtomicInteger snapshots = new AtomicInteger();
@@ -1472,6 +1558,7 @@ public final class ConfigPersistenceChecks {
                 "only CLIENT_STOPPING takes a final snapshot, the JVM hook only waits for detached work");
         List<String> saves = main.methods.stream().flatMap(method -> calls(method.instructions.toArray()).stream())
                 .filter(call -> call.owner.equals(CONFIG_MANAGER)).map(call -> call.name).toList();
+        check(saves.contains("beginShutdown"), "normal shutdown queues the final snapshot before waiting for disk");
         check(saves.contains("requestAutoSave") && saves.contains("flushIfDirty") && !saves.contains("flushNow"),
                 "Main batches module notifications and submits detached snapshots on the client tick");
         ClassNode manager = bytecode(CONFIG_MANAGER);

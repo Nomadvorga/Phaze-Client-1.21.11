@@ -78,8 +78,9 @@ public final class Main implements ModInitializer {
 
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
                 client -> shutdown.once(() -> {
-                    ShutdownSteps.run("profiles", () -> configManager.saveOnShutdown());
+                    ShutdownSteps.run("profile snapshot", () -> configManager.beginShutdown());
                     ShutdownSteps.run("full log", () -> vorga.phazeclient.api.system.logging.FullLog.stop());
+                    ShutdownSteps.run("profiles", () -> configManager.saveOnShutdown());
                 })
         );
 

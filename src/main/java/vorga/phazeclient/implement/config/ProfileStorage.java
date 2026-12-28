@@ -1,0 +1,269 @@
+package vorga.phazeclient.implement.config;
+
+import com.google.gson.JsonObject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+import static vorga.phazeclient.implement.config.JsonFiles.backup;
+
+/** Filesystem boundary. No module, menu or client state may cross onto the I/O thread. */
+final class ProfileStorage {
+    private static final Logger LOG = LoggerFactory.getLogger(ProfileStorage.class);
+    private final File configsDir;
+    private final Path marker;
+
+    ProfileStorage(File minecraftDir) {
+        File configDir = new File(minecraftDir, "Phaze");
+        configsDir = new File(configDir, "configs");
+        marker = configDir.toPath().resolve("files/current_config.json");
+    }
+
+    File directory() {
+        return configsDir;
+    }
+
+    Path marker() {
+        return marker;
+    }
+
+    record Startup(String name, ProfileFiles files) {}
+
+    Startup readStartup() {
+        String name = initialize();
+        return new Startup(name, ProfileFiles.forLoad(getConfigFile(name).toPath()));
+    }
+
+    String initialize() {
+        try {
+            Files.createDirectories(configsDir.toPath());
+            Files.createDirectories(marker.getParent());
+        } catch (IOException ex) {
+            LOG.error("Could not initialize {}", configsDir.getParent(), ex);
+        }
+        String name = readActiveName(marker);
+        if (name == null) name = readActiveName(backup(marker));
+        return name != null ? name : "default";
+    }
+
+    static boolean validName(String name) {
+        return name != null && !name.isBlank()
+                && name.chars().noneMatch(c -> c < 32 || "\\/:*?\"<>|".indexOf(c) >= 0);
+    }
+
+    private static String readActiveName(Path path) {
+        JsonObject json = JsonFiles.read(path);
+        if (json == null) return null;
+        var value = json.get("current_config");
+        if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
+                && validName(value.getAsString())) return value.getAsString();
+        LOG.warn("Invalid active config name in {}", path);
+        return null;
+    }
+
+    boolean saveActiveName(String name) {
+        return saveActiveName(marker, name);
+    }
+
+    static boolean saveActiveName(Path marker, String name) {
+        String previous = readActiveName(marker);
+        if (name.equals(previous)) return true;
+        return writeActiveName(marker, name, previous != null);
+    }
+
+    private static boolean writeActiveName(Path marker, String name, boolean rotateBackup) {
+        JsonObject json = new JsonObject();
+        json.addProperty("current_config", name);
+        return JsonFiles.write(marker, json, rotateBackup);
+    }
+
+    File getConfigFile(String configName) {
+        if (!validName(configName)) throw new IllegalArgumentException("Invalid config name");
+        return new File(configsDir, configName + ".Phaze");
+    }
+
+    Path displaySource(String name) {
+        return ProfileFiles.displaySource(getConfigFile(name).toPath());
+    }
+
+    boolean nameAvailable(String name, File active) {
+        File file = getConfigFile(name);
+        return !file.equals(active) && ProfileFiles.vacant(file.toPath());
+    }
+
+    String pickImportName(String preferredName, File active) {
+        if (preferredName != null) {
+            String sanitised = preferredName.trim();
+            if (!sanitised.isEmpty()
+                    && sanitised.matches("[A-Za-z0-9_\\-]{1,32}")
+                    && nameAvailable(sanitised, active)) {
+                return sanitised;
+            }
+            if (sanitised.matches("[A-Za-z0-9_\\-]{1,30}")) {
+                for (int i = 2; i < 1000; i++) {
+                    String candidate = sanitised + "_" + i;
+                    if (nameAvailable(candidate, active)) {
+                        return candidate;
+                    }
+                }
+            }
+        }
+        return nextImportedName(active);
+    }
+
+    private String nextImportedName(File active) {
+        for (int i = 1; i < 1000; i++) {
+            String candidate = i == 1 ? "imported" : "imported_" + i;
+            if (nameAvailable(candidate, active)) {
+                return candidate;
+            }
+        }
+        return "imported_" + System.currentTimeMillis();
+    }
+
+    String[] listConfigNames() {
+        File[] files = configsDir.listFiles((dir, name) -> name.endsWith(".Phaze")
+                || name.endsWith(".Phaze.bak") || name.endsWith(".Phaze.tmp"));
+
+        Set<String> uniqueNames = new LinkedHashSet<>();
+        uniqueNames.add("default");
+        if (files != null) {
+            for (File file : files) {
+                String name = file.getName().substring(0, file.getName().lastIndexOf(".Phaze"));
+                if (validName(name) && file.isFile()) uniqueNames.add(name);
+            }
+        }
+
+        String[] configs = uniqueNames.toArray(new String[0]);
+        Arrays.sort(configs, CONFIG_LIST_ORDER);
+        return configs;
+    }
+
+    private static final Comparator<String> CONFIG_LIST_ORDER = (a, b) -> {
+        int aRank = pinnedRank(a);
+        int bRank = pinnedRank(b);
+        if (aRank != bRank) return Integer.compare(aRank, bRank);
+        return a.compareToIgnoreCase(b);
+    };
+
+    private static int pinnedRank(String name) {
+        if ("default".equalsIgnoreCase(name)) return 0;
+        if ("autosave".equalsIgnoreCase(name)) return 1;
+        return 2;
+    }
+
+    private static boolean isImported(JsonObject config) {
+        return config != null && config.has("imported") && config.get("imported").isJsonPrimitive()
+                && config.get("imported").getAsBoolean();
+    }
+
+    // No manager lock or Minecraft state on the writer thread. Explicit profile actions can safely join it.
+    static boolean publishSnapshot(Path path, JsonObject snapshot, boolean recovered) {
+        // Recheck on the writer as the files may have been replaced since the last load.
+        ProfileFiles files = ProfileFiles.read(path);
+        if (files.protectedFile() || (files.missing() && !Files.notExists(JsonFiles.temporary(path)))) return false;
+        JsonObject existing = recovered ? null : files.primary().document();
+        JsonObject markerSource = existing != null ? existing : files.backup().document();
+        if (isImported(markerSource)) snapshot.addProperty("imported", true);
+        return JsonFiles.writeProfile(path, snapshot, existing != null);
+    }
+
+    /** All values crossing to the writer are immutable paths, flags or detached documents. */
+    record Activation(String name, File target, String oldName, File oldFile, Path marker,
+                      boolean writeOld, boolean recoveredOld, JsonObject previous, JsonObject creating) {
+        boolean switching() {
+            return !target.equals(oldFile);
+        }
+
+        boolean publish() {
+            if (writeOld && !publishSnapshot(oldFile.toPath(), previous, recoveredOld)) return false;
+            if (creating != null) {
+                Path path = target.toPath();
+                if (!ProfileFiles.vacant(path) || !JsonFiles.writeProfile(path, creating, false)) {
+                    return false;
+                }
+            }
+            if (!switching() || saveActiveName(marker, name)) return true;
+            if (creating != null) deleteFiles(target.toPath());
+            return false;
+        }
+
+        boolean undoPublication() {
+            if (switching() && !saveActiveName(marker, oldName)) LOG.error("Could not restore active profile metadata");
+            if (creating != null) deleteFiles(target.toPath());
+            return false;
+        }
+    }
+
+    static boolean deleteFiles(Path target) {
+        try {
+            Path staged = JsonFiles.temporary(target);
+            if (Files.isRegularFile(staged)) Files.deleteIfExists(staged);
+            Files.deleteIfExists(backup(target));
+            Files.deleteIfExists(target);
+            return true;
+        } catch (IOException ex) {
+            LOG.error("Could not delete {}", target, ex);
+            return false;
+        }
+    }
+
+    static boolean moveProfile(Path from, Path to, Path marker, String newName) {
+        List<Path> sources = ProfileFiles.generations(from);
+        List<Path> targets = ProfileFiles.generations(to);
+        List<Integer> moved = new java.util.ArrayList<>();
+        try {
+            for (int i = 0; i < sources.size(); i++) {
+                Path source = sources.get(i);
+                if (Files.notExists(source)) continue;
+                if (!Files.isRegularFile(source)) throw new IOException("Not a profile file: " + source);
+                Files.move(source, targets.get(i));
+                moved.add(i);
+            }
+            if (moved.isEmpty()) return false;
+            if (marker != null) {
+                if (!saveActiveName(marker, newName)) throw new IOException("Could not update active config metadata");
+                if (!writeActiveName(backup(marker), newName, false)) {
+                    LOG.warn("Could not refresh active config metadata backup after rename to {}", newName);
+                }
+            }
+            return true;
+        } catch (IOException ex) {
+            for (int index : moved.reversed()) undoMove(targets.get(index), sources.get(index), ex);
+            LOG.error("Could not rename {} to {}", from, to, ex);
+            return false;
+        }
+    }
+
+    private static void undoMove(Path from, Path to, IOException failure) {
+        try {
+            Files.move(from, to);
+        } catch (IOException rollback) {
+            failure.addSuppressed(rollback);
+        }
+    }
+
+    String nextNewConfigName(String prefix, File active) {
+        String[] entries = configsDir.list();
+        if (entries == null) {
+            LOG.warn("Cannot list config directory {}", configsDir);
+            return null;
+        }
+        // Each entry can reserve one name, plus the active profile before its first save.
+        for (int index = 1; index <= entries.length + 2; index++) {
+            String candidate = prefix + index;
+            if (nameAvailable(candidate, active)) return candidate;
+        }
+        LOG.warn("Could not reserve a new config name in {}", configsDir);
+        return null;
+    }
+}

@@ -6,6 +6,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -47,6 +48,15 @@ final class ProfileQueue {
 
     <T> CompletableFuture<T> submit(Supplier<T> work) {
         return CompletableFuture.supplyAsync(work, writer);
+    }
+
+    /** A final write can follow a pending autosave without blocking the caller on the older write. */
+    CompletableFuture<Boolean> publishAfter(CompletableFuture<Boolean> prior, Function<Boolean, Boolean> publish) {
+        if (prior == null) return submit(() -> publish.apply(false));
+        return prior.handleAsync((saved, error) -> {
+            if (error != null) LoggerFactory.getLogger(ProfileQueue.class).warn("Previous autosave failed", error);
+            return publish.apply(Boolean.TRUE.equals(saved));
+        }, writer);
     }
 
     <T> CompletableFuture<T> io(Supplier<T> work) {
