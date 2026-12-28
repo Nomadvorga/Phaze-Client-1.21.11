@@ -2,6 +2,6 @@
   "required": true,
   "package": "vorga.phazeclient.mixins.test",
   "compatibilityLevel": "JAVA_21",
-  "client": ["CosmeticsPreviewTestMixin", "CosmeticsPreviewGuiTestMixin"],
+  "client": ["CosmeticsPreviewTestMixin", "CosmeticsPreviewGuiTestMixin", "CosmeticsMenuClockTestMixin"],
   "injectors": {"defaultRequire": 1}
 }

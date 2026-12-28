@@ -39,6 +39,11 @@ import java.util.Map;
 public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTest {
     public static volatile WorldRenderFrameSampler sampler;
     public static int specialPreparations;
+    private static long testMenuTime = Long.MIN_VALUE;
+
+    public static long menuTime() {
+        return testMenuTime == Long.MIN_VALUE ? System.nanoTime() : testMenuTime;
+    }
 
     @Override public void runTest(ClientGameTestContext context) {
         context.waitFor(client -> client.getOverlay() == null);
@@ -104,18 +109,14 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 require(frame != null, "Missing native preview session");
                 long captures = frame.revision(), rasters = frame.rasters(), composites = frame.composites();
                 int preparations = specialPreparations;
-                int menuReplays = GuiDrawStats.menuReplays;
                 long catalogRasters = (long) get(null, CosmeticGuiElementRenderer.class, "rasterCount");
-                for (int i = 0; i < 128; i++) client.gameRenderer.render(RenderTickCounter.ZERO, true);
+                checkMenuReplay(client);
                 require(frame.revision() == captures && frame.rasters() == rasters,
                         "Idle menu replay captured/rasterised the unchanged entity");
-                require(frame.composites() - composites == 128, "Preview was lost or duplicated between menu layers");
+                require(frame.composites() - composites == 259, "Preview was lost or duplicated between menu layers");
                 require((long) get(null, CosmeticGuiElementRenderer.class, "rasterCount") == catalogRasters,
                         "Frozen catalog cards repeated their 3D raster, before=" + catalogRasters
                                 + ", after=" + get(null, CosmeticGuiElementRenderer.class, "rasterCount"));
-                require(GuiDrawStats.menuReplays - menuReplays >= 120,
-                        "Catalog thumbnail caches kept repainting the surrounding menu: replays="
-                                + (GuiDrawStats.menuReplays - menuReplays));
 
                 float yaw = (float) get(get(view, "ui"), "previewYaw");
                 set(get(view, "ui"), "previewYaw", yaw + 31);
@@ -170,7 +171,7 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 client.gameRenderer.render(RenderTickCounter.ZERO, true);
                 require(frame(view) != null && frame(view) != frame, "Page reopen reused a closed owner");
                 verifySearch();
-                System.out.println("Cosmetics preview client checks passed: idle 128 quads, 0 captures, 0 rasters; immediate invalidation and close/reopen");
+                System.out.println("Cosmetics preview client checks passed: 259 quads, 0 player captures, 0 rasters; immediate invalidation and close/reopen");
             });
             System.out.println("Cosmetics preview cache screenshot: " + context.takeScreenshot("cosmetics-preview-cache"));
             long[] animationBefore = context.computeOnClient(client -> new long[]{frame(view()).revision(), frame(view()).rasters()});
@@ -202,6 +203,46 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 client.setScreen(null);
             });
             world.close();
+        }
+    }
+
+    // 128 wall-clock frames could span multiple mandatory 250 ms refreshes on a slower machine.
+    // Keep rendering actual frames but advance only the menu cache clock at known intervals.
+    private static void checkMenuReplay(net.minecraft.client.MinecraftClient client) {
+        long start = System.nanoTime();
+        try {
+            testMenuTime = start;
+            FrameRepaint.invalidate();
+            client.gameRenderer.render(RenderTickCounter.ZERO, true);
+            int replays = GuiDrawStats.menuReplays, captures = GuiDrawStats.menuCaptures;
+            for (int i = 1; i <= 128; i++) {
+                testMenuTime = start + i * 1_000_000L;
+                client.gameRenderer.render(RenderTickCounter.ZERO, true);
+            }
+            require(GuiDrawStats.menuReplays - replays == 128 && GuiDrawStats.menuCaptures == captures,
+                    "Frozen catalog repainted within 128 ms, replays=" + (GuiDrawStats.menuReplays - replays));
+            testMenuTime = start + 249_999_999L;
+            client.gameRenderer.render(RenderTickCounter.ZERO, true);
+            require(GuiDrawStats.menuReplays - replays == 129, "Menu expired before 250 ms");
+            testMenuTime++;
+            client.gameRenderer.render(RenderTickCounter.ZERO, true);
+            require(GuiDrawStats.menuCaptures - captures == 1, "Menu did not refresh at 250 ms");
+
+            replays = GuiDrawStats.menuReplays;
+            captures = GuiDrawStats.menuCaptures;
+            for (int i = 1; i <= 128; i++) {
+                testMenuTime += 25_000_000L;
+                client.gameRenderer.render(RenderTickCounter.ZERO, true);
+                require(GuiDrawStats.menuCaptures - captures == i / 10
+                                && GuiDrawStats.menuReplays - replays == i - i / 10,
+                        "Unexpected repaint at simulated 40 FPS, frame=" + i
+                                + ", captures=" + (GuiDrawStats.menuCaptures - captures)
+                                + ", replays=" + (GuiDrawStats.menuReplays - replays));
+            }
+            System.out.println("Cosmetics menu replay passed: 128/128 at 1 ms, 116/128 at 25 ms, 12 idle refreshes");
+        } finally {
+            testMenuTime = Long.MIN_VALUE;
+            FrameRepaint.invalidate();
         }
     }
 
