@@ -55,7 +55,10 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             MenuScreen.INSTANCE.closeModuleDetail();
             client.setScreen(null);
         });
+        // Fabric advances the integrated server with the client. Keep the loading screen cheap on Mesa.
+        context.getInput().resizeWindow(480, 270);
         try (var world = context.worldBuilder().create()) {
+            context.getInput().resizeWindow(1280, 720);
             context.waitFor(client -> client.player != null && client.world != null && client.getOverlay() == null);
             verifyPetVisibility(context);
             context.runOnClient(PortSmokeClientTest::verifyVisualWeather);

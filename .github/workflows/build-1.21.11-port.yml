@@ -171,9 +171,12 @@ jobs:
             xvfb-run -a -s '-screen 0 1920x1080x24' java -cp gradle/wrapper/gradle-wrapper.jar \
               org.gradle.wrapper.GradleWrapperMain --stacktrace --max-workers=2 "$@"
           }
-          run_client runPortSmoke
-          run_client runHudBlurSmoke -PhudBlurOnly
-          run_client runHudEditorSmoke -PhudEditorOnly -PhudEditorCallbacks
+          # Collect diagnostics for each isolated client even if an earlier scene fails.
+          failed=0
+          run_client runPortSmoke || failed=1
+          run_client runHudBlurSmoke -PhudBlurOnly || failed=1
+          run_client runHudEditorSmoke -PhudEditorOnly -PhudEditorCallbacks || failed=1
+          exit "$failed"
       - name: Save client diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4

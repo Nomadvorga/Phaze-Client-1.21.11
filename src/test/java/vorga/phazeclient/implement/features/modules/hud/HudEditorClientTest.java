@@ -87,12 +87,14 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                 MenuScreen.INSTANCE.closeModuleDetail();
                 WindowManager.INSTANCE.clear();
             });
-            context.getInput().resizeWindow(1600, 900);
+            // The software-rendered loading screen can starve spawn preparation in lockstep tests.
+            context.getInput().resizeWindow(480, 270);
             world = context.worldBuilder().adjustSettings(creator -> {
                 creator.setWorldName("Phaze cached HUD editor integration");
                 creator.setGameMode(WorldCreator.Mode.CREATIVE);
                 creator.setDifficulty(Difficulty.PEACEFUL);
             }).create();
+            context.getInput().resizeWindow(1600, 900);
             world.getClientWorld().waitForChunksRender();
             world.getServer().runOnServer(server -> {
                 var player = server.getPlayerManager().getPlayerList().getFirst();
