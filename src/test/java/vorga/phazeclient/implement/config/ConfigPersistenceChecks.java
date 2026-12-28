@@ -1971,19 +1971,25 @@ public final class ConfigPersistenceChecks {
         JsonObject current = new JsonObject();
         current.add("modules", flat);
         SettingSerializer.markCurrent(current);
-        check(JsonFiles.writeLegacyProfile(file, current) && read(file).equals(current),
+        current.addProperty("profileName", "old");
+        LegacyProfileStorage storage = new LegacyProfileStorage(root);
+        check(storage.activate(storage.read("old"), false, null)
+                        && storage.save(current) && read(file).equals(current),
                 "compatible flat profiles can be migrated to the current container");
         JsonObject future = current.deepCopy();
         future.addProperty("settingsVersion", 3);
         future.addProperty("futureField", "preserve");
         Path staged = JsonFiles.temporary(file);
         Files.writeString(staged, future.toString());
-        check(!JsonFiles.writeLegacyProfile(file, current) && Files.readString(staged).equals(future.toString())
+        check(!storage.save(current) && Files.readString(staged).equals(future.toString())
                 && read(file).equals(current), "legacy save preserves a future staged document and the original");
         Files.delete(staged);
+        Files.delete(JsonFiles.backup(file));
         for (String protectedText : List.of(future.toString(), "{damaged", "{\"modules\":[]}")) {
             Files.writeString(file, protectedText);
-            check(JsonFiles.readLegacyProfile(file) == null && !JsonFiles.writeLegacyProfile(file, current)
+            LegacyProfileStorage closed = new LegacyProfileStorage(root);
+            check(JsonFiles.readLegacyProfile(file) == null && closed.read("old") == null
+                            && !closed.save(current) && !closed.create("old", current)
                             && Files.readString(file).equals(protectedText),
                     "legacy rename and save reject incompatible or damaged input before mutation");
         }

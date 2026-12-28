@@ -70,7 +70,42 @@ public final class ProfileConcurrencyChecks {
         check(next.save(target, document("after crash"), true, true)
                         && value(primary).equals("after crash") && Files.readString(backup(primary)).equals(winner)
                         && Files.notExists(temporary(primary)), "retry rotates only the last committed generation");
-        System.out.println("Separate JVM profile checks passed");
+        legacyProcesses(Files.createDirectory(home.resolve("legacy")));
+        System.out.println("Separate JVM profile checks passed (.Phaze and .profile)");
+    }
+
+    private static void legacyProcesses(Path home) throws Exception {
+        Path dir = home.resolve("Phaze/configs");
+        Path file = dir.resolve("DEFAULT.profile");
+        Path marker = home.resolve("Phaze/files/current_config");
+        LegacyProfileStorage storage = new LegacyProfileStorage(dir);
+        check(storage.create("DEFAULT", document("initial")), "legacy seed");
+        Files.createDirectories(marker.getParent());
+        Files.writeString(marker, "DEFAULT");
+        String original = Files.readString(file);
+        try (Child a = launch(home, "legacy-a"); Child b = launch(home, "legacy-b")) {
+            a.ready();
+            b.ready();
+            Files.createFile(home.resolve("go"));
+            a.finish();
+            b.finish();
+        }
+        Path copy = dir.resolve("conflict-1.profile");
+        check(Set.of(value(file), value(copy)).equals(Set.of("legacy-a", "legacy-b"))
+                        && Files.readString(backup(file)).equals(original) && Files.readString(marker).equals("DEFAULT")
+                        && Files.notExists(backup(copy)) && Files.notExists(dir.resolve("conflict-2.profile")),
+                "both legacy edits survive and the losing process never rotates the winner or steals selection");
+        String winner = Files.readString(file);
+        try (Child interrupted = launch(home, "legacy-interrupt")) {
+            interrupted.ready();
+            check(Files.size(temporary(file)) > 0, "legacy stage streamed to disk");
+        }
+        check(Files.readString(file).equals(winner) && Files.readString(backup(file)).equals(original)
+                && Files.isRegularFile(temporary(file)), "killed legacy writer leaves committed generations intact");
+        var next = new LegacyProfileStorage(dir);
+        check(next.activate(next.read(next.scan()), false, null) && next.save(document("after crash"))
+                        && value(file).equals("after crash") && Files.readString(backup(file)).equals(winner)
+                        && Files.notExists(temporary(file)), "next legacy owner replaces the partial stage and rotates the winner");
     }
 
     private static JsonObject document(String value) {
@@ -85,21 +120,33 @@ public final class ProfileConcurrencyChecks {
     }
 
     private static void worker(Path home, String id) throws Exception {
+        if (id.startsWith("legacy-")) {
+            var legacy = new LegacyProfileStorage(home.resolve("Phaze/configs"));
+            var selected = legacy.read(legacy.scan());
+            check(legacy.activate(selected, false, null), "legacy startup");
+            check(legacy.save(workerSnapshot(home, id, selected.primary())), "legacy worker publication");
+            return;
+        }
         var storage = new ProfileStorage(home.toFile());
         ProfileStorage.Selection selection = storage.readStartup();
         File target = storage.getConfigFile(selection.name());
         storage.loaded(target.toPath(), selection.files().version(), false);
+        check(storage.save(target, workerSnapshot(home, id, selection.files().primary().document()), true, true),
+                "worker publication");
+    }
+
+    private static JsonObject workerSnapshot(Path home, String id, JsonObject initial) throws Exception {
         JsonObject snapshot = document(id);
         Path ready = home.resolve(id + ".ready");
-        if (id.equals("interrupt")) {
+        if (id.endsWith("interrupt")) {
             snapshot.addProperty("padding", "x".repeat(128 * 1024));
             snapshot.addProperty("pause", new PauseDuringWrite(ready));
         } else {
-            check(selection.files().primary().document().get("test").getAsString().equals("initial"), "same baseline");
+            check(initial.get("test").getAsString().equals("initial"), "same baseline");
             Files.createFile(ready);
             await(home.resolve("go"), null);
         }
-        check(storage.save(target, snapshot, true, true), "worker publication");
+        return snapshot;
     }
 
     /** Gson reaches this number only after flushing the preceding string to the real stage. */

@@ -73,15 +73,6 @@ public final class JsonFiles {
         return inspectProfile(path, true).document();
     }
 
-    public static boolean writeLegacyProfile(Path path, JsonObject document) {
-        return ProfileLock.run(path.toAbsolutePath().getParent(), false, () -> {
-            Read previous = inspectProfile(path, true);
-            if (previous.status != Status.MISSING && previous.status != Status.VALID) return false;
-            if (previous.status == Status.MISSING && !Files.notExists(temporary(path))) return false;
-            return writableStage(path, true) && writeMetadata(path, document, false);
-        });
-    }
-
     private static boolean matchesPublication(Path target, JsonObject published) throws IOException {
         String expected = PROFILE_GSON.toJson(published);
         // Bound reading by our own output even if another process replaced the file with a large one.
@@ -97,7 +88,11 @@ public final class JsonFiles {
 
     /** A newer client may have staged the next generation just before it crashed. */
     static Write writeProfile(Path path, JsonObject document, boolean rotateBackup, String retryDigest) {
-        if (!writableStage(path, false) || !writableStage(backup(path), false)) {
+        return writeProfile(path, document, rotateBackup, retryDigest, false);
+    }
+
+    static Write writeProfile(Path path, JsonObject document, boolean rotateBackup, String retryDigest, boolean flat) {
+        if (!writableStage(path, flat) || !writableStage(backup(path), flat)) {
             return new Write(false, false, null);
         }
         return write(path, document, rotateBackup, PROFILE_GSON, true, retryDigest);
@@ -150,8 +145,8 @@ public final class JsonFiles {
         return Files.notExists(stage) || !inspectProfile(stage, flat).protectedFile();
     }
 
-    private static Read inspectProfile(Path path, boolean flat) {
-        Read read = inspect(path, !flat);
+    static Read inspectProfile(Path path, boolean flat) {
+        Read read = inspect(path, true);
         if (read.document == null) return read;
         try {
             SettingMigrations.forDocument(read.document);
@@ -294,6 +289,26 @@ public final class JsonFiles {
             if (durable) channel.force(true);
         }
         return hex(digest);
+    }
+
+    /** The legacy marker is a plain UTF-8 name, never a quoted JSON string. */
+    static boolean writeMarker(Path target, String name) {
+        Path stage = null;
+        try {
+            Files.createDirectories(target.getParent());
+            stage = Files.createTempFile(target.getParent(), "current_config-", ".tmp");
+            try (FileChannel channel = FileChannel.open(stage, StandardOpenOption.WRITE)) {
+                var buffer = StandardCharsets.UTF_8.encode(name);
+                while (buffer.hasRemaining()) channel.write(buffer);
+                channel.force(true);
+            }
+            replace(stage, target);
+            return true;
+        } catch (IOException failure) {
+            LOG.error("Could not save {}", target, failure);
+            if (stage != null) deleteTemporary(stage);
+            return false;
+        }
     }
 
     private static void replace(Path source, Path target) throws IOException {

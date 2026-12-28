@@ -265,11 +265,6 @@ final class ProfileStorage {
         return 2;
     }
 
-    private static boolean isImported(JsonObject config) {
-        return config != null && config.has("imported") && config.get("imported").isJsonPrimitive()
-                && config.get("imported").getAsBoolean();
-    }
-
     /** A final save can be queued behind a conflicting autosave, before the owner observes the redirect. */
     boolean save(File file, JsonObject snapshot, boolean active, boolean updateMarker) {
         return locked(false, () -> {
@@ -312,7 +307,7 @@ final class ProfileStorage {
         JsonObject base = existing != null ? existing : files.backup().document();
         // Retrying a failed marker must not rotate an identical primary over the previous good backup.
         String retryDigest = active && baseName(target).equals(retryMarker) ? files.primary().digest() : null;
-        JsonFiles.Write result = JsonFiles.writeProfile(path, mergeProfile(base, snapshot), existing != null, retryDigest);
+        JsonFiles.Write result = JsonFiles.writeProfile(path, ProfileDocuments.merge(base, snapshot), existing != null, retryDigest);
         if (result.saved() || result.rotated()) {
             // A failed final move may already have installed our backup. Never adopt arbitrary disk contents.
             String primary = result.saved() ? result.digest() : files.primary().digest();
@@ -320,52 +315,6 @@ final class ProfileStorage {
             loaded(path, new ProfileFiles.Version(primary, backup), false);
         }
         return result.saved();
-    }
-
-    /** Only the verified destination generation owns extensions. The live snapshot also serves as rollback data. */
-    private static JsonObject mergeProfile(JsonObject base, JsonObject snapshot) {
-        if (base == null) return snapshot;
-        if (isImported(base)) base.addProperty("imported", true);
-        else base.remove("imported");
-        // Optional fields can disappear intentionally, e.g. after manually moving an anchored HUD.
-        base.remove("screen_w");
-        base.remove("screen_h");
-        JsonObject modules = base.getAsJsonObject("modules");
-        modules.remove("hudoptimizer"); // Retired module, not an extension.
-        for (var entry : snapshot.getAsJsonObject("modules").entrySet()) {
-            JsonObject old = modules.getAsJsonObject(entry.getKey());
-            if (old == null) continue;
-            if (entry.getValue().getAsJsonObject().has("hud_scale")) old.remove("hud_auto_position");
-            JsonObject settings = old.getAsJsonObject("settings");
-            if (settings == null) continue;
-            // Drop retired inputs only for their registered owner. Intensity would rescale alpha on every load.
-            switch (entry.getKey()) {
-                case "low_health_warning" -> settings.remove("Intensity");
-                case "bossbar_tweaker" -> settings.keySet().removeAll(List.of("Scale", "Y Offset", "Hide Bossbar"));
-                case "discord_rpc" -> settings.remove("Hide In Menus");
-                case "color_correction" -> settings.keySet().removeAll(
-                        List.of("Blocks", "Fluids", "Sky", "Clouds", "Players", "Entities"));
-            }
-        }
-        overlay(base, snapshot);
-        return base;
-    }
-
-    private static void overlay(JsonObject target, JsonObject updates) {
-        for (var entry : updates.entrySet()) {
-            var previous = target.get(entry.getKey());
-            var value = entry.getValue();
-            if (previous != null && previous.isJsonObject() && value.isJsonObject()) {
-                overlay(previous.getAsJsonObject(), value.getAsJsonObject());
-            } else if ("colors".equals(entry.getKey()) && previous != null && previous.isJsonArray()
-                    && value.isJsonArray() && previous.getAsJsonArray().size() > value.getAsJsonArray().size()) {
-                // Palette slots beyond this client's fixed set are ignored on load and remain local.
-                var colors = value.getAsJsonArray();
-                for (int i = 0; i < colors.size(); i++) previous.getAsJsonArray().set(i, colors.get(i));
-            } else {
-                target.add(entry.getKey(), value);
-            }
-        }
     }
 
     /** Revalidate the selected bytes inside the same critical section as the outgoing save and marker. */

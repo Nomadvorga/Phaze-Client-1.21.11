@@ -1,211 +1,155 @@
 package vorga.phazeclient.implement.menu.profile;
 
 import com.google.gson.JsonObject;
-import lombok.Getter;
 import net.minecraft.client.MinecraftClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.core.Main;
+import vorga.phazeclient.implement.config.ConfigEffects;
 import vorga.phazeclient.implement.config.HudConfig;
-import vorga.phazeclient.implement.config.JsonFiles;
+import vorga.phazeclient.implement.config.LegacyProfileStorage;
 import vorga.phazeclient.implement.config.SettingSerializer;
 import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import java.util.function.Supplier;
 
 /** Legacy flat .profile files. Their active marker is independent of ConfigManager's .Phaze selection. */
 public final class MenuProfileManager {
     private static final Logger LOG = LoggerFactory.getLogger(MenuProfileManager.class);
-    private static final String DEFAULT_PROFILE_NAME = "DEFAULT";
-    private static final MenuProfileManager INSTANCE = new MenuProfileManager();
-    private final List<String> profiles = new ArrayList<>();
-    private final Path activeProfileFile;
+    private static final class Client {
+        private static final MenuProfileManager INSTANCE = new MenuProfileManager(profilesDirectory(),
+                () -> Main.getInstance().getModuleProvider().getModules());
+    }
+
+    private final LegacyProfileStorage storage;
+    private final Supplier<List<Module>> modules;
     private boolean initialized;
+    private boolean applying;
 
-    @Getter
-    private String activeProfile = DEFAULT_PROFILE_NAME;
-
-    private MenuProfileManager() {
-        activeProfileFile = profilesDirectory().getParent().resolve("files").resolve("current_config");
+    MenuProfileManager(Path directory, Supplier<List<Module>> modules) {
+        this.storage = new LegacyProfileStorage(directory);
+        this.modules = modules;
     }
 
     public static MenuProfileManager getInstance() {
-        return INSTANCE;
+        return Client.INSTANCE;
+    }
+
+    public synchronized String getActiveProfile() {
+        return storage.activeName();
     }
 
     public synchronized void ensureInitialized() {
-        if (initialized || !loadProfilesFromDisk()) return;
-        if (Files.exists(activeProfileFile)) {
-            try {
-                activeProfile = sanitizeProfileName(Files.readString(activeProfileFile));
-            } catch (IOException ex) {
-                LOG.warn("Could not load {}", activeProfileFile, ex);
-            }
-        }
-        if (profiles.isEmpty() && !saveProfile(DEFAULT_PROFILE_NAME)) return;
-        String selected = findExistingProfile(activeProfile);
-        activeProfile = selected != null ? selected : profiles.getFirst();
-        initialized = loadProfile(activeProfile);
-    }
-
-    private boolean saveActiveProfile(String name) {
-        Path tmp = activeProfileFile.resolveSibling("current_config.tmp");
-        try {
-            Files.createDirectories(activeProfileFile.getParent());
-            Files.writeString(tmp, name);
-            Files.move(tmp, activeProfileFile, StandardCopyOption.REPLACE_EXISTING);
-            activeProfile = name;
-            return true;
-        } catch (IOException ex) {
-            LOG.error("Could not save {}", activeProfileFile, ex);
-            return false;
-        }
+        if (initialized || applying) return;
+        String initial = storage.scan();
+        if (initial == null || storage.names().isEmpty() && !saveProfile(initial)) return;
+        initialized = loadProfile(initial);
     }
 
     public synchronized List<String> getProfiles() {
         ensureInitialized();
-        return List.copyOf(profiles);
+        return storage.names();
     }
 
     public synchronized String createNewProfile() {
         ensureInitialized();
-        if (!initialized) return null;
-        String name = nextNewProfileName();
-        return saveProfile(name) && saveActiveProfile(name) ? name : null;
+        if (!initialized || applying) return null;
+        JsonObject snapshot = snapshot();
+        return snapshot == null ? null : storage.createNext(snapshot);
     }
 
     public synchronized boolean selectProfile(String profileName) {
         ensureInitialized();
-        String existing = findExistingProfile(profileName);
-        if (existing == null || !initialized) return false;
-        if (existing.equals(activeProfile)) return true;
-        Runnable apply = prepareProfile(existing);
-        if (apply == null || !saveProfile(activeProfile) || !saveActiveProfile(existing)) return false;
-        apply.run();
+        if (applying || profileName == null) return false;
+        if (storage.isActive(profileName)) return true;
+        // An interrupted or newer startup file must not lock the user out of every other card.
+        // Only a successful explicit selection enables subsequent saves.
+        if (!applyProfile(profileName, true)) return false;
+        initialized = true;
         return true;
     }
 
     public synchronized boolean renameProfile(String oldName, String newName) {
         ensureInitialized();
-        String existing = findExistingProfile(oldName);
-        String renamed = sanitizeProfileName(newName);
-        if (!initialized || existing == null || renamed.isBlank() || findExistingProfile(renamed) != null) return false;
-        Path from = profilePath(existing);
-        Path to = profilePath(renamed);
-        if (!Files.notExists(to)) return false;
-        JsonObject root = JsonFiles.readLegacyProfile(from);
-        if (root == null) return false;
-        root.addProperty("profileName", renamed);
-        if (!JsonFiles.writeLegacyProfile(to, root)) return false;
-        boolean active = existing.equals(activeProfile);
-        if (active && !saveActiveProfile(renamed)) {
-            deleteFile(to);
-            return false;
-        }
-        if (!deleteFile(from)) {
-            if (!active || saveActiveProfile(existing)) deleteFile(to);
-            return false;
-        }
-        profiles.remove(existing);
-        profiles.add(renamed);
-        sortProfiles();
-        return true;
+        return initialized && !applying && storage.rename(oldName, newName);
     }
 
     public synchronized boolean deleteProfile(String profileName) {
         ensureInitialized();
-        String existing = findExistingProfile(profileName);
-        if (existing == null || existing.equalsIgnoreCase(DEFAULT_PROFILE_NAME) || existing.equals(activeProfile)) return false;
-        if (!deleteFile(profilePath(existing))) return false;
-        profiles.remove(existing);
-        return true;
-    }
-
-    private static boolean deleteFile(Path file) {
-        try {
-            Files.deleteIfExists(file);
-            return true;
-        } catch (IOException ex) {
-            LOG.error("Could not delete {}", file, ex);
-            return false;
-        }
+        return initialized && !applying && storage.delete(profileName);
     }
 
     public synchronized void saveCurrentProfile() {
         ensureInitialized();
-        if (initialized) saveProfile(activeProfile);
+        if (!initialized || applying) return;
+        JsonObject snapshot = snapshot();
+        if (snapshot != null && !storage.save(snapshot)) LOG.warn("Could not save profile {}", storage.activeName());
     }
 
     public synchronized String getDefaultProfileName() {
-        return DEFAULT_PROFILE_NAME;
+        return LegacyProfileStorage.DEFAULT;
     }
 
-    private boolean loadProfilesFromDisk() {
-        profiles.clear();
+    private JsonObject snapshot() {
         try {
-            Files.createDirectories(profilesDirectory());
-            try (var stream = Files.list(profilesDirectory())) {
-                for (Path path : stream.filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".profile")).toList()) {
-                    JsonObject root = JsonFiles.read(path);
-                    String name = stripExtension(path.getFileName().toString());
-                    if (root != null && root.has("profileName") && root.get("profileName").isJsonPrimitive()) {
-                        String label = sanitizeProfileName(root.get("profileName").getAsString());
-                        if (!label.isBlank() && profilePath(label).equals(path)) name = label;
-                    }
-                    if (!name.isBlank() && findExistingProfile(name) == null) profiles.add(name);
-                }
-            }
-            sortProfiles();
-            return true;
-        } catch (IOException ex) {
-            LOG.error("Could not list profiles in {}", profilesDirectory(), ex);
-            return false;
+            return serializeCurrentState(storage.activeName());
+        } catch (RuntimeException failure) {
+            LOG.error("Could not serialize profile {}", storage.activeName(), failure);
+            return null;
         }
     }
 
-    private boolean saveProfile(String profileName) {
-        String name = sanitizeProfileName(profileName);
-        try {
-            if (!JsonFiles.writeLegacyProfile(profilePath(name), serializeCurrentState(name))) return false;
-            if (findExistingProfile(name) == null) {
-                profiles.add(name);
-                sortProfiles();
-            }
-            return true;
-        } catch (RuntimeException ex) {
-            LOG.error("Could not serialize profile {}", name, ex);
-            return false;
-        }
+    private boolean saveProfile(String name) {
+        JsonObject snapshot = snapshot();
+        return snapshot != null && storage.create(name, snapshot);
     }
 
-    private boolean loadProfile(String profileName) {
-        Runnable apply = prepareProfile(profileName);
+    private boolean loadProfile(String name) {
+        return applyProfile(name, false);
+    }
+
+    private boolean applyProfile(String name, boolean switching) {
+        LegacyProfileStorage.Selection candidate = storage.read(name);
+        if (candidate == null) return false;
+        Runnable primary = prepareProfile(candidate.name(), candidate.primary());
+        boolean recovered = primary == null;
+        Runnable apply = recovered ? prepareProfile(candidate.name(), candidate.backup()) : primary;
         if (apply == null) return false;
-        apply.run();
-        return true;
+        JsonObject previous = snapshot();
+        Runnable rollback = prepareProfile(storage.activeName(), previous);
+        if (rollback == null) return false;
+        applying = true;
+        try {
+            return ConfigEffects.applyAndCommit(apply, rollback,
+                    () -> storage.activate(candidate, recovered, switching ? previous : null));
+        } catch (RuntimeException failure) {
+            LOG.warn("Could not apply profile {}", name, failure);
+            return false;
+        } finally {
+            applying = false;
+        }
     }
 
-    private Runnable prepareProfile(String name) {
-        JsonObject root = JsonFiles.read(profilePath(name));
+    private Runnable prepareProfile(String name, JsonObject root) {
         if (root == null) return null;
         try {
             SettingSerializer serializer = SettingSerializer.forDocument(root);
-            JsonObject modules = root.has("modules") ? root.getAsJsonObject("modules") : root;
+            JsonObject entries = root.has("modules") ? root.getAsJsonObject("modules") : root;
             List<Runnable> changes = new ArrayList<>();
-            for (Module module : Main.getInstance().getModuleProvider().getModules()) {
+            for (Module module : modules.get()) {
                 String id = module.getIdentifier();
-                JsonObject data = modules.has(id) ? modules.getAsJsonObject(id) : new JsonObject();
+                JsonObject data = entries.has(id) ? entries.getAsJsonObject(id) : new JsonObject();
                 if (module instanceof BossBarHud) data = BossBarHud.migrateLegacyData(data);
-                if (!data.has("enabled")) data.addProperty("enabled", false);
+                if (!data.has("enabled")) {
+                    data = data.deepCopy();
+                    data.addProperty("enabled", false);
+                }
                 changes.add(serializer.prepareFlat(module, data));
                 if (module instanceof RectHudModule hud) changes.add(HudConfig.prepare(hud, data, -1, -1));
             }
@@ -221,84 +165,19 @@ public final class MenuProfileManager {
         SettingSerializer.markCurrent(root);
         root.addProperty("profileName", profileName);
         root.addProperty("savedAt", Instant.now().toString());
-        JsonObject modules = new JsonObject();
-        for (Module module : Main.getInstance().getModuleProvider().getModules()) {
+        JsonObject entries = new JsonObject();
+        for (Module module : modules.get()) {
             JsonObject data = SettingSerializer.writeFlat(module);
             if (module instanceof RectHudModule hud) HudConfig.write(hud, data);
-            modules.add(module.getIdentifier(), data);
+            entries.add(module.getIdentifier(), data);
         }
-        root.add("modules", modules);
+        root.add("modules", entries);
         return root;
     }
 
-    private Path profilesDirectory() {
+    private static Path profilesDirectory() {
         MinecraftClient client = MinecraftClient.getInstance();
         Path root = client != null ? client.runDirectory.toPath() : Path.of(".");
         return root.resolve("Phaze").resolve("configs");
-    }
-
-    private Path profilePath(String profileName) {
-        return profilesDirectory().resolve(sanitizeFileName(profileName) + ".profile");
-    }
-
-    private String nextNewProfileName() {
-        int index = 1;
-        while (true) {
-            String name = "new-profile" + index;
-            if (findExistingProfile(name) == null) {
-                return name;
-            }
-            index++;
-        }
-    }
-
-    private String findExistingProfile(String name) {
-        if (name == null) {
-            return null;
-        }
-
-        for (String profile : profiles) {
-            if (profile.equalsIgnoreCase(name)) {
-                return profile;
-            }
-        }
-        return null;
-    }
-
-    private void sortProfiles() {
-        profiles.sort((first, second) -> {
-            boolean firstDefault = first.equalsIgnoreCase(DEFAULT_PROFILE_NAME);
-            boolean secondDefault = second.equalsIgnoreCase(DEFAULT_PROFILE_NAME);
-            if (firstDefault && !secondDefault) {
-                return -1;
-            }
-            if (!firstDefault && secondDefault) {
-                return 1;
-            }
-            return first.compareToIgnoreCase(second);
-        });
-    }
-
-    private String sanitizeProfileName(String name) {
-        if (name == null) {
-            return "";
-        }
-
-        String sanitized = name.trim()
-                .replaceAll("[\\\\/:*?\"<>|]", "-")
-                .replaceAll("\\s+", " ");
-        if (sanitized.isBlank()) {
-            return "";
-        }
-        return sanitized;
-    }
-
-    private String sanitizeFileName(String name) {
-        return sanitizeProfileName(name).replace(' ', '_');
-    }
-
-    private String stripExtension(String fileName) {
-        int dotIndex = fileName.lastIndexOf('.');
-        return dotIndex > 0 ? fileName.substring(0, dotIndex) : fileName;
     }
 }

@@ -40,12 +40,16 @@ record ProfileFiles(JsonFiles.Read primary, JsonFiles.Read backup) {
     }
 
     static ProfileFiles read(Path path) {
-        return new ProfileFiles(JsonFiles.inspectProfile(path), JsonFiles.inspectProfile(JsonFiles.backup(path)));
+        return read(path, false);
     }
 
-    private static ProfileFiles stages(Path path) {
-        return new ProfileFiles(JsonFiles.inspectProfile(JsonFiles.temporary(path)),
-                JsonFiles.inspectProfile(JsonFiles.temporary(JsonFiles.backup(path))));
+    static ProfileFiles read(Path path, boolean flat) {
+        return new ProfileFiles(JsonFiles.inspectProfile(path, flat), JsonFiles.inspectProfile(JsonFiles.backup(path), flat));
+    }
+
+    private static ProfileFiles stages(Path path, boolean flat) {
+        return new ProfileFiles(JsonFiles.inspectProfile(JsonFiles.temporary(path), flat),
+                JsonFiles.inspectProfile(JsonFiles.temporary(JsonFiles.backup(path)), flat));
     }
 
     /** Sharing must not publish a staged file or disclose an older generation of a protected profile. */
@@ -56,7 +60,7 @@ record ProfileFiles(JsonFiles.Read primary, JsonFiles.Read backup) {
 
     private static JsonFiles.Read exportLocked(Path path) {
         ProfileFiles files = read(path);
-        if (files.missing()) files = stages(path);
+        if (files.missing()) files = stages(path, false);
         if (files.primary.protectedFile()) return files.primary;
         if (files.backup.protectedFile()) return files.backup;
         return files.primary.document() != null ? files.primary : files.backup;
@@ -64,11 +68,15 @@ record ProfileFiles(JsonFiles.Read primary, JsonFiles.Read backup) {
 
     /** Prefer committed files. A lone backup stage can also survive a failed non-atomic move. */
     static ProfileFiles loadLocked(Path path) {
-        ProfileFiles files = read(path);
+        return loadLocked(path, false);
+    }
+
+    static ProfileFiles loadLocked(Path path, boolean flat) {
+        ProfileFiles files = read(path, flat);
         if (!files.missing()) return files;
         Path staged = JsonFiles.temporary(path);
         Path stagedBackup = JsonFiles.temporary(JsonFiles.backup(path));
-        ProfileFiles candidates = stages(path);
+        ProfileFiles candidates = stages(path, flat);
         JsonFiles.Read first = candidates.primary;
         JsonFiles.Read second = candidates.backup;
         // Inspect both slots before touching either one. Never mask an unreadable or newer stage.
