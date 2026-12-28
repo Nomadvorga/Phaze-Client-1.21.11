@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -18,6 +19,7 @@ import java.util.function.Supplier;
 /** One IO worker owns HTTP order. A queued action is claimed either by the worker or by close(), never both. */
 public final class MessengerRequests implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
+    private final ArrayBlockingQueue<Runnable> sends = new ArrayBlockingQueue<>(32);
     private final ScheduledExecutorService io = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "phaze-messenger-io");
         thread.setDaemon(true);
@@ -65,21 +67,52 @@ public final class MessengerRequests implements AutoCloseable {
     }
 
     public <T> void submit(String error, Consumer<T> completion, T failed, Supplier<T> task) {
+        enqueue(error, completion, failed, task, false);
+    }
+
+    public void submitSend(Consumer<Boolean> completion, BooleanSupplier task) {
+        enqueue("Send failed", completion, false, task::getAsBoolean, true);
+    }
+
+    // Only the IO worker calls this, before the next page. Sends never start a second Refresh.
+    void dispatchSends() {
+        // Bound each batch, even if a completion immediately enqueues another send.
+        for (int remaining = sends.size(); remaining > 0 && !isClosed(); remaining--) {
+            Runnable send = sends.poll();
+            if (send == null) break;
+            send.run();
+        }
+    }
+
+    boolean isClosed() {
+        return io.isShutdown();
+    }
+
+    private <T> void enqueue(String error, Consumer<T> completion, T failed, Supplier<T> task, boolean priority) {
         Runnable cancel = () -> complete(completion, failed);
         queuedCompletions.add(cancel);
+        Runnable action = () -> {
+            if (!queuedCompletions.remove(cancel)) return;
+            T result = failed;
+            try {
+                if (!isClosed() && session.ensure()) result = task.get();
+            } catch (RuntimeException malformed) {
+                LOG.warn("Messenger {}", error, malformed);
+                status.accept(error);
+            }
+            complete(completion, result);
+        };
+        if (priority && !sends.offer(action)) {
+            if (queuedCompletions.remove(cancel)) cancel.run();
+            return;
+        }
         try {
             io.execute(() -> {
-                if (!queuedCompletions.remove(cancel)) return;
-                T result = failed;
-                try {
-                    if (session.ensure()) result = task.get();
-                } catch (RuntimeException malformed) {
-                    LOG.warn("Messenger {}", error, malformed);
-                    status.accept(error);
-                }
-                complete(completion, result);
+                // Already dispatched at a page boundary, or cancelled on shutdown.
+                if (!priority || sends.remove(action)) action.run();
             });
         } catch (RejectedExecutionException stopped) {
+            if (priority) sends.remove(action);
             if (queuedCompletions.remove(cancel)) cancel.run();
         }
     }
@@ -96,6 +129,7 @@ public final class MessengerRequests implements AutoCloseable {
     @Override
     public void close() {
         io.shutdownNow();
+        sends.clear();
         // shutdownNow drops queued work. Finish its UI attempts without running the HTTP calls.
         for (Runnable cancel : queuedCompletions) {
             if (queuedCompletions.remove(cancel)) cancel.run();

@@ -36,6 +36,15 @@ public final class MessengerSession {
     private final Consumer<String> status;
     private final Consumer<ChatUser> onLogin;
     private volatile String token;
+    private volatile long generation;
+
+    long generation() {
+        return generation;
+    }
+
+    boolean current(long expected) {
+        return active() && generation == expected;
+    }
 
     public MessengerSession(Transport transport, Consumer<String> status, Consumer<ChatUser> onLogin) {
         this.transport = transport;
@@ -118,6 +127,7 @@ public final class MessengerSession {
                     if (nextToken.isBlank()) throw new IllegalStateException("Empty messenger token");
                     JsonObject user = root.getAsJsonObject("user");
                     onLogin.accept(new ChatUser(user.get("id").getAsString(), usernameOf(user)));
+                    generation++;
                     token = nextToken;
                     status.accept("Online");
                     return true;

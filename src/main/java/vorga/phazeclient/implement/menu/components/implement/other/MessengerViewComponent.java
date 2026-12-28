@@ -2538,9 +2538,8 @@ public final class MessengerViewComponent extends AbstractComponent {
             closeConversation();
             if (form == Form.INVITE || form == Form.RENAME) closeForm();
         }
-        if (composer.applyResult(System.currentTimeMillis()) == MessageComposer.Result.UPLOAD_FAILED) {
-            showInputNotice(Lang.t("messenger.error_action"));
-        }
+        composer.applyResult(System.currentTimeMillis(), failure ->
+                showInputNotice(failure == null ? Lang.t("messenger.error_action") : failure.localized()));
     }
 
     private int cursorFromMouse(double mouseX, float inputX, float inputW) {

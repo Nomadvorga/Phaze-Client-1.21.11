@@ -18,6 +18,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class MessengerConsistencyChecks {
@@ -45,6 +46,9 @@ public final class MessengerConsistencyChecks {
         delayedSnapshot(true);
         partialSnapshots();
         malformedBootstrap();
+        pagePriority();
+        retryHistory(false);
+        retryHistory(true);
         friendOrder();
         System.out.println("Messenger consistency checks passed");
     }
@@ -350,6 +354,93 @@ public final class MessengerConsistencyChecks {
         }
     }
 
+    private static HttpResult firstPage() {
+        List<String> data = new ArrayList<>();
+        for (int i = 21; i <= 40; i++) {
+            data.add("""
+                    {"id":%d,"sequence":%d,"senderId":"bob","senderUsername":"Bob","text":"initial","createdAt":1}
+                    """.formatted(i, i));
+        }
+        return new HttpResult(200, "{\"messages\":[" + String.join(",", data) + "]}");
+    }
+
+    private static void pagePriority() throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        String global = MessengerService.GLOBAL_CONVERSATION_ID;
+        List<String> order = new ArrayList<>();
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1), last = new CountDownLatch(1);
+        try {
+            api.history = path -> {
+                if (path.contains(CHAT)) {
+                    order.add("selected");
+                } else if (path.endsWith("&before=21")) {
+                    order.add("continue");
+                    last.countDown();
+                } else {
+                    order.add("first");
+                    entered.countDown();
+                    await(release);
+                    return firstPage();
+                }
+                return new HttpResult(200, "{\"messages\":[]}");
+            };
+            api.globalPost = () -> {
+                order.add("send");
+                return new HttpResult(201, """
+                        {"message":{"id":41,"senderId":"me","senderUsername":"Me","text":"sent","createdAt":1}}
+                        """);
+            };
+            service.selectConversation(global);
+            await(entered);
+            service.selectConversation(CHAT);
+            service.selectConversation(CHAT);
+            CompletableFuture<Boolean> sent = new CompletableFuture<>();
+            service.sendGlobal("sent", sent::complete);
+            service.handleEvent("message_update", """
+                    {"conversationId":"%s","message":{"id":21,"senderId":"bob","senderUsername":"Bob","text":"edited","createdAt":1}}
+                    """.formatted(global));
+            service.handleEvent("message_delete", "{\"conversationId\":\"" + global + "\",\"messageId\":22}");
+            release.countDown();
+            require(get(sent), "priority send must complete");
+            await(last);
+            api.globalPost = () -> FAILURE;
+            drain(service);
+            require(order.equals(List.of("first", "send", "selected", "continue")), "unexpected HTTP order " + order);
+            var rows = service.getGlobalMessages();
+            require(rows.size() == 20 && rows.getFirst().text().equals("edited") && rows.getLast().id() == 41
+                            && rows.stream().noneMatch(message -> message.id() == 22),
+                    "edits, deletions and the priority send survive pagination");
+        } finally {
+            release.countDown();
+            service.stop();
+        }
+    }
+
+    private static void retryHistory(boolean expire) throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        AtomicInteger requests = new AtomicInteger();
+        try {
+            drain(service);
+            api.snapshot = () -> new HttpResult(200, """
+                    {"friends":[],"requests":[],"blocked":[],"blockedBy":[],"conversations":[],"groups":[],
+                     "groupInvites":[],"privacy":{"shareServer":false},"historyIds":[]}
+                    """);
+            api.history = path -> switch (requests.incrementAndGet()) {
+                case 1, 3 -> firstPage();
+                case 2 -> expire ? new HttpResult(401, "{}") : FAILURE;
+                default -> new HttpResult(200, "{\"messages\":[]}");
+            };
+            require(!service.bootstrap() && service.getGlobalMessages().isEmpty(), "failed page cannot publish partial history");
+            drain(service);
+            require(service.bootstrap() && service.getGlobalMessages().size() == 20 && requests.get() == 4,
+                    "the next successful session can retry history");
+        } finally {
+            service.stop();
+        }
+    }
+
     private static void partialSnapshots() {
         ChatRoster roster = new ChatRoster();
         var friend = new MessengerService.Friend("bob", "Bob", 1);
@@ -382,6 +473,8 @@ public final class MessengerConsistencyChecks {
     private static final class Api implements MessengerSession.Transport {
         final AtomicInteger teamReads = new AtomicInteger();
         Supplier<HttpResult> teammates;
+        volatile Supplier<HttpResult> globalPost = () -> new HttpResult(422, "{}");
+        Function<String, HttpResult> history;
         Supplier<HttpResult> snapshot = () -> SHARING;
         HttpResult direct = new HttpResult(201, "{\"conversationId\":\"" + CHAT + "\"}");
         final Queue<Supplier<HttpResult>> privacy = new ConcurrentLinkedQueue<>();
@@ -393,6 +486,7 @@ public final class MessengerConsistencyChecks {
                 reads.add(body);
                 return reads.size() == 1 ? FAILURE : OK;
             }
+            if (history != null && path.contains("/messages?limit=")) return history.apply(path);
             if (path.contains("/messages?limit=")) return new HttpResult(200, """
                     {"messages":[{"id":4,"sequence":4,"senderId":"bob","senderUsername":"Bob","text":"test","createdAt":4}]}
                     """);
@@ -401,7 +495,7 @@ public final class MessengerConsistencyChecks {
                 case "POST /api/chat/session" -> new HttpResult(201, """
                         {"token":"t","user":{"id":"me","username":"Me"}}
                         """);
-                case "POST /api/chat/global/messages" -> new HttpResult(422, "{}");
+                case "POST /api/chat/global/messages" -> globalPost.get();
                 case "POST /api/chat/conversations" -> direct;
                 case "GET /api/chat/conversations" -> new HttpResult(200, """
                         {"conversations":[{"id":"%s","participant":{"id":"bob","username":"Bob"},

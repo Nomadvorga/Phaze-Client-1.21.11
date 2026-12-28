@@ -19,6 +19,7 @@ final class MessageComposer {
 
     static final class Pending implements Consumer<Boolean> {
         private volatile Result result;
+        private ConfigShareApi.Failure failure;
 
         @Override
         public void accept(Boolean success) {
@@ -26,6 +27,11 @@ final class MessageComposer {
         }
 
         void uploadFailed() {
+            uploadFailed(null);
+        }
+
+        void uploadFailed(ConfigShareApi.Failure failure) {
+            this.failure = failure;
             result = Result.UPLOAD_FAILED;
         }
     }
@@ -44,10 +50,16 @@ final class MessageComposer {
     }
 
     Result applyResult(long now) {
+        return applyResult(now, null);
+    }
+
+    Result applyResult(long now, Consumer<ConfigShareApi.Failure> onUploadFailure) {
         if (pending == null) return null;
         Result result = pending.result;
         if (result == null) return null;
+        ConfigShareApi.Failure failure = pending.failure;
         pending = null;
+        if (result == Result.UPLOAD_FAILED && onUploadFailure != null) onUploadFailure.accept(failure);
         if (result == Result.SENT) {
             reset();
             nextSendAt = now + SEND_COOLDOWN_MS;

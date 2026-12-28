@@ -21,7 +21,10 @@ import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.components.AbstractComponent;
 
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 public class ConfigShareModalComponent extends AbstractComponent {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ConfigShareModalComponent.class);
@@ -62,17 +65,26 @@ public class ConfigShareModalComponent extends AbstractComponent {
 
     private String statusMessage = "";
     private boolean statusError = false;
-    private long actionToken = 0L;
+    private long actionToken;
+    private boolean pending;
 
     private Runnable onRenamed = null;
 
+    private final Executor clientThread;
+
     public ConfigShareModalComponent() {
+        this(task -> MinecraftClient.getInstance().execute(task));
+    }
+
+    ConfigShareModalComponent(Executor clientThread) {
+        this.clientThread = clientThread;
         size(MODAL_W, MODAL_H);
 
         openAnimation.setDirectionAndFinish(Direction.BACKWARDS);
     }
 
     public void openShare(String configName) {
+        invalidateAction();
         this.open = true;
         this.openAnimation.setDirection(Direction.FORWARDS);
         this.mode = Mode.SHARE;
@@ -86,6 +98,7 @@ public class ConfigShareModalComponent extends AbstractComponent {
     }
 
     public void openRename(String configName, Runnable onRenamed) {
+        invalidateAction();
         this.open = true;
         this.openAnimation.setDirection(Direction.FORWARDS);
         this.mode = Mode.RENAME;
@@ -103,6 +116,7 @@ public class ConfigShareModalComponent extends AbstractComponent {
     }
 
     public void openImport(Runnable onImported, String code) {
+        invalidateAction();
         this.open = true;
         this.openAnimation.setDirection(Direction.FORWARDS);
         this.mode = Mode.IMPORT;
@@ -116,6 +130,7 @@ public class ConfigShareModalComponent extends AbstractComponent {
     }
 
     public void close() {
+        invalidateAction();
         this.open = false;
         this.openAnimation.setDirection(Direction.BACKWARDS);
         this.inputFocused = false;
@@ -407,6 +422,7 @@ public class ConfigShareModalComponent extends AbstractComponent {
             close();
             return true;
         }
+        if (pending) return true;
         if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
             triggerPrimary();
             return true;
@@ -439,11 +455,11 @@ public class ConfigShareModalComponent extends AbstractComponent {
     @Override
     public boolean charTyped(int chr, int modifiers) {
         if (!open || !inputFocused) return false;
+        if (pending) return true;
 
         if (mode == Mode.SHARE) {
             if (chr < '0' || chr > '9') return true;
             if (inputText.length() >= 15) return true;
-            if (inputText.isEmpty() && chr == '0') return true;
         } else if (mode == Mode.IMPORT) {
 
             int lc = Character.toLowerCase(chr);
@@ -466,142 +482,164 @@ public class ConfigShareModalComponent extends AbstractComponent {
         return true;
     }
 
+    private void invalidateAction() {
+        actionToken++;
+        pending = false;
+    }
+
     private void triggerPrimary() {
-        if (mode == Mode.SHARE) {
-            triggerShare();
-        } else if (mode == Mode.IMPORT) {
-            triggerImport();
-        } else {
-            triggerRename();
+        if (!open || pending) return;
+        try {
+            switch (mode) {
+                case SHARE -> triggerShare();
+                case IMPORT -> triggerImport();
+                case RENAME -> triggerRename();
+            }
+        } catch (RuntimeException failure) {
+            failedAction(failure);
         }
+    }
+
+    private boolean beginAction() {
+        if (ConfigManager.getInstance().isProfileBusy()) {
+            fail("status.profile_busy");
+            return false;
+        }
+        statusMessage = Lang.t("status.loading");
+        statusError = false;
+        pending = true;
+        actionToken++;
+        return true;
+    }
+
+    private void fail(String key) {
+        statusMessage = Lang.t(key);
+        statusError = true;
+        pending = false;
+    }
+
+    private void failedAction(Throwable failure) {
+        LOG.warn("Config {} failed ({})", mode, failure.getClass().getSimpleName());
+        fail(switch (mode) {
+            case SHARE -> "status.copy_failed";
+            case IMPORT -> "status.import_failed";
+            case RENAME -> "status.rename_failed";
+        });
+    }
+
+    // Every continuation touching the modal or starting a profile operation runs on the client.
+    // Closing the dialog cannot undo an upload or a filesystem operation already in flight.
+    private <T> void await(CompletableFuture<T> future, Consumer<T> continuation) {
+        long token = actionToken;
+        future.whenCompleteAsync((value, failure) -> {
+            if (token != actionToken || !open) return;
+            if (failure != null) {
+                failedAction(failure);
+                return;
+            }
+            try {
+                continuation.accept(value);
+            } catch (RuntimeException error) {
+                failedAction(error);
+            }
+        }, clientThread);
+    }
+
+    <T> void awaitCloud(CompletableFuture<ConfigShareApi.Result<T>> request, Consumer<T> success) {
+        await(request, result -> {
+            if (result.error() == null) {
+                success.accept(result.value());
+                return;
+            }
+            statusMessage = result.error().localized();
+            statusError = true;
+            pending = false;
+        });
+    }
+
+    static Integer parseMaxUses(String text) {
+        if (text.isEmpty()) return null;
+        int value = Integer.parseInt(text);
+        if (value < 1) throw new NumberFormatException("Positive use count required");
+        return value;
     }
 
     private void triggerShare() {
-        statusMessage = Lang.t("status.loading");
-        statusError = false;
-        long token = ++actionToken;
-        ConfigManager manager = ConfigManager.getInstance();
-        String nameToShare = configName == null || configName.isEmpty() ? manager.getCurrentConfigName() : configName;
-        String share = manager.exportConfigToString(nameToShare);
-        if (share == null) {
-            statusMessage = Lang.t("status.copy_failed");
-            statusError = true;
+        final Integer maxUses;
+        try {
+            maxUses = parseMaxUses(inputText);
+        } catch (NumberFormatException invalid) {
+            fail("status.invalid_max_uses");
             return;
         }
-
-        final String authorCaptured = authorLabel == null || authorLabel.isEmpty() ? null : authorLabel;
-
-        Integer maxUsesParsed;
-        try {
-            maxUsesParsed = inputText.isEmpty() ? null : Integer.valueOf(inputText);
-        } catch (NumberFormatException nfe) {
-            maxUsesParsed = null;
-        }
-        final Integer maxUsesCaptured = maxUsesParsed;
-
-        CompletableFuture
-                .supplyAsync(() -> ConfigShareApi.upload(share, authorCaptured, maxUsesCaptured, nameToShare))
-                .thenAcceptAsync(id -> {
-                    if (token != actionToken) return;
-                    if (id == null) {
-                        String detail = ConfigShareApi.getLastError();
-                        if (Lang.t("status.cloud_disabled_detail").equals(detail)) {
-                            statusMessage = detail;
-                            statusError = true;
-                            return;
-                        }
-
-                        statusMessage = detail == null
-                                ? Lang.t("status.server_unreachable")
-                                : Lang.t("status.error_prefix") + ": " + (detail.length() > 60 ? detail.substring(0, 60) + "..." : detail);
-                        statusError = true;
-                        return;
-                    }
-                    if (!writeClipboard(id)) {
-                        statusMessage = Lang.t("status.copy_failed");
-                        statusError = true;
-                        return;
-                    }
-                    statusMessage = Lang.t("status.copied_prefix") + " " + id + " " + Lang.t("status.copied_suffix");
-                    statusError = false;
-                }, MinecraftClient.getInstance()::execute);
+        if (!beginAction()) return;
+        ConfigManager manager = ConfigManager.getInstance();
+        String name = configName == null || configName.isEmpty() ? manager.getCurrentConfigName() : configName;
+        await(manager.exportConfigToStringAsync(name), share -> {
+            if (share == null) {
+                fail("status.copy_failed");
+                return;
+            }
+            awaitCloud(ConfigShareApi.upload(share, authorLabel, maxUses, name), id -> {
+                if (!writeClipboard(id)) {
+                    fail("status.copy_failed");
+                    return;
+                }
+                statusMessage = Lang.t("status.copied_prefix") + " " + id + " " + Lang.t("status.copied_suffix");
+                pending = false;
+            });
+        });
     }
 
     private void triggerImport() {
-        String code = inputText.trim().toLowerCase();
-        if (code.isEmpty()) {
-            statusMessage = Lang.t("status.enter_code");
-            statusError = true;
+        String code = inputText.trim().toLowerCase(Locale.ROOT);
+        if (!ConfigShareApi.validCode(code)) {
+            fail(code.isEmpty() ? "status.enter_code" : "status.invalid_code_format");
             return;
         }
-
-        if (!code.matches("^[a-z0-9_]{1,5}-[a-z0-9]{4}-[a-z0-9]{4}$")) {
-            statusMessage = Lang.t("status.invalid_code_format");
-            statusError = true;
-            return;
-        }
-        statusMessage = Lang.t("status.loading");
-        statusError = false;
-        long token = ++actionToken;
-        CompletableFuture
-                .supplyAsync(() -> ConfigShareApi.downloadFull(code))
-                .thenAcceptAsync(result -> {
-                    if (token != actionToken) return;
-                    if (result == null) {
-                        String detail = ConfigShareApi.getLastError();
-                        if (Lang.t("status.cloud_disabled_detail").equals(detail)) {
-                            statusMessage = detail;
-                            statusError = true;
-                            return;
-                        }
-                        statusMessage = detail == null
-                                ? Lang.t("status.key_not_found")
-                                : Lang.t("status.error_prefix") + ": " + (detail.length() > 60 ? detail.substring(0, 60) + "..." : detail);
-                        statusError = true;
-                        return;
-                    }
-
-                    String name = ConfigManager.getInstance().importFromString(result.payload, result.name);
-                    if (name == null) {
-                        statusMessage = Lang.t("status.import_failed");
-                        statusError = true;
-                        return;
-                    }
-                    statusMessage = Lang.t("status.imported_prefix") + " " + name;
-                    statusError = false;
-                    if (onRenamed != null) onRenamed.run();
-                }, MinecraftClient.getInstance()::execute);
+        if (!beginAction()) return;
+        awaitCloud(ConfigShareApi.download(code), result -> {
+            ConfigManager manager = ConfigManager.getInstance();
+            if (manager.isProfileBusy()) {
+                fail("status.profile_busy");
+                return;
+            }
+            await(manager.importFromStringAsync(result.payload(), result.name()), name -> {
+                if (name == null) {
+                    fail("status.import_failed");
+                    return;
+                }
+                pending = false;
+                statusMessage = Lang.t("status.imported_prefix") + " " + name;
+                if (onRenamed != null) onRenamed.run();
+            });
+        });
     }
 
     private void triggerRename() {
         if (configName == null) {
-            statusMessage = Lang.t("status.config_name_missing");
-            statusError = true;
+            fail("status.config_name_missing");
             return;
         }
         String newName = inputText.trim();
         if (newName.isEmpty()) {
-            statusMessage = Lang.t("status.enter_new_name");
-            statusError = true;
+            fail("status.enter_new_name");
             return;
         }
         if (newName.equalsIgnoreCase(configName)) {
             close();
             return;
         }
-        ConfigManager mgr = ConfigManager.getInstance();
-        if (mgr.getConfigFile(newName).exists()) {
-            statusMessage = Lang.t("status.name_taken");
-            statusError = true;
-            return;
-        }
-        if (!mgr.renameConfig(configName, newName)) {
-            statusMessage = Lang.t("status.rename_failed");
-            statusError = true;
-            return;
-        }
-        if (onRenamed != null) onRenamed.run();
-        close();
+        if (!beginAction()) return;
+        ConfigManager manager = ConfigManager.getInstance();
+        await(manager.renameConfigAsync(configName, newName), renamed -> {
+            if (!Boolean.TRUE.equals(renamed)) {
+                fail(manager.isConfigNameCached(newName) ? "status.name_taken" : "status.rename_failed");
+                return;
+            }
+            if (onRenamed != null) onRenamed.run();
+            close();
+        });
     }
 
     private static int forceOpaque(int color) {

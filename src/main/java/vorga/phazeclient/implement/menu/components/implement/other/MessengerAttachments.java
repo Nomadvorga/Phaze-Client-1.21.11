@@ -11,7 +11,6 @@ import vorga.phazeclient.implement.messenger.ChatWorld;
 import vorga.phazeclient.implement.waypoints.Waypoint;
 import vorga.phazeclient.implement.waypoints.WaypointStore;
 
-import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -170,31 +169,34 @@ final class MessengerAttachments {
             service.sendWithAttachment(conversationId, caption, ChatWorld.attachment("death", point), composer.beginSend());
             return;
         }
-        String payload;
-        try {
-            payload = ConfigManager.getInstance().exportCurrentToString();
-        } catch (RuntimeException failed) {
-            notice.accept(Lang.t("messenger.error_action"));
+        ConfigManager manager = ConfigManager.getInstance();
+        if (manager.isProfileBusy()) {
+            notice.accept(Lang.t("status.profile_busy"));
             return;
         }
-        String configName = ConfigManager.getInstance().getCurrentConfigName();
+        String configName = manager.getCurrentConfigName();
         MessengerService.ChatUser user = service.getCurrentUser();
         String author = user == null ? null : user.username();
         String label = input.isBlank() ? (configName == null || configName.isBlank() ? caption : configName) : caption;
         MessageComposer.Pending attempt = composer.beginSend();
-        CompletableFuture.supplyAsync(() -> ConfigShareApi.upload(payload, author, null, configName))
-                .thenAccept(id -> {
-                    if (id == null || !id.matches("^[a-z0-9_]{1,5}-[a-z0-9]{4}-[a-z0-9]{4}$")) {
+        try {
+            manager.exportConfigToStringAsync(configName)
+                    .thenCompose(payload -> ConfigShareApi.upload(payload, author, null, configName))
+                    .thenAccept(result -> {
+                        if (result.error() != null) {
+                            attempt.uploadFailed(result.error());
+                            return;
+                        }
+                        JsonObject attachment = new JsonObject();
+                        attachment.addProperty("type", "config");
+                        attachment.addProperty("configId", result.value());
+                        service.sendWithAttachment(conversationId, label, attachment, attempt);
+                    }).exceptionally(failure -> {
                         attempt.uploadFailed();
-                        return;
-                    }
-                    JsonObject attachment = new JsonObject();
-                    attachment.addProperty("type", "config");
-                    attachment.addProperty("configId", id);
-                    service.sendWithAttachment(conversationId, label, attachment, attempt);
-                }).exceptionally(failure -> {
-                    attempt.uploadFailed();
-                    return null;
-                });
+                        return null;
+                    });
+        } catch (RuntimeException failure) {
+            attempt.uploadFailed();
+        }
     }
 }

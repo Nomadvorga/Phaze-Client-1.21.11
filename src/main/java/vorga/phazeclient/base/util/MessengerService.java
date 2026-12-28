@@ -148,7 +148,8 @@ public final class MessengerService {
         requests = new MessengerRequests(session, this::setStatus);
         receipts = requests.readReceipts(this::sendReadReceipt);
         privacy = new MessengerPrivacy(session, requests);
-        sync = new MessengerSync(session, roster, messages, privacy, () -> currentUser, this::setStatus);
+        sync = new MessengerSync(session, roster, messages, privacy, () -> currentUser, this::setStatus,
+                requests, () -> selectedConversation);
         teammates = new MessengerTeammates(session, requests);
         stream = new MessengerStream(session, this::setStatus, resync -> {
             receipts.retryPending();
@@ -346,6 +347,7 @@ public final class MessengerService {
         if (conversationId == null) return;
         if (!messages.hasHistory(conversationId)) {
             requests.post(() -> {
+                if (!conversationId.equals(selectedConversation)) return;
                 if (!messages.hasHistory(conversationId) && (!ensureSessionSync() || !sync.loadMessages(conversationId))) return;
                 if (conversationId.equals(selectedConversation)) markRead(conversationId);
             });
@@ -384,7 +386,7 @@ public final class MessengerService {
             return;
         }
         boolean global = GLOBAL_CONVERSATION_ID.equals(conversationId);
-        requests.submit("Send failed", completion, () -> {
+        requests.submitSend(completion, () -> {
             JsonObject body = new JsonObject();
             body.addProperty("clientMessageId", UUID.randomUUID().toString());
             body.addProperty("text", text.strip());
@@ -845,8 +847,9 @@ public final class MessengerService {
         boolean loaded = false;
         try {
             if (ensureSessionSync()) {
-                loaded = bootstrap();
-                if (!loaded) {
+                MessengerSync.Bootstrap result = refreshSnapshot();
+                loaded = result == MessengerSync.Bootstrap.COMPLETE;
+                if (result == MessengerSync.Bootstrap.FALLBACK) {
                     loaded = refreshStatePart("friends", sync::refreshFriends);
                     loaded &= refreshStatePart("requests", this::refreshRequests);
                     loaded &= refreshStatePart("blocked users", sync::refreshBlocked);
@@ -884,11 +887,16 @@ public final class MessengerService {
     }
 
     boolean bootstrap() {
-        if (!sync.bootstrap()) return false;
+        return refreshSnapshot() == MessengerSync.Bootstrap.COMPLETE;
+    }
+
+    private MessengerSync.Bootstrap refreshSnapshot() {
+        MessengerSync.Bootstrap result = sync.bootstrap();
+        if (result != MessengerSync.Bootstrap.COMPLETE) return result;
         setStatus("Online");
         String selected = selectedConversation;
         if (selected != null) markRead(selected);
-        return true;
+        return result;
     }
 
     private void preloadAvatars() {

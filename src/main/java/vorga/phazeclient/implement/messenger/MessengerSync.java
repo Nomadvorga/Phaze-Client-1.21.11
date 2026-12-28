@@ -33,6 +33,8 @@ public final class MessengerSync {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
     private static final int HISTORY_PAGE_SIZE = 20;
     private final MessengerSession session;
+    private final MessengerRequests requests;
+    private final Supplier<String> selectedConversation;
     private final ChatRoster roster;
     private final MessageStore messages;
     private final MessengerPrivacy privacy;
@@ -40,7 +42,10 @@ public final class MessengerSync {
     private final Consumer<String> status;
 
     public MessengerSync(MessengerSession session, ChatRoster roster, MessageStore messages,
-                         MessengerPrivacy privacy, Supplier<ChatUser> currentUser, Consumer<String> status) {
+                         MessengerPrivacy privacy, Supplier<ChatUser> currentUser, Consumer<String> status,
+                         MessengerRequests requests, Supplier<String> selectedConversation) {
+        this.requests = requests;
+        this.selectedConversation = selectedConversation;
         this.session = session;
         this.roster = roster;
         this.messages = messages;
@@ -60,11 +65,15 @@ public final class MessengerSync {
         return false;
     }
 
-    public boolean bootstrap() {
+    public enum Bootstrap { COMPLETE, RETRY, FALLBACK }
+
+    public Bootstrap bootstrap() {
+        long generation = session.generation();
         try (ChatRoster.Refresh snapshot = roster.beginRefresh(true);
              MessageStore.Refresh refresh = messages.beginRefresh()) {
             HttpResult result = session.request("GET", "/api/chat/bootstrap?history=none", null);
-            if (result.status() == 404 || !stateResponseOk(result, "bootstrap")) return false;
+            if (!current(generation)) return Bootstrap.RETRY;
+            if (result.status() == 404 || !stateResponseOk(result, "bootstrap")) return Bootstrap.FALLBACK;
             JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
             readFriends(root, snapshot);
             readRequests(root, snapshot);
@@ -101,22 +110,24 @@ public final class MessengerSync {
                 activeIds.addAll(inline.keySet());
             }
 
+            if (!current(generation)) return Bootstrap.RETRY;
             privacy.acceptSnapshot(root);
             inline.forEach(refresh::install);
             snapshot.commit();
             // Paged histories are separate responses. Publish the roster immediately, but do
             // not prune older conversations until every required page has loaded successfully.
             if (paged) {
-                if (!loadMessages(GLOBAL_CONVERSATION_ID, refresh)) return false;
-                for (String conversationId : historyIds) {
-                    if (!loadMessages(conversationId, refresh)) return false;
-                }
+                Map<String, History> pending = new LinkedHashMap<>();
+                pending.put(GLOBAL_CONVERSATION_ID, new History());
+                for (String id : historyIds) pending.put(id, new History());
+                if (!loadPages(pending, refresh, generation, activeIds)) return Bootstrap.RETRY;
             }
+            if (!current(generation)) return Bootstrap.RETRY;
             refresh.retainConversations(activeIds);
-            return true;
+            return Bootstrap.COMPLETE;
         } catch (RuntimeException malformed) {
             LOG.warn("Messenger bootstrap could not be parsed", malformed);
-            return false;
+            return Bootstrap.FALLBACK;
         }
     }
 
@@ -178,33 +189,78 @@ public final class MessengerSync {
 
     public boolean loadMessages(String conversationId) {
         try (MessageStore.Refresh refresh = messages.beginRefresh()) {
-            return loadMessages(conversationId, refresh);
-        } catch (RuntimeException malformed) {
-            LOG.warn("Messenger history could not be parsed", malformed);
-            return false;
+            Map<String, History> pending = new LinkedHashMap<>();
+            pending.put(conversationId, new History());
+            return loadPages(pending, refresh, session.generation(), null);
         }
     }
 
-    private boolean loadMessages(String conversationId, MessageStore.Refresh refresh) {
-        String endpoint = messagesPath(conversationId);
-        TreeMap<Long, Message> loaded = new TreeMap<>();
-        long before = -1L;
-        while (loaded.size() < HISTORY_LIMIT) {
-            if (refresh.isRemoved(conversationId)) return true;
-            String path = endpoint + "?limit=" + HISTORY_PAGE_SIZE;
-            if (before > 0L) path += "&before=" + before;
-            HttpResult result = session.request("GET", path, null);
-            if (refresh.isRemoved(conversationId)) return true;
-            if (!stateResponseOk(result, "history")) return false;
-            JsonArray page = JsonParser.parseString(result.body()).getAsJsonObject().getAsJsonArray("messages");
+    private boolean current(long generation) {
+        return !requests.isClosed() && !Thread.currentThread().isInterrupted() && session.current(generation);
+    }
+
+    // Preserve the single SSE journal and partially collected pages across changes of focus.
+    // A failed chat cannot erase a good history or block the remaining conversations.
+    private boolean loadPages(Map<String, History> pending, MessageStore.Refresh refresh, long generation,
+                              Set<String> activeIds) {
+        Set<String> failed = new HashSet<>();
+        while (!pending.isEmpty()) {
+            if (!current(generation)) return false;
+            requests.dispatchSends();
+            if (!current(generation)) return false;
+            String selected = selectedConversation.get();
+            if (selected != null && !pending.containsKey(selected) && !failed.contains(selected)
+                    && !messages.hasHistory(selected) && !refresh.isRemoved(selected)
+                    && (activeIds == null || activeIds.contains(selected))) {
+                pending.put(selected, new History());
+            }
+            String id = pending.containsKey(selected) ? selected : pending.keySet().iterator().next();
+            if (refresh.isRemoved(id)) {
+                pending.remove(id);
+                continue;
+            }
+            History history = pending.get(id);
+            try {
+                HttpResult result = session.request("GET", history.path(id), null);
+                if (!current(generation)) return false;
+                if (refresh.isRemoved(id)) {
+                    pending.remove(id);
+                    continue;
+                }
+                if (!stateResponseOk(result, "history")) {
+                    failed.add(id);
+                } else {
+                    if (history.more(result.body())) continue;
+                    if (!current(generation)) return false;
+                    refresh.install(id, new ArrayList<>(history.loaded.values()));
+                }
+            } catch (RuntimeException malformed) {
+                LOG.warn("Messenger history could not be loaded", malformed);
+                failed.add(id);
+            }
+            pending.remove(id);
+        }
+        return failed.isEmpty() && current(generation);
+    }
+
+    private static final class History {
+        private final TreeMap<Long, Message> loaded = new TreeMap<>();
+        private long before = -1L;
+
+        String path(String id) {
+            String path = messagesPath(id) + "?limit=" + HISTORY_PAGE_SIZE;
+            return before > 0L ? path + "&before=" + before : path;
+        }
+
+        boolean more(String body) {
+            JsonArray page = JsonParser.parseString(body).getAsJsonObject().getAsJsonArray("messages");
             List<Message> parsed = messageList(page);
             for (Message message : parsed) loaded.putIfAbsent(message.id(), message);
-            if (parsed.size() < HISTORY_PAGE_SIZE || loaded.size() >= HISTORY_LIMIT) break;
+            if (parsed.size() < HISTORY_PAGE_SIZE || loaded.size() >= HISTORY_LIMIT) return false;
             long nextBefore = loaded.firstKey();
-            if (nextBefore <= 0L || (before > 0L && nextBefore >= before)) break;
+            if (nextBefore <= 0L || (before > 0L && nextBefore >= before)) return false;
             before = nextBefore;
+            return true;
         }
-        refresh.install(conversationId, new ArrayList<>(loaded.values()));
-        return true;
     }
 }
