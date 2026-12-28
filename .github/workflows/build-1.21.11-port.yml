@@ -22,6 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -32,7 +36,7 @@ jobs:
       # build.gradle resolves pinned compileOnly, libImpl and Minecraft runtime dependencies.
       - name: Build from clean source
         shell: pwsh
-        run: .\gradlew.bat clean build --no-daemon --stacktrace "-Dorg.gradle.java.home=$env:JAVA_HOME"
+        run: .\gradlew.bat clean build soakMessenger --continue --no-daemon --stacktrace "-Dorg.gradle.java.home=$env:JAVA_HOME"
 
       - name: Analyze jar contents
         shell: pwsh
@@ -145,7 +149,11 @@ jobs:
 
   graphics:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [base, full, sodium, iris, immediatelyfast, exordium, combined]
     permissions:
       contents: read
     env:
@@ -153,6 +161,9 @@ jobs:
       ALSOFT_DRIVERS: 'null'
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -163,7 +174,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri mesa-utils
           xvfb-run -a -s '-screen 0 1920x1080x24' glxinfo -B
-      - name: Check port, HUD layers and editor callbacks
+      - name: Run client and verify the expected mods and completion markers
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' node scripts/check-client.mjs "$SCENARIO"
+      - name: Check HUD layers and editor callbacks in isolated clients
+        if: ${{ !cancelled() && matrix.scenario == 'base' }}
         shell: bash
         run: |
           # The repository ships gradlew.bat. Use the same pinned wrapper directly on Linux.
@@ -173,7 +189,6 @@ jobs:
           }
           # Collect diagnostics for each isolated client even if an earlier scene fails.
           failed=0
-          run_client runPortSmoke || failed=1
           run_client runHudBlurSmoke -PhudBlurOnly || failed=1
           run_client runHudEditorSmoke -PhudEditorOnly -PhudEditorCallbacks || failed=1
           exit "$failed"
@@ -181,7 +196,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: graphics-diagnostics-${{ github.sha }}
+          name: graphics-diagnostics-${{ matrix.scenario }}-${{ github.sha }}
           path: |
             build/*client*/logs/latest.log
             build/*client*/crash-reports/*.txt
@@ -189,3 +204,17 @@ jobs:
             build/*client*/**/gametest*.png
           if-no-files-found: warn
           retention-days: 7
+
+  required:
+    name: Phaze verification
+    runs-on: ubuntu-24.04
+    if: always()
+    needs: [build, graphics]
+    permissions:
+      contents: read
+    steps:
+      - name: Require successful build and every graphics scenario
+        env:
+          BUILD: ${{ needs.build.result }}
+          GRAPHICS: ${{ needs.graphics.result }}
+        run: test "$BUILD" = success && test "$GRAPHICS" = success

@@ -719,14 +719,29 @@ public final class BossBarClientTest implements FabricClientGameTest {
                 MODULE.setHudPosition(80, 80, 1600, 900);
             });
             render(context, 2);
-            double[] corner = context.computeOnClient(client -> new double[]{MODULE.getHudX() + MODULE.getBaseWidth() * MODULE.getRenderHudScale(),
-                    MODULE.getHudY() + MODULE.getBaseHeight() * MODULE.getRenderHudScale()});
+            // Two immediate renders can land within one cached HUD interval. Do not click the new
+            // corner until the editor actually presents the new position and the text-free width.
+            context.waitFor(client -> {
+                float[] bounds = HudStateProbe.bounds(MODULE);
+                return HudStateProbe.valid(MODULE) && MODULE.getBaseWidth() == 182
+                        && Math.abs(bounds[0] - MODULE.getHudX()) < 0.01f
+                        && Math.abs(bounds[1] - MODULE.getHudY()) < 0.01f
+                        && Math.abs(bounds[2] - MODULE.getBaseWidth() * MODULE.getRenderHudScale()) < 0.01f
+                        && Math.abs(bounds[3] - MODULE.getBaseHeight() * MODULE.getRenderHudScale()) < 0.01f;
+            }, 60);
+            double[] corner = context.computeOnClient(client -> {
+                float[] bounds = HudStateProbe.bounds(MODULE);
+                return new double[]{bounds[0] + bounds[2], bounds[1] + bounds[3]};
+            });
             context.getInput().setCursorPos(corner[0], corner[1]);
             render(context, 2);
             mouse.hold(context);
             render(context, 2);
             context.runOnClient(client -> {
-                check(HudStateProbe.resizing(BossBarHud.getInstance()), "the actual bottom-right corner starts shared resizing");
+                check(HudStateProbe.resizing(MODULE), "the actual bottom-right corner starts shared resizing"
+                        + ", bounds=" + java.util.Arrays.toString(HudStateProbe.bounds(MODULE))
+                        + ", pointer=" + client.mouse.getX() + "," + client.mouse.getY()
+                        + ", corner=" + java.util.Arrays.toString(corner));
                 check(!CursorManager.ownsCursor(client.currentScreen),
                         "chat Boss Bar resizing leaves the cursor native-owned");
             });

@@ -1,0 +1,34 @@
+{
+  "sodium": {
+    "sha512": "dd67a3a4afb904bb0eda557e34b13289497d57bd27127e9c044ff02e83ac330b5979d95d1be7deaa64536d31725cc9aca1fbd4a5f1be33eab1cf6833f74a52e7",
+    "url": "https://cdn.modrinth.com/data/AANobbMI/versions/UzQrEoZh/sodium-fabric-0.8.15-beta.2%2Bmc1.21.11.jar",
+    "name": "sodium-fabric-0.8.15-beta.2+mc1.21.11.jar"
+  },
+  "iris": {
+    "sha512": "f0cad4b6af593b6fc25738c4ef5a2b346125f9693d25a0d486858e54798d2ea87b24d1497e1bb4391729d7d9e490f42771f7fb468d4e1420e372d8643f9e2055",
+    "url": "https://cdn.modrinth.com/data/YL57xq9U/versions/ka9PDlsN/iris-fabric-1.10.8%2Bmc1.21.11.jar",
+    "name": "iris-fabric-1.10.8+mc1.21.11.jar",
+    "libraries": [
+      "antlr4-runtime-4.13.1.jar",
+      "glsl-transformer-3.0.0-pre3.jar",
+      "jcpp-1.4.14.jar"
+    ]
+  },
+  "immediatelyfast": {
+    "sha512": "2564cb28259352c3aa5759aceca62667de08a7860a40910dad40a043af851a074b2d75cef50b9fa6f1971febb3a5ecebe4067cbd4b60e63ef711b85f4bc21407",
+    "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/4EwhsTu7/ImmediatelyFast-Fabric-1.14.3%2B1.21.11.jar",
+    "name": "ImmediatelyFast-Fabric-1.14.3+1.21.11.jar",
+    "libraries": [
+      "Reflect-1.6.2.jar"
+    ]
+  },
+  "exordium": {
+    "name": "exordium-fabric-2.1.1-mc1.21.11.jar",
+    "url": "https://cdn.modrinth.com/data/DynYZEae/versions/pZAsvm42/exordium-fabric-2.1.1-mc1.21.11.jar",
+    "sha512": "0e2ba6423aebd245aa5da53449a427b30d89ecfc17a3ec9908ac8df41a700be1d74be91aa5657c1137da6149a00df551161606f867f6c5256f5a31ba2bdd8000",
+    "libraries": [
+      "TRansition-1.0.18-1.21.11-fabric-SNAPSHOT.jar",
+      "TRender-1.0.12-1.21.11-fabric-SNAPSHOT.jar"
+    ]
+  }
+}

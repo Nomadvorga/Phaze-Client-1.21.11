@@ -142,6 +142,7 @@ tasks.register('verifySignedModuleManifest', Exec) {
     inputs.file('src/main/resources/phaze/module-manifest.json')
     inputs.file('src/main/resources/phaze/module-manifest.sig')
     inputs.file('security/manifest-ed25519-public.pem')
+    inputs.files('scripts/module-catalog.mjs', 'scripts/module-manifest.mjs')
     inputs.file('src/main/java/vorga/phazeclient/core/BuiltinModules.java')
     inputs.dir('src/main/java/vorga/phazeclient/implement/features/modules')
     commandLine 'node', 'scripts/module-manifest.mjs', 'verify'
@@ -179,6 +180,11 @@ tasks.register('generateSkinLayersFixtures') {
 tasks.named('processTestResources') { dependsOn 'generateSkinLayersFixtures' }
 
 // Pick exact entry points from parsed JSON. Keep the source manifest independent of the selected run.
+def fullClientSuite = { candidates ->
+    candidates.findAll {
+        !it.endsWith('BenchmarkClientTest') && !it.endsWith('SkinLayersReferenceClientTest') && !it.endsWith('SkinLayersRuntimeClientTest')
+    }
+}
 tasks.named('processTestResources') {
     def callbacks = project.hasProperty('hudEditorCallbacks')
     def modes = [
@@ -202,17 +208,15 @@ tasks.named('processTestResources') {
     def enabled = modes.keySet().findAll { project.hasProperty(it) }
     if (enabled.size() > 1) throw new GradleException('Conflicting client test modes: ' + enabled.join(', '))
     def mode = enabled ? enabled.first() : null
-    if (callbacks && mode != null && mode != 'hudEditorOnly') {
-        throw new GradleException('Use -PhudEditorCallbacks with the full suite or -PhudEditorOnly')
+    if (callbacks && mode != null && !(mode in ['hudEditorOnly', 'bossBarOnly'])) {
+        throw new GradleException('Use -PhudEditorCallbacks with the full suite, -PhudEditorOnly or -PbossBarOnly')
     }
     [guiBenchWorld: 'guiBenchOnly', skinLayersRuntime: 'skinLayersOnly'].each { flag, parent ->
         if (project.hasProperty(flag) && mode != parent) throw new GradleException("Use -P${flag} with -P${parent}")
     }
     def manifest = new groovy.json.JsonSlurper().parse(file('src/test/resources/fabric.mod.json'), 'UTF-8')
     def candidates = manifest.entrypoints['fabric-client-gametest']
-    def selected = mode == null ? candidates.findAll {
-        !it.endsWith('BenchmarkClientTest') && !it.endsWith('SkinLayersReferenceClientTest') && !it.endsWith('SkinLayersRuntimeClientTest')
-    } : modes[mode].collect { name ->
+    def selected = mode == null ? fullClientSuite(candidates) : modes[mode].collect { name ->
         def entries = candidates.findAll { it.endsWith('.' + name + 'ClientTest') }
         if (entries.size() != 1) throw new GradleException('Expected a single client test for ' + name)
         entries.first()
@@ -299,6 +303,7 @@ tasks.named('test') {
     failOnNoDiscoveredTests = false
 }
 
+def checksByTask = new TreeMap<String, String>()
 fileTree('src/test/java').matching {
     include '**/*Checks.java'
     exclude '**/HeadlessMinecraftChecks.java', '**/HudEffectsBenchmarkChecks.java'
@@ -306,6 +311,7 @@ fileTree('src/test/java').matching {
     def relative = file('src/test/java').toPath().relativize(checkFile.toPath()).toString()
     def mainName = relative.replace(File.separator, '.').replaceAll(/\.java$/, '')
     def taskName = 'verify' + checkFile.name.replaceFirst(/Checks\.java$/, '')
+    checksByTask[taskName] = mainName
     tasks.register(taskName, JavaExec) {
         group = 'verification'
         dependsOn 'testClasses'
@@ -490,10 +496,14 @@ loom {
             runDir 'build/port-smoke-client'
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=phaze_port_smoke'
+            // Fabric's packet synchronizer can abort the integrated server mid-teleport (including
+            // unmodded Mesa CI). PortSmokeClientTest waits for client-observed state after commands.
+            vmArg '-Dfabric.client.gametest.disableNetworkSynchronizer=true'
             // Inspect final, transformed call sites in this isolated process only.
             vmArg '-Dmixin.debug.export=true'
             vmArg '-Dmixin.debug.export.decompile=false'
             if (project.hasProperty('portReloadCycles')) vmArg "-Dphaze.port.reloadCycles=${project.property('portReloadCycles')}"
+            if (project.hasProperty('portExpectedMods')) vmArg "-Dphaze.port.expectedMods=${project.property('portExpectedMods')}"
             vmArg '-Dphaze.rules.api=http://127.0.0.1:1'
         }
         packPreviewSmoke {
@@ -536,6 +546,7 @@ loom {
             client()
             source sourceSets.test
             runDir 'build/boss-bar-client-test'
+            if (project.hasProperty('hudEditorCallbacks')) vmArg '-Dphaze.test.hudEditorCallbacks=true'
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=phaze_preview_tests'
             vmArg '-Dphaze.rules.api=http://127.0.0.1:1'
@@ -859,6 +870,52 @@ tasks.register('verifyReleaseArtifact') {
     }
 }
 tasks.named('check') { dependsOn tasks.named('verifyReleaseArtifact') }
+
+// Keep the long loopback test opt-in locally. CI runs it separately from the fast suite.
+tasks.register('soakMessenger', JavaExec) {
+    group = 'verification'
+    description = 'Exercise 300 HTTP/SSE session transitions against the loopback fixture'
+    dependsOn 'testClasses'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = checksByTask['verifyMessengerLifecycle']
+    args '300'
+    def sandbox = layout.buildDirectory.dir('regression/soakMessenger').get().asFile
+    environment 'APPDATA', sandbox.absolutePath
+    systemProperty 'user.home', sandbox.absolutePath
+    doFirst { sandbox.mkdirs() }
+}
+
+// Use the same discovery rules for check, Fabric and the tables in architecture.md.
+def inventoryFile = layout.buildDirectory.file('reports/architecture/inventory.json')
+tasks.register('architectureInventory') {
+    inputs.property 'javaChecks', checksByTask
+    inputs.file 'src/test/resources/fabric.mod.json'
+    outputs.file inventoryFile
+    doLast {
+        def source = new groovy.json.JsonSlurper().parse(file('src/test/resources/fabric.mod.json'), 'UTF-8')
+        def clients = source.entrypoints['fabric-client-gametest']
+        def inventory = [checks: checksByTask, suite: fullClientSuite(clients), clients: clients]
+        inventoryFile.get().asFile.setText(groovy.json.JsonOutput.toJson(inventory) + '\n', 'UTF-8')
+    }
+}
+
+['verifyArchitectureDocs': 'check', 'updateArchitectureDocs': 'write'].each { taskId, mode ->
+    tasks.register(taskId, Exec) {
+        group = mode == 'write' ? 'documentation' : 'verification'
+        description = mode == 'write' ? 'Refresh only the generated architecture tables' : 'Check architecture tables, links and source paths'
+        dependsOn 'architectureInventory', 'verifySignedModuleManifest'
+        commandLine 'node', 'scripts/architecture.mjs', mode, inventoryFile.get().asFile.absolutePath
+    }
+}
+tasks.register('verifyDocumentationGenerator', Exec) {
+    group = 'verification'
+    commandLine 'node', '--test', 'scripts/architecture.test.mjs'
+}
+tasks.named('verifyArchitectureDocs') {
+    mustRunAfter 'updateArchitectureDocs'
+    dependsOn 'verifyDocumentationGenerator'
+}
+tasks.named('check') { dependsOn 'verifyArchitectureDocs' }
 
 
 publishing {
