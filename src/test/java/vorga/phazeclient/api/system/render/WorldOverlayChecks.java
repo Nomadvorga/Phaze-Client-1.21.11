@@ -303,12 +303,22 @@ public final class WorldOverlayChecks {
                 allocator.clear();
             }
             config.outlineOpacity.setValue(0.7F);
-            Method resolve = accessibleMethod(renderer, "resolveColors", HitRange.class, HitRange.Mode.class, int.class);
-            Object colors = resolve.invoke(null, config, HitRange.Mode.FILLED, 0x254080C0);
-            int fill = (int) accessibleMethod(colors.getClass(), "fillArgb").invoke(colors);
-            int outline = (int) accessibleMethod(colors.getClass(), "outlineArgb").invoke(colors);
-            check((fill >>> 24) == 37 && (outline >>> 24) == Math.round(0.7F * 255), "Hit Range fill and outline opacity remain independent");
-            check((fill & 0xFFFFFF) == (outline & 0xFFFFFF), "separate circle opacities preserve the selected RGB color");
+            int fill = 0x254080C0;
+            Method resolve = accessibleMethod(renderer, "outlineColor", int.class, float.class);
+            int outline = (int) resolve.invoke(null, fill, config.outlineOpacity.getValue());
+            Method draw = accessibleMethod(renderer, "drawFilledCircle", MatrixStack.class, BufferBuilder.class,
+                    BufferBuilder.class, float.class, int.class, int.class);
+            try (BufferAllocator edges = new BufferAllocator(8192)) {
+                BufferBuilder triangles = new BufferBuilder(allocator, VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+                BufferBuilder lines = new BufferBuilder(edges, VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
+                draw.invoke(null, new MatrixStack(), triangles, lines, 0.125F, fill, outline);
+                try (BuiltBuffer faces = triangles.end(); BuiltBuffer border = lines.end()) {
+                    check(faces.getDrawParameters().vertexCount() == 96, "filled circle emits 32 triangles");
+                    check(border.getDrawParameters().vertexCount() == 64, "outline emits 32 independent segments");
+                    for (int i = 0; i < 96; i++) color(faces.getBuffer(), i, 16, 64, 128, 192, 37);
+                    for (int i = 0; i < 64; i++) color(border.getBuffer(), i, 16, 64, 128, 192, Math.round(0.7F * 255));
+                }
+            }
         } finally {
             config.renderMode.setSelected(oldMode);
             config.circleSegments.setValue(oldSegments);

@@ -136,12 +136,12 @@ public final class HitRangeGeometryChecks {
         for (var method : renderer.methods) if (method.name.equals("drawCircle")) {
             for (var instruction : method.instructions) if (instruction instanceof MethodInsnNode call) {
                 lazyNames |= call.owner.equals(circle) && call.name.equals("colorName");
-                check(!(call.owner.equals(circle) && call.name.equals("resolveColors")), "Filled rendering never allocates a diagnostic color pair");
             }
         }
         check(lazyNames, "the actual state overload uses lazy color-name resolution");
         for (var method : renderer.methods) {
-            if (!(method.name.startsWith("drawCircle") || method.name.equals("transformPoints") || method.name.equals("vertex"))) continue;
+            if (!(method.name.startsWith("drawCircle") || method.name.equals("drawFilledCircle")
+                    || method.name.equals("transformPoints") || method.name.equals("vertex"))) continue;
             for (var instruction : method.instructions) {
                 if (instruction instanceof TypeInsnNode allocation && allocation.getOpcode() == org.objectweb.asm.Opcodes.NEW) {
                     check(!allocation.desc.equals("org/joml/Vector3f") && !allocation.desc.equals("net/minecraft/util/math/Vec3d")

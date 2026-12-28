@@ -97,11 +97,6 @@ public final class HitRangeCircleRenderer {
         return (outlineAlpha << 24) | (color & 0x00FFFFFF);
     }
 
-    private static ResolvedCircleColors resolveColors(HitRange config, HitRange.Mode mode, int color) {
-        return new ResolvedCircleColors(color, mode == HitRange.Mode.FILLED
-                ? outlineColor(color, config.outlineOpacity.getValue()) : color);
-    }
-
     private static BufferBuilder buffer(VertexFormat.DrawMode mode) {
         return WorldOverlayRenderer.buffer(mode, VertexFormats.POSITION_COLOR, 1, true);
     }
@@ -110,10 +105,10 @@ public final class HitRangeCircleRenderer {
         Matrix4f positionMatrix = matrices.peek().getPositionMatrix();
         if ((positionMatrix.properties() & Matrix4f.PROPERTY_TRANSLATION) != 0) {
             float x = positionMatrix.m30(), y = dy + positionMatrix.m31(), z = positionMatrix.m32();
-            float ax = innerXZ[0] + x, az = innerXZ[1] + z;
-            for (int i = 0; i < segments; i++) {
-                int next = (i + 1) * 2;
-                float bx = innerXZ[next] + x, bz = innerXZ[next + 1] + z;
+            float[] points = innerXZ;
+            float ax = points[0] + x, az = points[1] + z;
+            for (int next = 2; next < points.length - 1; next += 2) {
+                float bx = points[next] + x, bz = points[next + 1] + z;
                 vertices.vertex(ax, y, az).color(argb);
                 vertices.vertex(bx, y, bz).color(argb);
                 ax = bx; az = bz;
@@ -155,45 +150,27 @@ public final class HitRangeCircleRenderer {
 
     static void drawFilledCircle(MatrixStack matrices, BufferBuilder fill, BufferBuilder lines,
                                  float dy, int argb, int outline) {
-        if (fill == null) {
-            if (lines != null) drawCircleLines(matrices, lines, dy + FILLED_OUTLINE_Y_EPSILON, outline);
-            return;
-        }
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
-        if ((matrix.properties() & Matrix4f.PROPERTY_TRANSLATION) != 0) {
-            translatedDisc(matrix, fill, lines, dy, argb, outline);
-            return;
-        }
-        // A rotation can change all three coordinates of the raised outline.
-        drawCircleTriangles(matrices, fill, dy, argb);
+        // Keep each buffer's writes contiguous. Interleaving them was slower on the 100-disc CPU test.
+        if (fill != null) drawCircleTriangles(matrices, fill, dy, argb);
         if (lines != null) drawCircleLines(matrices, lines, dy + FILLED_OUTLINE_Y_EPSILON, outline);
-    }
-
-    private static void translatedDisc(Matrix4f matrix, BufferBuilder fill, BufferBuilder lines,
-                                       float dy, int argb, int outline) {
-        float x = matrix.m30(), y = dy + matrix.m31(), z = matrix.m32();
-        float lineY = dy + FILLED_OUTLINE_Y_EPSILON + matrix.m31();
-        float ax = innerXZ[0] + x, az = innerXZ[1] + z;
-        for (int i = 0; i < segments; i++) {
-            int next = (i + 1) * 2;
-            float bx = innerXZ[next] + x, bz = innerXZ[next + 1] + z;
-            fill.vertex(x, y, z).color(argb);
-            fill.vertex(ax, y, az).color(argb);
-            fill.vertex(bx, y, bz).color(argb);
-            if (lines != null) {
-                lines.vertex(ax, lineY, az).color(outline);
-                lines.vertex(bx, lineY, bz).color(outline);
-            }
-            ax = bx; az = bz;
-        }
     }
 
     private static void drawCircleTriangles(MatrixStack matrices, BufferBuilder vertices, float dy, int argb) {
         Matrix4f positionMatrix = matrices.peek().getPositionMatrix();
         if ((positionMatrix.properties() & Matrix4f.PROPERTY_TRANSLATION) != 0) {
-            translatedDisc(positionMatrix, vertices, null, dy, argb, 0);
+            float x = positionMatrix.m30(), y = dy + positionMatrix.m31(), z = positionMatrix.m32();
+            float[] points = innerXZ;
+            float ax = points[0] + x, az = points[1] + z;
+            for (int next = 2; next < points.length - 1; next += 2) {
+                float bx = points[next] + x, bz = points[next + 1] + z;
+                vertices.vertex(x, y, z).color(argb);
+                vertices.vertex(ax, y, az).color(argb);
+                vertices.vertex(bx, y, bz).color(argb);
+                ax = bx; az = bz;
+            }
             return;
         }
+
         transformPoints(positionMatrix, innerXZ, transformedInner, dy);
         positionMatrix.transformPosition(0, dy, 0, TRANSFORM_POINT);
         float cx = TRANSFORM_POINT.x, cy = TRANSFORM_POINT.y, cz = TRANSFORM_POINT.z;
@@ -264,8 +241,5 @@ public final class HitRangeCircleRenderer {
         }
         System.arraycopy(innerXZ, 0, innerXZ, segments * 2, 2);
         System.arraycopy(outerXZ, 0, outerXZ, segments * 2, 2);
-    }
-
-    private record ResolvedCircleColors(int fillArgb, int outlineArgb) {
     }
 }

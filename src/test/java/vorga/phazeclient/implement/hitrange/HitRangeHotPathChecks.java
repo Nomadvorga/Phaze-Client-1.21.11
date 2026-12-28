@@ -38,6 +38,8 @@ public final class HitRangeHotPathChecks {
                     }
                 }
             }
+            config.circleSegments.setValue(180);
+            for (boolean transformed : new boolean[]{false, true}) combinedDisc(transformed, 3);
         } finally {
             config.renderMode.setSelected(oldMode); config.circleSegments.setValue(oldSegments);
             config.radius.setValue(oldRadius); config.thickness.setValue(oldThickness);
@@ -88,8 +90,8 @@ public final class HitRangeHotPathChecks {
 
     private static void combinedDisc(boolean transformed, int mask) {
         var legacy = new HitRangeGeometryChecks.LegacyGeometry(HitRange.getInstance());
-        try (BufferAllocator a = new BufferAllocator(524288); BufferAllocator b = new BufferAllocator(524288);
-             BufferAllocator c = new BufferAllocator(524288); BufferAllocator d = new BufferAllocator(524288)) {
+        try (BufferAllocator a = new BufferAllocator(1048576); BufferAllocator b = new BufferAllocator(1048576);
+             BufferAllocator c = new BufferAllocator(1048576); BufferAllocator d = new BufferAllocator(1048576)) {
             BufferBuilder oldFill = new BufferBuilder(a, HitRangeGeometryChecks.drawMode("Filled"), VertexFormats.POSITION_COLOR);
             BufferBuilder oldLines = new BufferBuilder(b, HitRangeGeometryChecks.drawMode("Line"), VertexFormats.POSITION_COLOR);
             BufferBuilder newFill = new BufferBuilder(c, HitRangeGeometryChecks.drawMode("Filled"), VertexFormats.POSITION_COLOR);
