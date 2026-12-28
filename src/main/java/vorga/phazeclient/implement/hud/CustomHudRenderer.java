@@ -1,19 +1,15 @@
 package vorga.phazeclient.implement.hud;
 
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.entity.Entity;
 import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.system.cursor.HudCursorRelay;
 import vorga.phazeclient.api.system.font.msdf.MsdfBatch;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
-import vorga.phazeclient.api.system.hud.BossBarHudAccess;
 import vorga.phazeclient.api.system.hud.ChatAnimationFrameAccess;
 import vorga.phazeclient.api.system.hud.ExordiumAnimationBridge;
 import vorga.phazeclient.api.system.hud.HudRenderModes;
@@ -21,85 +17,51 @@ import vorga.phazeclient.api.system.hud.Render2DState;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.api.system.shape.implement.Blur;
 import vorga.phazeclient.implement.features.modules.camera.Zoom;
-import vorga.phazeclient.implement.features.modules.hud.ArmorHud;
-import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
-import vorga.phazeclient.implement.features.modules.hud.ComboCounterHud;
-import vorga.phazeclient.implement.features.modules.hud.Consumable;
-import vorga.phazeclient.implement.features.modules.hud.CoordinatesHud;
-import vorga.phazeclient.implement.features.modules.hud.CpsHud;
-import vorga.phazeclient.implement.features.modules.hud.DayCounterHud;
-import vorga.phazeclient.implement.features.modules.hud.DirectionHud;
-import vorga.phazeclient.implement.features.modules.hud.FpsHud;
-import vorga.phazeclient.implement.features.modules.hud.HealthIndicator;
 import vorga.phazeclient.implement.features.modules.hud.HudContent;
-import vorga.phazeclient.implement.features.modules.hud.InventoryHud;
-import vorga.phazeclient.implement.features.modules.hud.KeystrokesHud;
-import vorga.phazeclient.implement.features.modules.hud.MemoryHud;
-import vorga.phazeclient.implement.features.modules.hud.MovementSpeedHud;
-import vorga.phazeclient.implement.features.modules.hud.PackDisplayHud;
-import vorga.phazeclient.implement.features.modules.hud.PaperDoll;
-import vorga.phazeclient.implement.features.modules.hud.PingHud;
-import vorga.phazeclient.implement.features.modules.hud.PotionHud;
-import vorga.phazeclient.implement.features.modules.hud.ReachHud;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
-import vorga.phazeclient.implement.features.modules.hud.ScoreboardHud;
-import vorga.phazeclient.implement.features.modules.hud.ServerAddressHud;
-import vorga.phazeclient.implement.features.modules.hud.SessionTimeHud;
-import vorga.phazeclient.implement.features.modules.hud.SprintHud;
-import vorga.phazeclient.implement.features.modules.hud.TimeHud;
-import vorga.phazeclient.implement.features.modules.hud.TpsHud;
-import vorga.phazeclient.implement.features.modules.hud.TrapTimer;
-import vorga.phazeclient.implement.features.modules.hud.WailaHud;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.settings.ScaleSnapOverlay;
 
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
-
-import static vorga.phazeclient.implement.hud.HudInfoText.getSprintHudText;
-import static vorga.phazeclient.implement.hud.HudInfoText.wrapTextWithBrackets;
-import static vorga.phazeclient.implement.hud.HudPaint.renderSolidHudBackground;
-import static vorga.phazeclient.implement.hud.HudStyle.HUD_TEXT_COLOR;
-import static vorga.phazeclient.implement.hud.HudStyle.HUD_TEXT_SIZE;
-import static vorga.phazeclient.implement.hud.HudStyle.textPanelY;
-import static vorga.phazeclient.implement.hud.HudTextDraw.getHudTextWidth;
 
 public final class CustomHudRenderer {
-    private static final WailaRenderer WAILA = new WailaRenderer();
-    private static final HudLabels LABELS = new HudLabels();
+    static final HudLabels LABELS = new HudLabels();
     private static final HudRegistry HUD = new HudRegistry();
-    // Registry lookups create states on demand. Fixed draw calls must not re-add removed modules.
-    private static final Set<RectHudModule> REGISTERED = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final HudEditor EDITOR = new HudEditor(HUD);
     static final HudLayers LAYERS = new HudLayers();
     private static boolean typingInChat;
-    private static final HudClicks CLICKS = new HudClicks();
-    private static final KeystrokesRenderer KEYS = new KeystrokesRenderer(CLICKS);
+    static final HudClicks CLICKS = new HudClicks();
+    static final KeystrokesRenderer KEYS = new KeystrokesRenderer(CLICKS);
 
     public static void initializePanels(List<Module> modules) {
-        REGISTERED.clear();
-        for (Module module : modules) {
-            if (module instanceof RectHudModule panel) REGISTERED.add(panel);
-        }
-        for (HudState state : HUD.panels()) {
-            if (!registered(state.owner)) state.releaseAnchorSpace();
-        }
         if (lastFrameNanos != -1L) BatchedHudBuffer.INSTANCE.discardContent();
+        resetSession();
+        HUD.initialize(modules);
+    }
+
+    /** Keep module identity, layout settings and manual positions across world switches. */
+    public static void releaseWorld() {
+        resetSession();
+        HudPanelRenderers.releaseWorld();
+    }
+
+    private static void resetSession() {
         resetPanels();
         lastHudEditorScreen = null;
         typingInChat = false;
         renderedThisFrame = false;
-        HUD.initialize(modules);
+        PHAZE_HUD_PASS.reset();
+        KEYS.reset();
     }
 
-    static boolean registered(RectHudModule module) { return REGISTERED.contains(module); }
+    static boolean registered(RectHudModule module) { return HUD.registered(module); }
     static HudState stateFor(RectHudModule module) { return HUD.state(module); }
     static HudEditor editor() { return EDITOR; }
 
     public static void tickPanels(MinecraftClient client) {
-        for (RectHudModule panel : HUD.contentPanels()) {
+        List<RectHudModule> panels = HUD.contentPanels();
+        for (int i = 0; i < panels.size(); i++) {
+            RectHudModule panel = panels.get(i);
             if (panel.isEnabled()) ((HudContent) panel).tickHud(client);
         }
     }
@@ -161,12 +123,7 @@ public final class CustomHudRenderer {
         }
 
         ExordiumAnimationBridge.beginHudFrame(context);
-        if (client != null && client.inGameHud != null) {
-            if (BossBarHud.getInstance().isEnabled()) {
-                ((BossBarHudAccess) client.inGameHud.getBossBarHud()).phaze$updateLayout();
-            }
-            BossBarHud.getInstance().beginFrame(System.nanoTime());
-        }
+        HudPanelRenderers.beginVanillaFrame(client);
         if (client != null && client.inGameHud != null
                 && client.inGameHud.getChatHud() instanceof ChatAnimationFrameAccess access) {
             access.phaze$tickAnimationFrame();
@@ -313,149 +270,18 @@ public final class CustomHudRenderer {
         return frame;
     }
 
-    private static void renderHudInternal(DrawContext context, MinecraftClient client, HudFrame frame) {
-        boolean chatEditing = frame.chatEditing();
-        float inverseGuiScale = frame.inverseGuiScale();
-        FpsHud fps = FpsHud.getInstance();
-        renderBufferedHud(context, fps, () ->
-                renderLabel(context, client, fps, LABELS.fps(client.getCurrentFps(), fps.reverseOrder.isValue()), frame));
-        CpsHud cps = CpsHud.getInstance();
-        renderBufferedHud(context, cps, () ->
-                renderLabel(context, client, cps, LABELS.cps(cps, CLICKS), frame));
-        ReachHud reach = ReachHud.getInstance();
-        renderBufferedHud(context, reach, () -> {
-            String reachText = reach.getFormattedReach(chatEditing);
-            if (reachText.isEmpty()) return;
-            renderRectHud(context, client, reach, wrapTextWithBrackets(reachText, reach), frame);
-        });
-        renderBufferedHud(context, ArmorHud.getInstance(), () ->
-                ArmorRenderer.draw(context, client, ArmorHud.getInstance(), frame));
-        renderBufferedHud(context, InventoryHud.getInstance(), () ->
-                renderInventoryHud(context, client, InventoryHud.getInstance(), frame));
-        SprintHud sprint = SprintHud.getInstance();
-        renderBufferedHud(context, sprint, () ->
-                renderLabel(context, client, sprint, getSprintHudText(client), frame));
-        renderBufferedHud(context, CoordinatesHud.getInstance(), () ->
-                CoordinatesRenderer.draw(context, client, CoordinatesHud.getInstance(), frame));
-        renderBufferedHud(context, PingHud.getInstance(), () ->
-                renderPingHud(context, client, PingHud.getInstance(), frame));
-        renderBufferedHud(context, PotionHud.getInstance(), () ->
-                PotionRenderer.draw(context, client, PotionHud.getInstance(), frame));
-        DayCounterHud day = DayCounterHud.getInstance();
-        renderBufferedHud(context, day, () ->
-                renderLabel(context, client, day, LABELS.day(client, day), frame));
-        TimeHud time = TimeHud.getInstance();
-        renderBufferedHud(context, time, () ->
-                renderLabel(context, client, time, LABELS.time(time, client), frame));
-        SessionTimeHud session = SessionTimeHud.getInstance();
-        renderBufferedHud(context, session, () ->
-                renderLabel(context, client, session, LABELS.session(session, System.currentTimeMillis()), frame));
-        MemoryHud memory = MemoryHud.getInstance();
-        renderBufferedHud(context, memory, () ->
-                renderLabel(context, client, memory, memory.getMemoryText(), frame));
-        TpsHud tps = TpsHud.getInstance();
-        renderBufferedHud(context, tps, () ->
-                renderLabel(context, client, tps, tps.getFormattedText(), frame));
-        ComboCounterHud combo = ComboCounterHud.getInstance();
-        renderBufferedHud(context, combo, () ->
-                renderLabel(context, client, combo, combo.getComboText(), frame));
-        ServerAddressHud address = ServerAddressHud.getInstance();
-        renderBufferedHud(context, address, () ->
-                renderLabel(context, client, address, address.getServerAddress(), frame));
+    static boolean isBatchPass() { return PHAZE_HUD_PASS.isBatchPass(); }
 
-        final TrapTimer trapTimer = TrapTimer.getInstance();
-        renderBufferedHud(context, trapTimer, () -> {
-            Text trapText = trapTimer.getDisplayText(chatEditing);
-            if (trapText == null || trapText.getString().isEmpty()) {
-                return;
-            }
-            renderTrapTimerHud(context, client, trapTimer, trapText, frame);
-        });
-
-        MovementSpeedHud speed = MovementSpeedHud.getInstance();
-        renderBufferedHud(context, speed, () ->
-                renderLabel(context, client, speed, speed.getSpeedText(client, frame.nowNs()), frame));
-
-        WailaHud waila = WailaHud.getInstance();
-        renderBufferedHud(context, waila, () -> WAILA.drawPanel(context, client, waila, frame));
-
-        final HealthIndicator healthIndicator = HealthIndicator.getInstance();
-        renderBufferedHud(context, healthIndicator, () -> {
-            String hpText;
-            if (chatEditing) {
-                hpText = healthIndicator.getPlaceholderText();
-            } else {
-                hpText = healthIndicator.getDisplayText();
-                if (hpText.isEmpty()) {
-                    return;
-                }
-            }
-            String wrappedHpText = wrapTextWithBrackets(hpText, healthIndicator);
-            renderRectHud(context, client, healthIndicator, wrappedHpText, frame);
-        });
-
-        final PackDisplayHud packDisplay = PackDisplayHud.getInstance();
-        renderBufferedHud(context, packDisplay, () -> {
-            net.minecraft.util.Identifier packIcon = packDisplay.getPackIcon(client);
-            String packText = packDisplay.getDisplayText(client);
-            if (packText.isEmpty()) return;
-            HudState origin = renderRectHud(context, client, packDisplay, packText, frame,
-                    packDisplay.getPanelBaseWidth(client), packDisplay.getPanelBaseHeight());
-            if (packIcon != null) {
-                context.getMatrices().pushMatrix();
-                try {
-                    context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
-                    context.getMatrices().translate(origin.x, origin.y);
-                    float iconScale = packDisplay.getRenderHudScale() * packDisplay.getPanelBaseHeight() / PackDisplayHud.ICON_SIZE;
-                    context.getMatrices().scale(iconScale, iconScale);
-                    packDisplay.drawPackIcon(context);
-                } finally {
-                    context.getMatrices().popMatrix();
-                }
-            }
-        });
-
-
-        Consumable consumable = Consumable.getInstance();
-        renderBufferedHud(context, consumable, () ->
-                renderConsumableHud(context, client, consumable, frame));
-
-        renderBufferedHud(context, ScoreboardHud.getInstance(), () ->
-                ScoreboardRenderer.draw(context, client, ScoreboardHud.getInstance(), frame));
-
-        BossBarHud bossBar = BossBarHud.getInstance();
-        if (chatEditing) {
-            renderBufferedHud(context, bossBar, () ->
-                    renderRectHud(context, client, bossBar, "", frame,
-                            bossBar.getBaseWidth(), bossBar.getBaseHeight()));
-        } else if (registered(bossBar)) {
-            HUD.registerInput(bossBar);
+    static void renderHudInternal(DrawContext context, MinecraftClient client, HudFrame frame) {
+        List<HudState> order = HUD.drawOrder();
+        for (int i = 0; i < order.size(); i++) {
+            HudState state = order.get(i);
+            RectHudModule module = state.owner;
+            if (!state.inputRegistered) HUD.registerInput(module);
+            if (state.editorOnly && !frame.chatEditing()) continue;
+            if (!module.isEnabled() || hiddenWhileTyping(module)) continue;
+            renderBufferedHudInternal(context, client, frame, state);
         }
-
-        renderBufferedHud(context, PaperDoll.getInstance(), () -> renderPaperDollHud(context, frame));
-        for (RectHudModule panel : HUD.contentPanels()) {
-            renderBufferedHud(context, panel, () -> {
-                HudContent.Bounds bounds = ((HudContent) panel).measure(client, chatEditing);
-                if (bounds == null || bounds.width() <= 0 || bounds.height() <= 0) return;
-                renderRectHud(context, client, panel, "", frame,
-                        bounds.width(), bounds.height());
-            });
-        }
-        // Keep the same stacking order when the keys switch between cached and live drawing.
-        renderBufferedHud(context, KeystrokesHud.getInstance(), () ->
-                KEYS.drawPanel(context, client, KeystrokesHud.getInstance(), frame, PHAZE_HUD_PASS.isBatchPass()));
-    }
-
-    private static void renderLabel(DrawContext context, MinecraftClient client, RectHudModule module,
-                                    String text, HudFrame frame) {
-        renderRectHud(context, client, module, wrapTextWithBrackets(text, module), frame);
-    }
-
-    static void renderBufferedHud(DrawContext context, RectHudModule module, Runnable renderLogic) {
-        if (!registered(module)) return;
-        HUD.registerInput(module);
-        if (!module.isEnabled() || hiddenWhileTyping(module)) return;
-        renderBufferedHudInternal(context, module, renderLogic);
     }
 
     private static void discardPanels() {
@@ -479,11 +305,14 @@ public final class CustomHudRenderer {
     static boolean prescanBlurStateFlips(boolean editing) {
         boolean blurred = false;
         CADENCE.begin();
-        for (HudState state : HUD.panels()) {
+        List<HudState> panels = HUD.panels();
+        for (int i = 0; i < panels.size(); i++) {
+            HudState state = panels.get(i);
+            if (!state.registered) continue;
             RectHudModule module = state.owner;
             boolean enabled = module.isEnabled();
             boolean hidden = enabled && hiddenWhileTyping(module);
-            boolean visible = enabled && !hidden && (editing || !(module instanceof BossBarHud));
+            boolean visible = enabled && !hidden && (editing || !state.editorOnly);
             boolean blur = visible && module.hasActiveBackgroundBlur();
             // A saved extent can exist even before the first visible frame.
             if (hidden) state.releaseAnchorSpace();
@@ -519,23 +348,22 @@ public final class CustomHudRenderer {
         if (state == LAYERS.selected()) LAYERS.selectIsolatedHud(null);
     }
 
-    private static void renderBufferedHudInternal(DrawContext context, RectHudModule module, Runnable renderLogic) {
-        HudState state = HUD.state(module);
+    private static void renderBufferedHudInternal(DrawContext context, MinecraftClient client, HudFrame frame, HudState state) {
         state.valid = false;
         state.animating = false;
         boolean complete = false;
         try {
             if (PHAZE_HUD_PASS.isBatchPass() && state == LAYERS.selected()) {
                 draw(context);
-                LAYERS.openCapture(context, state, renderLogic);
+                LAYERS.openCapture(context, client, frame, state);
             } else {
-                renderLogic.run();
+                state.renderer.draw(context, client, frame);
             }
             complete = state.valid;
         } finally {
             if (!complete) {
                 cancelPanel(state);
-                module.setHudLayoutSize(0, 0);
+                state.owner.setHudLayoutSize(0, 0);
             }
         }
     }
@@ -567,227 +395,6 @@ public final class CustomHudRenderer {
         return state;
     }
 
-    private static void renderRectHud(
-            DrawContext context,
-            MinecraftClient client,
-            RectHudModule module,
-            String text,
-            HudFrame frame
-    ) {
-        float height = module.textPanelHeight(client.textRenderer.fontHeight);
-        float width = module.textPanelWidth(getHudTextWidth(client, text, HUD_TEXT_SIZE) + PanelContent.iconSpace(module));
-        if (hasServerIcon(module)) width += height;
-        HudState state = renderRectHud(context, client, module, text, frame, width, height);
-        if (module instanceof ServerAddressHud address && address.displayServerIcon.isValue()) {
-            address.renderServerIcon(context, state.x, state.y, height * module.getRenderHudScale(), frame.inverseGuiScale());
-        }
-    }
-
-    private static boolean hasServerIcon(RectHudModule module) {
-        return module instanceof ServerAddressHud address && address.displayServerIcon.isValue() && address.getServerInfo() != null;
-    }
-
-    static HudState renderRectHud(
-            DrawContext context,
-            MinecraftClient client,
-            RectHudModule module,
-            String text,
-            HudFrame frame,
-            float baseWidth,
-            float baseHeight
-    ) {
-        HudState state = layout(module, frame, baseWidth, baseHeight);
-        float x = state.x, y = state.y, scale = module.getRenderHudScale();
-        if (module instanceof BossBarHud && frame.chatEditing() && !BossBarHud.getInstance().hasLiveBars()) {
-            ((BossBarHudAccess) client.inGameHud.getBossBarHud()).phaze$renderPreview(context);
-        }
-
-        float textY = textPanelY(baseHeight);
-
-        context.getMatrices().pushMatrix();
-        try {
-            context.getMatrices().scale(frame.inverseGuiScale(), frame.inverseGuiScale());
-
-            context.getMatrices().pushMatrix();
-            try {
-                context.getMatrices().translate(x, y);
-                context.getMatrices().scale(scale, scale);
-
-                HudBackground.draw(context, client, state, frame);
-                if (module instanceof HudContent content) content.paint(context, client, frame.chatEditing());
-            } finally {
-                context.getMatrices().popMatrix();
-            }
-
-            int textColor = module.textColor.getColor();
-            if (module instanceof MemoryHud memoryHud) {
-                textColor = memoryHud.getMemoryColor();
-            } else if (module instanceof HealthIndicator) {
-                int healthColor = ((HealthIndicator) module).getCurrentHpColor();
-                if (healthColor != HUD_TEXT_COLOR) {
-                    textColor = healthColor;
-                }
-            } else if (module instanceof TpsHud) {
-                int tpsColor = ((TpsHud) module).getColor();
-                if (tpsColor != HUD_TEXT_COLOR) {
-                    textColor = tpsColor;
-                }
-            }
-
-            if (module instanceof PackDisplayHud packDisplay) {
-                renderPackDisplayText(context, client, packDisplay, x, y, baseHeight, scale, textColor);
-            } else if (!text.isEmpty() && !(module instanceof BossBarHud)) {
-                float textX = RectHudModule.textPanelX(baseWidth + (hasServerIcon(module) ? baseHeight : 0),
-                        getHudTextWidth(client, text, HUD_TEXT_SIZE) + PanelContent.iconSpace(module));
-                PanelContent.draw(context, client, module, text, x, y, scale, textX, textY, textColor);
-            }
-
-        } finally {
-            context.getMatrices().popMatrix();
-        }
-        return state;
-    }
-
-    private static void renderPackDisplayText(
-            DrawContext context,
-            MinecraftClient client,
-            PackDisplayHud module,
-            float x,
-            float y,
-            float baseHeight,
-            float scale,
-            int textColor
-    ) {
-        net.minecraft.text.Text title = module.getNameText(client);
-        float panelWidth = module.getPanelBaseWidth(client);
-        int textX = module.getLineX(panelWidth, -1);
-        boolean hasDescription = module.hasDescription(client);
-        float titleY = (baseHeight - module.getContentTextHeight()) * 0.5f;
-
-        context.getMatrices().pushMatrix();
-        try {
-            context.getMatrices().translate(x, y);
-            context.getMatrices().scale(scale, scale);
-            context.drawText(client.textRenderer, title, textX, Math.round(titleY), textColor, module.textShadow.isValue());
-
-            if (hasDescription) {
-                float lineY = titleY + 11;
-                int index = 0;
-                for (Text line : module.getDescriptionLines(client)) {
-                    textX = module.getLineX(panelWidth, index++);
-                    context.drawText(client.textRenderer, line, textX, Math.round(lineY), textColor, module.textShadow.isValue());
-                    lineY += 11;
-                }
-            }
-        } finally {
-            context.getMatrices().popMatrix();
-        }
-    }
-
-    private static void renderConsumableHud(
-            DrawContext context,
-            MinecraftClient client,
-            Consumable module,
-            HudFrame frame
-    ) {
-        if (!module.isEnabled() || client.player == null) {
-            return;
-        }
-
-        Consumable.Layout layout = module.computeLayout(frame.chatEditing());
-        if (layout.entries().isEmpty()) {
-            return;
-        }
-
-        float baseWidth = layout.baseWidth();
-        float baseHeight = layout.baseHeight();
-
-        HudState state = layout(module, frame, baseWidth, baseHeight);
-        float x = state.x, y = state.y, scale = module.getRenderHudScale();
-        context.getMatrices().pushMatrix();
-        try {
-            context.getMatrices().scale(frame.inverseGuiScale(), frame.inverseGuiScale());
-            context.getMatrices().translate(x, y);
-            context.getMatrices().scale(scale, scale);
-
-            HudBackground.draw(context, client, state, frame);
-
-            for (Consumable.IconEntry entry : layout.entries()) {
-                if ((entry.fill() >>> 24) != 0) {
-                    renderSolidHudBackground(context, entry.x(), entry.y(), entry.width(), entry.height(),
-                            entry.fill(), module.cornerRounding.getValue());
-                }
-                if (entry.thickness() > 0.0F) {
-                    HudPaint.drawBorder(context, entry.x(), entry.y(), entry.width(), entry.height(),
-                            entry.edge(), entry.thickness(), module.cornerRounding.getValue());
-                }
-                module.drawEntry(context, client, entry);
-            }
-        } finally {
-            context.getMatrices().popMatrix();
-        }
-    }
-
-    private static void renderPingHud(
-            DrawContext context,
-            MinecraftClient client,
-            PingHud module,
-            HudFrame frame
-    ) {
-        if (!module.isEnabled() || client.player == null) {
-            return;
-        }
-
-        PanelContent.PingLine line = PanelContent.PingLine.read(module, client);
-        boolean bars = module.signalBars.isValue();
-        float textWidth = line.width(client);
-        float baseWidth = bars ? Math.max(28, textWidth + 8) : module.textPanelWidth(textWidth);
-        float height = module.textPanelHeight(client.textRenderer.fontHeight);
-        float baseHeight = bars ? Math.max(28, height + 10) : height;
-        HudState origin = renderRectHud(context, client, module, "", frame, baseWidth, baseHeight);
-
-        float scale = module.getRenderHudScale();
-        context.getMatrices().pushMatrix();
-        try {
-            context.getMatrices().scale(frame.inverseGuiScale(), frame.inverseGuiScale());
-            context.getMatrices().translate(origin.x, origin.y);
-            context.getMatrices().scale(scale, scale);
-            line.draw(context, client, module, RectHudModule.textPanelX(baseWidth, textWidth),
-                    bars ? 15 + textPanelY(baseHeight - 15) : textPanelY(baseHeight), baseWidth);
-        } finally {
-            context.getMatrices().popMatrix();
-        }
-    }
-
-    private static void renderTrapTimerHud(
-            DrawContext context,
-            MinecraftClient client,
-            TrapTimer module,
-            Text text,
-            HudFrame frame
-    ) {
-        float baseWidth = module.textPanelWidth(client.textRenderer.getWidth(text));
-        float baseHeight = module.textPanelHeight(client.textRenderer.fontHeight);
-        module.ensureDefaultHudPosition(frame.screenWidth(), frame.screenHeight(), baseWidth, baseHeight);
-
-        HudState origin = renderRectHud(context, client, module, "", frame, baseWidth, baseHeight);
-        float x = origin.x;
-        float y = origin.y;
-        float scale = module.getRenderHudScale();
-
-        context.getMatrices().pushMatrix();
-        try {
-            context.getMatrices().scale(frame.inverseGuiScale(), frame.inverseGuiScale());
-            context.getMatrices().translate(x, y);
-            context.getMatrices().scale(scale, scale);
-            float textX = RectHudModule.textPanelX(baseWidth, client.textRenderer.getWidth(text));
-            float textY = textPanelY(baseHeight);
-            context.drawText(client.textRenderer, text, Math.round(textX), Math.round(textY), module.textColor.getColor(), module.textShadow.isValue());
-        } finally {
-            context.getMatrices().popMatrix();
-        }
-    }
-
     private static boolean shouldBypassHudBatchingForCurrentScreen(MinecraftClient client) {
         return client != null
                 && client.world != null
@@ -817,75 +424,5 @@ public final class CustomHudRenderer {
         float y = screenHeight - 50.0f;
 
         context.drawText(client.textRenderer, Text.literal(displayText), (int)x, (int)y, 0xFFFFFFFF, true);
-    }
-    private static void renderPaperDollHud(DrawContext context, HudFrame frame) {
-        PaperDoll module = PaperDoll.getInstance();
-        if (module == null || !module.isEnabled()) return;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.player == null || mc.world == null || mc.options == null) return;
-        if (mc.options.hudHidden) return;
-
-        boolean chatEditing = mc.currentScreen instanceof ChatScreen;
-        Entity subject = PaperDollRenderer.subject(mc);
-        if (subject == null || !chatEditing && PaperDollRenderer.isHidden(mc, module, subject)) return;
-
-        HudState state = layout(module, frame, PaperDoll.BASE_WIDTH, PaperDoll.BASE_HEIGHT);
-        float scale = module.getRenderHudScale();
-        float panelX = state.x / frame.guiScale(), panelY = state.y / frame.guiScale();
-        float panelW = state.width / frame.guiScale();
-        PaperDollRenderer.draw(context, module, subject,
-                panelX + panelW * 0.5F, panelY + PaperDoll.FEET_Y * scale,
-                PaperDoll.BASE_DOLL_SIZE * scale, mc.getRenderTickCounter().getTickProgress(true));
-    }
-
-    private static final int PHAZE_INV_SLOT = 18;
-    private static final int PHAZE_INV_ICON = 16;
-    private static final int PHAZE_INV_BORDER = 7;
-    private static final Identifier PHAZE_INV_PANEL_SPRITE = Identifier.of("phaze", "shulker_box_tooltip");
-
-    private static void renderInventoryHud(
-            DrawContext context,
-            MinecraftClient client,
-            InventoryHud module,
-            HudFrame frame
-    ) {
-        if (module == null || !module.isEnabled() || client == null || client.player == null || client.options == null) {
-            return;
-        }
-        if (client.options.hudHidden) {
-            return;
-        }
-
-        if (!module.visible(client, frame.chatEditing())) return;
-        int border = module.compact.isValue() ? 0 : PHAZE_INV_BORDER;
-        float baseWidth = border * 2.0F + PHAZE_INV_SLOT * 9.0F;
-        float baseHeight = border * 2.0F + PHAZE_INV_SLOT * 3.0F;
-        HudState state = layout(module, frame, baseWidth, baseHeight);
-        float panelX = state.x, panelY = state.y, scale = module.getRenderHudScale();
-        context.getMatrices().pushMatrix();
-        try {
-            context.getMatrices().scale(frame.inverseGuiScale(), frame.inverseGuiScale());
-            context.getMatrices().translate(panelX, panelY);
-            context.getMatrices().scale(scale, scale);
-
-            if (module.background.isValue() && module.compact.isValue()) {
-                context.fill(0, 0, (int) baseWidth, (int) baseHeight, module.getResolvedBackgroundColor(client));
-                if (module.showGrid.isValue()) {
-                    for (int row = 0; row < 3; row++) {
-                        for (int col = 0; col < 9; col++) {
-                            int left = col * PHAZE_INV_SLOT + 1, top = row * PHAZE_INV_SLOT + 1;
-                            context.fill(left, top, left + PHAZE_INV_ICON, top + PHAZE_INV_ICON, module.gridColor.getColor());
-                        }
-                    }
-                }
-            } else if (module.background.isValue()) {
-                context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, PHAZE_INV_PANEL_SPRITE, 0, 0,
-                        (int) baseWidth, (int) baseHeight, module.tintPanel.isValue() ? module.getResolvedBackgroundColor(client) : 0xFFFFFFFF);
-            }
-            HudPaint.drawBorder(context, module, 0, 0, baseWidth, baseHeight);
-            module.renderItems(context, client, border + 1, PHAZE_INV_SLOT, module.drawCounts.isValue());
-        } finally {
-            context.getMatrices().popMatrix();
-        }
     }
 }

@@ -53,13 +53,13 @@ final class HudLayers {
                 && !GuiBatch.isFlushing() && !GuiBatch.isRenderingVanillaGui();
     }
 
-    void openCapture(DrawContext context, HudState state, Runnable renderLogic) {
+    void openCapture(DrawContext context, MinecraftClient client, HudFrame frame, HudState state) {
         transform = null;
         if (selectedBuffer.openCapture() == null) return;
         boolean successful = false;
         try {
             try {
-                renderLogic.run();
+                state.renderer.draw(context, client, frame);
             } finally {
                 CustomHudRenderer.draw(context);
             }
@@ -68,7 +68,7 @@ final class HudLayers {
             selectedBuffer.endCapture(successful);
         }
         if (state.valid && state == selected && selectedBuffer.hasContent()) {
-            transform = captureEditedHudTransform(MinecraftClient.getInstance(), state);
+            transform = captureEditedHudTransform(client, state);
         }
     }
 

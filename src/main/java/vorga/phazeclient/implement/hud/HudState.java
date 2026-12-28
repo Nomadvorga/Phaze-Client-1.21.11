@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.hud;
 
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
 import org.joml.Matrix3x2fc;
 import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.implement.features.modules.hud.PaperDoll;
@@ -7,8 +9,15 @@ import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 
 /** One widget's render-thread state. Bounds are pixels, dimensions before scaling are panel units. */
 final class HudState {
+    @FunctionalInterface
+    interface Draw {
+        void draw(DrawContext context, MinecraftClient client, HudFrame frame);
+    }
+
     final RectHudModule owner;
     final int blurSlot;
+    Draw renderer;
+    boolean registered, editorOnly;
     float baseWidth, baseHeight;
     float x, y, width, height;
     boolean valid;

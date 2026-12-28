@@ -5,7 +5,7 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.item.ItemStack;
 import vorga.phazeclient.implement.features.modules.hud.WailaHud;
 
-import static vorga.phazeclient.implement.hud.CustomHudRenderer.renderRectHud;
+import static vorga.phazeclient.implement.hud.HudPanelPainter.renderRectHud;
 import static vorga.phazeclient.implement.hud.HudInfoText.wrapTextWithBrackets;
 import static vorga.phazeclient.implement.hud.HudStyle.HUD_TEXT_SIZE;
 import static vorga.phazeclient.implement.hud.HudTextDraw.getHudTextWidth;
@@ -13,6 +13,8 @@ import static vorga.phazeclient.implement.hud.HudTextDraw.renderScaledHudTextCol
 
 final class WailaRenderer {
     private final WailaTargetCache targets = new WailaTargetCache();
+
+    void clear() { targets.clear(); }
 
     void drawPanel(DrawContext context, MinecraftClient client, WailaHud module, HudFrame frame) {
         WailaTargetCache.Snapshot target = targets.read(client, module);

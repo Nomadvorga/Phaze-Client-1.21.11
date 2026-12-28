@@ -28,6 +28,10 @@ public final class WailaTargetChecks {
         var first = cache.sample(module, hit, stone, null, null, false, 0);
         check(first.icon().isOf(Items.STONE) && first.text().endsWith("(1, 2, 3)"), "first block details");
         check(first == cache.sample(module, hit, stone, null, null, false, 9_000_000), "stable hit reuses both values");
+        cache.clear();
+        cache.clear();
+        check(first != cache.sample(module, hit, stone, null, null, false, 9_000_001),
+                "disconnect discards the text and icon before the sampling deadline");
         var changed = cache.sample(module, hit, wood, null, null, false, 10_000_000);
         check(changed.icon().isOf(Items.OAK_LOG) && changed.text().startsWith(Blocks.OAK_LOG.getName().getString()),
                 "same coordinates but new block before 50 ms");

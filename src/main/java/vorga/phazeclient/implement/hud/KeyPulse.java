@@ -46,6 +46,13 @@ final class KeyPulse {
         }
     }
 
+    void reset() {
+        waves.clear();
+        down = synced = animated = transitioning = false;
+        changedAt = lastFrame = 0;
+        fill = 0;
+    }
+
     boolean isDown() { return down; }
     boolean isAnimating() { return transitioning || !waves.isEmpty(); }
     int count() { return waves.size(); }

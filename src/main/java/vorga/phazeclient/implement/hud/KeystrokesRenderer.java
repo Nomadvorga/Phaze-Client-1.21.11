@@ -30,6 +30,11 @@ final class KeystrokesRenderer {
 
     KeystrokesRenderer(HudClicks clicks) { this.clicks = clicks; }
 
+    void reset() {
+        capturedOverlay = false;
+        overlay.reset();
+    }
+
     void advance(MinecraftClient client, boolean left, boolean right, long now) {
         KeystrokesHud module = KeystrokesHud.getInstance();
         if (!CustomHudRenderer.registered(module)) return;
@@ -50,7 +55,7 @@ final class KeystrokesRenderer {
     void drawPanel(DrawContext context, MinecraftClient client, KeystrokesHud module, HudFrame frame, boolean cached) {
         capturedOverlay = false;
         if (keyLayout.boxes().isEmpty()) return;
-        HudState origin = CustomHudRenderer.renderRectHud(context, client, module, "", frame, keyLayout.width(), keyLayout.height());
+        HudState origin = HudPanelPainter.renderRectHud(context, client, module, "", frame, keyLayout.width(), keyLayout.height());
         capturedOverlay = cached && !overlay.isLive() && CustomHudRenderer.LAYERS.selected() != origin;
         draw(context, client, module, origin, frame.inverseGuiScale(), true, !cached || capturedOverlay);
     }

@@ -37,6 +37,13 @@ final class WailaTargetCache {
     private long sampledAt;
     private Snapshot snapshot;
 
+    void clear() {
+        lastWorld = null;
+        lastPos = null;
+        lastState = null;
+        snapshot = null;
+    }
+
     Snapshot read(MinecraftClient client, WailaHud module) {
         if (client.player == null || client.world == null) return EMPTY;
         HitResult hit = client.crosshairTarget;

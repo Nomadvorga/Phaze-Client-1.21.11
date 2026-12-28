@@ -290,7 +290,7 @@ public final class HudCompatibilityChecks {
 
     private static void packTextLayout() throws Exception {
         ClassNode moduleClass = readClass("vorga/phazeclient/implement/features/modules/hud/PackDisplayHud");
-        MethodNode render = method(readClass("vorga/phazeclient/implement/hud/CustomHudRenderer"), "renderPackDisplayText");
+        MethodNode render = method(readClass("vorga/phazeclient/implement/hud/HudPanelPainter"), "renderPackDisplayText");
         List<MethodInsnNode> renderCalls = calls(render);
         check(renderCalls.stream().filter(call -> call.name.equals("getLineX")).count() == 2,
                 "title and cached description lines use their own alignment");

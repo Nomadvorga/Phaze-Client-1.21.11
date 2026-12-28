@@ -65,15 +65,27 @@ public final class RenderLifecycleChecks {
                 "normal shutdown closes render resources once via a shutdown step");
         check(initialized.contains(resources.name + ".disconnect"),
                 "world resources are released on disconnect even if no further world frame is drawn");
-        var clearing = targets(resources, method(resources, "clear", "(Lnet/minecraft/client/MinecraftClient;Z)V"));
-        check(clearing.contains("net/minecraft/client/MinecraftClient.execute"), "GPU lifecycle is scheduled on client thread");
+        for (var mapping : java.util.Map.of("disconnect", "DISCONNECT", "clear", "RELOAD", "close", "STOP").entrySet()) {
+            MethodNode callback = method(resources, mapping.getKey(), clientArg);
+            check(calls(callback, "schedule", null) && java.util.Arrays.stream(callback.instructions.toArray())
+                    .anyMatch(i -> i instanceof FieldInsnNode field && field.owner.equals(resources.name + "$Event")
+                            && field.name.equals(mapping.getValue())), mapping.getKey() + " schedules " + mapping.getValue());
+        }
+        var schedule = targets(resources, method(resources, "schedule",
+                "(Lnet/minecraft/client/MinecraftClient;L" + resources.name + "$Event;)V"));
+        check(schedule.contains("net/minecraft/client/MinecraftClient.execute") && schedule.contains(resources.name + ".release"),
+                "GPU lifecycle is scheduled on client thread");
+        var clearing = targets(resources, method(resources, "<clinit>", "()V"));
         check(clearing.contains(ROOT + "base/util/SkinAvatarService.release"), "resource resets retire the chat atlas");
         check(clearing.contains(ROOT + "implement/features/modules/hud/MinimapHud.releaseResources"), "resource resets drop map caches");
         check(clearing.contains(ROOT + "implement/cosmetics/CosmeticsRenderer.releaseRenderBuffers"), "one owner closes cosmetic meshes");
-        var disconnect = targets(resources, method(resources, "disconnect", clientArg));
-        check(disconnect.contains(ROOT + "implement/features/modules/hud/MinimapHud.deactivate")
-                && disconnect.contains(ROOT + "implement/cosmetics/CosmeticsRenderer.releaseWorld"), "disconnect drops world references");
-        check(!disconnect.contains(ROOT + "base/util/SkinAvatarService.release"), "chat avatars survive ordinary world switches");
+        check(clearing.contains(ROOT + "implement/features/modules/hud/MinimapHud.deactivate")
+                && clearing.contains(ROOT + "implement/cosmetics/CosmeticsRenderer.releaseWorld")
+                && clearing.contains(ROOT + "implement/hud/CustomHudRenderer.releaseWorld")
+                && clearing.contains(ROOT + "api/system/hud/HudRenderLifecycle.releaseWorld"),
+                "world owners have explicit release callbacks");
+        check(clearing.contains(ROOT + "implement/features/modules/hud/PackDisplayHud.releaseIcon"),
+                "shutdown releases the owned icon and retires asynchronous loads");
         ClassNode avatars = read(ROOT + "base/util/SkinAvatarService");
         var release = method(avatars, "release", "(Lnet/minecraft/client/MinecraftClient;Z)V");
         check(calls(release, "retire", "()V") && calls(release, "destroyTexture", null) && calls(release, "shutdownNow", null),

@@ -122,21 +122,26 @@ public final class HudRenderSafetyChecks {
     }
 
     private static void lifecycle() throws Exception {
-        MethodNode cleanup = method(read(HUD + "HudRenderLifecycle"), "cleanup");
+        ClassNode lifecycle = read(HUD + "HudRenderLifecycle");
+        MethodNode cleanup = method(lifecycle, "cleanup");
         check(calls(cleanup).stream().anyMatch(c -> c.owner.equals("vorga/phazeclient/core/ReloadSteps")
                         && c.name.equals("run")), "HUD cleanup uses the tested reload failure policy");
         for (String owner : List.of(HUD + "HudBuffer", HUD + "BatchedHudBuffer", HUD + "HudRoundedContour",
                 SHAPE + "implement/Blur", SHAPE + "batched/BatchedRectangle", HUD + "Render2DBuffers")) {
-            check(referencesOwner(cleanup, owner), "unified lifecycle includes " + owner);
+            check(referencesOwner(lifecycle, cleanup, owner), "unified lifecycle includes " + owner);
         }
     }
 
-    private static boolean referencesOwner(MethodNode method, String owner) {
+    private static boolean referencesOwner(ClassNode lifecycle, MethodNode method, String owner) {
         if (calls(method).stream().anyMatch(c -> c.owner.equals(owner))) return true;
         for (AbstractInsnNode instruction : method.instructions) {
             if (instruction instanceof InvokeDynamicInsnNode dynamic) {
-                for (Object argument : dynamic.bsmArgs)
-                    if (argument instanceof org.objectweb.asm.Handle handle && handle.getOwner().equals(owner)) return true;
+                for (Object argument : dynamic.bsmArgs) {
+                    if (!(argument instanceof org.objectweb.asm.Handle handle)) continue;
+                    if (handle.getOwner().equals(owner)) return true;
+                    if (handle.getOwner().equals(lifecycle.name) && handle.getName().startsWith("lambda$")
+                            && referencesOwner(lifecycle, method(lifecycle, handle.getName()), owner)) return true;
+                }
             }
         }
         return false;

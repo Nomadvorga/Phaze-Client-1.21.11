@@ -32,6 +32,12 @@ final class ArmorRenderer {
     private static final List<String> armorDurabilityTextsCache = new ArrayList<>(6);
     private static final List<String> armorNamesCache = new ArrayList<>(6);
 
+    static void clear() {
+        armorStacksCache.clear();
+        armorDurabilityTextsCache.clear();
+        armorNamesCache.clear();
+    }
+
     static void draw(
             DrawContext context,
             MinecraftClient client,
@@ -42,9 +48,7 @@ final class ArmorRenderer {
             return;
         }
 
-        armorStacksCache.clear();
-        armorDurabilityTextsCache.clear();
-        armorNamesCache.clear();
+        clear();
         boolean names = module.itemNames.isValue();
         boolean twoLines = false;
 

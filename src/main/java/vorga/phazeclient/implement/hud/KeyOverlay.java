@@ -27,6 +27,13 @@ final class KeyOverlay {
 
     KeyOverlay() { java.util.Arrays.setAll(states, i -> new KeyPulse()); }
 
+    void reset() {
+        live = false;
+        language = null;
+        layout = null;
+        for (KeyPulse state : states) state.reset();
+    }
+
     boolean isLive() { return live; }
 
     boolean advance(MinecraftClient client, KeystrokesHud panel, KeyLayout layout, boolean left, boolean right,

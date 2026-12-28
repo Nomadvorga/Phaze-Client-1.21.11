@@ -38,8 +38,19 @@ public final class HudPanelLifecycleChecks {
         }
     }
 
+    private static void dispatch(Panel panel, Runnable renderer) {
+        HudState state = stateFor(panel);
+        HudState.Draw bound = state.renderer;
+        state.renderer = (context, client, frame) -> renderer.run();
+        try {
+            renderHudInternal(null, null, FRAME);
+        } finally {
+            state.renderer = bound;
+        }
+    }
+
     private static HudState drawPanel(Panel panel) {
-        renderBufferedHud(null, panel, () -> layout(panel, FRAME, 50, 30));
+        dispatch(panel, () -> layout(panel, FRAME, 50, 30));
         HudState state = stateFor(panel);
         check(state.valid && state.inputRegistered && state.width == 100 && state.height == 60, "measured panel");
         return state;
@@ -72,7 +83,9 @@ public final class HudPanelLifecycleChecks {
         initializePanels(List.of(replacement));
         checkReleased(original);
         check(!hiddenWhileTyping(first) && first.getHudLayoutHeight() == 0, "removed row and chat state");
-        renderBufferedHud(null, first, () -> { throw new AssertionError("removed widget rendered"); });
+        original.renderer = (context, client, frame) -> { throw new AssertionError("removed widget rendered"); };
+        renderHudInternal(null, null, FRAME);
+        check(!registered(first) && registered(replacement), "stale input cannot revive removed widgets");
         tickPanels(null);
         check(first.ticks == 1 && replacement.ticks == 1, "only current widgets tick, once per identity");
         HudState fresh = drawPanel(replacement);
@@ -88,8 +101,8 @@ public final class HudPanelLifecycleChecks {
         auto.showWhileTyping.setValue(false);
         manual.showWhileTyping.setValue(false);
         initializePanels(List.of(auto, manual));
-        auto.setHudLayoutSize(100, 60);
         drawPanel(manual);
+        auto.setHudLayoutSize(100, 60);
         setTypingInChat(true);
         prescanBlurStateFlips(true);
         check(auto.followsHudAnchor() && auto.getHudLayoutHeight() == 0 && auto.getHudLayoutWidth() == 0,
@@ -113,7 +126,7 @@ public final class HudPanelLifecycleChecks {
         startDrag(state);
         RuntimeException failure = new IllegalStateException("after layout");
         try {
-            renderBufferedHud(null, panel, () -> {
+            dispatch(panel, () -> {
                 layout(panel, FRAME, 80, 40);
                 state.animating = true;
                 throw failure;
@@ -125,7 +138,7 @@ public final class HudPanelLifecycleChecks {
         checkReleased(state);
         check(panel.getHudLayoutHeight() == 0, "failed draw released layout");
         drawPanel(panel);
-        renderBufferedHud(null, panel, () -> {});
+        dispatch(panel, () -> {});
         checkReleased(state);
         check(panel.getHudLayoutWidth() == 0, "empty draw released layout");
         check(drawPanel(panel) == state, "successful retry reuses the registered state");
@@ -140,7 +153,7 @@ public final class HudPanelLifecycleChecks {
         var field = CustomHudRenderer.class.getDeclaredField("PHAZE_HUD_PASS");
         field.setAccessible(true);
         var modes = (HudRenderModes) field.get(null);
-        modes.run(HudRenderModes.Mode.CAPTURE, () -> renderBufferedHud(null, panel, () -> {
+        modes.run(HudRenderModes.Mode.CAPTURE, () -> dispatch(panel, () -> {
             throw new AssertionError("no target for isolated drawing");
         }));
         checkReleased(state);

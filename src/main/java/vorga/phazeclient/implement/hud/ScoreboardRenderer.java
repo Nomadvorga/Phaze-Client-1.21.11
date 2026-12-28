@@ -25,6 +25,8 @@ final class ScoreboardRenderer {
     private static final Comparator<ScoreboardEntry> ORDER = Comparator.comparingInt(ScoreboardEntry::value)
             .reversed().thenComparing(ScoreboardEntry::owner, String.CASE_INSENSITIVE_ORDER);
 
+    static void clear() { VISIBLE.clear(); }
+
     static void draw(
             DrawContext context,
             MinecraftClient client,
@@ -97,7 +99,7 @@ final class ScoreboardRenderer {
             module.setPositionInitialized(false);
         }
 
-        HudState origin = CustomHudRenderer.renderRectHud(context, client, module, "", frame, baseWidth, baseHeight);
+        HudState origin = HudPanelPainter.renderRectHud(context, client, module, "", frame, baseWidth, baseHeight);
 
         float scale = module.getRenderHudScale();
         int right = Math.round(baseWidth), bottom = entryCount * 9;

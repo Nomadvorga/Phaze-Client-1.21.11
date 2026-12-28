@@ -1,10 +1,12 @@
 package vorga.phazeclient.api.system.hud;
 
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -100,10 +102,17 @@ public final class HudEditorCacheChecks {
         check(sample < logic && logic < refresh && refresh < composite, "live input runs before deciding whether to capture");
         check(index(replay, "blit") < index(replay, "drawIsolatedHud") && index(frame, "renderLiveHudEditor") > composite,
                 "selected replay and handles follow the shared cache");
-        List<MethodInsnNode> panels = calls(method(hud, "renderHudInternal"));
-        check(panels.getLast().name.equals("renderBufferedHud")
-                        && panels.get(panels.size() - 2).owner.endsWith("/KeystrokesHud"),
-                "idle keys and their blur keep the same top position as animated keys");
+        MethodNode dispatch = method(hud, "renderHudInternal");
+        check(index(dispatch, "drawOrder") < index(dispatch, "renderBufferedHudInternal")
+                        && index(dispatch, "renderBufferedHudInternal") < Integer.MAX_VALUE,
+                "the dispatcher follows the registered order");
+        for (var instruction : dispatch.instructions) {
+            check(!(instruction instanceof InvokeDynamicInsnNode) && instruction.getOpcode() != Opcodes.NEW,
+                    "no per-panel callbacks or wrappers allocated during dispatch");
+        }
+        check(calls(dispatch).stream().noneMatch(call -> call.name.equals("iterator")
+                        || call.owner.startsWith("vorga/phazeclient/implement/features/modules/hud/")
+                        && !call.owner.endsWith("/RectHudModule")), "no panel enumeration or iterator in the hot path");
         List<String> layers = calls(replay).stream().map(call -> call.name)
                 .filter(name -> name.equals("drawIsolatedHud") || name.equals("drawLive")).toList();
         check(layers.equals(List.of("drawIsolatedHud", "drawLive", "drawIsolatedHud")),
@@ -135,8 +144,9 @@ public final class HudEditorCacheChecks {
                 "cached input uses the common drag and resize handler");
         MethodNode layout = method(hud, "layout");
         check(index(layout, "isBatchPass") < index(layout, "update"), "layout keeps direct input out of captures");
+        ClassNode painter = read("vorga/phazeclient/implement/hud/HudPanelPainter");
         for (String name : List.of("renderRectHud", "renderConsumableHud", "renderInventoryHud", "renderPaperDollHud")) {
-            check(hud.methods.stream().filter(m -> m.name.equals(name)).flatMap(m -> calls(m).stream())
+            check(painter.methods.stream().filter(m -> m.name.equals(name)).flatMap(m -> calls(m).stream())
                             .anyMatch(call -> call.name.equals("layout")), name + " uses the common layout");
         }
         check(calls(method(read("vorga/phazeclient/implement/hud/ArmorRenderer"), "draw")).stream()
@@ -144,7 +154,12 @@ public final class HudEditorCacheChecks {
         check(hud.methods.stream().noneMatch(m -> m.name.equals("drawPaperDoll")), "PaperDoll has no unthrottled TAIL path");
         check(read("vorga/phazeclient/mixins/InGameHudMixin").methods.stream().noneMatch(m -> m.name.contains("PaperDoll")),
                 "PaperDoll has no unthrottled vanilla hook");
-        check(hud.methods.stream().flatMap(m -> calls(m).stream()).anyMatch(call -> call.name.equals("renderPaperDollHud")),
+        ClassNode bindings = read("vorga/phazeclient/implement/hud/HudPanelRenderers");
+        check(java.util.Arrays.stream(method(bindings, "register").instructions.toArray())
+                        .filter(i -> i instanceof InvokeDynamicInsnNode)
+                        .flatMap(i -> java.util.Arrays.stream(((InvokeDynamicInsnNode) i).bsmArgs))
+                        .anyMatch(arg -> arg instanceof Handle handle && handle.getOwner().equals(painter.name)
+                                && handle.getName().equals("renderPaperDollHud")),
                 "PaperDoll participates in the common dispatcher");
         check(calls(method(hud, "renderCustomHud")).stream().anyMatch(call -> call.name.equals("hasEnabledPanel")),
                 "HUD rendering checks the whole registry, including standalone Pack Display");

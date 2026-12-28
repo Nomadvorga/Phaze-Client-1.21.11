@@ -84,7 +84,7 @@ final class PotionRenderer {
         float cellWidth = Math.max(41, maxWidth + 6);
         float baseWidth = minimal ? (cellWidth + 3) * columns - 3 : maxWidth + 27;
         float baseHeight = minimal ? 44 * rows - 3 : 2 + count * 22;
-        HudState origin = CustomHudRenderer.renderRectHud(context, client, module, "", frame, baseWidth, baseHeight);
+        HudState origin = HudPanelPainter.renderRectHud(context, client, module, "", frame, baseWidth, baseHeight);
 
         context.getMatrices().pushMatrix();
         try {

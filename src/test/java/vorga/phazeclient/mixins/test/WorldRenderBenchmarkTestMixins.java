@@ -30,7 +30,6 @@ import vorga.phazeclient.benchmark.world.WorldRenderBenchmarkProbe;
 import vorga.phazeclient.implement.features.modules.trajectory.PredictionsRenderer;
 import vorga.phazeclient.implement.features.modules.inventory.ShulkerPreview;
 import vorga.phazeclient.implement.hitrange.HitRangeCircleRenderer;
-import vorga.phazeclient.implement.hud.CustomHudRenderer;
 import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
 import vorga.phazeclient.api.system.draw.GpuDraw;
 import vorga.phazeclient.api.system.hud.BatchedHudBuffer;
@@ -201,16 +200,20 @@ public final class WorldRenderBenchmarkTestMixins {
         }
     }
 
-    @Mixin(value = CustomHudRenderer.class, remap = false)
+    private static final String RENDER_INVENTORY = "renderInventoryHud(Lnet/minecraft/client/gui/DrawContext;"
+            + "Lnet/minecraft/client/MinecraftClient;Lvorga/phazeclient/implement/features/modules/hud/InventoryHud;"
+            + "Lvorga/phazeclient/implement/hud/HudFrame;)V";
+
+    @Mixin(targets = "vorga.phazeclient.implement.hud.HudPanelPainter", remap = false)
     public abstract static class Inventory {
-        @Inject(method = "renderInventoryHud", at = @At("HEAD"))
+        @Inject(method = RENDER_INVENTORY, at = @At("HEAD"))
         private static void enter(CallbackInfo ci) {
             if (WorldRenderBenchmarkProbe.diagnostic) {
                 WorldRenderBenchmarkProbe.inventoryCalls++;
                 WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.INVENTORY;
             }
         }
-        @Inject(method = "renderInventoryHud", at = @At("RETURN"))
+        @Inject(method = RENDER_INVENTORY, at = @At("RETURN"))
         private static void leave(CallbackInfo ci) { WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.NONE; }
     }
 

@@ -81,7 +81,7 @@ final class CoordinatesRenderer {
             width = facingX + 10;
             height = Math.max(height, facingY + (signs ? 2 : 1) * lineHeight);
         }
-        HudState origin = CustomHudRenderer.renderRectHud(context, client, module, "", frame,
+        HudState origin = HudPanelPainter.renderRectHud(context, client, module, "", frame,
                 width + 2 * padding, height + (padding == 0 ? 0 : padding + 2));
 
         context.getMatrices().pushMatrix();
@@ -112,6 +112,12 @@ final class CoordinatesRenderer {
     private static final java.util.Map<String, CoordinateLine> COORDINATE_CACHE = new java.util.HashMap<>();
     private static String lastBiomePath, lastBiomeName;
     private static int lastBiomeColor;
+
+    static void clear() {
+        COORDINATE_LINES.clear();
+        COORDINATE_CACHE.clear();
+        lastBiomePath = lastBiomeName = null;
+    }
 
     private static final class CoordinateLine {
         final String row;
