@@ -1,25 +1,33 @@
 package vorga.phazeclient.implement.features.modules.integration;
+
+import net.minecraft.block.ShapeContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.hit.HitResult;
+import net.minecraft.world.BlockView;
 import net.minecraft.world.RaycastContext;
 import vorga.phazeclient.api.system.render.Render3DUtil;
+
 public final class FTHelperRenderer {
     private static final float FILL_ALPHA_SCALE = 0.18F;
     private static final double TRAPKA_BLOCK_INSET = 0.01;
     private static final float REFERENCE_THICKNESS_RADIUS = 10.0F;
+    private static final float SNOWBALL_RADIUS = 3.5F;
+
     private static float scaledThickness(FTHelper module, float radius) {
         return module.circleThickness.getValue() * (radius / REFERENCE_THICKNESS_RADIUS);
     }
+
     private FTHelperRenderer() {
     }
+
     public static void render(MatrixStack matrices, Vec3d cameraPos, RenderTickCounter tickCounter) {
         FTHelper module = FTHelper.getInstance();
         if (module == null || !module.isEnabled()) {
@@ -34,31 +42,18 @@ public final class FTHelperRenderer {
             return;
         }
         switch (type) {
-            case TRAPKA -> drawTrapkaBox(matrices, cameraPos, tickCounter, 1);
-            case TRAPKA_DRAGON -> drawTrapkaBox(matrices, cameraPos, tickCounter, 3);
-            case CIRCLE_10 -> drawCircleAtFeet(matrices, cameraPos, tickCounter, 10.0F);
-            case BOZHESTVENNAYA_AURA -> drawCircleAtFeet(matrices, cameraPos, tickCounter, 2.0F);
-            case SNEZHOK_PREDICTION -> drawSnezhokPrediction(matrices, cameraPos, tickCounter);
+            case TRAPKA -> drawTrapkaBox(matrices, cameraPos, mc.player.getBlockPos(), module, 1);
+            case TRAPKA_DRAGON -> drawTrapkaBox(matrices, cameraPos, mc.player.getBlockPos(), module, 3);
+            case CIRCLE_10 -> drawCircleAtFeet(matrices, cameraPos, tickCounter, mc.player, module, 10.0F);
+            case BOZHESTVENNAYA_AURA -> drawCircleAtFeet(matrices, cameraPos, tickCounter, mc.player, module, 2.0F);
+            case SNEZHOK_PREDICTION -> drawSnezhokPrediction(matrices, cameraPos, tickCounter, mc, module);
             case PLAST -> drawPlastBox(matrices, cameraPos);
             case NONE -> {   }
         }
     }
-    private static Vec3d lerpedPlayerPos(MinecraftClient mc, RenderTickCounter tickCounter) {
-        ClientPlayerEntity player = mc.player;
-        float td = tickCounter.getTickProgress(false);
-        return new Vec3d(
-                MathHelper.lerp(td, player.lastRenderX, player.getX()),
-                MathHelper.lerp(td, player.lastRenderY, player.getY()),
-                MathHelper.lerp(td, player.lastRenderZ, player.getZ())
-        );
-    }
-    private static void drawTrapkaBox(MatrixStack matrices, Vec3d cameraPos, RenderTickCounter tickCounter, int halfExtent) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        ClientPlayerEntity player = mc.player;
-        if (player == null) return;
-        FTHelper module = FTHelper.getInstance();
+
+    private static void drawTrapkaBox(MatrixStack matrices, Vec3d cameraPos, BlockPos block, FTHelper module, int halfExtent) {
         int color = module.resolveBoxColor();
-        BlockPos block = BlockPos.ofFloored(player.getX(), player.getY(), player.getZ());
         Render3DUtil.drawBox(matrices,
                 (float) (block.getX() - halfExtent + TRAPKA_BLOCK_INSET - cameraPos.x),
                 (float) (block.getY() + TRAPKA_BLOCK_INSET - cameraPos.y),
@@ -68,74 +63,63 @@ public final class FTHelperRenderer {
                 (float) (block.getZ() + halfExtent + 1 - TRAPKA_BLOCK_INSET - cameraPos.z),
                 color, FILL_ALPHA_SCALE, 2.0F);
     }
-    private static void drawCircleAtFeet(MatrixStack matrices, Vec3d cameraPos, RenderTickCounter tickCounter, float radius) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        FTHelper module = FTHelper.getInstance();
-        int color = module.resolveCircleColor();
-        Vec3d p = lerpedPlayerPos(mc, tickCounter);
-        float thickness = scaledThickness(module, radius);
-        float ringX = (float) (p.x - cameraPos.x);
-        float ringY = (float) (p.y - cameraPos.y + 0.05);
-        float ringZ = (float) (p.z - cameraPos.z);
-        if (module.circleGlow.isValue()) {
-            float strength = module.circleGlowStrength.getValue();
-            int centerAlpha = Math.max(0, Math.min(255, Math.round(80.0F * Math.min(2.0F, strength))));
-            int centerColor = (centerAlpha << 24) | (color & 0x00FFFFFF);
-            int rimColor = color & 0x00FFFFFF;
-            Render3DUtil.drawFlatGlowDisc(matrices, ringX, ringY, ringZ,
-                    radius * (1.0F + 0.2F * Math.min(2.0F, strength)),
-                    centerColor, rimColor, 96, true);
-        }
-        Render3DUtil.drawThickFlatRing(matrices, ringX, ringY, ringZ,
-                radius, thickness, color, 96, true);
+
+    private static void drawCircleAtFeet(MatrixStack matrices, Vec3d cameraPos, RenderTickCounter tickCounter,
+                                         ClientPlayerEntity player, FTHelper module, float radius) {
+        float delta = tickCounter.getTickProgress(false);
+        float x = (float) (MathHelper.lerp(delta, player.lastRenderX, player.getX()) - cameraPos.x);
+        float y = (float) (MathHelper.lerp(delta, player.lastRenderY, player.getY()) - cameraPos.y + 0.05);
+        float z = (float) (MathHelper.lerp(delta, player.lastRenderZ, player.getZ()) - cameraPos.z);
+        drawCircle(matrices, x, y, z, radius, scaledThickness(module, radius), module.resolveCircleColor(),
+                glowStrength(module), 96);
     }
-    private static void drawSnezhokPrediction(MatrixStack matrices, Vec3d cameraPos, RenderTickCounter tickCounter) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+
+    private static float glowStrength(FTHelper module) {
+        return module.circleGlow.isValue() ? Math.min(2.0F, module.circleGlowStrength.getValue()) : 0;
+    }
+
+    private static void drawCircle(MatrixStack matrices, float x, float y, float z, float radius, float thickness,
+                                   int color, float glow, int segments) {
+        if (glow > 0) {
+            int rim = color & 0x00FFFFFF;
+            int center = (Math.round(80.0F * glow) << 24) | rim;
+            Render3DUtil.drawFlatGlowDisc(matrices, x, y, z, radius * (1.0F + 0.2F * glow), center, rim, segments, true);
+        }
+        Render3DUtil.drawThickFlatRing(matrices, x, y, z, radius, thickness, color, segments, true);
+    }
+
+    private static void drawSnezhokPrediction(MatrixStack matrices, Vec3d cameraPos, RenderTickCounter tickCounter,
+                                              MinecraftClient mc, FTHelper module) {
         if (mc.world == null) return;
-        FTHelper module = FTHelper.getInstance();
         PlayerEntity player = mc.player;
         float tickDelta = tickCounter.getTickProgress(false);
         Vec3d eye = player.getCameraPosVec(tickDelta);
         Vec3d look = player.getRotationVec(tickDelta);
-        Vec3d hit = resolveSnezhokHit(mc, player, eye, look);
+        Vec3d hit = resolveSnezhokHit(mc.world, ShapeContext.of(player), eye, look);
         if (hit == null) return;
-        int color = module.resolveCircleColor();
-        float radius = 3.5F;
-        float thickness = scaledThickness(module, radius);
-        float ringX = (float) (hit.x - cameraPos.x);
-        float ringY = (float) (hit.y - cameraPos.y + 0.05F);
-        float ringZ = (float) (hit.z - cameraPos.z);
-        if (module.circleGlow.isValue()) {
-            float strength = module.circleGlowStrength.getValue();
-            int centerAlpha = Math.max(0, Math.min(255, Math.round(80.0F * Math.min(2.0F, strength))));
-            int centerColor = (centerAlpha << 24) | (color & 0x00FFFFFF);
-            int rimColor = color & 0x00FFFFFF;
-            Render3DUtil.drawFlatGlowDisc(matrices, ringX, ringY, ringZ,
-                    radius * (1.0F + 0.2F * Math.min(2.0F, strength)),
-                    centerColor, rimColor, 64, true);
-        }
-        Render3DUtil.drawThickFlatRing(matrices, ringX, ringY, ringZ,
-                radius, thickness, color, 64, true);
+        drawCircle(matrices, (float) (hit.x - cameraPos.x), (float) (hit.y - cameraPos.y + 0.05F),
+                (float) (hit.z - cameraPos.z), SNOWBALL_RADIUS, scaledThickness(module, SNOWBALL_RADIUS),
+                module.resolveCircleColor(), glowStrength(module), 64);
     }
-    private static Vec3d resolveSnezhokHit(MinecraftClient mc, PlayerEntity player, Vec3d eye, Vec3d look) {
-        Vec3d motion = look.multiply(1.5);
+
+    static Vec3d resolveSnezhokHit(BlockView world, ShapeContext context, Vec3d eye, Vec3d look) {
+        // One ray per segment is still required. The player's collision context is constant during the flight.
+        double vx = look.x * 1.5, vy = look.y * 1.5, vz = look.z * 1.5;
         Vec3d pos = eye;
-        Vec3d hit = null;
         for (int i = 0; i < 200; i++) {
-            Vec3d next = pos.add(motion);
-            HitResult result = mc.world.raycast(new RaycastContext(pos, next,
-                    RaycastContext.ShapeType.COLLIDER,
-                    RaycastContext.FluidHandling.NONE, player));
-            if (result.getType() != HitResult.Type.MISS) {
-                hit = result.getPos();
-                break;
-            }
-            motion = motion.multiply(0.99).add(0.0, -0.03, 0.0);
+            Vec3d next = pos.add(vx, vy, vz);
+            HitResult result = world.raycast(new RaycastContext(pos, next,
+                    RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, context));
+            if (result.getType() != HitResult.Type.MISS) return result.getPos();
+            if (next.y < -64 || next.squaredDistanceTo(eye) > 10_000.0) break;
+            vx *= 0.99;
+            vy = vy * 0.99 - 0.03;
+            vz *= 0.99;
             pos = next;
-            if (next.y < -64 || next.distanceTo(eye) > 100) break;
         }
-        return hit;
+        return null;
     }
+
     private static void drawPlastBox(MatrixStack matrices, Vec3d cameraPos) {
         FTHelper module = FTHelper.getInstance();
         BlockPos target = module.getTargetBlockPos();
@@ -188,27 +172,17 @@ public final class FTHelperRenderer {
         var list = module.getTrackedSnowballs();
         if (list.isEmpty()) return;
         int color = module.resolveCircleColor();
-        float thickness = scaledThickness(module, 3.5F);
-        float tickDelta = tickCounter.getTickProgress(false);
-        for (var t : list) {
-            Vec3d p = t.getRenderPosition(tickDelta);
-            float ringX = (float) (p.x - cameraPos.x);
-            float ringY = (float) (p.y - cameraPos.y + 0.05F);
-            float ringZ = (float) (p.z - cameraPos.z);
-            if (module.circleGlow.isValue()) {
-                float strength = module.circleGlowStrength.getValue();
-                int centerAlpha = Math.max(0, Math.min(255, Math.round(80.0F * Math.min(2.0F, strength))));
-                int centerColor = (centerAlpha << 24) | (color & 0x00FFFFFF);
-                int rimColor = color & 0x00FFFFFF;
-                Render3DUtil.drawFlatGlowDisc(matrices,
-                        ringX, ringY, ringZ,
-                        3.5F * (1.0F + 0.2F * Math.min(2.0F, strength)),
-                        centerColor, rimColor, 64, true);
-            }
-            Render3DUtil.drawThickFlatRing(matrices,
-                    ringX, ringY, ringZ,
-                    3.5F, thickness, color, 64, true);
-            var trail = t.getTrail();
+        float thickness = scaledThickness(module, SNOWBALL_RADIUS);
+        float glow = glowStrength(module);
+        float delta = tickCounter.getTickProgress(false);
+        for (int i = 0; i < list.size(); i++) {
+            var tracked = list.get(i);
+            var snowball = tracked.snowball;
+            float x = (float) (MathHelper.lerp(delta, snowball.lastRenderX, snowball.getX()) - cameraPos.x);
+            float y = (float) (MathHelper.lerp(delta, snowball.lastRenderY, snowball.getY()) - cameraPos.y + 0.05F);
+            float z = (float) (MathHelper.lerp(delta, snowball.lastRenderZ, snowball.getZ()) - cameraPos.z);
+            drawCircle(matrices, x, y, z, SNOWBALL_RADIUS, thickness, color, glow, 64);
+            var trail = tracked.getTrail();
             if (trail != null && trail.size() >= 2) {
                 Render3DUtil.drawPolylineOffset(matrices, trail,
                         -cameraPos.x, -cameraPos.y, -cameraPos.z,
@@ -216,6 +190,7 @@ public final class FTHelperRenderer {
             }
         }
     }
+
     public static void renderHighlight(MatrixStack matrices, Vec3d cameraPos, RenderTickCounter tickCounter) {
         render(matrices, cameraPos, tickCounter);
     }

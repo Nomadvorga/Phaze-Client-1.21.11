@@ -96,7 +96,12 @@ public final class WorldRenderBenchmarkTestMixins {
     public abstract static class GpuSubmissions {
         @Inject(method = "drawInternal", at = @At(value = "INVOKE",
                 target = "Lcom/mojang/blaze3d/systems/RenderPass;drawIndexed(IIII)V", shift = At.Shift.AFTER))
-        private static void submitted(CallbackInfo ci, @Local(argsOnly = true) BuiltBuffer built) {
+        private static void submitted(CallbackInfo ci, @Local(argsOnly = true) BuiltBuffer built,
+                                      @Local(argsOnly = true) com.mojang.blaze3d.pipeline.RenderPipeline pipeline) {
+            if (WorldRenderBenchmarkProbe.diagnostic && pipeline.getLocation().getPath().startsWith("pipeline/nametag_")) {
+                WorldRenderBenchmarkProbe.backdropDraws++;
+                WorldRenderBenchmarkProbe.backdropVertices += built.getDrawParameters().vertexCount();
+            }
             WorldRenderBenchmarkProbe.submittedWorldBuffer(built);
         }
     }

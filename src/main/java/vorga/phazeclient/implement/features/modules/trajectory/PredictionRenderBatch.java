@@ -183,6 +183,14 @@ final class PredictionRenderBatch implements AutoCloseable {
 
     private void emitSegment(double sx, double sy, double sz, double ex, double ey, double ez, int a, int b) {
         if (lines == null) lines = new PredictionLineBuffer(lineAllocator);
+        // The late world pass already works in camera space. A caller can still change
+        // the matrix between paths, so read its flags instead of freezing them at begin().
+        if ((matrix.properties() & Matrix4f.PROPERTY_IDENTITY) != 0) {
+            lines.segment((float) sx, (float) sy, (float) sz, (float) ex, (float) ey, (float) ez,
+                    a, b, normal.x, normal.y, normal.z, width);
+            lineSegments++;
+            return;
+        }
         float x = (float) sx, y = (float) sy, z = (float) sz;
         float tx, ty, tz;
         if (reuseLineEndpoints && hasLineEndpoint && Float.floatToRawIntBits(x) == endpointX
@@ -237,15 +245,15 @@ final class PredictionRenderBatch implements AutoCloseable {
         uz /= length;
         float vx = ny * uz - nz * uy, vy = nz * ux - nx * uz, vz = nx * uy - ny * ux;
         BufferBuilder buffer = markerBuffer();
+        float dx1 = ux, dy1 = uy, dz1 = uz;
         for (int i = 0; i < segments; i++) {
-            float c1 = circle[i * 2], s1 = circle[i * 2 + 1];
             float c2 = circle[(i + 1) * 2], s2 = circle[(i + 1) * 2 + 1];
-            float dx1 = ux * c1 + vx * s1, dy1 = uy * c1 + vy * s1, dz1 = uz * c1 + vz * s1;
             float dx2 = ux * c2 + vx * s2, dy2 = uy * c2 + vy * s2, dz2 = uz * c2 + vz * s2;
             vertex(buffer, x + dx1 * inner, y + dy1 * inner, z + dz1 * inner).color(color);
             vertex(buffer, x + dx2 * inner, y + dy2 * inner, z + dz2 * inner).color(color);
             vertex(buffer, x + dx2 * outer, y + dy2 * outer, z + dz2 * outer).color(color);
             vertex(buffer, x + dx1 * outer, y + dy1 * outer, z + dz1 * outer).color(color);
+            dx1 = dx2; dy1 = dy2; dz1 = dz2;
         }
     }
 
@@ -267,8 +275,12 @@ final class PredictionRenderBatch implements AutoCloseable {
     }
 
     private BufferBuilder vertex(BufferBuilder buffer, float x, float y, float z) {
-        matrix.transformPosition(x, y, z, position);
-        buffer.vertex(position.x, position.y, position.z);
+        if ((matrix.properties() & Matrix4f.PROPERTY_IDENTITY) != 0) {
+            buffer.vertex(x, y, z);
+        } else {
+            matrix.transformPosition(x, y, z, position);
+            buffer.vertex(position.x, position.y, position.z);
+        }
         return buffer;
     }
 
@@ -347,10 +359,9 @@ final class PredictionRenderBatch implements AutoCloseable {
     }
 
     @Override public void close() {
-        discard();
-        lineAllocator.close();
-        markerAllocator.close();
-        glowAllocator.close();
+        try (lineAllocator; markerAllocator; glowAllocator) {
+            discard();
+        }
     }
 
     static int sphereLevel(float pixels) {

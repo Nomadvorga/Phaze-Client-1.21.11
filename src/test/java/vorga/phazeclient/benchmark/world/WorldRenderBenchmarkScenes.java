@@ -452,7 +452,13 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
         }
         if (current.entities() > 0) check(WorldRenderBenchmarkProbe.rendered() == current.entities(), "not every fixture entered normal entity render path");
         switch (current.feature()) {
-            case NAMETAGS -> check(WorldRenderBenchmarkProbe.names == current.entities(), "nametag count " + WorldRenderBenchmarkProbe.names);
+            case NAMETAGS -> {
+                check(WorldRenderBenchmarkProbe.names == current.entities(), "nametag count " + WorldRenderBenchmarkProbe.names);
+                int draws = current.quality() == Quality.LOW ? 0 : 1;
+                check(WorldRenderBenchmarkProbe.backdropDraws == draws
+                        && WorldRenderBenchmarkProbe.backdropVertices == 4 * draws * current.entities(),
+                        "nametag blur submissions " + WorldRenderBenchmarkProbe.backdropDraws + " vertices " + WorldRenderBenchmarkProbe.backdropVertices);
+            }
             case TNT -> check(WorldRenderBenchmarkProbe.timers == current.entities(), "timer count " + WorldRenderBenchmarkProbe.timers);
             case ARROWS_OFF, PLAYERS_OFF, TNT_OFF -> check(WorldRenderBenchmarkProbe.timers == 0
                     && WorldRenderBenchmarkProbe.predictionTrails == 0 && WorldRenderBenchmarkProbe.circles() == 0

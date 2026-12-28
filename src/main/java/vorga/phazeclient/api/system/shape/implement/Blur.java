@@ -98,22 +98,6 @@ public class Blur implements Shape {
             .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
             .build();
 
-    private static final RenderPipeline WORLD_COMPOSITE_PIPELINE = RenderPipeline.builder()
-            .withLocation(Identifier.of("phaze", "pipeline/world_blur_composite"))
-            .withVertexShader(Identifier.of("phaze", "core/blur"))
-            .withFragmentShader(Identifier.of("phaze", "core/blur"))
-            .withSampler("Sampler0")
-            .withSampler("Sampler1")
-            .withUniform("BlurCompositeConfig", UniformType.UNIFORM_BUFFER)
-            .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
-            .withUniform("Projection", UniformType.UNIFORM_BUFFER)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withCull(false)
-            .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
-            .build();
-
     static final int DUAL_KAWASE_UBO_SIZE = 16;
     private static final int COMPOSITE_UBO_SIZE = 80;
 
@@ -298,7 +282,6 @@ public class Blur implements Shape {
 
         drawComposite(
                 gaussianQuad(shape, matrix4f, localPadX, localPadY, color),
-                matrix4f,
                 compositeSource,
                 null,
                 width, height,
@@ -309,7 +292,6 @@ public class Blur implements Shape {
                 noTint(),
                 1.0F,
                 false,
-                true,
                 padX,
                 padY);
     }
@@ -355,8 +337,8 @@ public class Blur implements Shape {
         RenderSystem.outputDepthTextureOverride = null;
         RenderSystem.disableScissorForRenderTypeDraws();
         try {
-            drawComposite(gaussianQuad(shape, matrix, padX, padY, 0xFFFFFFFF), matrix, source, null,
-                    width, height, ZERO_ROUND, 1, radius, mode, noTint(), 1, true, true, 0, 0);
+            drawComposite(gaussianQuad(shape, matrix, padX, padY, 0xFFFFFFFF), source, null,
+                    width, height, ZERO_ROUND, 1, radius, mode, noTint(), 1, true, 0, 0);
         } finally {
             RenderSystem.outputColorTextureOverride = previousColor;
             RenderSystem.outputDepthTextureOverride = previousDepth;
@@ -380,97 +362,19 @@ public class Blur implements Shape {
         return !hudImmediateDrawsSuppressed && render(shape, true, true, fillColor, borderColor, borderThickness);
     }
 
-    public void prepareWorldRectInput() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getWindow() == null || client.getFramebuffer() == null) {
-            return;
-        }
-        if (!prepareFramebuffers(client, false, false)) {
-            return;
-        }
-        prepareNametagInput(client);
-    }
-
-    public void renderWorldRect(
-            Matrix4f matrix,
-            float x,
-            float y,
-            float width,
-            float height,
-            float quality,
-            int tintColor,
-            boolean drawFallback,
-            float opacity
-    ) {
-        float clampedOpacity = MathHelper.clamp(opacity, 0.0F, 1.0F);
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getWindow() == null || client.getFramebuffer() == null) {
-            if (drawFallback) {
-                drawWorldFallbackRect(matrix, x, y, width, height, tintColor);
+    /** Called at late world submission, when all opaque player models are in the main target. */
+    public GpuTextureView nametagInput(MinecraftClient client) {
+        ensureTargets(client);
+        int width = Math.max(1, client.getWindow().getFramebufferWidth());
+        int height = Math.max(1, client.getWindow().getFramebufferHeight());
+        if (!nametags.prepared(width, height)) {
+            long now = System.nanoTime();
+            if (nametags.needsCapture(width, height, now)) {
+                captureFramebufferInput(client, targets.nametagInput);
+                nametags.captured(width, height, now);
             }
-            return;
         }
-        if (!prepareFramebuffers(client, false, false)) {
-            if (drawFallback) {
-                drawWorldFallbackRect(matrix, x, y, width, height, tintColor);
-            }
-            return;
-        }
-
-        prepareNametagInput(client);
-
-        if (drawFallback) {
-            drawWorldFallbackRect(matrix, x, y, width, height, tintColor);
-        }
-
-        if (clampedOpacity <= 0.001F) {
-            return;
-        }
-
-        BufferBuilder buffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
-        int blurColor = (MathHelper.clamp(Math.round(clampedOpacity * 255.0F), 0, 255) << 24) | 0x00FFFFFF;
-        drawEngine.quad(matrix, buffer, x, y, width, height, blurColor);
-
-        Theme theme = Theme.getInstance();
-
-        float compositeBlurRadius = MathHelper.clamp(quality * 4.0F, 0.0F, 16.0F);
-        drawComposite(
-                buffer.end(),
-                matrix,
-                targets.nametagInput != null ? targets.nametagInput.getColorAttachmentView() : null,
-                null,
-                width, height,
-                scratchRound.set(0.0F, 0.0F, 0.0F, 0.0F),
-                0.001F,
-                compositeBlurRadius,
-                theme.getHudBlurMode(),
-                tintVector(tintColor, scratchTint),
-                1.0F,
-                true,
-                false,
-                0.0F,
-                0.0F);
-    }
-
-    private void prepareNametagInput(MinecraftClient client) {
-        int framebufferWidth = Math.max(1, client.getWindow().getFramebufferWidth());
-        int framebufferHeight = Math.max(1, client.getWindow().getFramebufferHeight());
-
-        if (nametags.prepared(framebufferWidth, framebufferHeight)) return;
-        long now = System.nanoTime();
-        if (nametags.needsCapture(framebufferWidth, framebufferHeight, now)) {
-            captureFramebufferInput(client, targets.nametagInput);
-            nametags.captured(framebufferWidth, framebufferHeight, now);
-        }
-    }
-
-    private void drawWorldFallbackRect(Matrix4f matrix, float x, float y, float width, float height, int tintColor) {
-        if (((tintColor >>> 24) & 0xFF) == 0 || width <= 0.0F || height <= 0.0F) {
-            return;
-        }
-        BufferBuilder fallback = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
-        drawEngine.quad(matrix, fallback, x, y, width, height, tintColor);
-        vorga.phazeclient.util.render.PhazeRenderLayers.getHitboxFill().draw(fallback.end());
+        return targets.nametagInput.getColorAttachmentView();
     }
 
     public void beginWorldSpaceFrame(boolean enabled) {
@@ -560,7 +464,6 @@ public class Blur implements Shape {
 
         drawComposite(
                 buffer.end(),
-                matrix4f,
                 preparedState.sourceTexture(),
                 null,
                 width, height,
@@ -571,7 +474,6 @@ public class Blur implements Shape {
                 noTint(),
                 1.0F,
                 false,
-                true,
                 padX,
                 padY);
         return false;
@@ -920,7 +822,6 @@ public class Blur implements Shape {
 
     private void drawComposite(
             BuiltBuffer built,
-            Matrix4f modelView,
             GpuTextureView blurred,
             GpuTextureView previous,
             float sizeX, float sizeY,
@@ -931,7 +832,6 @@ public class Blur implements Shape {
             Vector4f tintColor,
             float frameMix,
             boolean rectMask,
-            boolean guiSpace,
             float maskPadX,
             float maskPadY
     ) {
@@ -965,15 +865,11 @@ public class Blur implements Shape {
             GpuTextureView previousView = blurMode == 5 ? hudSource().getColorAttachmentView()
                     : previous != null ? previous : blurred;
 
-            if (guiSpace) {
-                vorga.phazeclient.api.system.draw.GuiProjection.begin();
-            }
+            vorga.phazeclient.api.system.draw.GuiProjection.begin();
             try {
-                Matrix4f pose = guiSpace
-                        ? vorga.phazeclient.api.system.draw.GuiProjection.guiModelView(scratchCompositePose)
-                        : scratchCompositePose.set(RenderSystem.getModelViewMatrix());
+                Matrix4f pose = vorga.phazeclient.api.system.draw.GuiProjection.guiModelView(scratchCompositePose);
                 vorga.phazeclient.api.system.draw.GpuDraw.drawWithUniforms(
-                        guiSpace ? COMPOSITE_PIPELINE : WORLD_COMPOSITE_PIPELINE,
+                        COMPOSITE_PIPELINE,
                         built,
                         "Sampler0", blurred,
                         "Sampler1", previousView,
@@ -982,9 +878,7 @@ public class Blur implements Shape {
                         new Vector4f(1.0F, 1.0F, 1.0F, 1.0F),
                         "BlurCompositeConfig", compositeUbo);
             } finally {
-                if (guiSpace) {
-                    vorga.phazeclient.api.system.draw.GuiProjection.end();
-                }
+                vorga.phazeclient.api.system.draw.GuiProjection.end();
             }
         }
     }
@@ -1060,14 +954,6 @@ public class Blur implements Shape {
     }
 
     private record PreparedBlurState(GpuTextureView sourceTexture, int blurMode, float blurRadius) {}
-
-    private static Vector4f tintVector(int argb, Vector4f dest) {
-        return dest.set(
-                ((argb >>> 16) & 0xFF) / 255.0F,
-                ((argb >>> 8) & 0xFF) / 255.0F,
-                (argb & 0xFF) / 255.0F,
-                ((argb >>> 24) & 0xFF) / 255.0F);
-    }
 
     private final Vector4f scratchTint = new Vector4f();
 

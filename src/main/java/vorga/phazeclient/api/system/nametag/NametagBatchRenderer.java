@@ -1,58 +1,108 @@
 package vorga.phazeclient.api.system.nametag;
 
-import org.joml.Matrix4f;
+import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.platform.DepthTestFunction;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.UniformType;
+import net.minecraft.client.render.BufferBuilder;
+import net.minecraft.client.render.BuiltBuffer;
+import net.minecraft.client.render.VertexFormats;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexConsumerProvider;
+import vorga.phazeclient.api.system.draw.GpuDraw;
+import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
+import vorga.phazeclient.api.system.shape.implement.Blur;
 
-import java.util.ArrayList;
-import java.util.List;
+/** One late quad stream per vanilla visibility mode. Never retain a LabelCommand or its matrix. */
+public final class NametagBatchRenderer {
+    private static final Identifier SHADER = Identifier.of("phaze", "core/nametag_blur");
+    private static final RenderPipeline NORMAL = pipeline(true);
+    private static final RenderPipeline SEE_THROUGH = pipeline(false);
 
-public class NametagBatchRenderer {
-    private static final List<NametagBatchEntry> batchEntries = new ArrayList<>();
-    private static boolean batchingEnabled = false;
+    private NametagBatchRenderer() {}
 
-    public static class NametagBatchEntry {
-        public final float x;
-        public final float y;
-        public final float width;
-        public final float height;
-        public final int color;
-        public final Matrix4f matrix;
-        public final float quality;
+    private static RenderPipeline pipeline(boolean depth) {
+        return RenderPipeline.builder()
+                .withLocation(Identifier.of("phaze", depth ? "pipeline/nametag_depth" : "pipeline/nametag_visible"))
+                .withVertexShader(SHADER).withFragmentShader(SHADER)
+                .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
+                .withUniform("Projection", UniformType.UNIFORM_BUFFER)
+                .withSampler("Sampler0")
+                .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+                .withBlend(BlendFunction.TRANSLUCENT)
+                .withDepthTestFunction(depth ? DepthTestFunction.LEQUAL_DEPTH_TEST : DepthTestFunction.NO_DEPTH_TEST)
+                .withDepthWrite(false).withCull(false).build();
+    }
 
-        public NametagBatchEntry(float x, float y, float width, float height, int color, Matrix4f matrix, float quality) {
-            this.x = x;
-            this.y = y;
-            this.width = width;
-            this.height = height;
-            this.color = color;
-            this.matrix = new Matrix4f(matrix);
-            this.quality = quality;
+    public static float fade(double distanceSquared) {
+        if (distanceSquared <= 24 * 24) return 1;
+        if (!(distanceSquared < 30 * 30)) return 0;
+        float t = ((float) Math.sqrt(distanceSquared) - 24) / 6;
+        return 1 - t * t * (3 - 2 * t);
+    }
+
+    /** The second pass of a vanilla pair has opaque white text and no background. */
+    public static boolean ownsBackground(boolean through, int commandColor, int commandBackground) {
+        return through || commandColor != 0xFFFFFFFF || commandBackground != 0;
+    }
+
+    public static VertexConsumerProvider capture(int tint, float setting, float fade, boolean depth) {
+        float speed = Blur.INSTANCE.getPlayerSpeed(MinecraftClient.getInstance());
+        float radius = 4 * MathHelper.clamp(0.35F + setting * 0.1F, 0.35F, 4.2F) * fade;
+        if (speed > 20) radius *= Math.max(0.3F, 20 / speed);
+        return new Background(WorldOverlayRenderer.nametagBuffer(depth), tint, radius, fade);
+    }
+
+    /**
+     * 1.21.11 Drawer.draw emits its nontransparent background rectangle first, then requests
+     * a buffer for each glyph and decoration. Reuse its transformed XYZ (including fractional
+     * advances and depth bias). Scope this adapter to one draw, including nested text calls.
+     */
+    private static final class Background implements VertexConsumerProvider, VertexConsumer {
+        private final BufferBuilder target;
+        private final int tint;
+        private final float radius, fade;
+        private boolean claimed;
+
+        Background(BufferBuilder target, int tint, float radius, float fade) {
+            this.target = target;
+            this.tint = tint;
+            this.radius = radius;
+            this.fade = fade;
         }
-    }
 
-    public static void startBatching() {
-        batchingEnabled = true;
-        batchEntries.clear();
-    }
-
-    public static void endBatching() {
-        batchingEnabled = false;
-    }
-
-    public static void addBlurRect(float x, float y, float width, float height, int color, Matrix4f matrix, float quality) {
-        if (batchingEnabled) {
-            batchEntries.add(new NametagBatchEntry(x, y, width, height, color, matrix, quality));
+        @Override public VertexConsumer getBuffer(RenderLayer layer) {
+            if (claimed) return WorldOverlayRenderer.CONSUMERS.getBuffer(layer);
+            claimed = true;
+            return this;
         }
+
+        @Override public VertexConsumer vertex(float x, float y, float z) {
+            target.vertex(x, y, z).texture(radius, fade).color(tint);
+            return this;
+        }
+
+        // The blur material replaces the font atlas, vertex tint and lightmap on this quad only.
+        @Override public VertexConsumer texture(float u, float v) { return this; }
+        @Override public VertexConsumer color(int color) { return this; }
+        @Override public VertexConsumer color(int r, int g, int b, int a) { return this; }
+        @Override public VertexConsumer overlay(int u, int v) { return this; }
+        @Override public VertexConsumer light(int u, int v) { return this; }
+        @Override public VertexConsumer normal(float x, float y, float z) { return this; }
+        @Override public VertexConsumer lineWidth(float width) { return this; }
     }
 
-    public static List<NametagBatchEntry> getBatchEntries() {
-        return batchEntries;
-    }
-
-    public static boolean isBatchingEnabled() {
-        return batchingEnabled;
-    }
-
-    public static void clear() {
-        batchEntries.clear();
+    /** The overlay owns and closes built. Both depth variants use the same pre-label snapshot. */
+    public static void submit(BuiltBuffer built, boolean depth) {
+        var source = Blur.INSTANCE.nametagInput(MinecraftClient.getInstance());
+        GpuDraw.draw(depth ? NORMAL : SEE_THROUGH, built, "Sampler0", source,
+                FilterMode.LINEAR, RenderSystem.getModelViewMatrix());
     }
 }

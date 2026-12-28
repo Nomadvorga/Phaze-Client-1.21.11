@@ -4,7 +4,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.hit.HitResult;
@@ -13,12 +12,13 @@ import org.joml.Matrix4f;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
 import vorga.phazeclient.api.system.animation.implement.DecelerateAnimation;
+import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
 
 public final class PredictionsRenderer {
-    private static final PredictionRenderBatch BATCH = new PredictionRenderBatch();
+    private static PredictionRenderBatch batch;
+    private static final Matrix4f PROJECTION = new Matrix4f();
     private static final java.util.ArrayList<HeldPredictionView> TRAJECTORIES = new java.util.ArrayList<>(3);
     private static final java.util.ArrayList<HeldPredictionView> HELD_VIEWS = new java.util.ArrayList<>(3);
-    private static final java.util.ArrayList<ImpactMark> IMPACT_MARKS = new java.util.ArrayList<>(3);
     private static final Matrix4f CENTER_FORWARD = new Matrix4f();
     private static final Matrix4f LINE_FORWARD = new Matrix4f();
     private static final Matrix4f CENTER_INVERSE = new Matrix4f();
@@ -50,6 +50,23 @@ public final class PredictionsRenderer {
 
     private PredictionsRenderer() {}
 
+    private static void resetHeld() {
+        TRAJECTORIES.clear();
+        for (int i = 0; i < HELD_VIEWS.size(); i++) HELD_VIEWS.get(i).reset();
+        HELD_LAUNCH.reset();
+        HELD_LINE_ANCHOR.reset();
+    }
+
+    /** Client thread only. Do not allocate native memory for a disabled module or a resource reset. */
+    public static void clear() {
+        resetHeld();
+        lastFrame = null;
+        entityGrow.setDirectionAndFinish(Direction.BACKWARDS);
+        PredictionRenderBatch previous = batch;
+        batch = null;
+        if (previous != null) previous.close();
+    }
+
     private static Vec3d lerpedEyePos(MinecraftClient mc, RenderTickCounter tickCounter) {
         return mc.player.getCameraPosVec(tickCounter.getTickProgress(false));
     }
@@ -57,14 +74,28 @@ public final class PredictionsRenderer {
     public static void render(MatrixStack matrices, Vec3d cameraPos, RenderTickCounter tickCounter) {
         if (diagnostics) lastFrame = null;
         Predictions module = Predictions.getInstance();
-        if (module == null || !module.isEnabled()) {
-            HELD_LINE_ANCHOR.reset();
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (module == null || !module.isEnabled() || mc == null || mc.player == null || mc.world == null) {
+            if (!TRAJECTORIES.isEmpty()) resetHeld();
             return;
         }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.player == null || mc.world == null) {
-            HELD_LINE_ANCHOR.reset();
+
+        var trails = module.getTrails();
+        boolean held = module.shouldPredictHeld();
+        if (!held && trails.isEmpty() && !diagnostics) {
+            if (!TRAJECTORIES.isEmpty()) resetHeld();
+            entityGrow.setDirection(Direction.BACKWARDS);
             return;
+        }
+        Matrix4f projection = WorldOverlayRenderer.projectionMatrix(PROJECTION);
+        CENTER_FORWARD.set(projection).mul(RenderSystem.getModelViewMatrix()).mul(matrices.peek().getPositionMatrix());
+        TRAJECTORIES.clear();
+        var trajectories = TRAJECTORIES;
+        if (held) collectHeldHand(mc, module, tickCounter, matrices, cameraPos, trajectories);
+        if (trajectories.isEmpty()) {
+            resetHeld();
+            entityGrow.setDirection(Direction.BACKWARDS);
+            if (trails.isEmpty() && !diagnostics) return;
         }
 
         int accent = module.resolveAccentColor();
@@ -82,42 +113,28 @@ public final class PredictionsRenderer {
         float haloScale = 1.6F + strength * 1.4F;
         int haloAlpha = showMarkers && module.showGlow.isValue()
                 ? Math.max(0, Math.min(255, Math.round(110.0F * Math.min(2.0F, strength) * phaze$pulseFactor(module)))) : 0;
-        Matrix4f projection = vorga.phazeclient.api.system.render.WorldOverlayRenderer.projectionMatrix();
-        CENTER_FORWARD.set(projection).mul(RenderSystem.getModelViewMatrix()).mul(matrices.peek().getPositionMatrix());
         float focalPixels = Math.max(Math.abs(projection.m00()) * mc.getWindow().getFramebufferWidth(),
                 Math.abs(projection.m11()) * mc.getWindow().getFramebufferHeight()) * 0.5F;
 
-        TRAJECTORIES.clear();
-        IMPACT_MARKS.clear();
-        java.util.List<HeldPredictionView> trajectories = TRAJECTORIES;
-        java.util.List<ImpactMark> marks = IMPACT_MARKS;
-        if (module.shouldPredictHeld()) {
-            collectHeldHand(mc, module, tickCounter, matrices, cameraPos, trajectories, marks);
-        }
-        if (trajectories.isEmpty()) {
-            for (HeldPredictionView view : HELD_VIEWS) view.reset();
-            HELD_LAUNCH.reset();
-            HELD_LINE_ANCHOR.reset();
-        }
-
         boolean anyEntity = false;
         if (showMarkers) {
-            for (ImpactMark mark : marks) {
-                if (mark.entity) { anyEntity = true; break; }
+            for (HeldPredictionView view : trajectories) {
+                if (view.result().type() == HitResult.Type.ENTITY) { anyEntity = true; break; }
             }
         }
         entityGrow.setDirection(anyEntity ? Direction.FORWARDS : Direction.BACKWARDS);
         float entityScale = 1.0F + 0.30F * entityGrow.getOutputFloat();
 
-        BATCH.begin(matrices, mc.gameRenderer.getCamera().getRotation(), CENTER_FORWARD, focalPixels, width, sphere);
+        if (batch == null) batch = new PredictionRenderBatch();
+        batch.begin(matrices, mc.gameRenderer.getCamera().getRotation(), CENTER_FORWARD, focalPixels, width, sphere);
         LINE_FORWARD.set(projection).scale(PredictionLineCuller.VIEW_SHRINK)
                 .mul(RenderSystem.getModelViewMatrix()).mul(matrices.peek().getPositionMatrix());
-        BATCH.cullLines(LINE_FORWARD, Math.min(mc.getWindow().getFramebufferWidth(), mc.getFramebuffer().textureWidth),
+        batch.cullLines(LINE_FORWARD, Math.min(mc.getWindow().getFramebufferWidth(), mc.getFramebuffer().textureWidth),
                 Math.min(mc.getWindow().getFramebufferHeight(), mc.getFramebuffer().textureHeight));
         java.util.List<Integer> liveIds = diagnostics ? new java.util.ArrayList<>() : null;
         int visited = 0, livePaths = 0, livePathsWithLines = 0, nearestSegments = 0, nearestGroups = 0;
         try {
-            for (var trail : module.getTrails()) {
+            for (var trail : trails) {
                 visited++;
                 var result = trail.result;
                 if (trail.entity != null) {
@@ -128,10 +145,10 @@ public final class PredictionsRenderer {
                     var points = trail.renderPath(position);
                     if (points != null && points.size() >= 2) {
                         int color = result != null && result.type() == HitResult.Type.ENTITY ? entityAccent : accent;
-                        int before = BATCH.lineSegments();
-                        BATCH.trail(points, cameraPos, color, fadeDistance);
+                        int before = batch.lineSegments();
+                        batch.trail(points, cameraPos, color, fadeDistance);
                         livePaths++;
-                        if (BATCH.lineSegments() > before) livePathsWithLines++;
+                        if (batch.lineSegments() > before) livePathsWithLines++;
                         if (liveIds != null) {
                             liveIds.add(trail.entity.getId());
                             nearestSegments += points.testedSegments();
@@ -146,23 +163,26 @@ public final class PredictionsRenderer {
                 }
             }
             for (HeldPredictionView view : trajectories) {
-                BATCH.path(view, cameraPos, view.result().type() == HitResult.Type.ENTITY ? entityAccent : accent);
+                batch.path(view, cameraPos, view.result().type() == HitResult.Type.ENTITY ? entityAccent : accent);
             }
             if (showMarkers) {
-                for (ImpactMark mark : marks) {
-                    appendMarker(mark.pos, mark.entity, mark.face, true, cameraPos, sphere,
-                            mark.entity ? baseRadius * entityScale : baseRadius, yOffset, thickness,
-                            mark.entity ? entityAccent : accent, sphereAlpha, haloScale, haloAlpha);
+                for (HeldPredictionView view : trajectories) {
+                    var result = view.result();
+                    if (result.type() == HitResult.Type.MISS) continue;
+                    boolean entity = result.type() == HitResult.Type.ENTITY;
+                    appendMarker(view.impact(), entity, result.face(), true, cameraPos, sphere,
+                            entity ? baseRadius * entityScale : baseRadius, yOffset, thickness,
+                            entity ? entityAccent : accent, sphereAlpha, haloScale, haloAlpha);
                 }
             }
-            BATCH.draw();
+            batch.draw();
             if (liveIds != null) {
                 lastFrame = new FrameStats(++diagnosticFrame, liveIds, visited, livePaths, livePathsWithLines, trajectories.size(),
-                        nearestSegments, nearestGroups, BATCH.lineSegments(), BATCH.rejectedLineSegments(), BATCH.spheres(),
-                        BATCH.rings(), BATCH.glows(), BATCH.draws(), BATCH.vertices(), BATCH.indices(), BATCH.uploadBytes(), BATCH.linePositionTransforms());
+                        nearestSegments, nearestGroups, batch.lineSegments(), batch.rejectedLineSegments(), batch.spheres(),
+                        batch.rings(), batch.glows(), batch.draws(), batch.vertices(), batch.indices(), batch.uploadBytes(), batch.linePositionTransforms());
             }
         } finally {
-            BATCH.discard();
+            batch.discard();
         }
     }
 
@@ -186,17 +206,17 @@ public final class PredictionsRenderer {
         }
         float cx = (float) x, cy = (float) y, cz = (float) z;
         float haloRadius = radius * haloScale;
-        if (haloAlpha > 0 && BATCH.visible(cx, cy, cz, haloRadius * 1.415F)) {
-            BATCH.glow(cx, cy, cz, haloRadius, (haloAlpha << 24) | (accent & 0x00FFFFFF));
+        if (haloAlpha > 0 && batch.visible(cx, cy, cz, haloRadius * 1.415F)) {
+            batch.glow(cx, cy, cz, haloRadius, (haloAlpha << 24) | (accent & 0x00FFFFFF));
         }
         if (sphere) {
-            if (sphereAlpha > 0 && BATCH.visible(cx, cy, cz, radius)) {
-                BATCH.sphere(cx, cy, cz, radius, (sphereAlpha << 24) | (accent & 0x00FFFFFF));
+            if (sphereAlpha > 0 && batch.visible(cx, cy, cz, radius)) {
+                batch.sphere(cx, cy, cz, radius, (sphereAlpha << 24) | (accent & 0x00FFFFFF));
             }
         } else {
             float ringRadius = entity ? radius : radius * 1.35F;
-            if (BATCH.visible(cx, cy, cz, ringRadius + thickness * 0.5F)) {
-                BATCH.ring(cx, cy, cz, nx, ny, nz, ringRadius, thickness, accent);
+            if (batch.visible(cx, cy, cz, ringRadius + thickness * 0.5F)) {
+                batch.ring(cx, cy, cz, nx, ny, nz, ringRadius, thickness, accent);
             }
         }
     }
@@ -204,8 +224,7 @@ public final class PredictionsRenderer {
     private static void collectHeldHand(MinecraftClient mc, Predictions module,
                                         RenderTickCounter tickCounter,
                                         MatrixStack matrices, Vec3d cameraPos,
-                                        java.util.List<HeldPredictionView> out,
-                                        java.util.List<ImpactMark> marks) {
+                                        java.util.List<HeldPredictionView> out) {
         PlayerEntity p = mc.player;
         ItemStack main = p.getMainHandStack();
         ItemStack off = p.getOffHandStack();
@@ -249,7 +268,7 @@ public final class PredictionsRenderer {
                 Predictions.TrajectoryResult r = module.predictCached(start, fanMotion, profile, p);
                 if (r == null || r.path() == null || r.path().size() < 2) continue;
                 collectHeldView(mc, type, bolt, boltCount, angle, r, tickCounter, aiming, firstPerson, visualStart,
-                        matrices, cameraPos, out, marks);
+                        matrices, cameraPos, out);
             }
             return;
         }
@@ -260,14 +279,13 @@ public final class PredictionsRenderer {
         Predictions.TrajectoryResult result = module.predictCached(start, motion, profile, p);
         if (result == null || result.path() == null || result.path().size() < 2) return;
         collectHeldView(mc, type, 0, 1, 0.0F, result, tickCounter, aiming, firstPerson, visualStart,
-                matrices, cameraPos, out, marks);
+                matrices, cameraPos, out);
     }
 
     private static void collectHeldView(MinecraftClient mc, Predictions.HeldType type, int bolt, int boltCount,
                                         float angle, Predictions.TrajectoryResult result, RenderTickCounter tickCounter,
                                         boolean immediate, boolean firstPerson, Vec3d visualStart,
-                                        MatrixStack matrices, Vec3d cameraPos, java.util.List<HeldPredictionView> out,
-                                        java.util.List<ImpactMark> marks) {
+                                        MatrixStack matrices, Vec3d cameraPos, java.util.List<HeldPredictionView> out) {
         while (HELD_VIEWS.size() <= bolt) HELD_VIEWS.add(new HeldPredictionView());
         HeldPredictionView view = HELD_VIEWS.get(bolt);
         if (!immediate && (HELD_LAUNCH.isSamplingSurface()
@@ -302,7 +320,7 @@ public final class PredictionsRenderer {
                         : Predictions.initialMotionFor(type, mc.player.getYaw(), mc.player.getPitch(), speed,
                                 Vec3d.ZERO, false);
                 lineOrigin = HELD_LINE_ANCHOR.updateForLaunch(mc.world, mc.player, type, mc.world.getTime(), System.nanoTime(),
-                        vorga.phazeclient.api.system.render.WorldOverlayRenderer.projectionMatrix(), RenderSystem.getModelViewMatrix(),
+                        PROJECTION, RenderSystem.getModelViewMatrix(),
                         matrices.peek().getPositionMatrix(), CENTER_INVERSE,
                         cameraPos, visualStart, aimMotion, movement, ProjectilePhysics.Profile.forHeld(type));
             } else {
@@ -311,9 +329,6 @@ public final class PredictionsRenderer {
             view.setLineOrigin(lineOrigin, CENTER_FORWARD, CENTER_INVERSE, cameraPos);
         }
         out.add(view);
-        if (result.type() != HitResult.Type.MISS) {
-            marks.add(new ImpactMark(view.impact(), result.type() == HitResult.Type.ENTITY, result.face(), result.entity()));
-        }
     }
 
     private static float phaze$pulseFactor(Predictions module) {
@@ -330,6 +345,4 @@ public final class PredictionsRenderer {
         if (module.classifyHeldStack(off) != Predictions.HeldType.NONE) return off;
         return null;
     }
-
-    private record ImpactMark(Vec3d pos, boolean entity, net.minecraft.util.math.Direction face, Entity entityRef) {}
 }

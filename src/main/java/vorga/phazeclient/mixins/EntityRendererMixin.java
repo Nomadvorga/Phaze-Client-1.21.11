@@ -25,7 +25,6 @@ import vorga.phazeclient.implement.features.modules.hud.NametagHud;
 
 @Mixin(EntityRenderer.class)
 public abstract class EntityRendererMixin {
-    private static float phaze$currentLabelDistance = 0.0f;
 
     @Inject(method = "hasLabel(Lnet/minecraft/entity/Entity;D)Z", at = @At("HEAD"), cancellable = true)
     private void phaze$allowOwnNametagInFirstPerson(Entity entity, double squaredDistanceToCamera, CallbackInfoReturnable<Boolean> cir) {
@@ -66,7 +65,6 @@ public abstract class EntityRendererMixin {
         NametagHud module = NametagHud.getInstance();
         if (!module.isEnabled()) return;
 
-        phaze$currentLabelDistance = (float) Math.sqrt(Math.max(0.0, state.squaredDistanceToCamera));
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.options == null) return;
 
@@ -90,7 +88,7 @@ public abstract class EntityRendererMixin {
             index = 3
     )
     private Text phaze$decorateNametagText(Text original) {
-        Text decorated = NametagTextDecorator.decorate(original, phaze$currentLabelDistance,
+        Text decorated = NametagTextDecorator.decorate(original,
                 (Object) this instanceof PlayerEntityRenderer);
         if (decorated == null || !((Object) this instanceof PlayerEntityRenderer)) return decorated;
         if (MessengerService.getInstance().getTeammates().isEmpty()) return decorated;

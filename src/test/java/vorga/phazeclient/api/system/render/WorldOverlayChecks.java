@@ -4,6 +4,7 @@ import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.BuiltBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.render.VertexFormats;
+import vorga.phazeclient.api.system.nametag.NametagBatchRenderer;
 import net.minecraft.client.render.VertexRendering;
 import net.minecraft.client.util.BufferAllocator;
 import net.minecraft.client.util.math.MatrixStack;
@@ -317,23 +318,59 @@ public final class WorldOverlayChecks {
         }
     }
 
+    private static void exactBackground() throws Exception {
+        var draws = calls(method(read("net/minecraft/client/font/TextRenderer$Drawer"), "draw")).stream()
+                .filter(c -> c.owner.equals("net/minecraft/client/font/TextRenderer$GlyphDrawer")).map(c -> c.name).toList();
+        check(draws.equals(List.of("drawRectangle", "drawGlyph", "drawRectangle", "drawEmptyGlyphRect")),
+                "port check: the nonzero backdrop must precede glyphs and decoration rectangles");
+        var adapter = Class.forName("vorga.phazeclient.api.system.nametag.NametagBatchRenderer$Background")
+                .getDeclaredConstructor(BufferBuilder.class, int.class, float.class, float.class);
+        adapter.setAccessible(true);
+        try (BufferAllocator allocator = new BufferAllocator(512)) {
+            BufferBuilder target = new BufferBuilder(allocator, VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
+            var provider = (net.minecraft.client.render.VertexConsumerProvider) adapter.newInstance(target, 0x40102030, 8f, .875f);
+            var first = provider.getBuffer(net.minecraft.client.render.RenderLayers.lines());
+            check(first == provider && provider.getBuffer(net.minecraft.client.render.RenderLayers.lines()) != first,
+                    "only the first drawable uses blur");
+            Matrix4f pose = new Matrix4f().translate(.123f, 4.5f, -9.1f).rotateY(.437f).scale(-.025f, -.025f, .025f);
+            float[] x = {-8.5f, -8.5f, 7.3125f, 7.3125f}, y = {-1, 9, 9, -1};
+            for (int i = 0; i < 4; i++) first.vertex(pose, x[i], y[i], -.01f).color(-1).texture(0, 1).light(15, 15);
+            try (BuiltBuffer built = target.end()) {
+                ByteBuffer data = built.getBuffer().order(ByteOrder.nativeOrder());
+                for (int i = 0; i < 4; i++) {
+                    var p = pose.transformPosition(new Vector3f(x[i], y[i], -.01f));
+                    int offset = i * VertexFormats.POSITION_TEXTURE_COLOR.getVertexSize();
+                    check(data.getFloat(offset) == p.x && data.getFloat(offset + 4) == p.y && data.getFloat(offset + 8) == p.z,
+                            "no rounding or expansion of the native rectangle at corner " + i);
+                    check(data.getFloat(offset + 12) == 8f && data.getFloat(offset + 16) == .875f, "material attributes");
+                }
+            }
+        } finally { WorldOverlayRenderer.clear(); }
+    }
+
     private static void batchOrder() throws Exception {
+        exactBackground();
         ClassNode pipeline = read(PIPELINE);
         MethodNode flush = pipeline.methods.stream().filter(method -> method.name.equals("flush") && method.desc.equals("()V")).findFirst().orElseThrow();
-        List<Integer> passes = new ArrayList<>();
+        List<String> passes = new ArrayList<>();
         for (MethodInsnNode call : calls(flush)) {
-            if (call.owner.equals(PIPELINE) && call.name.equals("flush") && call.desc.equals("(Z)V")) {
-                passes.add(previousCode(call).getOpcode());
+            if (call.owner.equals(PIPELINE) && call.name.equals("flush") && previousCode(call) instanceof FieldInsnNode stage) {
+                passes.add(stage.name);
             }
         }
-        check(passes.equals(List.of(Opcodes.ICONST_0, Opcodes.ICONST_1)), "surfaces are flushed before lines, independent of cached batch insertion order");
-        MethodNode pass = pipeline.methods.stream().filter(method -> method.name.equals("flush") && method.desc.equals("(Z)V")).findFirst().orElseThrow();
-        int filter = -1, end = -1;
-        for (MethodInsnNode call : calls(pass)) {
-            if (call.name.equals("isLines")) filter = pass.instructions.indexOf(call);
-            if (call.owner.equals(PIPELINE + "$Batch") && call.name.equals("end")) end = pass.instructions.indexOf(call);
+        check(passes.equals(List.of("SURFACES", "LINES", "BACKDROPS", "GLYPHS")),
+                "submission order is independent of the order in which caches were populated");
+        check(NametagBatchRenderer.ownsBackground(true, 0x80FFFFFF, 0), "first pass can override a transparent vanilla backdrop");
+        check(!NametagBatchRenderer.ownsBackground(false, -1, 0), "paired normal glyphs have no second backdrop");
+        check(NametagBatchRenderer.ownsBackground(false, 0x80FFFFFF, 0), "unpaired normal label keeps a depth-tested backdrop");
+        check(NametagBatchRenderer.fade(576) == 1 && NametagBatchRenderer.fade(729) == .5F
+                && NametagBatchRenderer.fade(900) == 0 && NametagBatchRenderer.fade(Double.NaN) == 0, "label distance fade");
+        for (String mode : List.of("NORMAL", "SEE_THROUGH")) {
+            var backdrop = (com.mojang.blaze3d.pipeline.RenderPipeline) field(NametagBatchRenderer.class, mode).get(null);
+            check(backdrop.getBlendFunction().isPresent() && !backdrop.isWriteDepth() && backdrop.getDepthTestFunction() ==
+                    (mode.equals("NORMAL") ? com.mojang.blaze3d.platform.DepthTestFunction.LEQUAL_DEPTH_TEST
+                            : com.mojang.blaze3d.platform.DepthTestFunction.NO_DEPTH_TEST), "label depth mode " + mode);
         }
-        check(filter >= 0 && end > filter, "each pass filters the batch kind before ending/drawing its builder");
         Object fillKey = key(VertexFormat.DrawMode.QUADS);
         var fillPipeline = (com.mojang.blaze3d.pipeline.RenderPipeline) accessibleMethod(WorldOverlayRenderer.class,
                 "pipeline", fillKey.getClass()).invoke(null, fillKey);
@@ -353,17 +390,21 @@ public final class WorldOverlayChecks {
         @SuppressWarnings("unchecked") Map<Object, Object> batches = (Map<Object, Object>) field(WorldOverlayRenderer.class, "BATCHES").get(null);
         check(batches.isEmpty(), "batch insertion regression fixture starts isolated");
         try {
-            WorldOverlayRenderer.buffer(VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH, 1, true);
+            var lines = WorldOverlayRenderer.buffer(VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH, 1, true);
+            check(lines == WorldOverlayRenderer.buffer(VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH, 4, true),
+                    "per-vertex line widths share a stream");
             WorldOverlayRenderer.buffer(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR, 1, true);
             List<Boolean> cachedOrder = new ArrayList<>();
             for (Object key : batches.keySet()) cachedOrder.add((boolean) isLines.invoke(key));
             check(cachedOrder.equals(List.of(true, false)), "enabling Fill after the outline reproduces the reversed cache order");
+            check(WorldOverlayRenderer.nametagBuffer(false) != WorldOverlayRenderer.nametagBuffer(true), "depth isolation");
+            List<?> active = (List<?>) field(WorldOverlayRenderer.class, "ACTIVE").get(null);
+            check(active.stream().map(q -> ((List<?>) q).size()).toList().equals(List.of(1, 1, 2, 0)),
+                    "the reverse insertion order still routes each stream to the proper pass");
+            accessibleMethod(WorldOverlayRenderer.class, "discardActive").invoke(null);
+            check(active.stream().allMatch(q -> ((List<?>) q).isEmpty()), "aborted frame does not submit stale streams");
         } finally {
-            for (Object batch : batches.values()) {
-                accessibleMethod(batch.getClass(), "discard").invoke(batch);
-                ((BufferAllocator) field(batch.getClass(), "allocator").get(batch)).close();
-            }
-            batches.clear();
+            WorldOverlayRenderer.clear();
         }
     }
 
@@ -417,7 +458,7 @@ public final class WorldOverlayChecks {
         check(calls(feet).stream().noneMatch(call -> call.owner.equals("net/minecraft/client/util/math/MatrixStack") && call.name.equals("translate")),
                 "FT feet circle cannot apply an additional negative camera translation");
         Set<String> renderPositions = new java.util.HashSet<>();
-        for (AbstractInsnNode instruction : method(ft, "lerpedPlayerPos").instructions) {
+        for (AbstractInsnNode instruction : feet.instructions) {
             if (instruction instanceof FieldInsnNode field && field.name.startsWith("lastRender")) renderPositions.add(field.name);
         }
         check(renderPositions.equals(Set.of("lastRenderX", "lastRenderY", "lastRenderZ")), "FT helper uses the same tick-interpolated position as entity rendering");
@@ -427,12 +468,12 @@ public final class WorldOverlayChecks {
         Object edge = accessibleMethod(edgeType, "of", float.class, float.class, float.class, float.class, float.class, float.class)
                 .invoke(null, 0F, 0F, 0F, 1F, 0F, 0F);
         Method append = accessibleMethod(renderer, "addLine", BufferBuilder.class, MatrixStack.Entry.class, edgeType,
-                float.class, float.class, float.class, float.class, float.class, float.class, float.class);
+                float.class, float.class, float.class, int.class);
         try (BufferAllocator allocator = new BufferAllocator(4096)) {
             MatrixStack matrices = new MatrixStack();
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(90));
             BufferBuilder builder = new BufferBuilder(allocator, VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH);
-            append.invoke(null, builder, matrices.peek(), edge, 0F, 0F, 0F, 1F, 1F, 1F, 0.5F);
+            append.invoke(null, builder, matrices.peek(), edge, 0F, 0F, 0F, 0x7FFFFFFF);
             try (BuiltBuffer built = builder.end()) {
                 int nx = built.getBuffer().get(16), nz = built.getBuffer().get(18);
                 check(Math.abs(nx) <= 1 && Math.abs(nz + 127) <= 1,

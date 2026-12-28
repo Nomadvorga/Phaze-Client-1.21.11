@@ -8,10 +8,13 @@ import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.Opcodes;
+import net.minecraft.client.render.entity.state.TntEntityRenderState;
+import vorga.phazeclient.implement.features.modules.overlay.TntCountdown;
 
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public final class RenderBufferPathChecks {
     private static int checks;
@@ -20,6 +23,7 @@ public final class RenderBufferPathChecks {
         blockOverlayUsesBuffers();
         hitboxesUseShaderBackedBuffers();
         tntLabelsUseLateOverlay();
+        tntQueueAndFormatting();
         System.out.println("RenderBufferPathChecks: " + checks + " checks passed");
     }
 
@@ -33,7 +37,7 @@ public final class RenderBufferPathChecks {
                 "filled block overlay emits faces through the buffered renderer");
         ClassNode geometry = readClass("vorga/phazeclient/api/system/render/Render3DUtil");
         MethodNode shape = method(geometry, "drawShapeOutline");
-        MethodNode fillVertices = methodWithCall(geometry, "drawBoxFill",
+        MethodNode fillVertices = methodWithCall(geometry, "vertexBoxFill",
                 "net/minecraft/client/render/BufferBuilder", "vertex");
         check(calls(shape, "net/minecraft/client/render/BufferBuilder", "vertex") == 0
                         && calls(shape, "vorga/phazeclient/api/system/render/Render3DUtil", "begin") == 1,
@@ -80,10 +84,18 @@ public final class RenderBufferPathChecks {
                 "TNT render state is captured before ordered entity commands rather than at renderer tail");
 
         MethodNode renderCaptured = method(countdown, "renderCapturedTimers");
+        check(calls(capture, countdown.name, "isEnabled") == 1 && calls(renderCaptured, countdown.name, "isEnabled") == 1,
+                "disabled or suppressed timers are rejected at extraction and submission");
+        String iris = "vorga/phazeclient/api/system/render/IrisCompat";
+        check(calls(method(countdown, "beginOverlayFrame"), iris, "isShadowPass") == 1
+                        && calls(capture, iris, "isShadowPass") == 1 && calls(renderCaptured, iris, "isShadowPass") == 1,
+                "nested shadow passes must not overwrite, append to or consume the main camera queue");
         check(calls(renderCaptured, "vorga/phazeclient/api/system/render/WorldOverlayRenderer", "isRecording") == 1
                         && calls(renderCaptured, "vorga/phazeclient/implement/features/modules/overlay/TntCountdown", "renderTimer") == 1,
                 "captured labels are recorded only while the late world overlay is active");
         MethodNode render = method(countdown, "renderTimer");
+        check(opcodeCount(render, Opcodes.NEW) == 0 && calls(render, "net/minecraft/client/font/TextRenderer", "getWidth") == 0,
+                "individual labels reuse the billboard stack and the frame's measured text width");
         check(calls(render, "net/minecraft/client/font/TextRenderer", "draw") == 1
                         && hasField(render, "vorga/phazeclient/api/system/render/WorldOverlayRenderer", "CONSUMERS"),
                 "TNT glyphs retain TextRenderer and VertexConsumerProvider rendering");
@@ -114,6 +126,62 @@ public final class RenderBufferPathChecks {
                 "the WorldRenderer captures one frame and records TNT labels before the generic overlay draw");
         check(injectionAt(begin, "HEAD") && injectionAt(end, "TAIL"),
                 "TNT snapshots are cleared before extraction and labels enter the late pass after extraction");
+    }
+
+    private static void tntQueueAndFormatting() throws Exception {
+        net.minecraft.SharedConstants.createGameVersion();
+        net.minecraft.Bootstrap.initialize();
+        TntCountdown module = TntCountdown.getInstance();
+        var count = TntCountdown.class.getDeclaredField("pendingCount");
+        var snapshots = TntCountdown.class.getDeclaredField("SNAPSHOTS");
+        count.setAccessible(true);
+        snapshots.setAccessible(true);
+        List<?> pool = (List<?>) snapshots.get(null);
+        TntEntityRenderState state = new TntEntityRenderState();
+        TntCountdown.beginOverlayFrame();
+        module.showText.setValue(true);
+        module.setStateSilent(false);
+        TntCountdown.captureTimer(state);
+        check(count.getInt(null) == 0, "Show Text cannot override disabled TNT Countdown");
+        module.setStateSilent(true);
+        module.showText.setValue(false);
+        TntCountdown.captureTimer(state);
+        check(count.getInt(null) == 0, "hidden timers do not enter the queue");
+        module.showText.setValue(true);
+        TntCountdown.captureTimer(state);
+        check(count.getInt(null) == 1, "enabled timers enter the queue");
+        Object first = pool.getFirst();
+        TntCountdown.renderCapturedTimers(null, null);
+        check(count.getInt(null) == 0, "interrupted main-camera submission releases all pending timers");
+        for (int i = 0; i < 600; i++) TntCountdown.captureTimer(state);
+        check(count.getInt(null) == 600 && pool.getFirst() == first, "reused storage must not limit visible timer count");
+        TntCountdown.beginOverlayFrame();
+        check(count.getInt(null) == 0 && pool.size() <= 512, "transient peaks do not retain unbounded snapshots");
+
+        for (String mode : List.of("Ticks", "0.0s", "0.00s")) {
+            module.timeFormat.setSelected(mode);
+            for (float fuse : new float[]{Float.NaN, Float.POSITIVE_INFINITY, -2.5f, -0f, 0f, 0.1f, 2.5f, 200f, 201f, 6000f}) {
+                checkTimer(module, mode, fuse);
+            }
+            // Check both sides of each rounding boundary, including binary float ties.
+            float step = mode.equals("Ticks") ? 1.0f : mode.equals("0.0s") ? 2.0f : 0.2f;
+            for (int i = 0; i < Math.round(200 / step); i++) {
+                float boundary = (i + 0.5f) * step;
+                checkTimer(module, mode, Math.nextDown(boundary));
+                checkTimer(module, mode, boundary);
+                checkTimer(module, mode, Math.nextUp(boundary));
+            }
+        }
+    }
+
+    private static void checkTimer(TntCountdown module, String mode, float fuse) {
+        float seconds = Math.max(0.0f, fuse / 20.0f);
+        String expected = switch (mode) {
+            case "Ticks" -> String.format(Locale.ROOT, "%.0f", fuse);
+            case "0.0s" -> String.format(Locale.ROOT, "%.1fs", seconds);
+            default -> String.format(Locale.ROOT, "%.2fs", seconds);
+        };
+        check(module.getDisplayText(fuse).equals(expected), mode + " rounding at " + fuse + " expected " + expected);
     }
 
     private static boolean injectionAt(MethodNode method, String location) {

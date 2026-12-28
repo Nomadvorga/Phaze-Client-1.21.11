@@ -42,8 +42,6 @@ public final class MixinTargetChecks {
             Map.entry("HeldItemRendererMixin.phaze$suppressShieldUsing:renderFirstPersonItem", 2),
             Map.entry("HeldItemRendererMixin.phaze$suppressShieldUsingSecond:renderFirstPersonItem", 2),
             Map.entry("HeldItemRendererMixin.phaze$oldDefaultPose:renderFirstPersonItem", 5),
-            Map.entry("LabelCommandRendererMixin.phaze$nametagShadow:render", 2),
-            Map.entry("LabelCommandRendererMixin.phaze$nametagBackground:render", 2),
             Map.entry("LabelCommandRendererMixin.phaze$drawUserBadge:render", 2));
     private static final Set<String> AUDITED_CALLS = new HashSet<>();
     private static final Map<String, ClassNode> CLASSES = new HashMap<>();

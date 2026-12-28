@@ -496,7 +496,16 @@ public final class Predictions extends Module {
     @Override
     public void deactivate() {
         super.deactivate();
+        releaseWorld();
+    }
+
+    /** Retire entity and owner references even when the next world never ticks this module. */
+    public void releaseWorld() {
         trails.clear();
+        java.util.Arrays.fill(heldPredictionCache, null);
+        heldPredictionWorld = null;
+        heldPredictionTick = Long.MIN_VALUE;
+        heldPredictionCacheCount = heldPredictionCacheWriteIndex = 0;
     }
 
     public static final class ProjectileTrail {

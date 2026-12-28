@@ -20,6 +20,7 @@ import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import vorga.phazeclient.api.system.draw.GpuDraw;
 import vorga.phazeclient.api.system.hud.HudPassState;
+import vorga.phazeclient.api.system.nametag.NametagBatchRenderer;
 import vorga.phazeclient.implement.features.modules.integration.FTHelperRenderer;
 import vorga.phazeclient.implement.features.modules.integration.HolyWorldHelperRenderer;
 import vorga.phazeclient.implement.features.modules.overlay.HitRange;
@@ -27,12 +28,28 @@ import vorga.phazeclient.implement.features.modules.trajectory.PredictionsRender
 import vorga.phazeclient.implement.hitrange.HitRangeCircleRenderer;
 import vorga.phazeclient.mixins.RenderLayerSetupAccessor;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class WorldOverlayRenderer {
     private static final Map<Key, Batch> BATCHES = new LinkedHashMap<>();
     private static final Map<Key, RenderPipeline> PIPELINES = new LinkedHashMap<>();
+    // The cache may contain hundreds of idle atlas pages. Only visit this frame's writers on submission.
+    private enum Stage { SURFACES, LINES, BACKDROPS, GLYPHS }
+    private static final List<List<Batch>> ACTIVE = List.of(new ArrayList<>(), new ArrayList<>(),
+            new ArrayList<>(), new ArrayList<>());
+    private static final Identifier BACKDROP = Identifier.of("phaze", "nametag_backdrop");
+    private static final Identifier TEXTURED = Identifier.of("phaze", "textured");
+    // Line widths and label radii live in vertex attributes, so they never split a stream.
+    private static final Key LINE_DEPTH = geometry(VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH, true);
+    private static final Key LINE_VISIBLE = geometry(VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH, false);
+    private static final Key FACE_DEPTH = geometry(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR, true);
+    private static final Key FACE_VISIBLE = geometry(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR, false);
+    private static final Key BACKDROP_DEPTH = backdrop(true);
+    private static final Key BACKDROP_VISIBLE = backdrop(false);
+    private static final MatrixStack OVERLAY_MATRICES = new MatrixStack();
     private static final Matrix4f VIEW = new Matrix4f();
     private static final Matrix4f PROJECTION = new Matrix4f();
     private static RawProjectionMatrix projectionBuffer;
@@ -46,14 +63,8 @@ public final class WorldOverlayRenderer {
 
     public static void beginFrame(Matrix4f view, Matrix4f projection, Camera worldCamera, RenderTickCounter counter) {
         if (IrisCompat.isShadowPass()) return;
-        for (var iterator = BATCHES.entrySet().iterator(); iterator.hasNext();) {
-            Batch batch = iterator.next().getValue();
-            batch.discard();
-            if (frame - batch.lastUsed > 300) {
-                batch.allocator.close();
-                iterator.remove();
-            }
-        }
+        if (recording) discardActive(); // previous world pass was interrupted
+        if ((frame & 63) == 0) retireIdleBatches();
         frame++;
         VIEW.set(view);
         PROJECTION.set(projection);
@@ -62,12 +73,42 @@ public final class WorldOverlayRenderer {
         recording = true;
     }
 
+    private static void retireIdleBatches() {
+        for (var iterator = BATCHES.entrySet().iterator(); iterator.hasNext();) {
+            Batch batch = iterator.next().getValue();
+            if (frame - batch.lastUsed > 300) {
+                batch.allocator.close();
+                iterator.remove();
+            }
+        }
+    }
+
     public static boolean isRecording() { return recording && !IrisCompat.isShadowPass(); }
 
-    public static Matrix4f projectionMatrix() { return new Matrix4f(PROJECTION); }
+    public static Matrix4f projectionMatrix() { return projectionMatrix(new Matrix4f()); }
+    public static Matrix4f projectionMatrix(Matrix4f target) { return target.set(PROJECTION); }
 
     public static BufferBuilder buffer(VertexFormat.DrawMode mode, VertexFormat format, float width, boolean depth) {
-        return buffer(new Key(mode, format, null, Math.max(1, width), depth, null, false, false));
+        if (mode == VertexFormat.DrawMode.LINES && format == VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH) {
+            return buffer(depth ? LINE_DEPTH : LINE_VISIBLE);
+        }
+        if (mode == VertexFormat.DrawMode.QUADS && format == VertexFormats.POSITION_COLOR) {
+            return buffer(depth ? FACE_DEPTH : FACE_VISIBLE);
+        }
+        return buffer(geometry(mode, format, depth));
+    }
+
+    private static Key geometry(VertexFormat.DrawMode mode, VertexFormat format, boolean depth) {
+        return new Key(mode, format, null, 1, depth, null, false, false);
+    }
+
+    private static Key backdrop(boolean depth) {
+        return new Key(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR,
+                BACKDROP, 1, depth, null, false, false);
+    }
+
+    public static BufferBuilder nametagBuffer(boolean depth) {
+        return buffer(depth ? BACKDROP_DEPTH : BACKDROP_VISIBLE);
     }
 
     public static BufferBuilder texturedBuffer(Identifier texture, boolean depth) {
@@ -77,15 +118,30 @@ public final class WorldOverlayRenderer {
     private static BufferBuilder buffer(Key key) {
         Batch batch = BATCHES.computeIfAbsent(key, ignored -> new Batch());
         batch.lastUsed = frame;
-        if (batch.builder == null) batch.builder = new BufferBuilder(batch.allocator, key.mode, key.format);
+        if (batch.builder == null) {
+            batch.activeKey = key;
+            ACTIVE.get(key.stage().ordinal()).add(batch);
+            batch.builder = new BufferBuilder(batch.allocator, key.mode, key.format);
+        }
         return batch.builder;
     }
 
+    // The font renderer asks for a buffer per glyph. Reuse the last writer only within its pass.
+    private static RenderLayer lastLayer;
+    private static BufferBuilder lastWriter;
+
     public static final VertexConsumerProvider CONSUMERS = layer -> {
+        if (lastLayer == layer && lastWriter != null) return lastWriter;
+        if (layer.getVertexFormat() == VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH && layer == RenderLayers.lines()) {
+            return buffer(VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH, 1, true);
+        }
         if (layer.getVertexFormat() == VertexFormats.POSITION_COLOR) {
             return buffer(layer.getDrawMode(), layer.getVertexFormat(), 1, true);
         }
-        return buffer(new Key(layer.getDrawMode(), layer.getVertexFormat(), null, 1, true, layer, false, false));
+        BufferBuilder writer = buffer(new Key(layer.getDrawMode(), layer.getVertexFormat(), null, 1, true, layer, false, false));
+        lastLayer = layer;
+        lastWriter = writer;
+        return writer;
     };
 
     private static final Identifier GLYPHS = Identifier.of("phaze", "glyphs");
@@ -106,17 +162,21 @@ public final class WorldOverlayRenderer {
                     .phaze$getFogRenderer().getFogBuffer(net.minecraft.client.render.fog.FogRenderer.FogType.NONE));
             if (projectionBuffer == null) projectionBuffer = new RawProjectionMatrix("phaze/world overlay");
             RenderSystem.setProjectionMatrix(projectionBuffer.set(PROJECTION), ProjectionType.PERSPECTIVE);
-            MatrixStack matrices = new MatrixStack();
-            FTHelperRenderer.renderHighlight(matrices, camera, tickCounter);
-            FTHelperRenderer.renderSnowballs(matrices, camera, tickCounter);
-            HolyWorldHelperRenderer.render(matrices, camera, tickCounter);
-            PredictionsRenderer.render(matrices, camera, tickCounter);
-            vorga.phazeclient.implement.waypoints.WaypointRenderer.render(matrices, camera);
-            drawSelf(client, matrices);
+            MatrixStack matrices = OVERLAY_MATRICES;
+            matrices.push();
+            try {
+                matrices.loadIdentity();
+                FTHelperRenderer.renderHighlight(matrices, camera, tickCounter);
+                FTHelperRenderer.renderSnowballs(matrices, camera, tickCounter);
+                HolyWorldHelperRenderer.render(matrices, camera, tickCounter);
+                PredictionsRenderer.render(matrices, camera, tickCounter);
+                vorga.phazeclient.implement.waypoints.WaypointRenderer.render(matrices, camera);
+                drawSelf(client, matrices);
+            } finally { matrices.pop(); }
             flush();
         } finally {
             recording = false;
-            for (Batch batch : BATCHES.values()) batch.discard();
+            discardActive();
         }
     }
 
@@ -148,31 +208,38 @@ public final class WorldOverlayRenderer {
         } finally { PLAYER_MATRICES.pop(); }
     }
 
-    public static void flush() {
-        flush(false);
-        flush(true);
-        flushGlyphs();
+    private static void forgetWriter() {
+        lastLayer = null;
+        lastWriter = null;
     }
 
-    private static void flush(boolean lines) {
-        for (var entry : BATCHES.entrySet()) {
-            Key key = entry.getKey();
-            Batch batch = entry.getValue();
-            if (key.isLines() != lines || GLYPHS.equals(key.texture) || batch.builder == null) continue;
+    public static void flush() {
+        forgetWriter();
+        flush(Stage.SURFACES);
+        flush(Stage.LINES);
+        flush(Stage.BACKDROPS);
+        flush(Stage.GLYPHS);
+    }
+
+    private static void flush(Stage stage) {
+        List<Batch> queue = ACTIVE.get(stage.ordinal());
+        for (int i = 0; i < queue.size(); ++i) {
+            Batch batch = queue.get(i);
+            Key key = batch.activeKey;
             try (BuiltBuffer built = batch.end(key)) {
                 if (built != null) drawBuffer(key, built);
             }
         }
+        queue.clear();
     }
 
-    private static void flushGlyphs() {
-        for (var entry : BATCHES.entrySet()) {
-            Key key = entry.getKey();
-            Batch batch = entry.getValue();
-            if (!GLYPHS.equals(key.texture) || batch.builder == null) continue;
-            try (BuiltBuffer built = batch.end(key)) {
-                if (built != null) drawBuffer(key, built);
-            }
+    private static void discardActive() {
+        forgetWriter();
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            List<Batch> queue = ACTIVE.get(i);
+            try {
+                for (int j = 0; j < queue.size(); j++) queue.get(j).discard();
+            } finally { queue.clear(); }
         }
     }
 
@@ -187,11 +254,13 @@ public final class WorldOverlayRenderer {
     }
 
     private static void drawBuffer(Key key, BuiltBuffer built) {
-        if (key.layer != null && !GLYPHS.equals(key.texture)) {
+        if (key.texture == BACKDROP) {
+            NametagBatchRenderer.submit(built, key.depth);
+        } else if (key.layer != null && !GLYPHS.equals(key.texture)) {
             GpuDraw.drawWithTextures(key.layer.getRenderPipeline(), built,
                     ((RenderLayerSetupAccessor) key.layer).phaze$getRenderSetup().resolveTextures(), RenderSystem.getModelViewMatrix());
         } else {
-            Key pipelineKey = new Key(key.mode, key.format, key.texture == null ? null : Identifier.of("phaze", "textured"),
+            Key pipelineKey = new Key(key.mode, key.format, key.texture == null ? null : TEXTURED,
                     1, key.depth, null, key.additive, key.cull);
             RenderPipeline pipeline = PIPELINES.computeIfAbsent(pipelineKey, WorldOverlayRenderer::pipeline);
             if (key.layer != null) {
@@ -232,6 +301,7 @@ public final class WorldOverlayRenderer {
     }
 
     public static void clear() {
+        forgetWriter();
         recording = false;
         camera = null;
         tickCounter = null;
@@ -245,6 +315,7 @@ public final class WorldOverlayRenderer {
                 }
             }
         } finally {
+            for (List<Batch> queue : ACTIVE) queue.clear();
             BATCHES.clear();
             PIPELINES.clear();
             RawProjectionMatrix owned = projectionBuffer;
@@ -262,6 +333,11 @@ public final class WorldOverlayRenderer {
 
     private record Key(VertexFormat.DrawMode mode, VertexFormat format, Identifier texture, float width, boolean depth,
                        RenderLayer layer, boolean additive, boolean cull) {
+        Stage stage() {
+            if (texture == BACKDROP) return Stage.BACKDROPS;
+            if (layer != null) return Stage.GLYPHS;
+            return isLines() ? Stage.LINES : Stage.SURFACES;
+        }
         boolean isLines() {
             return mode == VertexFormat.DrawMode.LINES
                     || mode == VertexFormat.DrawMode.DEBUG_LINES || mode == VertexFormat.DrawMode.DEBUG_LINE_STRIP;
@@ -270,6 +346,7 @@ public final class WorldOverlayRenderer {
 
     private static final class Batch {
         final BufferAllocator allocator = new BufferAllocator(4096);
+        Key activeKey;
         BufferBuilder builder;
         long lastUsed;
         BuiltBuffer end(Key key) {

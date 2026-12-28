@@ -1,21 +1,18 @@
 package vorga.phazeclient.implement.features.modules.world;
 
-import vorga.phazeclient.api.system.logging.FailureNotice;
-
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.math.ChunkPos;
-import org.joml.Matrix4f;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
-import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
+import vorga.phazeclient.api.system.logging.FailureNotice;
 
 public class ChunkBorders extends Module {
     private static final ChunkBorders INSTANCE = new ChunkBorders();
@@ -77,185 +74,90 @@ public class ChunkBorders extends Module {
         return "chunk_borders.png";
     }
 
-    public void renderCustomChunkBorders(MatrixStack matrices, VertexConsumerProvider vertexConsumers, double cameraX, double cameraY, double cameraZ) {
+    public boolean tryRenderChunkBorders(VertexConsumerProvider consumers, double cameraX, double cameraY, double cameraZ) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || client.player == null) return;
-
+        if (client == null || client.world == null || client.player == null) return false;
         try {
             Entity cameraEntity = client.getCameraEntity();
-            if (cameraEntity == null) cameraEntity = client.player;
-
-            float minY = (float) (client.world.getBottomY() - cameraY);
-            float maxY = (float) ((client.world.getTopYInclusive() + 1) - cameraY);
-
-            ChunkPos chunkPos = cameraEntity.getChunkPos();
-            float minBlockX = (float) (chunkPos.getStartX() - cameraX);
-            float minBlockZ = (float) (chunkPos.getStartZ() - cameraZ);
-
-            Matrix4f posMatrix = matrices.peek().getPositionMatrix();
-
-            if (outerEnabled.isValue()) {
-                double thick = (double) outerThickness.getValue();
-                VertexConsumer buf = new LineStripConsumer(vertexConsumers.getBuffer(RenderLayers.lines()), (float) thick);
-
-                int col = outerColor.getColor();
-                float r = ((col >> 16) & 0xFF) / 255.0f;
-                float g = ((col >> 8) & 0xFF) / 255.0f;
-                float b = (col & 0xFF) / 255.0f;
-                float a = ((col >> 24) & 0xFF) / 255.0f;
-                if (a <= 0.01f) a = 1.0f;
-                float halfA = a * 0.5f;
-
-                for (int x = -16; x <= 32; x += 16) {
-                    for (int z = -16; z <= 32; z += 16) {
-                        if (innerEnabled.isValue() && (x == 0 || x == 16) && (z == 0 || z == 16)) {
-                            continue;
-                        }
-                        buf.vertex(posMatrix, minBlockX + x, minY, minBlockZ + z).color(r, g, b, 0.0f);
-                        buf.vertex(posMatrix, minBlockX + x, minY, minBlockZ + z).color(r, g, b, halfA);
-                        buf.vertex(posMatrix, minBlockX + x, maxY, minBlockZ + z).color(r, g, b, halfA);
-                        buf.vertex(posMatrix, minBlockX + x, maxY, minBlockZ + z).color(r, g, b, 0.0f);
-                    }
-                }
-            }
-
-            if (gridEnabled.isValue()) {
-                double thick = (double) gridThickness.getValue();
-                VertexConsumer buf = new LineStripConsumer(vertexConsumers.getBuffer(RenderLayers.lines()), (float) thick);
-
-                int col = gridColor.getColor();
-                float r = ((col >> 16) & 0xFF) / 255.0f;
-                float g = ((col >> 8) & 0xFF) / 255.0f;
-                float b = (col & 0xFF) / 255.0f;
-                float a = ((col >> 24) & 0xFF) / 255.0f;
-                if (a <= 0.01f) a = 1.0f;
-
-                int step = Math.max(1, (int) gridSize.getValue());
-
-                for (int x = step; x < 16; x += step) {
-                    buf.vertex(posMatrix, minBlockX + x, minY, minBlockZ).color(r, g, b, 0.0f);
-                    buf.vertex(posMatrix, minBlockX + x, minY, minBlockZ).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX + x, maxY, minBlockZ).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX + x, maxY, minBlockZ).color(r, g, b, 0.0f);
-
-                    buf.vertex(posMatrix, minBlockX + x, minY, minBlockZ + 16.0f).color(r, g, b, 0.0f);
-                    buf.vertex(posMatrix, minBlockX + x, minY, minBlockZ + 16.0f).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX + x, maxY, minBlockZ + 16.0f).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX + x, maxY, minBlockZ + 16.0f).color(r, g, b, 0.0f);
-                }
-
-                for (int z = step; z < 16; z += step) {
-                    buf.vertex(posMatrix, minBlockX, minY, minBlockZ + z).color(r, g, b, 0.0f);
-                    buf.vertex(posMatrix, minBlockX, minY, minBlockZ + z).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX, maxY, minBlockZ + z).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX, maxY, minBlockZ + z).color(r, g, b, 0.0f);
-
-                    buf.vertex(posMatrix, minBlockX + 16.0f, minY, minBlockZ + z).color(r, g, b, 0.0f);
-                    buf.vertex(posMatrix, minBlockX + 16.0f, minY, minBlockZ + z).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX + 16.0f, maxY, minBlockZ + z).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX + 16.0f, maxY, minBlockZ + z).color(r, g, b, 0.0f);
-                }
-
-                int bottomY = client.world.getBottomY();
-                int topY = client.world.getTopYInclusive() + 1;
-                for (int y = bottomY; y <= topY; y += step) {
-                    float relY = (float) (y - cameraY);
-                    buf.vertex(posMatrix, minBlockX, relY, minBlockZ).color(r, g, b, 0.0f);
-                    buf.vertex(posMatrix, minBlockX, relY, minBlockZ).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX, relY, minBlockZ + 16.0f).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX + 16.0f, relY, minBlockZ + 16.0f).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX + 16.0f, relY, minBlockZ).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX, relY, minBlockZ).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX, relY, minBlockZ).color(r, g, b, 0.0f);
-                }
-            }
-
-            if (innerEnabled.isValue()) {
-                double thick = (double) innerThickness.getValue();
-                VertexConsumer buf = new LineStripConsumer(vertexConsumers.getBuffer(RenderLayers.lines()), (float) thick);
-
-                int col = innerColor.getColor();
-                float r = ((col >> 16) & 0xFF) / 255.0f;
-                float g = ((col >> 8) & 0xFF) / 255.0f;
-                float b = (col & 0xFF) / 255.0f;
-                float a = ((col >> 24) & 0xFF) / 255.0f;
-                if (a <= 0.01f) a = 1.0f;
-
-                for (int x = 0; x <= 16; x += 16) {
-                    for (int z = 0; z <= 16; z += 16) {
-                        buf.vertex(posMatrix, minBlockX + x, minY, minBlockZ + z).color(r, g, b, 0.0f);
-                        buf.vertex(posMatrix, minBlockX + x, minY, minBlockZ + z).color(r, g, b, a);
-                        buf.vertex(posMatrix, minBlockX + x, maxY, minBlockZ + z).color(r, g, b, a);
-                        buf.vertex(posMatrix, minBlockX + x, maxY, minBlockZ + z).color(r, g, b, 0.0f);
-                    }
-                }
-
-                int bottomY = client.world.getBottomY();
-                int topY = client.world.getTopYInclusive() + 1;
-                for (int y = bottomY; y <= topY; y += 16) {
-                    float relY = (float) (y - cameraY);
-                    buf.vertex(posMatrix, minBlockX, relY, minBlockZ).color(r, g, b, 0.0f);
-                    buf.vertex(posMatrix, minBlockX, relY, minBlockZ).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX, relY, minBlockZ + 16.0f).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX + 16.0f, relY, minBlockZ + 16.0f).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX + 16.0f, relY, minBlockZ).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX, relY, minBlockZ).color(r, g, b, a);
-                    buf.vertex(posMatrix, minBlockX, relY, minBlockZ).color(r, g, b, 0.0f);
-                }
-            }
+            ChunkPos chunk = (cameraEntity != null ? cameraEntity : client.player).getChunkPos();
+            renderCustomChunkBorders(consumers, chunk, client.world.getBottomY(), client.world.getTopYInclusive() + 1,
+                    cameraX, cameraY, cameraZ);
+            return true;
         } catch (RuntimeException failure) {
             FailureNotice.CHUNK_BORDERS.warnOnce(failure);
+            return false;
         }
     }
 
-    private static final class LineStripConsumer implements VertexConsumer {
-        private final VertexConsumer delegate;
-        private final float width;
-        private boolean hasPrevious;
-        private float x, y, z, previousX, previousY, previousZ;
-        private int previousColor;
+    // Coordinates are camera-relative. The world pass applies the view transform once at submission.
+    void renderCustomChunkBorders(VertexConsumerProvider consumers, ChunkPos chunk, int bottomY, int topY,
+                                  double cameraX, double cameraY, double cameraZ) {
+        float x = (float) (chunk.getStartX() - cameraX);
+        float z = (float) (chunk.getStartZ() - cameraZ);
+        float minY = (float) (bottomY - cameraY);
+        float maxY = (float) (topY - cameraY);
+        boolean inner = innerEnabled.isValue();
+        int outerArgb = outerEnabled.isValue() ? outerColor.getColor() : 0;
+        int gridArgb = gridEnabled.isValue() ? gridColor.getColor() : 0;
+        int innerArgb = inner ? innerColor.getColor() : 0;
 
-        private LineStripConsumer(VertexConsumer delegate, float width) {
-            this.delegate = delegate;
-            this.width = width;
-        }
-
-        @Override
-        public VertexConsumer vertex(float x, float y, float z) {
-            this.x = x;
-            this.y = y;
-            this.z = z;
-            return this;
-        }
-
-        @Override
-        public VertexConsumer color(int red, int green, int blue, int alpha) {
-            return color((alpha << 24) | (red << 16) | (green << 8) | blue);
-        }
-
-        @Override
-        public VertexConsumer color(int color) {
-            float dx = x - previousX, dy = y - previousY, dz = z - previousZ;
-            float lengthSquared = dx * dx + dy * dy + dz * dz;
-            if (hasPrevious && lengthSquared > 0.0F && ((previousColor | color) >>> 24) != 0) {
-                float inverseLength = 1.0F / (float) Math.sqrt(lengthSquared);
-                float nx = dx * inverseLength, ny = dy * inverseLength, nz = dz * inverseLength;
-                delegate.vertex(previousX, previousY, previousZ).color(previousColor)
-                        .normal(nx, ny, nz).lineWidth(width);
-                delegate.vertex(x, y, z).color(color).normal(nx, ny, nz).lineWidth(width);
+        // Keep the outer lines at half opacity and skip fully transparent groups before requesting a buffer.
+        int outerAlpha = (outerArgb >>> 24) / 2;
+        if (outerAlpha != 0) {
+            VertexConsumer lines = consumers.getBuffer(RenderLayers.lines());
+            int color = (outerAlpha << 24) | (outerArgb & 0x00FFFFFF);
+            float width = outerThickness.getValue();
+            for (int dx = -16; dx <= 32; dx += 16) {
+                for (int dz = -16; dz <= 32; dz += 16) {
+                    if (inner && (dx == 0 || dx == 16) && (dz == 0 || dz == 16)) continue;
+                    vertical(lines, x + dx, z + dz, minY, maxY, color, width);
+                }
             }
-            previousX = x;
-            previousY = y;
-            previousZ = z;
-            previousColor = color;
-            hasPrevious = true;
-            return this;
         }
+        if ((gridArgb >>> 24) != 0) {
+            VertexConsumer lines = consumers.getBuffer(RenderLayers.lines());
+            float width = gridThickness.getValue();
+            int step = Math.max(1, (int) gridSize.getValue());
+            for (int dx = step; dx < 16; dx += step) {
+                vertical(lines, x + dx, z, minY, maxY, gridArgb, width);
+                vertical(lines, x + dx, z + 16, minY, maxY, gridArgb, width);
+            }
+            for (int dz = step; dz < 16; dz += step) {
+                vertical(lines, x, z + dz, minY, maxY, gridArgb, width);
+                vertical(lines, x + 16, z + dz, minY, maxY, gridArgb, width);
+            }
+            for (int y = bottomY; y <= topY; y += step) {
+                frame(lines, x, (float) (y - cameraY), z, gridArgb, width);
+            }
+        }
+        if ((innerArgb >>> 24) != 0) {
+            VertexConsumer lines = consumers.getBuffer(RenderLayers.lines());
+            float width = innerThickness.getValue();
+            for (int dx = 0; dx <= 16; dx += 16) {
+                for (int dz = 0; dz <= 16; dz += 16) {
+                    vertical(lines, x + dx, z + dz, minY, maxY, innerArgb, width);
+                }
+            }
+            for (int y = bottomY; y <= topY; y += 16) {
+                frame(lines, x, (float) (y - cameraY), z, innerArgb, width);
+            }
+        }
+    }
 
-        @Override public VertexConsumer texture(float u, float v) { return this; }
-        @Override public VertexConsumer overlay(int u, int v) { return this; }
-        @Override public VertexConsumer light(int u, int v) { return this; }
-        @Override public VertexConsumer normal(float x, float y, float z) { return this; }
-        @Override public VertexConsumer lineWidth(float width) { return this; }
+    // All segments are axis-aligned. Supply their tangents directly without strip separators or normalization.
+    private static void vertical(VertexConsumer lines, float x, float z, float minY, float maxY, int argb, float width) {
+        lines.vertex(x, minY, z).color(argb).normal(0, 1, 0).lineWidth(width);
+        lines.vertex(x, maxY, z).color(argb).normal(0, 1, 0).lineWidth(width);
+    }
+
+    private static void frame(VertexConsumer lines, float x, float y, float z, int argb, float width) {
+        lines.vertex(x, y, z).color(argb).normal(0, 0, 1).lineWidth(width);
+        lines.vertex(x, y, z + 16).color(argb).normal(0, 0, 1).lineWidth(width);
+        lines.vertex(x, y, z + 16).color(argb).normal(1, 0, 0).lineWidth(width);
+        lines.vertex(x + 16, y, z + 16).color(argb).normal(1, 0, 0).lineWidth(width);
+        lines.vertex(x + 16, y, z + 16).color(argb).normal(0, 0, -1).lineWidth(width);
+        lines.vertex(x + 16, y, z).color(argb).normal(0, 0, -1).lineWidth(width);
+        lines.vertex(x + 16, y, z).color(argb).normal(-1, 0, 0).lineWidth(width);
+        lines.vertex(x, y, z).color(argb).normal(-1, 0, 0).lineWidth(width);
     }
 }

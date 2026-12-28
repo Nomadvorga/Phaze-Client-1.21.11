@@ -2,7 +2,6 @@ package vorga.phazeclient.mixins;
 
 import net.minecraft.client.render.Frustum;
 import net.minecraft.client.render.debug.ChunkBorderDebugRenderer;
-import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.world.debug.DebugDataStore;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -30,9 +29,9 @@ public abstract class ChunkBorderDebugRendererMixin {
             CallbackInfo ci
     ) {
         ChunkBorders module = ChunkBorders.getInstance();
-        if (module != null && module.isEnabled()) {
+        if (module != null && module.isEnabled() && WorldOverlayRenderer.isRecording()
+                && module.tryRenderChunkBorders(WorldOverlayRenderer.CONSUMERS, cameraX, cameraY, cameraZ)) {
             ci.cancel();
-            module.renderCustomChunkBorders(new MatrixStack(), WorldOverlayRenderer.CONSUMERS, cameraX, cameraY, cameraZ);
         }
     }
 }

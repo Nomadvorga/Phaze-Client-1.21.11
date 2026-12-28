@@ -3,7 +3,6 @@ package vorga.phazeclient.base.util;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
-import vorga.phazeclient.api.system.nametag.NametagBlurStorage;
 import vorga.phazeclient.implement.features.modules.hud.NametagHud;
 import vorga.phazeclient.implement.features.modules.hud.TotemCounterHud;
 import vorga.phazeclient.implement.features.modules.overlay.TotemTracker;
@@ -13,24 +12,15 @@ public final class NametagTextDecorator {
     private NametagTextDecorator() {
     }
 
-    public static Text decorate(Text original, float labelDistance) {
-        return decorate(original, labelDistance, true);
-    }
-
-    public static Text decorate(Text original, float labelDistance, boolean playerLabel) {
+    public static Text decorate(Text original, boolean playerLabel) {
         if (original == null) {
             return null;
         }
         Text text = NametagHud.getInstance().styleName(original, false);
-        Text decorated = playerLabel ? prependBadgePadding(text) : text;
-
-        if (decorated != null) {
-            NametagBlurStorage.recordLabelDistance(decorated, labelDistance);
-        }
-        return decorated;
+        return playerLabel ? prependBadgePadding(text) : text;
     }
 
-    public static Text decoratePlayer(Text original, float distance, boolean self, PlayerEntity player, Text pops) {
+    public static Text decoratePlayer(Text original, boolean self, PlayerEntity player, Text pops) {
         Text name = NametagHud.getInstance().styleName(original, self);
         if (pops != null) {
             var counter = TotemCounterHud.getInstance();
@@ -38,9 +28,7 @@ public final class NametagTextDecorator {
         } else if (player != null && !self) {
             name = appendTotemSuffix(name, player);
         }
-        Text result = prependBadgePadding(name);
-        NametagBlurStorage.recordLabelDistance(result, distance);
-        return result;
+        return prependBadgePadding(name);
     }
 
     private static Text appendTotemSuffix(Text original, PlayerEntity player) {

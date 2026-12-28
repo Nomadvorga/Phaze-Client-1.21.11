@@ -1,21 +1,17 @@
 package vorga.phazeclient.mixins;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.VertexRendering;
 import net.minecraft.client.render.WorldRenderer;
+import net.minecraft.client.render.state.OutlineRenderState;
 import net.minecraft.client.render.state.WorldRenderState;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.shape.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -26,6 +22,8 @@ import vorga.phazeclient.implement.features.modules.world.BlockOverlay;
 
 @Mixin(WorldRenderer.class)
 public abstract class WorldRendererBlockOutlineMixin {
+    // Both helpers read camera-relative positions. The late pass provides the world view matrix.
+    @Unique private final MatrixStack phaze$blockOverlayMatrices = new MatrixStack();
 
     @Redirect(
             method = "drawBlockOutline",
@@ -41,9 +39,10 @@ public abstract class WorldRendererBlockOutlineMixin {
             return;
         }
 
-        MatrixStack overlayMatrices = new MatrixStack();
-        Render3DUtil.drawShapeOutline(overlayMatrices, shape, x, y, z,
-                module.outlineColor.getColor(), lineWidth, true);
+        int outlineColor = module.outlineColor.getColor();
+        if ((outlineColor >>> 24) != 0) {
+            Render3DUtil.drawShapeOutline(phaze$blockOverlayMatrices, shape, x, y, z, outlineColor, lineWidth, true);
+        }
     }
 
     @Inject(method = "renderTargetBlockOutline", at = @At("HEAD"), require = 0)
@@ -52,44 +51,26 @@ public abstract class WorldRendererBlockOutlineMixin {
                                 boolean translucent,
                                 WorldRenderState worldRenderState,
                                 CallbackInfo ci) {
+        // Follow the same extracted target and pass as vanilla, including a suppressed outline.
+        OutlineRenderState outline = worldRenderState.outlineRenderState;
+        if (outline == null || outline.isTranslucent() != translucent || !WorldOverlayRenderer.isRecording()) return;
         BlockOverlay module = BlockOverlay.getInstance();
-        if (module == null || !module.isEnabled()) return;
-        if (!"Filled".equalsIgnoreCase(module.style.getSelected())) return;
-        if (!translucent) return;
-        if (!WorldOverlayRenderer.isRecording()) return;
-
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.world == null || mc.gameRenderer == null) return;
-        if (!(mc.crosshairTarget instanceof BlockHitResult bhr)
-                || bhr.getType() != HitResult.Type.BLOCK) {
-            return;
-        }
-
-        Camera camera = mc.gameRenderer.getCamera();
-        if (camera == null) return;
-
-        BlockPos pos = bhr.getBlockPos();
-        BlockState state = mc.world.getBlockState(pos);
-        if (state.isAir()) return;
-
-        VoxelShape shape = state.getOutlineShape(mc.world, pos, ShapeContext.of(camera.getFocusedEntity()));
-        if (shape.isEmpty()) return;
-
-        Vec3d cameraPos = camera.getCameraPos();
+        if (module == null || !module.isEnabled() || !"Filled".equalsIgnoreCase(module.style.getSelected())) return;
         int fillColor = module.fillColor.getColor();
-        float fillAlphaScale = ((fillColor >>> 24) & 0xFF) / 255.0F;
-        int opaqueRgb = 0xFF000000 | (fillColor & 0x00FFFFFF);
-        MatrixStack overlayMatrices = new MatrixStack();
+        VoxelShape shape = outline.shape();
+        if ((fillColor >>> 24) == 0 || shape.isEmpty()) return;
+        BlockPos pos = outline.pos();
+        Vec3d cameraPos = worldRenderState.cameraRenderState.pos;
+        double x = pos.getX() - cameraPos.x;
+        double y = pos.getY() - cameraPos.y;
+        double z = pos.getZ() - cameraPos.z;
+        MatrixStack overlayMatrices = phaze$blockOverlayMatrices;
 
         shape.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) ->
                 Render3DUtil.drawBoxFill(overlayMatrices,
-                        (float) (pos.getX() + minX - cameraPos.x),
-                        (float) (pos.getY() + minY - cameraPos.y),
-                        (float) (pos.getZ() + minZ - cameraPos.z),
-                        (float) (pos.getX() + maxX - cameraPos.x),
-                        (float) (pos.getY() + maxY - cameraPos.y),
-                        (float) (pos.getZ() + maxZ - cameraPos.z),
-                        opaqueRgb, fillAlphaScale)
+                        (float) (x + minX), (float) (y + minY), (float) (z + minZ),
+                        (float) (x + maxX), (float) (y + maxY), (float) (z + maxZ),
+                        fillColor, 1.0F)
         );
     }
 }

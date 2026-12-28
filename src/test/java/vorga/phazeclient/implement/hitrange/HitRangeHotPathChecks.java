@@ -33,13 +33,16 @@ public final class HitRangeHotPathChecks {
                 for (boolean transformed : new boolean[]{false, true}) {
                     for (int population : new int[]{1, 10, 50}) population(mode, transformed, population);
                     emissionAllocation(mode, transformed);
+                    if (mode.equals("Filled")) {
+                        for (int mask = 0; mask < 4; mask++) combinedDisc(transformed, mask);
+                    }
                 }
             }
         } finally {
             config.renderMode.setSelected(oldMode); config.circleSegments.setValue(oldSegments);
             config.radius.setValue(oldRadius); config.thickness.setValue(oldThickness);
         }
-        System.out.println("Hit Range hot-path checks passed: " + checks + " (1/10/50 complete circles; no GL)");
+        System.out.println("Hit Range hot-path checks passed: " + checks + " (1/10/50/100 complete circles; no GL)");
     }
 
     private static void colorParity() {
@@ -81,6 +84,34 @@ public final class HitRangeHotPathChecks {
         MatrixStack[] matrices = matrices(population, transformed);
         compareStream(mode, matrices, Y, 0x804080C0);
         if (mode.equals("Filled")) compareStream("Line", matrices, Y + OUTLINE_EPSILON, 0xFF4080C0);
+    }
+
+    private static void combinedDisc(boolean transformed, int mask) {
+        var legacy = new HitRangeGeometryChecks.LegacyGeometry(HitRange.getInstance());
+        try (BufferAllocator a = new BufferAllocator(524288); BufferAllocator b = new BufferAllocator(524288);
+             BufferAllocator c = new BufferAllocator(524288); BufferAllocator d = new BufferAllocator(524288)) {
+            BufferBuilder oldFill = new BufferBuilder(a, HitRangeGeometryChecks.drawMode("Filled"), VertexFormats.POSITION_COLOR);
+            BufferBuilder oldLines = new BufferBuilder(b, HitRangeGeometryChecks.drawMode("Line"), VertexFormats.POSITION_COLOR);
+            BufferBuilder newFill = new BufferBuilder(c, HitRangeGeometryChecks.drawMode("Filled"), VertexFormats.POSITION_COLOR);
+            BufferBuilder newLines = new BufferBuilder(d, HitRangeGeometryChecks.drawMode("Line"), VertexFormats.POSITION_COLOR);
+            boolean fill = (mask & 1) != 0, lines = (mask & 2) != 0;
+            for (MatrixStack matrix : matrices(100, transformed)) {
+                if (fill) legacy.emit("Filled", matrix, oldFill, Y, 0x804080C0);
+                if (lines) legacy.emit("Line", matrix, oldLines, Y + OUTLINE_EPSILON, 0xFF4080C0);
+                HitRangeCircleRenderer.drawFilledCircle(matrix, fill ? newFill : null, lines ? newLines : null,
+                        Y, 0x804080C0, 0xFF4080C0);
+            }
+            compareLayer(oldFill, newFill, fill);
+            compareLayer(oldLines, newLines, lines);
+        }
+    }
+
+    private static void compareLayer(BufferBuilder oldLayer, BufferBuilder newLayer, boolean visible) {
+        try (BuiltBuffer expected = oldLayer.endNullable(); BuiltBuffer actual = newLayer.endNullable()) {
+            check(visible ? actual != null && expected != null && expected.getDrawParameters().equals(actual.getDrawParameters())
+                            && expected.getBuffer().mismatch(actual.getBuffer()) == -1 : actual == null && expected == null,
+                    "paired disc and outline preserve both independent 100-player streams and omit transparent layers");
+        }
     }
 
     private static void compareStream(String mode, MatrixStack[] matrices, float y, int color) throws Throwable {

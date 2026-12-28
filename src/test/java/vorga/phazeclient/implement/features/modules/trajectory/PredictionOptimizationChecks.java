@@ -183,7 +183,7 @@ public final class PredictionOptimizationChecks {
     }
 
     private static void completeEntityBudgets() {
-        for (int count : new int[]{1, 10, 50}) {
+        for (int count : new int[]{1, 10, 25, 50, 100}) {
             try (PredictionRenderBatch batch = new PredictionRenderBatch()) {
                 MatrixStack matrices = new MatrixStack();
                 batch.begin(matrices, new Quaternionf(), PROJECTION, 800, 2, true);
@@ -203,9 +203,9 @@ public final class PredictionOptimizationChecks {
                     check(bodies.getDrawParameters().vertexCount() == count * 12 * 18 * 4, "all requested nearby markers retain full original sphere detail");
                     check(glows.getDrawParameters().vertexCount() == count * 4, "all requested glow quads remain present");
                     check(batch.lineSegments() == count * 300 && batch.rejectedLineSegments() == 0,
-                            "1/10/50 all-visible workload has no entity cap or line quality cut");
-                    check(batch.linePositionTransforms() == count * 301,
-                            "shared endpoints need 301 exact position transforms instead of 600 per 300-segment path");
+                            "all-visible workload has no entity cap or line quality cut");
+                    check(batch.linePositionTransforms() == 0,
+                            "camera-relative world paths require no identity transforms");
                     check(batch.spheres() == count && batch.glows() == count, "marker evidence includes every requested entity");
                     check(tested <= count * 16, "closest-segment work scales by 16 exact tests per live path rather than 300");
                     int bytes = lines.getBuffer().remaining() + bodies.getBuffer().remaining() + glows.getBuffer().remaining();
@@ -225,6 +225,11 @@ public final class PredictionOptimizationChecks {
                 }
                 check(batch.endLines() == null && batch.rejectedLineSegments() == count * 300,
                         "wholly offscreen tails avoid every native line upload without changing the simulation path");
+                matrices.translate(1, 0, 0);
+                batch.begin(matrices, new Quaternionf(), PROJECTION, 800, 2, true);
+                for (int i = 0; i < count; i++) batch.trail(path(i, 300), Vec3d.ZERO, -1, 0);
+                check(batch.linePositionTransforms() == count * 301,
+                        "non-identity paths still transform each unique endpoint exactly once per path");
             }
         }
     }

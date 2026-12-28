@@ -34,6 +34,7 @@ public final class PredictionBatchChecks {
         visibilityAndDetail();
         preparedGeometryCaching();
         bufferReuse();
+        rendererCleanup();
         System.out.println("Prediction batch checks passed: " + checks);
     }
 
@@ -400,6 +401,30 @@ public final class PredictionBatchChecks {
             batch.discard();
             batch.begin(matrices, new Quaternionf(), projection(), 800, 2, false);
             check(batch.endLines() == null, "unfinished frames are discarded without a draw or ghost line");
+        }
+    }
+
+    private static void rendererCleanup() throws Exception {
+        Field current = field(PredictionsRenderer.class, "batch");
+        Field pointer = field(BufferAllocator.class, "pointer");
+        check(current.get(null) == null, "loading the renderer alone reserves no native buffers");
+        for (int cycle = 0; cycle < 2; cycle++) {
+            PredictionRenderBatch batch = new PredictionRenderBatch();
+            current.set(null, batch);
+            try {
+                batch.begin(new MatrixStack(), new Quaternionf(), projection(), 800, 2, true);
+                batch.line(0, 0, -3, 1, 0, -3, -1, -1);
+                batch.sphere(0, 0, -3, 1, -1);
+                batch.glow(0, 0, -3, 1, -1);
+            } finally {
+                PredictionsRenderer.clear();
+            }
+            PredictionsRenderer.clear();
+            check(current.get(null) == null, "consecutive reloads leave the next frame free to allocate a new batch");
+            for (String name : List.of("lineAllocator", "markerAllocator", "glowAllocator")) {
+                check(pointer.getLong(field(PredictionRenderBatch.class, name).get(batch)) == 0,
+                        "renderer frees the pending native allocation for " + name);
+            }
         }
     }
 

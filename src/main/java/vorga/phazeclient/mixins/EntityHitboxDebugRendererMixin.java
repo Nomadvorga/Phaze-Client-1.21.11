@@ -3,7 +3,6 @@ package vorga.phazeclient.mixins;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.DrawStyle;
 import net.minecraft.client.render.debug.EntityHitboxDebugRenderer;
-import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -45,9 +44,8 @@ public class EntityHitboxDebugRendererMixin {
             return GizmoDrawing.box(box, vanillaStyle);
         }
         Vec3d camera = client.gameRenderer.getCamera().getCameraPos();
-        Box relative = box.offset(-camera.x, -camera.y, -camera.z);
         float fillOpacity = module.isFillEnabled() ? module.getFillOpacity() : 0.0F;
-        Render3DUtil.drawBox(new MatrixStack(), relative, color, fillOpacity,
+        Render3DUtil.drawBox(box, camera, color, fillOpacity,
                 module.outlineThickness.getValue(), true);
         HitboxRenderStats.recordCustomStyle();
         HitboxRenderStats.recordMainBox(entity.getId(), highlighted);

@@ -126,6 +126,20 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                         context.takeScreenshot(TestScreenshotOptions.of(scene.id() + "-proof").withDestinationDir(report).disableCounterPrefix());
                         result.put("screenshot", scene.id() + "-proof.png");
                         context.runOnClient(client -> WorldRenderBenchmarkProbe.requireValid());
+                        // Additional fixed-camera pairs only in explicit diagnostic runs, outside the FPS sample.
+                        if (label.startsWith("edges") && scene.feature() == WorldRenderBenchmarkScenes.Feature.NAMETAGS
+                                && scene.quality() != WorldRenderBenchmarkScenes.Quality.LOW) {
+                            context.runOnClient(client -> {
+                                WorldRenderBenchmarkProbe.sampler = null;
+                                WorldRenderBenchmarkProbe.diagnostic = false;
+                                vorga.phazeclient.implement.features.modules.hud.NametagHud.getInstance().backgroundBlurRadius.setValue(0);
+                            });
+                            context.waitTicks(2);
+                            context.takeScreenshot(TestScreenshotOptions.of(scene.id() + "-plain").withDestinationDir(report).disableCounterPrefix());
+                            context.runOnClient(client -> vorga.phazeclient.implement.features.modules.hud.NametagHud.getInstance().background.setValue(false));
+                            context.waitTicks(2);
+                            context.takeScreenshot(TestScreenshotOptions.of(scene.id() + "-transparent").withDestinationDir(report).disableCounterPrefix());
+                        }
                         result.put("status", "passed");
                     } catch (Throwable failure) {
                         result.put("status", "failed");

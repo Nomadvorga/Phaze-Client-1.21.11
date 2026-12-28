@@ -1,35 +1,40 @@
 package vorga.phazeclient.implement.features.modules.integration;
 
+import com.mojang.blaze3d.vertex.VertexFormat;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.RenderTickCounter;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.BlockView;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import vorga.phazeclient.api.system.render.Render3DUtil;
 import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
 
-import java.util.ArrayList;
+import java.lang.ref.WeakReference;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 public final class HolyWorldHelperRenderer {
     private static final float TRAP_RADIUS = 3.5F;
     private static final float TRAP_SHELL_THICKNESS = 1.0F;
-    private static final boolean[][][] TRAP_SHELL = createTrapShell();
-    private static final boolean[][][] UNDERGROUND_TRAP = createUndergroundTrap();
     private static final Face[] FACES = Face.values();
     private static final Geometry TRAP_GEOMETRY = createTrapGeometry();
     private static final Geometry UNDERGROUND_GEOMETRY = createUndergroundGeometry();
     private static final Geometry SMALL_CUBE_GEOMETRY = createCubeGeometry(3.0F);
     private static final Geometry STUN_CUBE_GEOMETRY = createCubeGeometry(30.0F);
     private static final BlockPos.Mutable GROUND_SCAN_POS = new BlockPos.Mutable();
-    private static Object cachedGroundWorld;
+    private static final Matrix3f IDENTITY_NORMAL = new Matrix3f();
+    private static final Vector3f EDGE_NORMAL = new Vector3f();
+    private static WeakReference<BlockView> cachedGroundWorld = new WeakReference<>(null);
     private static long cachedGroundTick = Long.MIN_VALUE;
     private static int cachedGroundMinX;
     private static int cachedGroundMaxX;
@@ -43,6 +48,7 @@ public final class HolyWorldHelperRenderer {
 
     public static void render(MatrixStack matrices, Vec3d cameraPos, RenderTickCounter tickCounter) {
         HolyWorldHelper module = HolyWorldHelper.getInstance();
+        if (!module.isEnabled()) return;
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null) {
             return;
@@ -63,7 +69,8 @@ public final class HolyWorldHelperRenderer {
                     centerZ, color, fillOpacity);
             case STUN -> drawGeometry(matrices, STUN_CUBE_GEOMETRY, centerX, centerY, centerZ, color, fillOpacity);
             case EXPLOSIVE_TRAP -> {
-                if (isAtLeastTwoBlocksAboveGround(client)) {
+                if (client.world != null && isAtLeastTwoBlocksAboveGround(client.world,
+                        client.player.getBoundingBox(), client.world.getTime())) {
                     drawGeometry(matrices, TRAP_GEOMETRY, centerX, centerY, centerZ + 0.5F, color, fillOpacity);
                 } else {
                     drawGeometry(matrices, UNDERGROUND_GEOMETRY, centerX, centerY, centerZ + 0.5F, color, fillOpacity);
@@ -120,7 +127,7 @@ public final class HolyWorldHelperRenderer {
     }
 
     private static Geometry createCubeGeometry(float size) {
-        List<FaceBox> faces = new ArrayList<>(6);
+        FloatArrayList faces = new FloatArrayList(6 * 12);
         Set<Edge> edges = new HashSet<>(12);
         float halfSize = size * 0.5F;
         for (Face face : FACES) {
@@ -130,12 +137,13 @@ public final class HolyWorldHelperRenderer {
     }
 
     private static Geometry createTrapGeometry() {
-        List<FaceBox> faces = new ArrayList<>(256);
+        boolean[][][] shell = createTrapShell();
+        FloatArrayList faces = new FloatArrayList(256 * 12);
         Set<Edge> edges = new HashSet<>(512);
         for (int y = 0; y < 8; y++) {
             for (int z = 0; z < 7; z++) {
                 for (int x = 0; x < 7; x++) {
-                    if (!TRAP_SHELL[y][z][x]) continue;
+                    if (!shell[y][z][x]) continue;
                     float x1 = x - 3.5F;
                     float y1 = y - 4.0F;
                     float z1 = z - 3.5F;
@@ -151,12 +159,13 @@ public final class HolyWorldHelperRenderer {
     }
 
     private static Geometry createUndergroundGeometry() {
-        List<FaceBox> faces = new ArrayList<>(512);
+        boolean[][][] underground = createUndergroundTrap();
+        FloatArrayList faces = new FloatArrayList(512 * 12);
         Set<Edge> edges = new HashSet<>(1024);
         for (int y = 0; y < 4; y++) {
             for (int z = 0; z < 10; z++) {
                 for (int x = 0; x < 10; x++) {
-                    if (!UNDERGROUND_TRAP[y][z][x]) continue;
+                    if (!underground[y][z][x]) continue;
                     float x1 = x - 5.0F;
                     float y1 = y - 2.0F;
                     float z1 = z - 5.0F;
@@ -165,7 +174,7 @@ public final class HolyWorldHelperRenderer {
                         int ny = y + face.dy;
                         int nz = z + face.dz;
                         if (ny < 0 || ny >= 4 || nz < 0 || nz >= 10 || nx < 0 || nx >= 10
-                                || !UNDERGROUND_TRAP[ny][nz][nx]) {
+                                || !underground[ny][nz][nx]) {
                             addGeometryFace(faces, edges, x1, y1, z1, x1 + 1.0F, y1 + 1.0F, z1 + 1.0F, face);
                         }
                     }
@@ -176,16 +185,14 @@ public final class HolyWorldHelperRenderer {
         return Geometry.of(faces, edges);
     }
 
-    private static boolean isAtLeastTwoBlocksAboveGround(MinecraftClient client) {
-        if (client.world == null || client.player == null) return false;
-        var box = client.player.getBoundingBox();
+    static boolean isAtLeastTwoBlocksAboveGround(BlockView world, Box box, long worldTick) {
         int minX = MathHelper.floor(box.minX + 0.001);
         int maxX = MathHelper.floor(box.maxX - 0.001);
         int minZ = MathHelper.floor(box.minZ + 0.001);
         int maxZ = MathHelper.floor(box.maxZ - 0.001);
         int startY = MathHelper.floor(box.minY) - 1;
-        long worldTick = client.world.getTime();
-        if (cachedGroundWorld == client.world
+        boolean sameWorld = cachedGroundWorld.refersTo(world);
+        if (sameWorld
                 && cachedGroundTick == worldTick
                 && cachedGroundMinX == minX && cachedGroundMaxX == maxX
                 && cachedGroundMinZ == minZ && cachedGroundMaxZ == maxZ
@@ -193,28 +200,33 @@ public final class HolyWorldHelperRenderer {
             return cachedAboveGround;
         }
 
-        double highestSurface = Double.NEGATIVE_INFINITY;
+        boolean above = true;
+        int bottomY = world.getBottomY();
+        scan:
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
-                for (int y = startY; y >= client.world.getBottomY(); y--) {
+                for (int y = startY; y >= bottomY; y--) {
                     GROUND_SCAN_POS.set(x, y, z);
-                    var shape = client.world.getBlockState(GROUND_SCAN_POS).getCollisionShape(client.world, GROUND_SCAN_POS);
+                    var shape = world.getBlockState(GROUND_SCAN_POS).getCollisionShape(world, GROUND_SCAN_POS);
                     if (!shape.isEmpty()) {
-                        highestSurface = Math.max(highestSurface,
-                                y + shape.getMax(net.minecraft.util.math.Direction.Axis.Y));
+                        double surface = y + shape.getMax(Direction.Axis.Y);
+                        if (box.minY - surface < 2.0) {
+                            above = false;
+                            break scan;
+                        }
                         break;
                     }
                 }
             }
         }
-        cachedGroundWorld = client.world;
+        if (!sameWorld) cachedGroundWorld = new WeakReference<>(world);
         cachedGroundTick = worldTick;
         cachedGroundMinX = minX;
         cachedGroundMaxX = maxX;
         cachedGroundMinZ = minZ;
         cachedGroundMaxZ = maxZ;
         cachedGroundStartY = startY;
-        cachedAboveGround = highestSurface == Double.NEGATIVE_INFINITY || box.minY - highestSurface >= 2.0;
+        cachedAboveGround = above;
         return cachedAboveGround;
     }
 
@@ -231,22 +243,34 @@ public final class HolyWorldHelperRenderer {
                                      int color, float fillOpacity) {
         MatrixStack.Entry entry = matrices.peek();
         Matrix4f matrix = entry.getPositionMatrix();
-        float alpha = ((color >>> 24) & 255) / 255.0F;
-        float red = ((color >>> 16) & 255) / 255.0F;
-        float green = ((color >>> 8) & 255) / 255.0F;
-        float blue = (color & 255) / 255.0F;
-        float fillAlpha = alpha * fillOpacity;
-
+        boolean identity = (matrix.properties() & Matrix4f.PROPERTY_IDENTITY) != 0;
+        float fillAlpha = (color >>> 24) / 255.0F * fillOpacity;
         if (fillAlpha > 0.0F) {
             BufferBuilder fill = WorldOverlayRenderer.buffer(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR, 1.0F, true);
-            for (FaceBox face : geometry.faces) {
-                addFace(fill, matrix, face, offsetX, offsetY, offsetZ, red, green, blue, fillAlpha);
+            int packed = (int) (fillAlpha * 255.0F) << 24 | (color & 0x00FFFFFF);
+            float[] xyz = geometry.faces;
+            if (identity) {
+                for (int i = 0; i < xyz.length; i += 3) {
+                    fill.vertex(xyz[i] + offsetX, xyz[i + 1] + offsetY, xyz[i + 2] + offsetZ).color(packed);
+                }
+            } else {
+                for (int i = 0; i < xyz.length; i += 3) {
+                    fill.vertex(matrix, xyz[i] + offsetX, xyz[i + 1] + offsetY, xyz[i + 2] + offsetZ).color(packed);
+                }
             }
         }
 
-        BufferBuilder outline = WorldOverlayRenderer.buffer(VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH, 2.0F, true);
-        for (Edge edge : geometry.edges) {
-            addLine(outline, entry, edge, offsetX, offsetY, offsetZ, red, green, blue, alpha);
+        BufferBuilder outline = WorldOverlayRenderer.buffer(VertexFormat.DrawMode.LINES,
+                VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH, 2.0F, true);
+        if (identity && entry.getNormalMatrix().equals(IDENTITY_NORMAL)) {
+            for (Edge e : geometry.edges) {
+                outline.vertex(e.startX + offsetX, e.startY + offsetY, e.startZ + offsetZ)
+                        .color(color).normal(e.normalX, e.normalY, e.normalZ).lineWidth(2.0F);
+                outline.vertex(e.endX + offsetX, e.endY + offsetY, e.endZ + offsetZ)
+                        .color(color).normal(e.normalX, e.normalY, e.normalZ).lineWidth(2.0F);
+            }
+        } else {
+            for (Edge edge : geometry.edges) addLine(outline, entry, edge, offsetX, offsetY, offsetZ, color);
         }
     }
 
@@ -257,73 +281,46 @@ public final class HolyWorldHelperRenderer {
         return Math.sqrt(dx * dx + dy * dy + dz * dz) > TRAP_RADIUS;
     }
 
-    private static void addGeometryFace(List<FaceBox> faces, Set<Edge> edges, float x1, float y1, float z1,
+    private static void addGeometryFace(FloatArrayList faces, Set<Edge> edges, float x1, float y1, float z1,
                                         float x2, float y2, float z2, Face face) {
-        faces.add(new FaceBox(x1, y1, z1, x2, y2, z2, face));
         switch (face) {
-            case DOWN -> addQuadEdges(edges, x1, y1, z1, x1, y1, z2, x2, y1, z2, x2, y1, z1);
-            case UP -> addQuadEdges(edges, x1, y2, z1, x2, y2, z1, x2, y2, z2, x1, y2, z2);
-            case NORTH -> addQuadEdges(edges, x1, y1, z1, x2, y1, z1, x2, y2, z1, x1, y2, z1);
-            case SOUTH -> addQuadEdges(edges, x1, y1, z2, x1, y2, z2, x2, y2, z2, x2, y1, z2);
-            case WEST -> addQuadEdges(edges, x1, y1, z1, x1, y2, z1, x1, y2, z2, x1, y1, z2);
-            case EAST -> addQuadEdges(edges, x2, y1, z1, x2, y1, z2, x2, y2, z2, x2, y2, z1);
+            case DOWN -> addQuad(faces, edges, x1, y1, z1, x1, y1, z2, x2, y1, z2, x2, y1, z1);
+            case UP -> addQuad(faces, edges, x1, y2, z1, x2, y2, z1, x2, y2, z2, x1, y2, z2);
+            case NORTH -> addQuad(faces, edges, x1, y1, z1, x2, y1, z1, x2, y2, z1, x1, y2, z1);
+            case SOUTH -> addQuad(faces, edges, x1, y1, z2, x1, y2, z2, x2, y2, z2, x2, y1, z2);
+            case WEST -> addQuad(faces, edges, x1, y1, z1, x1, y2, z1, x1, y2, z2, x1, y1, z2);
+            case EAST -> addQuad(faces, edges, x2, y1, z1, x2, y1, z2, x2, y2, z2, x2, y2, z1);
         }
     }
 
-    private static void addQuadEdges(Set<Edge> edges,
-                                     float ax, float ay, float az, float bx, float by, float bz,
-                                     float cx, float cy, float cz, float dx, float dy, float dz) {
+    private static void addQuad(FloatArrayList faces, Set<Edge> edges,
+                                float ax, float ay, float az, float bx, float by, float bz,
+                                float cx, float cy, float cz, float dx, float dy, float dz) {
+        // Pack each visible face in the same order as its boundary edges, once when building the mesh.
+        faces.add(ax); faces.add(ay); faces.add(az);
+        faces.add(bx); faces.add(by); faces.add(bz);
+        faces.add(cx); faces.add(cy); faces.add(cz);
+        faces.add(dx); faces.add(dy); faces.add(dz);
         edges.add(Edge.of(ax, ay, az, bx, by, bz));
         edges.add(Edge.of(bx, by, bz, cx, cy, cz));
         edges.add(Edge.of(cx, cy, cz, dx, dy, dz));
         edges.add(Edge.of(dx, dy, dz, ax, ay, az));
     }
 
-    private static void addFace(BufferBuilder buffer, Matrix4f matrix, FaceBox box,
-                                float offsetX, float offsetY, float offsetZ,
-                                float r, float g, float b, float a) {
-        float x1 = box.x1 + offsetX;
-        float y1 = box.y1 + offsetY;
-        float z1 = box.z1 + offsetZ;
-        float x2 = box.x2 + offsetX;
-        float y2 = box.y2 + offsetY;
-        float z2 = box.z2 + offsetZ;
-        switch (box.face) {
-            case DOWN -> addQuad(buffer, matrix, r, g, b, a, x1, y1, z1, x1, y1, z2, x2, y1, z2, x2, y1, z1);
-            case UP -> addQuad(buffer, matrix, r, g, b, a, x1, y2, z1, x2, y2, z1, x2, y2, z2, x1, y2, z2);
-            case NORTH -> addQuad(buffer, matrix, r, g, b, a, x1, y1, z1, x2, y1, z1, x2, y2, z1, x1, y2, z1);
-            case SOUTH -> addQuad(buffer, matrix, r, g, b, a, x1, y1, z2, x1, y2, z2, x2, y2, z2, x2, y1, z2);
-            case WEST -> addQuad(buffer, matrix, r, g, b, a, x1, y1, z1, x1, y2, z1, x1, y2, z2, x1, y1, z2);
-            case EAST -> addQuad(buffer, matrix, r, g, b, a, x2, y1, z1, x2, y1, z2, x2, y2, z2, x2, y2, z1);
-        }
-    }
-
-    private static void addQuad(BufferBuilder buffer, Matrix4f matrix, float r, float g, float b, float a,
-                                float ax, float ay, float az, float bx, float by, float bz,
-                                float cx, float cy, float cz, float dx, float dy, float dz) {
-        buffer.vertex(matrix, ax, ay, az).color(r, g, b, a);
-        buffer.vertex(matrix, bx, by, bz).color(r, g, b, a);
-        buffer.vertex(matrix, cx, cy, cz).color(r, g, b, a);
-        buffer.vertex(matrix, dx, dy, dz).color(r, g, b, a);
-    }
-
     private static void addLine(BufferBuilder buffer, MatrixStack.Entry entry, Edge edge,
-                                float offsetX, float offsetY, float offsetZ,
-                                float r, float g, float b, float a) {
+                                float offsetX, float offsetY, float offsetZ, int color) {
         Matrix4f matrix = entry.getPositionMatrix();
+        Vector3f normal = entry.transformNormal(edge.normalX, edge.normalY, edge.normalZ, EDGE_NORMAL);
         buffer.vertex(matrix, edge.startX + offsetX, edge.startY + offsetY, edge.startZ + offsetZ)
-                .color(r, g, b, a).normal(entry, edge.normalX, edge.normalY, edge.normalZ).lineWidth(2.0F);
+                .color(color).normal(normal.x, normal.y, normal.z).lineWidth(2.0F);
         buffer.vertex(matrix, edge.endX + offsetX, edge.endY + offsetY, edge.endZ + offsetZ)
-                .color(r, g, b, a).normal(entry, edge.normalX, edge.normalY, edge.normalZ).lineWidth(2.0F);
+                .color(color).normal(normal.x, normal.y, normal.z).lineWidth(2.0F);
     }
 
-    private record Geometry(FaceBox[] faces, Edge[] edges) {
-        private static Geometry of(List<FaceBox> faces, Set<Edge> edges) {
-            return new Geometry(faces.toArray(new FaceBox[0]), edges.toArray(new Edge[0]));
+    private record Geometry(float[] faces, Edge[] edges) {
+        private static Geometry of(FloatArrayList faces, Set<Edge> edges) {
+            return new Geometry(faces.toFloatArray(), edges.toArray(Edge[]::new));
         }
-    }
-
-    private record FaceBox(float x1, float y1, float z1, float x2, float y2, float z2, Face face) {
     }
 
     private record Edge(float startX, float startY, float startZ, float endX, float endY, float endZ,

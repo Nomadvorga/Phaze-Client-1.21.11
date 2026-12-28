@@ -79,13 +79,10 @@ public final class HitRangeCircleRenderer {
                 if ((color >>> 24) != 0) drawCircleQuad(matrices, buffer(VertexFormat.DrawMode.QUADS), dy, color);
             }
             case FILLED -> {
-                if ((color >>> 24) != 0) {
-                    drawCircleTriangles(matrices, buffer(VertexFormat.DrawMode.TRIANGLES), dy, color);
-                }
-                int outlineColor = outlineColor(color, config.outlineOpacity.getValue());
-                if ((outlineColor >>> 24) != 0) {
-                    drawCircleLines(matrices, buffer(VertexFormat.DrawMode.DEBUG_LINES), dy + FILLED_OUTLINE_Y_EPSILON, outlineColor);
-                }
+                int outline = outlineColor(color, config.outlineOpacity.getValue());
+                BufferBuilder fill = (color >>> 24) != 0 ? buffer(VertexFormat.DrawMode.TRIANGLES) : null;
+                BufferBuilder lines = (outline >>> 24) != 0 ? buffer(VertexFormat.DrawMode.DEBUG_LINES) : null;
+                drawFilledCircle(matrices, fill, lines, dy, color, outline);
             }
         }
     }
@@ -156,22 +153,47 @@ public final class HitRangeCircleRenderer {
         }
     }
 
+    static void drawFilledCircle(MatrixStack matrices, BufferBuilder fill, BufferBuilder lines,
+                                 float dy, int argb, int outline) {
+        if (fill == null) {
+            if (lines != null) drawCircleLines(matrices, lines, dy + FILLED_OUTLINE_Y_EPSILON, outline);
+            return;
+        }
+        Matrix4f matrix = matrices.peek().getPositionMatrix();
+        if ((matrix.properties() & Matrix4f.PROPERTY_TRANSLATION) != 0) {
+            translatedDisc(matrix, fill, lines, dy, argb, outline);
+            return;
+        }
+        // A rotation can change all three coordinates of the raised outline.
+        drawCircleTriangles(matrices, fill, dy, argb);
+        if (lines != null) drawCircleLines(matrices, lines, dy + FILLED_OUTLINE_Y_EPSILON, outline);
+    }
+
+    private static void translatedDisc(Matrix4f matrix, BufferBuilder fill, BufferBuilder lines,
+                                       float dy, int argb, int outline) {
+        float x = matrix.m30(), y = dy + matrix.m31(), z = matrix.m32();
+        float lineY = dy + FILLED_OUTLINE_Y_EPSILON + matrix.m31();
+        float ax = innerXZ[0] + x, az = innerXZ[1] + z;
+        for (int i = 0; i < segments; i++) {
+            int next = (i + 1) * 2;
+            float bx = innerXZ[next] + x, bz = innerXZ[next + 1] + z;
+            fill.vertex(x, y, z).color(argb);
+            fill.vertex(ax, y, az).color(argb);
+            fill.vertex(bx, y, bz).color(argb);
+            if (lines != null) {
+                lines.vertex(ax, lineY, az).color(outline);
+                lines.vertex(bx, lineY, bz).color(outline);
+            }
+            ax = bx; az = bz;
+        }
+    }
+
     private static void drawCircleTriangles(MatrixStack matrices, BufferBuilder vertices, float dy, int argb) {
         Matrix4f positionMatrix = matrices.peek().getPositionMatrix();
         if ((positionMatrix.properties() & Matrix4f.PROPERTY_TRANSLATION) != 0) {
-            float x = positionMatrix.m30(), y = dy + positionMatrix.m31(), z = positionMatrix.m32();
-            float ax = innerXZ[0] + x, az = innerXZ[1] + z;
-            for (int i = 0; i < segments; i++) {
-                int next = (i + 1) * 2;
-                float bx = innerXZ[next] + x, bz = innerXZ[next + 1] + z;
-                vertices.vertex(x, y, z).color(argb);
-                vertices.vertex(ax, y, az).color(argb);
-                vertices.vertex(bx, y, bz).color(argb);
-                ax = bx; az = bz;
-            }
+            translatedDisc(positionMatrix, vertices, null, dy, argb, 0);
             return;
         }
-
         transformPoints(positionMatrix, innerXZ, transformedInner, dy);
         positionMatrix.transformPosition(0, dy, 0, TRANSFORM_POINT);
         float cx = TRANSFORM_POINT.x, cy = TRANSFORM_POINT.y, cz = TRANSFORM_POINT.z;
