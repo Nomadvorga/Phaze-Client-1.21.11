@@ -110,11 +110,12 @@ public final class CosmeticsLifecycleChecks {
                     "background preparation has no GPU registration: " + method.name);
         }
         ClassNode view = readClass(ROOT + "menu/components/implement/other/CosmeticsViewComponent");
-        List<MethodNode> uploadSites = view.methods.stream()
+        ClassNode preview = readClass(ROOT + "menu/components/implement/other/CosmeticPlayerPreview");
+        List<MethodNode> uploadSites = java.util.stream.Stream.concat(view.methods.stream(), preview.methods.stream())
                 .filter(candidate -> calls(candidate).contains("uploadPrewarmed")).toList();
         check(uploadSites.size() == 1
                         && calls(uploadSites.getFirst()).stream().filter("uploadPrewarmed"::equals).count() == 1
-                        && calls(method(view, "renderPreview")).contains("island")
+                        && calls(method(preview, "renderPreview")).contains("island")
                         && !calls(method(view, "render")).contains("uploadPrewarmed"),
                 "only the live preview island advances the shared upload budget, including cached-menu frames");
         AbstractInsnNode budget = uploadSites.getFirst().instructions.getFirst();

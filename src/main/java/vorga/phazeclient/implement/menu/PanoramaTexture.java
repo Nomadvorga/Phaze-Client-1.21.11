@@ -25,6 +25,10 @@ final class PanoramaTexture extends AbstractTexture {
         }
     }
 
+    boolean isUploaded() {
+        return glTexture != null && !glTexture.isClosed();
+    }
+
     static PanoramaTexture upload(Identifier id, NativeImage image) {
         try (image) {
             return uploadBorrowed(id, image);

@@ -1,144 +1,42 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
-import vorga.phazeclient.implement.menu.TextInput;
-
-import vorga.phazeclient.implement.cosmetics.CosmeticPlayerPreviewInputs;
-import vorga.phazeclient.implement.cosmetics.CosmeticPlayerPreviewRenderer;
-import vorga.phazeclient.implement.cosmetics.CosmeticPreviewFrame;
-import vorga.phazeclient.implement.cosmetics.CosmeticPreviewResources;
-import net.minecraft.client.gui.ScreenRect;
-import net.minecraft.client.gui.render.state.special.EntityGuiElementRenderState;
-import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.entity.EntityRenderManager;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.state.EntityRenderState;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import vorga.phazeclient.base.util.render.GuiMatrix;
-import vorga.phazeclient.implement.cosmetics.PreviewMarker;
-import vorga.phazeclient.mixins.DrawContextStateAccessor;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.item.ItemStack;
-import org.lwjgl.glfw.GLFW;
-import net.minecraft.util.Identifier;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
 import vorga.phazeclient.api.system.animation.FrameRepaint;
 import vorga.phazeclient.api.system.animation.implement.DecelerateAnimation;
-import vorga.phazeclient.api.system.font.msdf.MsdfFont;
-import vorga.phazeclient.api.system.font.msdf.MsdfFonts;
-import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
-import vorga.phazeclient.api.system.shape.ShapeProperties;
-import vorga.phazeclient.api.system.shape.batched.BatchedRectangle;
-import vorga.phazeclient.base.util.Lang;
-import vorga.phazeclient.base.util.math.MathUtil;
-import vorga.phazeclient.core.Main;
-import vorga.phazeclient.implement.menu.components.implement.other.CosmeticCatalogIndex.CatalogItem;
+import vorga.phazeclient.implement.cosmetics.CosmeticPreviewResources;
 import vorga.phazeclient.implement.cosmetics.CosmeticsRenderer;
 import vorga.phazeclient.implement.cosmetics.CosmeticsState;
-import vorga.phazeclient.implement.menu.MenuStyle;
-import vorga.phazeclient.implement.menu.MenuFrameCache;
-import vorga.phazeclient.implement.menu.UiMsdfIconAtlas;
 import vorga.phazeclient.implement.menu.components.AbstractComponent;
+import vorga.phazeclient.implement.menu.components.implement.other.CosmeticLayout.Layout;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 
-import vorga.phazeclient.implement.menu.components.implement.other.CosmeticLayout.Layout;
-import vorga.phazeclient.implement.menu.components.implement.other.CosmeticLayout.Rect;
+import static vorga.phazeclient.implement.menu.components.AbstractComponent.INACTIVE_MOUSE;
+import static vorga.phazeclient.implement.menu.components.implement.other.CosmeticViewState.CATEGORIES;
 
-import static vorga.phazeclient.implement.menu.components.implement.other.CosmeticLayout.CARD_CAPTION_HEIGHT;
-import static vorga.phazeclient.implement.menu.components.implement.other.CosmeticLayout.CARD_GAP;
-import static vorga.phazeclient.implement.menu.components.implement.other.CosmeticLayout.GAP;
-import static vorga.phazeclient.implement.menu.components.implement.other.CosmeticLayout.INSET;
-import static vorga.phazeclient.implement.menu.components.implement.other.CosmeticLayout.UNIT;
-
+/** Owns the locker lifecycle, shared geometry and the order of the menu layers. */
 public final class CosmeticsViewComponent extends AbstractComponent {
-    private static final float SORT_LABEL_SIZE = 6.2F;
-    private static final float SORT_OPTION_SIZE = 6.9F;
-    private static final String[] CATEGORIES = {"ALL", "WINGS", "HALOS", "BACK_WINGS", "PETS", "TAILS", "GLOVES", "HATS", "TRAILS", "ACCESSORIES", "HAND_EFFECTS", "BOOTS", "AURAS", "JACKETS"};
-    private static final float TITLE_SIZE = 8.4F;
-    private static final float LABEL_SIZE = 5.8F;
-    private static final float CARD_LABEL_SIZE = 5.9F;
-    private static final Identifier[] CATEGORY_ICONS = java.util.Arrays.stream(CATEGORIES)
-            .map(name -> Identifier.of("phaze", "textures/cosmetics/category_" + name.toLowerCase(Locale.ROOT) + ".png"))
-            .toArray(Identifier[]::new);
-    private static final Identifier ICON_SORT_AZ = Identifier.of("phaze", "textures/cosmetics/sort_descending.png");
-    private static final Identifier ICON_SORT_ZA = Identifier.of("phaze", "textures/cosmetics/sort_ascending.png");
-    private static final Identifier ICON_EYE = Identifier.of("phaze", "textures/cosmetics/eye.png");
-    private static final Identifier ICON_EYE_SLASH = Identifier.of("phaze", "textures/cosmetics/eye_slash.png");
-    private static final float DEFAULT_PREVIEW_YAW = -35.0F;
-    private static final float DEFAULT_PREVIEW_PITCH = 18.0F;
-
-    private boolean open;
-    private String category = "ALL";
-    private record PreviewKey(CosmeticPlayerPreviewInputs.Content player, float pitch, boolean hidden, ItemStack heldItem) {}
-    private final CosmeticPlayerPreviewInputs previewInputs = new CosmeticPlayerPreviewInputs();
-    private CosmeticPreviewFrame previewFrame;
-    private PlayerEntityRenderState cachedPreviewRenderState;
-    private String previewSelection = CosmeticsState.NONE;
-    private float previewYaw = DEFAULT_PREVIEW_YAW;
-    private float previewPitch = DEFAULT_PREVIEW_PITCH;
-    private double catalogScroll;
-    private double smoothedCatalogScroll;
-    private boolean hasVisibleCatalogModels;
-    private boolean draggingPreview;
-    private double previewDragX;
-    private double previewDragY;
-    private boolean draggingCatalogScrollbar;
-    private float scrollbarGrabOffset;
     private final Animation pageAnimation = new DecelerateAnimation().setMs(180).setValue(1);
-    private final Animation[] categoryHoverAnimations = java.util.stream.IntStream.range(0, CATEGORIES.length)
-            .mapToObj(index -> new DecelerateAnimation().setMs(160).setValue(1).setDirectionAndFinish(Direction.BACKWARDS))
-            .toArray(Animation[]::new);
-    private final Animation actionHoverAnimation = new DecelerateAnimation()
-            .setMs(170).setValue(1).setDirectionAndFinish(Direction.BACKWARDS);
-    private final Map<String, CardAnimations> cardAnimations = new HashMap<>();
+    private final CosmeticViewState ui = new CosmeticViewState();
+    private final CosmeticInput input = new CosmeticInput(ui, this::playButtonClickSound);
+    private final CosmeticPainter paint = new CosmeticPainter();
+    private final CosmeticCatalogPanel catalog = new CosmeticCatalogPanel(ui, paint);
+    private final CosmeticLoadoutPanel loadout = new CosmeticLoadoutPanel(ui, paint);
+    private final CosmeticToolbar toolbar = new CosmeticToolbar(ui, paint);
     private Layout currentLayout;
-    private final CosmeticCatalogIndex catalogIndex = new CosmeticCatalogIndex();
-    private String searchQuery = "";
-    private boolean searchFocused;
-    private boolean searchSelectAll;
-    private boolean sortDescending;
-    private boolean sortOpen;
-    private final Animation sortAnimation = new DecelerateAnimation().setMs(250).setValue(1)
-            .setDirectionAndFinish(Direction.BACKWARDS);
-    private final Map<String, Animation> controlHoverAnimations = new HashMap<>();
-    private boolean hideEquippedCosmetics;
-    private boolean itemPickerOpen;
-    private boolean materialPickerOpen;
-    private int selectedItemType;
-    private int selectedMaterial = 4;
-    private ItemStack selectedPreviewItem = ItemStack.EMPTY;
-    private final Animation itemPickerAnimation = new DecelerateAnimation().setMs(140).setValue(1)
-            .setDirectionAndFinish(Direction.BACKWARDS);
-    private final Animation materialPickerAnimation = new DecelerateAnimation().setMs(140).setValue(1)
-            .setDirectionAndFinish(Direction.BACKWARDS);
-    private final CosmeticPreviewItems previewItems = new CosmeticPreviewItems();
 
     public CosmeticsViewComponent() {
         pageAnimation.setDirectionAndFinish(Direction.BACKWARDS);
     }
 
-    private void releasePlayerPreview() {
-        previewInputs.clear();
-        if (previewFrame != null) {
-            CosmeticPlayerPreviewRenderer.release(previewFrame);
-            previewFrame.close();
-            previewFrame = null;
-            cachedPreviewRenderState = null;
-        }
-    }
-
     public void open() {
-        releasePlayerPreview();
-        open = true;
+        input.release();
+        loadout.releasePlayerPreview();
+        ui.begin();
         CosmeticPreviewResources.track(MinecraftClient.getInstance().getResourceManager());
         pageAnimation.setDirectionAndFinish(Direction.FORWARDS);
         CosmeticsState.getInstance().refreshCatalog();
@@ -147,959 +45,86 @@ public final class CosmeticsViewComponent extends AbstractComponent {
             prewarmIds.add(entry.name());
         }
         CosmeticsRenderer.prewarmCatalog(prewarmIds);
-        catalogScroll = 0.0D;
-        smoothedCatalogScroll = 0.0D;
-        previewSelection = CosmeticsState.NONE;
-        previewYaw = DEFAULT_PREVIEW_YAW;
-        previewPitch = DEFAULT_PREVIEW_PITCH;
     }
 
     public void close() {
-        open = false;
-        hasVisibleCatalogModels = false;
-        releasePlayerPreview();
+        ui.close();
+        input.release();
+        catalog.close();
+        toolbar.close();
         pageAnimation.setDirectionAndFinish(Direction.BACKWARDS);
-        draggingPreview = false;
-        draggingCatalogScrollbar = false;
-        sortOpen = false;
-        sortAnimation.setDirectionAndFinish(Direction.BACKWARDS);
-        searchFocused = false;
-        searchSelectAll = false;
-        itemPickerOpen = false;
-        materialPickerOpen = false;
-        CosmeticsRenderer.discardPrewarmed();
+        try {
+            loadout.releasePlayerPreview();
+        } finally {
+            CosmeticsRenderer.discardPrewarmed();
+        }
     }
 
     public boolean isOpen() {
-        return open;
+        return ui.open;
     }
 
     public long catalogAnimationFrame() {
-        return open && hasVisibleCatalogModels ? CosmeticsRenderer.catalogAnimationFrame() : 0;
+        return ui.open ? catalog.animationFrame() : 0;
     }
 
     public boolean shouldRender() {
-        return open || pageAnimation.getOutputFloat() > 0.002F;
+        return ui.open || pageAnimation.getOutputFloat() > 0.002F;
     }
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         if (!shouldRender()) return;
+        if (input.dragging()) FrameRepaint.now();
+        if (ui.search.focused()) FrameRepaint.blink(500L);
 
-        if (draggingPreview || draggingCatalogScrollbar) FrameRepaint.now();
-        if (searchFocused) FrameRepaint.blink(500L);
-
-        float inheritedAlpha = globalAlpha;
-        globalAlpha *= pageAnimation.getOutputFloat();
         Layout layout = layout();
-        try {
-            int pointerX = sortOpen ? INACTIVE_MOUSE : mouseX;
-            int pointerY = sortOpen ? INACTIVE_MOUSE : mouseY;
-            renderTitle(context, layout);
-            renderCategories(context, layout, pointerX, pointerY);
-            renderCatalog(context, layout, pointerX, pointerY);
-            renderPreview(context, layout, pointerX, pointerY);
-            renderItemPicker(context, layout, pointerX, pointerY);
-            renderToolbar(context, layout, mouseX, mouseY);
-        } finally {
-            globalAlpha = inheritedAlpha;
-        }
-    }
-
-    private void renderTitle(DrawContext context, Layout layout) {
-        var matrices = context.getMatrices();
-        MsdfRenderer.renderText(
-                MsdfFonts.bold(), tr("Гардероб", "Locker"), TITLE_SIZE, applyGlobalAlpha(MenuStyle.TEXT_PRIMARY),
-                GuiMatrix.mat4(matrices), layout.heading().x(), layout.heading().y(), 0.0F
-        );
-        boolean hasPlayer = MinecraftClient.getInstance().player != null;
-        if (hasPlayer) renderLoadoutHead(context, layout.previewPanel().x(), layout.heading().y());
-        text(context, tr("Ваш образ", "Your loadout"), 7.2F,
-                layout.previewPanel().x() + (hasPlayer ? 13 : 0), layout.heading().y() + 1, MenuStyle.TEXT_PRIMARY);
-    }
-
-    private void renderLoadoutHead(DrawContext context, float x, float y) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        Identifier skin = client.player.getSkin().body().texturePath();
-        for (int u : new int[]{8, 40}) {
-            context.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, skin, Math.round(x), Math.round(y),
-                    u, 8, 9, 9, 8, 8, 64, 64, applyGlobalAlpha(-1));
-        }
-    }
-
-    private void renderCategories(DrawContext context, Layout layout, int mouseX, int mouseY) {
-        CosmeticCatalogIndex index = catalogIndex();
-        for (int i = 0; i < CATEGORIES.length; i++) {
-            String label = CATEGORIES[i];
-            Rect tab = layout.categoryRect(i);
-            boolean selected = label.equals(category);
-            boolean hovered = tab.contains(mouseX, mouseY);
-            Animation hoverAnimation = categoryHoverAnimations[i];
-            hoverAnimation.setDirection(hovered ? Direction.FORWARDS : Direction.BACKWARDS);
-            float hoverProgress = hoverAnimation.getOutputFloat();
-            if (selected || hoverProgress > 0.01F) {
-                int fill = selected
-                        ? MenuStyle.mix(MenuStyle.PANEL_CHIP | 0xFF000000, MenuStyle.TEXT_PRIMARY, 0.09F)
-                        : MenuStyle.withAlpha(MenuStyle.TEXT_PRIMARY, hoverProgress * 0.055F);
-                fill(context, tab, fill, UNIT / 2.0F);
-            }
-            int textColor = selected ? MenuStyle.TEXT_PRIMARY : MenuStyle.TEXT_MUTED;
-            UiMsdfIconAtlas.renderIconInkFitted(context, CATEGORY_ICONS[i], tab.x() + GAP, tab.centerY(),
-                    GAP, GAP, applyGlobalAlpha(textColor));
-            String count = " (" + index.count(label) + ")";
-            float countWidth = MsdfFonts.medium().getWidth(count, 5.6F);
-            String caption = fitText(MsdfFonts.medium(), categoryLabel(label), 5.6F,
-                    tab.width() - 18 - countWidth) + count;
-            text(context, caption, 5.6F,
-                    tab.x() + 16, MenuStyle.centerMsdfTextY(5.6F, tab.y(), tab.height()), textColor);
-        }
-    }
-
-    private CosmeticCatalogIndex catalogIndex() {
-        catalogIndex.refresh(CosmeticsState.getInstance().getCatalog(), Lang.getActive());
-        return catalogIndex;
-    }
-
-    private static String categoryLabel(String category) {
-        return Lang.t("cosmetics.category." + category.toLowerCase(Locale.ROOT));
-    }
-
-    private void renderCatalog(DrawContext context, Layout layout, int mouseX, int mouseY) {
-        hasVisibleCatalogModels = false;
-        List<CatalogItem> items = allCatalogItems();
-        List<VisibleCard> visibleCards = new ArrayList<>(12);
-        Rect viewport = layout.catalog();
-        double maxScroll = layout.catalogMaxScroll(items.size());
-        catalogScroll = Math.max(-maxScroll, Math.min(0.0D, catalogScroll));
-        smoothedCatalogScroll = Math.max(-maxScroll, Math.min(0.0D, smoothedCatalogScroll));
-        smoothedCatalogScroll = MathUtil.interpolateSmooth(
-                3.2D, smoothedCatalogScroll, catalogScroll
-        );
-        if (Math.abs(smoothedCatalogScroll - catalogScroll) < 0.01D) {
-            smoothedCatalogScroll = catalogScroll;
-        }
-
-        Main.getInstance().getScissorManager().push(
-                GuiMatrix.mat4(context.getMatrices()),
-                viewport.x(), viewport.y(), viewport.width(), viewport.height()
-        );
-        try {
-            if (items.isEmpty()) {
-                String empty = fitText(MsdfFonts.medium(), Lang.t("cosmetics.empty"), LABEL_SIZE,
-                        viewport.width() - INSET * 2.0F);
-                MsdfRenderer.renderText(
-                        MsdfFonts.medium(), empty, LABEL_SIZE, applyGlobalAlpha(MenuStyle.TEXT_MUTED),
-                        GuiMatrix.mat4(context.getMatrices()),
-                        MenuStyle.centerMsdfTextX(MsdfFonts.medium(), empty, LABEL_SIZE, viewport.x(), viewport.width()),
-                        MenuStyle.centerMsdfTextY(LABEL_SIZE, viewport.y(), viewport.height()), 0.0F
-                );
-            }
-            int limit = layout.cardLimit(smoothedCatalogScroll, items.size());
-            for (int i = layout.firstCard(smoothedCatalogScroll); i < limit; i++) {
-                CatalogItem item = items.get(i);
-                Rect bounds = layout.cardRect(i, smoothedCatalogScroll);
-                float cardX = bounds.x();
-                float cardY = bounds.y();
-                float cardW = bounds.width();
-                float cardH = bounds.height();
-                if (bounds.bottom() < viewport.y() || bounds.y() > viewport.bottom()) {
-                    continue;
-                }
-                boolean available = CosmeticsState.getInstance().isAvailable(item.id());
-                boolean selected = item.id().equalsIgnoreCase(previewSelection);
-                boolean equipped = CosmeticsState.getInstance().isEquipped(item.id());
-                boolean hovered = viewport.contains(mouseX, mouseY)
-                        && layout.cardVisualRect(i, smoothedCatalogScroll).contains(mouseX, mouseY);
-                CardAnimations animations = cardAnimations.computeIfAbsent(
-                        item.normalizedId(), ignored -> new CardAnimations(hovered, selected)
-                );
-                animations.hover.setDirection(hovered ? Direction.FORWARDS : Direction.BACKWARDS);
-                animations.selection.setDirection(selected ? Direction.FORWARDS : Direction.BACKWARDS);
-                float hoverProgress = animations.hover.getOutputFloat();
-                float selectionProgress = animations.selection.getOutputFloat();
-
-                int fill = !available ? MenuStyle.CARD_DISABLED : equipped ? 0xFF10301A : MenuStyle.CARD_INNER;
-                fill = MenuStyle.mix(fill, MenuStyle.TEXT_PRIMARY, hoverProgress * 0.07F);
-                fill = MenuStyle.mix(fill, MenuStyle.CHIP_ACTIVE, selectionProgress * 0.06F);
-                fill(context, new Rect(cardX, cardY, cardW, cardH - CARD_CAPTION_HEIGHT),
-                        fill | 0xFF000000, UNIT);
-
-                String label = catalogItemLabel(item);
-                int textColor = !available ? MenuStyle.TEXT_MUTED : MenuStyle.TEXT_PRIMARY;
-                visibleCards.add(new VisibleCard(
-                        item, cardX, cardY, cardW, cardH,
-                        available, selected, equipped, hoverProgress, selectionProgress, label, textColor
-                ));
-            }
-
-            BatchedRectangle.flushIfBatching();
-            for (VisibleCard card : visibleCards) {
-                if (!card.available) continue;
-                Rect thumbnail = layout.thumbnailRect(new Rect(card.x(), card.y(), card.width(), card.height()));
-                Main.getInstance().getScissorManager().push(GuiMatrix.mat4(context.getMatrices()),
-                        card.x(), card.y(), card.width(), card.height() - CARD_CAPTION_HEIGHT);
-                try {
-                    renderCatalogModelPreview(context, card.item.id(),
-                            thumbnail.x(), thumbnail.y(), thumbnail.width(), thumbnail.height());
-                } finally {
-                    BatchedRectangle.flushIfBatching();
-                    Main.getInstance().getScissorManager().pop();
-                }
-            }
-
-            for (VisibleCard card : visibleCards) {
-                drawWrappedText(context, card.label, MsdfFonts.medium(), CARD_LABEL_SIZE,
-                        card.x() + UNIT, card.y() + card.height() - CARD_CAPTION_HEIGHT + UNIT,
-                        card.width() - GAP, card.textColor);
-
-                if (!card.equipped && !card.available) {
-                    String missing = fitText(MsdfFonts.bold(), Lang.t("cosmetics.missing_suffix"),
-                            4.2F, card.width() - GAP * 2.0F);
-                    MsdfRenderer.renderText(
-                            MsdfFonts.bold(), missing, 4.2F, applyGlobalAlpha(MenuStyle.TEXT_MUTED),
-                            GuiMatrix.mat4(context.getMatrices()),
-                            card.x() + card.width() - MsdfFonts.bold().getWidth(missing, 4.2F) - GAP,
-                            card.y() + UNIT, 0.0F
-                    );
-                }
-            }
-
-            BatchedRectangle.flushIfBatching();
-            context.getMatrices().pushMatrix();
-            try {
-                context.getMatrices().translate(0.0F, 0.0F);
-                for (VisibleCard card : visibleCards) {
-                    if (card.equipped) {
-                        renderEquippedBadge(context, card.x(), card.y(), card.width(), card.height() - CARD_CAPTION_HEIGHT);
-                    }
-                    if (card.hoverProgress > 0.002F) {
-                        rectangle.render(ShapeProperties.create(context.getMatrices(), card.x() + 0.5F, card.y() + 0.5F,
-                                        card.width() - 1, card.height() - CARD_CAPTION_HEIGHT - 1)
-                                .round(UNIT - 0.5F).color(0).thickness(1.6F)
-                                .outlineColor(applyGlobalAlpha(MenuStyle.withAlpha(MenuStyle.TEXT_MUTED,
-                                        card.hoverProgress * 0.75F))).build());
-                    }
-                }
-                BatchedRectangle.flushIfBatching();
-            } finally {
-                context.getMatrices().popMatrix();
-            }
-        } finally {
-            BatchedRectangle.flushIfBatching();
-            Main.getInstance().getScissorManager().pop();
-        }
-        renderCatalogScrollbar(context, layout, maxScroll);
-    }
-
-    private void renderEquippedBadge(DrawContext context, float cardX, float cardY, float cardW, float cardH) {
-        String worn = Lang.t("cosmetics.equipped");
-        Rect bar = new Rect(cardX, cardY + cardH - 12, cardW, 12);
-        fill(context, bar, 0xFF075912, UNIT);
-        fill(context, new Rect(bar.x(), bar.y(), bar.width(), UNIT), 0xFF075912, 0);
-        float textWidth = MsdfFonts.medium().getWidth(worn, 5.2F);
-        float checkX = bar.centerX() - (textWidth + 10) * 0.5F + 3;
-        fill(context, new Rect(checkX - 3, bar.centerY() - 3, 6, 6), 0xFF00DF60, 3);
-        stroke(context, checkX - 1.5F, bar.centerY(), checkX - 0.3F, bar.centerY() + 1.2F, 0xFF075912);
-        stroke(context, checkX - 0.3F, bar.centerY() + 1.2F, checkX + 1.7F, bar.centerY() - 1.4F, 0xFF075912);
-        text(context, worn, 5.2F, checkX + 6,
-                MenuStyle.centerMsdfTextY(5.2F, bar.y(), bar.height()), 0xFF00DF60);
-    }
-
-    private void renderCatalogScrollbar(DrawContext context, Layout layout, double maxScroll) {
-        if (maxScroll <= 0.0D) return;
-        Rect thumb = layout.catalogScrollThumb(maxScroll, smoothedCatalogScroll);
-        fill(context, new Rect(thumb.x() + 3, thumb.y(), 2, thumb.height()),
-                draggingCatalogScrollbar ? MenuStyle.TEXT_MUTED : MenuStyle.BORDER_LIGHT, 1);
-    }
-
-    private static String catalogItemLabel(CatalogItem item) {
-        return item.label();
-    }
-
-    private void renderCatalogModelPreview(DrawContext context, String selection,
-                                           float previewX, float previewY, float previewW, float previewH) {
-        if (globalAlpha < 0.02F) return;
-        hasVisibleCatalogModels = true;
-        CosmeticsRenderer.requestModelWarmup(selection);
-        CosmeticsRenderer.renderCatalogModel(context, selection, previewX, previewY, previewW, previewH, globalAlpha);
-    }
-
-    private void renderPreview(DrawContext context, Layout layout, int mouseX, int mouseY) {
-        Rect panel = layout.previewPanel();
-        fill(context, panel, MenuStyle.PANEL_SIDEBAR, UNIT);
-        fill(context, layout.outfit(), MenuStyle.PANEL_CHIP, UNIT);
-        centeredText(context, tr("Образ #1", "Outfit #1"), 6.2F, layout.outfit(), MenuStyle.TEXT_MUTED);
-        float previewAlpha = globalAlpha;
-        MenuFrameCache.island(context, live -> {
-            if (CosmeticsRenderer.uploadPrewarmed(2) > 0) FrameRepaint.now();
-            float previous = globalAlpha;
-            try {
-                globalAlpha = previewAlpha;
-                renderPlayerPreview(live, layout);
-            } finally {
-                globalAlpha = previous;
-            }
-        });
-        iconButton(context, layout.hideEquipped(), hideEquippedCosmetics ? "eye_slash" : "eye",
-                hideEquippedCosmetics, mouseX, mouseY);
-        if (!CosmeticsState.NONE.equals(previewSelection)) {
-            centeredText(context, tr("Примерка", "Previewing"), 4.8F,
-                    new Rect(layout.name().x(), layout.name().y() - 12, layout.name().width(), 8), MenuStyle.TEXT_MUTED);
-            String name = CosmeticsState.displayNameFor(previewSelection);
-            drawCenteredWrappedText(context, name, 6.2F,
-                    layout.name().x(), layout.name().y(), layout.name().width(), MenuStyle.TEXT_PRIMARY);
-        }
-        CosmeticsState state = CosmeticsState.getInstance();
-        boolean equipped = state.isEquipped(previewSelection);
-        boolean selected = !CosmeticsState.NONE.equals(previewSelection);
-        boolean enabled = selected && (equipped || state.isAvailable(previewSelection));
-        Rect actionBounds = layout.action();
-        boolean hovered = enabled && actionBounds.contains(mouseX, mouseY);
-        actionHoverAnimation.setDirection(hovered ? Direction.FORWARDS : Direction.BACKWARDS);
-        float hoverProgress = actionHoverAnimation.getOutputFloat();
-        int buttonColor = !enabled ? MenuStyle.PANEL_SIDEBAR
-                : equipped ? MenuStyle.PANEL_CHIP : 0xFF12351B;
-        fill(context, actionBounds, MenuStyle.mix(buttonColor, MenuStyle.TEXT_PRIMARY, hoverProgress * 0.07F), UNIT);
-        String action = !selected ? tr("Выберите косметику для примерки", "Select a cosmetic to preview it")
-                : Lang.t(!enabled ? "cosmetics.unavailable" : equipped ? "cosmetics.remove" : "cosmetics.equip");
-        centeredText(context, fitText(MsdfFonts.medium(), action, selected ? 6.2F : 4.8F, actionBounds.width() - GAP),
-                selected ? 6.2F : 4.8F, actionBounds,
-                enabled && !equipped ? 0xFF00DF60 : MenuStyle.TEXT_MUTED);
-        tooltip(context, layout.hideEquipped(), tr(hideEquippedCosmetics ? "Показать надетую косметику" : "Скрыть надетую косметику",
-                hideEquippedCosmetics ? "Show equipped cosmetics" : "Hide equipped cosmetics"), mouseX, mouseY);
-    }
-
-    private void renderPlayerPreview(DrawContext context, Layout layout) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        ClientPlayerEntity player = client.player;
-        Rect viewport = layout.playerViewport();
-        if (player == null || (!CosmeticsState.NONE.equals(previewSelection)
-                && !CosmeticsState.getInstance().isAvailable(previewSelection))) {
-            String unavailable = fitText(MsdfFonts.medium(), Lang.t(player == null
-                    ? "cosmetics.enter_world" : "cosmetics.model_missing"), 4.8F, viewport.width() - GAP * 2.0F);
-            MsdfRenderer.renderText(
-                    MsdfFonts.medium(), unavailable, 4.8F, applyGlobalAlpha(MenuStyle.TEXT_MUTED),
-                    GuiMatrix.mat4(context.getMatrices()),
-                    MenuStyle.centerMsdfTextX(MsdfFonts.medium(), unavailable, 4.8F,
-                            viewport.x(), viewport.width()),
-                    MenuStyle.centerMsdfTextY(4.8F, viewport.y(), viewport.height()), 0.0F
-            );
-            return;
-        }
-
-        BatchedRectangle.flushIfBatching();
-        Main.getInstance().getScissorManager().push(
-                GuiMatrix.mat4(context.getMatrices()),
-                viewport.x(), viewport.y(), viewport.width(), viewport.height()
-        );
-        try {
-            renderPlayerPreviewEntity(context, player, viewport, viewport.centerX(), layout.previewBottom(),
-                    layout.previewScale(), globalAlpha);
-        } finally {
-            BatchedRectangle.flushIfBatching();
-            Main.getInstance().getScissorManager().pop();
-        }
-    }
-
-    private void renderPlayerPreviewEntity(
-            DrawContext context,
-            ClientPlayerEntity player,
-            Rect viewport,
-            float centerX,
-            float bottomY,
-            float previewScale,
-            float alpha
-    ) {
-        if (!open) return;
-        if (previewFrame == null) previewFrame = new CosmeticPreviewFrame();
-        long now = System.nanoTime();
-        var playerKey = previewInputs.content(player, previewSelection, previewYaw, hideEquippedCosmetics);
-        var key = new PreviewKey(playerKey, previewPitch, hideEquippedCosmetics, selectedPreviewItem);
-        long phase = (long) (CosmeticsRenderer.previewAnimationSeconds() * 60.0);
-        if (previewFrame.needsCapture(key, phase, now)) {
-            cachedPreviewRenderState = (PlayerEntityRenderState) captureEntityRenderState(player, cachedPreviewRenderState);
-            CosmeticsRenderer.renderPreview(previewSelection, alpha, previewYaw, hideEquippedCosmetics, false,
-                    selectedPreviewItem, () -> CosmeticsRenderer.applyPreviewRenderState(player, cachedPreviewRenderState));
-            previewFrame.captured(key, phase, now);
-        }
-        var state = cachedPreviewRenderState;
-        PreviewMarker marker = (PreviewMarker) (Object) state;
-        marker.phaze$previewFrame(previewFrame);
-        marker.phaze$previewSelection(previewSelection);
-        marker.phaze$hideEquipped(hideEquippedCosmetics);
-        marker.phaze$previewYaw(previewYaw);
-        marker.phaze$previewAlpha(alpha);
-        var rotation = new Quaternionf().rotateZ((float) Math.PI)
-                .rotateX((float) Math.toRadians(previewPitch)).rotateY((float) Math.toRadians(previewYaw));
-        var preview = playerPreviewState(context.getMatrices(), context.scissorStack.peekLast(), state, rotation,
-                viewport.x(), viewport.y(), viewport.width(), viewport.height(), centerX, bottomY, previewScale);
-        if (preview != null && !CosmeticPlayerPreviewRenderer.replay(preview, MinecraftClient.getInstance().getWindow().getScaleFactor())) {
-            ((DrawContextStateAccessor) (Object) context).phaze$getGuiRenderState().addSpecialElement(preview);
-        }
-    }
-
-    static EntityGuiElementRenderState playerPreviewState(org.joml.Matrix3x2fc matrix, ScreenRect parent,
-            EntityRenderState state, Quaternionf rotation, float x, float y, float width, float height,
-            float centerX, float bottomY, float previewScale) {
-        var area = new ScreenRect(Math.round(x), Math.round(y), Math.round(width), Math.round(height)).transform(matrix);
-        float scale = previewScale * (float) Math.hypot(matrix.m10(), matrix.m11());
-        if (scale <= 0 || area.width() <= 0 || area.height() <= 0) return null;
-        var clip = parent == null ? area : parent.intersection(area);
-        if (clip == null) return null;
-        var bottom = matrix.transformPosition(centerX, bottomY, new org.joml.Vector2f());
-        var translation = new Vector3f((bottom.x() - area.getLeft() - area.width() * .5f) / scale,
-                (bottom.y() - area.getTop() - area.height() * .5f) / scale, 0);
-        return new EntityGuiElementRenderState(state, translation, rotation, new Quaternionf(),
-                area.getLeft(), area.getTop(), area.getRight(), area.getBottom(), scale, clip);
-    }
-
-    private static EntityRenderState captureEntityRenderState(ClientPlayerEntity player, EntityRenderState state) {
-        EntityRenderManager dispatcher = MinecraftClient.getInstance().getEntityRenderDispatcher();
-        EntityRenderer renderer = dispatcher.getRenderer(player);
-        if (state == null) state = renderer.createRenderState();
-        renderer.updateRenderState(player, state, 1.0F);
-
-        state.light = LightmapTextureManager.MAX_LIGHT_COORDINATE;
-        state.shadowPieces.clear();
-        state.outlineColor = EntityRenderState.NO_OUTLINE;
-        return state;
-    }
-
-    private static String fitText(MsdfFont font, String text, float size, float maxWidth) {
-        if (text == null || text.isEmpty() || maxWidth <= 0.0F) return "";
-        if (font.getWidth(text, size) <= maxWidth) return text;
-        String ellipsis = "…";
-        if (font.getWidth(ellipsis, size) > maxWidth) return "";
-        int end = text.length();
-        while (end > 0) {
-            end = text.offsetByCodePoints(end, -1);
-            String clipped = text.substring(0, end).stripTrailing() + ellipsis;
-            if (font.getWidth(clipped, size) <= maxWidth) return clipped;
-        }
-        return ellipsis;
-    }
-
-    private static String tr(String ru, String en) {
-        return Lang.EN.equals(Lang.getActive()) ? en : ru;
-    }
-
-    private void text(DrawContext context, String value, float size, float x, float y, int color) {
-        MsdfRenderer.renderText(MsdfFonts.medium(), value, size, applyGlobalAlpha(color),
-                GuiMatrix.mat4(context.getMatrices()), x, y, 0);
-    }
-
-    private void centeredText(DrawContext context, String value, float size, Rect bounds, int color) {
-        text(context, value, size,
-                MenuStyle.centerMsdfTextX(MsdfFonts.medium(), value, size, bounds.x(), bounds.width()),
-                MenuStyle.centerMsdfTextY(size, bounds.y(), bounds.height()), color);
-    }
-
-    private void fill(DrawContext context, Rect bounds, int color, float radius) {
-        rectangle.render(ShapeProperties.create(context.getMatrices(), bounds.x(), bounds.y(), bounds.width(), bounds.height())
-                .round(radius).color(applyGlobalAlpha(color)).build());
-    }
-
-    private float hoverProgress(String key, boolean hovered) {
-        Animation animation = controlHoverAnimations.computeIfAbsent(key, ignored ->
-                new DecelerateAnimation().setMs(170).setValue(1).setDirectionAndFinish(Direction.BACKWARDS));
-        animation.setDirection(hovered ? Direction.FORWARDS : Direction.BACKWARDS);
-        return animation.getOutputFloat();
-    }
-
-    private void stroke(DrawContext context, float x1, float y1, float x2, float y2, int color) {
-        BatchedRectangle.flushIfBatching();
-        var matrices = context.getMatrices();
-        matrices.pushMatrix();
-        try {
-            matrices.translate(x1, y1);
-            matrices.rotate((float) Math.atan2(y2 - y1, x2 - x1));
-            matrices.translate(0, -0.4F);
-            matrices.scale((float) Math.hypot(x2 - x1, y2 - y1), 0.8F);
-            context.fill(0, 0, 1, 1, applyGlobalAlpha(color));
-        } finally {
-            matrices.popMatrix();
-        }
-    }
-
-    private static int buttonSurface(boolean active, float hover) {
-        return MenuStyle.mix(MenuStyle.PANEL_CHIP | 0xFF000000,
-                MenuStyle.TEXT_PRIMARY, (active ? 0.035F : 0) + hover * 0.07F);
-    }
-
-    private void iconButton(DrawContext context, Rect bounds, String icon, boolean active, int mouseX, int mouseY) {
-        int color = active ? MenuStyle.TEXT_PRIMARY : MenuStyle.TEXT_MUTED;
-        float hover = hoverProgress("button:" + bounds.x() + ":" + bounds.y(), bounds.contains(mouseX, mouseY));
-        fill(context, bounds, buttonSurface(active, hover), 3);
-        float cx = bounds.centerX(), cy = bounds.centerY();
-        switch (icon) {
-            case "cross" -> {
-                stroke(context, cx - 2, cy - 2, cx + 2, cy + 2, color);
-                stroke(context, cx - 2, cy + 2, cx + 2, cy - 2, color);
-            }
-            case "eye", "eye_slash" -> UiMsdfIconAtlas.renderIconInkFitted(context,
-                    "eye".equals(icon) ? ICON_EYE : ICON_EYE_SLASH, cx, cy, 8, 8, applyGlobalAlpha(color));
-        }
-    }
-
-    private void tooltip(DrawContext context, Rect bounds, String label, int mouseX, int mouseY) {
-        if (!bounds.contains(mouseX, mouseY)) return;
-        float w = MsdfFonts.medium().getWidth(label, 5.6F) + INSET;
-        Rect tip = new Rect(Math.max(x + UNIT, bounds.x() - w - UNIT), bounds.centerY() - 9, w, 18);
-        BatchedRectangle.flushIfBatching();
-        context.getMatrices().pushMatrix();
-        try {
-            context.getMatrices().translate(0, 0);
-            fill(context, tip, MenuStyle.mix(MenuStyle.PANEL_BG | 0xFF000000, 0xFF000000, 0.16F), 3);
-            centeredText(context, label, 5.6F, tip, MenuStyle.TEXT_PRIMARY);
-            BatchedRectangle.flushIfBatching();
-        } finally {
-            context.getMatrices().popMatrix();
-        }
-    }
-
-    private void renderToolbar(DrawContext context, Layout layout, int mouseX, int mouseY) {
-        fill(context, layout.search(), MenuStyle.PANEL_CHIP, UNIT);
-        String query = searchQuery.isEmpty() ? tr("Поиск...", "Search...") : searchQuery;
-        text(context, fitText(MsdfFonts.medium(), query, 5.4F, layout.search().width() - 16), 5.4F,
-                layout.search().x() + GAP, MenuStyle.centerMsdfTextY(5.4F, layout.search().y(), layout.search().height()),
-                searchQuery.isEmpty() ? MenuStyle.TEXT_MUTED : MenuStyle.TEXT_PRIMARY);
-        if (searchFocused && searchSelectAll && !searchQuery.isEmpty()) {
-            fill(context, new Rect(layout.search().x() + GAP, layout.search().y() + 4,
-                    Math.min(layout.search().width() - 16, MsdfFonts.medium().getWidth(searchQuery, 5.4F)), 9),
-                    MenuStyle.withAlpha(MenuStyle.CHIP_ACTIVE, 0.25F), 1);
-        }
-        if (searchFocused && !searchSelectAll && (System.currentTimeMillis() / 500) % 2 == 0) {
-            float caret = Math.min(layout.search().right() - UNIT,
-                    layout.search().x() + GAP + MsdfFonts.medium().getWidth(searchQuery, 5.4F));
-            fill(context, new Rect(caret, layout.search().y() + 5, 0.6F, 8), MenuStyle.TEXT_PRIMARY, 0);
-        }
-        float sortHover = hoverProgress("sort", layout.sort().contains(mouseX, mouseY));
-        fill(context, layout.sort(), buttonSurface(false, sortHover), UNIT);
-        UiMsdfIconAtlas.renderIconInkFitted(context, sortDescending ? ICON_SORT_ZA : ICON_SORT_AZ,
-                layout.sort().x() + 9.5F, layout.sort().centerY(), 6.5F, 6.5F, applyGlobalAlpha(MenuStyle.TEXT_MUTED));
-        text(context, sortDescending ? "Z-A" : "A-Z", SORT_LABEL_SIZE, layout.sort().x() + 15,
-                MenuStyle.centerMsdfTextY(SORT_LABEL_SIZE, layout.sort().y(), layout.sort().height()), MenuStyle.TEXT_PRIMARY);
-        sortAnimation.setDirection(sortOpen ? Direction.FORWARDS : Direction.BACKWARDS);
-        float progress = sortAnimation.getOutputFloat();
-        context.getMatrices().pushMatrix();
-        try {
-            context.getMatrices().translate(layout.sort().right() - 8.5F, layout.sort().centerY());
-            context.getMatrices().scale(0.55F, 0.55F);
-            context.getMatrices().rotate((float) Math.PI * progress);
-            stroke(context, -2, -1, 0, 1, MenuStyle.TEXT_MUTED);
-            stroke(context, 0, 1, 2, -1, MenuStyle.TEXT_MUTED);
-        } finally {
-            context.getMatrices().popMatrix();
-        }
-        if (progress > 0.002F) {
-            renderSortPopup(context, layout, mouseX, mouseY, progress);
-        }
-    }
-
-    private void renderSortPopup(DrawContext context, Layout layout, int mouseX, int mouseY, float progress) {
-        Rect menu = layout.sortMenu();
-        String[] labels = {tr("По алфавиту (А-Я)", "Alphabetical (A-Z)"),
-                tr("По алфавиту (Я-А)", "Alphabetical (Z-A)")};
-        float[] hovers = new float[2];
-        for (int i = 0; i < hovers.length; i++) {
-            Rect option = layout.sortOption(i);
-            hovers[i] = hoverProgress("sort-option:" + i, sortOpen && option.contains(mouseX, mouseY));
-        }
-        BatchedRectangle.flushIfBatching();
-        float inheritedAlpha = globalAlpha;
-        context.getMatrices().pushMatrix();
-        try {
-            context.getMatrices().translate(0, -UNIT * (1 - progress));
-            globalAlpha *= progress;
-            fill(context, menu, buttonSurface(false, 0), UNIT);
-            for (int i = 0; i < 2; i++) {
-                Rect option = layout.sortOption(i);
-                if (hovers[i] > 0) fill(context, option, buttonSurface(false, hovers[i]), UNIT);
-                UiMsdfIconAtlas.renderIconInkFitted(context, i == 0 ? ICON_SORT_AZ : ICON_SORT_ZA,
-                        option.x() + 8, option.centerY(), 6.5F, 6.5F, applyGlobalAlpha(MenuStyle.TEXT_PRIMARY));
-                text(context, labels[i], SORT_OPTION_SIZE, option.x() + 13,
-                        MenuStyle.centerMsdfTextY(SORT_OPTION_SIZE, option.y(), option.height()), MenuStyle.TEXT_PRIMARY);
-            }
-            BatchedRectangle.flushIfBatching();
-        } finally {
-            globalAlpha = inheritedAlpha;
-            context.getMatrices().popMatrix();
-        }
-    }
-
-    private void renderItemPicker(DrawContext context, Layout layout, int mouseX, int mouseY) {
-        itemPickerAnimation.setDirection(itemPickerOpen ? Direction.FORWARDS : Direction.BACKWARDS);
-        materialPickerAnimation.setDirection(materialPickerOpen && itemPickerOpen ? Direction.FORWARDS : Direction.BACKWARDS);
-        if (selectedPreviewItem.isEmpty()) {
-            iconButton(context, layout.itemPicker(), "cross", itemPickerOpen, mouseX, mouseY);
-        } else {
-            iconButton(context, layout.itemPicker(), "item", itemPickerOpen, mouseX, mouseY);
-            CosmeticPreviewItems.draw(context, selectedPreviewItem, layout.itemPicker(),
-                    hoverProgress("selected-item", layout.itemPicker().contains(mouseX, mouseY)), globalAlpha);
-        }
-        if (!itemPickerOpen) tooltip(context, layout.itemPicker(), selectedPreviewItem.isEmpty()
-                ? tr("Выбрать предмет для примерки", "Select item to preview") : selectedPreviewItem.getName().getString(), mouseX, mouseY);
-        float progress = itemPickerAnimation.getOutputFloat();
-        if (progress < 0.002F) return;
-        renderPickerRail(context, layout, mouseX, mouseY, false, progress);
-        float materialProgress = materialPickerAnimation.getOutputFloat();
-        if (materialProgress > 0.002F) renderPickerRail(context, layout, mouseX, mouseY, true, materialProgress);
-    }
-
-    private void renderPickerRail(DrawContext context, Layout layout, int mouseX, int mouseY,
-                                  boolean materials, float progress) {
-        Rect rail = materials ? layout.materialRail() : layout.itemRail();
-        float horizontal = materials ? 1 : progress;
-        float vertical = materials ? progress : 1;
-        boolean overRail = itemPickerOpen && (!materials || materialPickerOpen)
-                && rail.revealed(mouseX, mouseY, horizontal, vertical);
-        int count = materials ? CosmeticPreviewItems.MATERIALS : CosmeticPreviewItems.TYPES;
-        String key = materials ? "item-material:" : "item-type:";
-        Rect hovered = null;
-        ItemStack hoveredItem = ItemStack.EMPTY;
-        BatchedRectangle.flushIfBatching();
-        Main.getInstance().getScissorManager().push(GuiMatrix.mat4(context.getMatrices()),
-                rail.x(), rail.y(), rail.width() * horizontal, rail.height() * vertical);
-        try {
-            fill(context, rail, buttonSurface(itemPickerOpen, 0), 3);
-            for (int i = 0; i < count; i++) {
-                Rect slot = materials ? layout.materialRect(i) : layout.itemTypeRect(i);
-                ItemStack icon = materials ? previewItems.icon(selectedItemType, i) : previewItems.icon(i, selectedMaterial);
-                boolean hit = overRail && slot.contains(mouseX, mouseY);
-                float hover = hoverProgress(key + i, hit);
-                if (hover > 0) fill(context, slot, buttonSurface(itemPickerOpen, hover), 3);
-                CosmeticPreviewItems.draw(context, icon, slot, hover, globalAlpha);
-                if (hit && hovered == null) {
-                    hovered = slot;
-                    hoveredItem = icon;
-                }
-            }
-            if (!materials) iconButton(context, layout.itemClear(), "cross", itemPickerOpen,
-                    overRail ? mouseX : INACTIVE_MOUSE, mouseY);
-        } finally {
-            BatchedRectangle.flushIfBatching();
-            Main.getInstance().getScissorManager().pop();
-        }
-        if (hovered != null) tooltip(context, hovered, hoveredItem.getName().getString(), mouseX, mouseY);
-        if (!materials && overRail) tooltip(context, layout.itemClear(), tr("Убрать предмет", "No item selected"), mouseX, mouseY);
-    }
-
-    private void drawWrappedText(DrawContext context, String text, MsdfFont font, float size,
-                                 float x, float y, float maxWidth, int color) {
-        if (font.getWidth(text, size) <= maxWidth) {
-            MsdfRenderer.renderText(font, text, size, applyGlobalAlpha(color),
-                    GuiMatrix.mat4(context.getMatrices()), x, y, 0.0F);
-            return;
-        }
-        int split = text.lastIndexOf(' ');
-        while (split > 0 && font.getWidth(text.substring(0, split), size) > maxWidth) {
-            split = text.lastIndexOf(' ', split - 1);
-        }
-        String first = split > 0 ? text.substring(0, split) : fitText(font, text, size, maxWidth);
-        MsdfRenderer.renderText(font, first, size, applyGlobalAlpha(color),
-                GuiMatrix.mat4(context.getMatrices()), x, y, 0.0F);
-        if (split > 0) {
-            MsdfRenderer.renderText(font, fitText(font, text.substring(split + 1), size, maxWidth), size,
-                    applyGlobalAlpha(color), GuiMatrix.mat4(context.getMatrices()),
-                    x, y + size + 2.0F, 0.0F);
-        }
-    }
-
-    private void drawCenteredWrappedText(DrawContext context, String value, float size,
-                                         float x, float y, float maxWidth, int color) {
-        MsdfFont font = MsdfFonts.medium();
-        int split = value.lastIndexOf(' ');
-        while (split > 0 && font.getWidth(value.substring(0, split), size) > maxWidth) {
-            split = value.lastIndexOf(' ', split - 1);
-        }
-        if (font.getWidth(value, size) <= maxWidth || split <= 0) {
-            String line = fitText(font, value, size, maxWidth);
-            text(context, line, size, MenuStyle.centerMsdfTextX(font, line, size, x, maxWidth), y, color);
-            return;
-        }
-        String first = value.substring(0, split);
-        String second = fitText(font, value.substring(split + 1), size, maxWidth);
-        text(context, first, size, MenuStyle.centerMsdfTextX(font, first, size, x, maxWidth), y, color);
-        text(context, second, size, MenuStyle.centerMsdfTextX(font, second, size, x, maxWidth), y + size + 2, color);
+        paint.alpha = globalAlpha * pageAnimation.getOutputFloat();
+        paint.left = layout.x();
+        int pointerX = ui.sortOpen ? INACTIVE_MOUSE : mouseX;
+        int pointerY = ui.sortOpen ? INACTIVE_MOUSE : mouseY;
+        toolbar.renderTitle(context, layout);
+        catalog.renderCategories(context, layout, pointerX, pointerY);
+        catalog.renderCatalog(context, layout, pointerX, pointerY);
+        loadout.renderPreview(context, layout, pointerX, pointerY);
+        loadout.renderItemPicker(context, layout, pointerX, pointerY);
+        toolbar.renderToolbar(context, layout, mouseX, mouseY);
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (!open || button != 0) return false;
-        Layout layout = layout();
-        if (sortOpen) {
-            if (layout.sort().contains(mouseX, mouseY)) {
-                sortOpen = false;
-                return true;
-            }
-            for (int i = 0; i < 2; i++) {
-                if (layout.sortOption(i).contains(mouseX, mouseY)) {
-                    sortDescending = i == 1;
-                    sortOpen = false;
-                    resetCatalogScroll();
-                    return true;
-                }
-            }
-            sortOpen = false;
-            return true;
-        }
-        if (layout.sort().contains(mouseX, mouseY)) {
-            sortOpen = true;
-            searchFocused = false;
-            searchSelectAll = false;
-            return true;
-        }
-        searchFocused = layout.search().contains(mouseX, mouseY);
-        searchSelectAll = false;
-        if (searchFocused) return true;
-        if (layout.itemPicker().contains(mouseX, mouseY)) {
-            itemPickerOpen = !itemPickerOpen;
-            if (!itemPickerOpen) materialPickerOpen = false;
-            return true;
-        }
-        if (itemPickerOpen) {
-            if (materialPickerOpen && layout.materialRail().contains(mouseX, mouseY)) {
-                if (!layout.materialRail().revealed(mouseX, mouseY, 1, materialPickerAnimation.getOutputFloat())) return true;
-                for (int i = 0; i < CosmeticPreviewItems.MATERIALS; i++) {
-                    if (layout.materialRect(i).contains(mouseX, mouseY)) {
-                        selectedMaterial = i;
-                        selectedPreviewItem = CosmeticPreviewItems.selection(selectedItemType, i);
-                        return true;
-                    }
-                }
-            }
-            if (layout.itemRail().contains(mouseX, mouseY)
-                    && !layout.itemRail().revealed(mouseX, mouseY, itemPickerAnimation.getOutputFloat(), 1)) return true;
-            for (int i = 0; i < CosmeticPreviewItems.TYPES; i++) {
-                if (layout.itemTypeRect(i).contains(mouseX, mouseY)) {
-                    selectedItemType = i;
-                    selectedPreviewItem = CosmeticPreviewItems.selection(i, selectedMaterial);
-                    materialPickerOpen = true;
-                    return true;
-                }
-            }
-            if (layout.itemClear().contains(mouseX, mouseY)) {
-                selectedPreviewItem = ItemStack.EMPTY;
-                itemPickerOpen = false;
-                materialPickerOpen = false;
-                return true;
-            }
-        }
-        if (layout.hideEquipped().contains(mouseX, mouseY)) {
-            hideEquippedCosmetics = !hideEquippedCosmetics;
-            return true;
-        }
-        itemPickerOpen = false;
-        materialPickerOpen = false;
-        double maxScroll = layout.catalogMaxScroll(allCatalogItems().size());
-        if (maxScroll > 0 && layout.catalogScrollTrack().contains(mouseX, mouseY)) {
-            Rect thumb = layout.catalogScrollThumb(maxScroll, smoothedCatalogScroll);
-            scrollbarGrabOffset = thumb.contains(mouseX, mouseY) ? (float) mouseY - thumb.y() : thumb.height() / 2;
-            draggingCatalogScrollbar = true;
-            updateCatalogScrollbar(mouseY, layout, maxScroll);
-            return true;
-        }
-        for (int i = 0; i < CATEGORIES.length; i++) {
-            if (layout.categoryRect(i).contains(mouseX, mouseY)) {
-                category = CATEGORIES[i];
-                catalogScroll = 0.0D;
-                smoothedCatalogScroll = 0.0D;
-                playButtonClickSound();
-                return true;
-            }
-        }
-
-        List<CatalogItem> items = allCatalogItems();
-        if (!layout.catalog().contains(mouseX, mouseY)) {
-            items = List.of();
-        }
-        int limit = layout.cardLimit(smoothedCatalogScroll, items.size());
-        for (int i = layout.firstCard(smoothedCatalogScroll); i < limit; i++) {
-            CatalogItem item = items.get(i);
-            if (layout.cardVisualRect(i, smoothedCatalogScroll).contains(mouseX, mouseY)) {
-                if (CosmeticsState.getInstance().isAvailable(item.id())) {
-                    previewSelection = item.id().equals(previewSelection) ? CosmeticsState.NONE : item.id();
-                    draggingPreview = false;
-                    playButtonClickSound();
-                }
-                return true;
-            }
-        }
-
-        if (layout.playerViewport().contains(mouseX, mouseY)) {
-            draggingPreview = true;
-            previewDragX = mouseX;
-            previewDragY = mouseY;
-            return true;
-        }
-
-        if (layout.action().contains(mouseX, mouseY)) {
-            if (CosmeticsState.NONE.equals(previewSelection)) return true;
-            CosmeticsState state = CosmeticsState.getInstance();
-            boolean alreadyEquipped = state.isEquipped(previewSelection);
-            if (!alreadyEquipped && !state.isAvailable(previewSelection)) return true;
-            if (alreadyEquipped) {
-                state.setEquipped(previewSelection, false);
-            } else {
-                state.setSelected(previewSelection);
-                state.setEquipped(previewSelection, true);
-            }
-            playButtonClickSound();
-            return true;
-        }
-
-        return false;
+        return ui.open && button == 0 && input.click(layout(), mouseX, mouseY);
     }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
-        if (!open || button != 0) return false;
-        if (draggingPreview) {
-            previewYaw = (previewYaw - (float) (mouseX - previewDragX) * 2.2F) % 360.0F;
-            previewPitch = (previewPitch - (float) (mouseY - previewDragY) * 2.2F) % 360.0F;
-            previewDragX = mouseX;
-            previewDragY = mouseY;
-            return true;
-        }
-        if (draggingCatalogScrollbar) {
-            Layout layout = layout();
-            updateCatalogScrollbar(mouseY, layout, layout.catalogMaxScroll(allCatalogItems().size()));
-            return true;
-        }
-        return false;
+        return ui.open && button == 0 && input.drag(layout(), mouseX, mouseY);
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (button == 0 && (draggingPreview || draggingCatalogScrollbar)) {
-            draggingPreview = false;
-            draggingCatalogScrollbar = false;
-            return true;
-        }
-        return false;
+        return button == 0 && input.release();
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
-        if (!open) return false;
-        Layout layout = layout();
-        if (!layout.catalog().contains(mouseX, mouseY)) {
-            return false;
-        }
-        if (sortOpen) return true;
-        double maxScroll = layout.catalogMaxScroll(allCatalogItems().size());
-        if (maxScroll <= 0.0D) return false;
-        catalogScroll = Math.max(
-                -maxScroll,
-                Math.min(0.0D, catalogScroll + amount * (GAP * 4.0D))
-        );
-        return true;
-    }
-
-    private void resetCatalogScroll() {
-        catalogScroll = 0;
-        smoothedCatalogScroll = 0;
+        return ui.open && input.scroll(layout(), mouseX, mouseY, amount);
     }
 
     @Override
     public boolean charTyped(int chr, int modifiers) {
-        if (!open) return false;
-        if (!searchFocused) return false;
-        if (!Character.isISOControl(chr) && (searchSelectAll || searchQuery.codePointCount(0, searchQuery.length()) < 128)) {
-            if (searchSelectAll) searchQuery = "";
-            searchSelectAll = false;
-            searchQuery += Character.toString(chr);
-            resetCatalogScroll();
-        }
-        return true;
+        return ui.open && ui.search.type(chr);
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (!open) return false;
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            if (sortOpen || itemPickerOpen || searchFocused) {
-                sortOpen = false;
-                itemPickerOpen = false;
-                materialPickerOpen = false;
-                searchFocused = false;
-                searchSelectAll = false;
-                return true;
-            }
-            return false;
-        }
-        if (keyCode == GLFW.GLFW_KEY_F && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
-            sortOpen = false;
-            searchFocused = true;
-            return true;
-        }
-        if (!searchFocused) return false;
-        if (keyCode == GLFW.GLFW_KEY_A && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
-            searchSelectAll = true;
-        } else if ((keyCode == GLFW.GLFW_KEY_C || keyCode == GLFW.GLFW_KEY_X)
-                && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0 && searchSelectAll) {
-            MinecraftClient.getInstance().keyboard.setClipboard(searchQuery);
-            if (keyCode == GLFW.GLFW_KEY_X) { searchQuery = ""; resetCatalogScroll(); }
-        } else if (keyCode == GLFW.GLFW_KEY_BACKSPACE && !searchQuery.isEmpty()) {
-            searchQuery = searchSelectAll ? "" : searchQuery.substring(0, searchQuery.offsetByCodePoints(searchQuery.length(), -1));
-            searchSelectAll = false;
-            resetCatalogScroll();
-        } else if (keyCode == GLFW.GLFW_KEY_V && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
-            String clipboard = TextInput.filter(MinecraftClient.getInstance().keyboard.getClipboard(), 128);
-            if (clipboard.isEmpty()) return true;
-            searchQuery = TextInput.filter((searchSelectAll ? "" : searchQuery) + clipboard, 128);
-            searchSelectAll = false;
-            resetCatalogScroll();
-        } else if (keyCode == GLFW.GLFW_KEY_ENTER) {
-            searchFocused = false;
-            searchSelectAll = false;
-        }
-        return true;
+        return ui.open && input.key(keyCode, modifiers);
     }
 
-    private void updateCatalogScrollbar(double mouseY, Layout layout, double maxScroll) {
-        Rect track = layout.catalogScrollTrack();
-        float travel = track.height() - layout.catalogScrollThumb(maxScroll, smoothedCatalogScroll).height();
-        if (travel <= 0) return;
-        double progress = Math.max(0, Math.min(1, (mouseY - track.y() - scrollbarGrabOffset) / travel));
-        catalogScroll = -maxScroll * progress;
-        smoothedCatalogScroll = catalogScroll;
-    }
-
-    private List<CatalogItem> allCatalogItems() {
-        return catalogIndex().items(category, searchQuery, sortDescending);
-    }
-
-    private Layout layout() {
+    Layout layout() {
         if (currentLayout == null || !currentLayout.matches(x, y, width, height)) {
-            currentLayout = CosmeticLayout.compute(x, y, width, height, CATEGORIES.length);
+            currentLayout = CosmeticLayout.compute(x, y, width, height, CATEGORIES.size());
         }
         return currentLayout;
-    }
-
-    private record VisibleCard(
-            CatalogItem item,
-            float x,
-            float y,
-            float width,
-            float height,
-            boolean available,
-            boolean selected,
-            boolean equipped,
-            float hoverProgress,
-            float selectionProgress,
-            String label,
-            int textColor
-    ) {
-    }
-
-    private static final class CardAnimations {
-        private final Animation hover = new DecelerateAnimation().setMs(150).setValue(1);
-        private final Animation selection = new DecelerateAnimation().setMs(180).setValue(1);
-
-        private CardAnimations(boolean hovered, boolean selected) {
-            hover.setDirectionAndFinish(hovered ? Direction.FORWARDS : Direction.BACKWARDS);
-            selection.setDirectionAndFinish(selected ? Direction.FORWARDS : Direction.BACKWARDS);
-        }
     }
 }

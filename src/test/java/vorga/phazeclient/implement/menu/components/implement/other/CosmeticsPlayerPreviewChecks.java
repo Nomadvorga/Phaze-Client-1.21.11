@@ -9,16 +9,9 @@ import org.joml.Matrix3x2f;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.tree.AbstractInsnNode;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.MethodInsnNode;
-import org.objectweb.asm.tree.MethodNode;
 import vorga.phazeclient.base.util.Lang;
 import vorga.phazeclient.implement.cosmetics.CosmeticsState;
 
-import java.io.InputStream;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -165,7 +158,7 @@ public final class CosmeticsPlayerPreviewChecks {
             Quaternionf rotation, float x, float y, float height) {
         float h = 100 + Math.min(0, height - 228);
         float scale = Math.min(43, (h - 8) / entity.height);
-        return CosmeticsViewComponent.playerPreviewState(matrix, clip, entity, rotation, x + 5, y + 20,
+        return CosmeticPlayerPreview.playerPreviewState(matrix, clip, entity, rotation, x + 5, y + 20,
                 132, h, x + 71, y + 20 + (h + scale * entity.height) / 2, scale);
     }
 
@@ -197,13 +190,10 @@ public final class CosmeticsPlayerPreviewChecks {
 
     private static void fittingRoomControlsStayClear() throws Exception {
         var view = new CosmeticsViewComponent();
-        Method layout = CosmeticsViewComponent.class.getDeclaredMethod("layout");
-        layout.setAccessible(true);
         for (float height : new float[]{198, 212, 228, 320}) {
             view.position(41, 29).size(460, height);
-            Object geometry = layout.invoke(view);
-            check(geometry == layout.invoke(view), "stable menu bounds reuse immutable geometry");
-            var bounds = (CosmeticLayout.Layout) geometry;
+            var bounds = view.layout();
+            check(bounds == view.layout(), "stable menu bounds reuse immutable geometry");
             var item = bounds.itemRail();
             check(item.revealed(item.centerX(), item.centerY(), 1, 1)
                             && !item.revealed(item.centerX(), item.centerY(), .25F, 1),
@@ -212,25 +202,17 @@ public final class CosmeticsPlayerPreviewChecks {
             check(material.revealed(material.centerX(), material.centerY(), 1, 1)
                             && !material.revealed(material.centerX(), material.centerY(), 1, .25F),
                     "hidden materials do not receive clicks while opening vertically");
-            Object panel = property(geometry, "previewPanel"), player = property(geometry, "playerViewport");
-            Object name = property(geometry, "name"), action = property(geometry, "action");
-            check(number(player, "height") > 0 && number(geometry, "previewScale") > 0,
+            var panel = bounds.previewPanel();
+            var player = bounds.playerViewport();
+            var name = bounds.name();
+            var action = bounds.action();
+            check(player.height() > 0 && bounds.previewScale() > 0,
                     "the player retains a usable viewport at height " + height);
-            check(number(player, "bottom") < number(name, "y") && number(name, "bottom") <= number(panel, "bottom"),
+            check(player.bottom() < name.y() && name.bottom() <= panel.bottom(),
                     "the player does not cover the cosmetic name at height " + height);
-            check(number(action, "y") > number(panel, "bottom") && number(action, "bottom") <= view.y + height,
+            check(action.y() > panel.bottom() && action.bottom() <= view.y + height,
                     "the action button stays clear of the model panel and inside the page");
         }
-    }
-
-    private static Object property(Object owner, String name) throws Exception {
-        Method accessor = owner.getClass().getDeclaredMethod(name);
-        accessor.setAccessible(true);
-        return accessor.invoke(owner);
-    }
-
-    private static double number(Object owner, String name) throws Exception {
-        return ((Number) property(owner, name)).doubleValue();
     }
 
     private static Quaternionf rotation(float yaw) {
@@ -242,15 +224,6 @@ public final class CosmeticsPlayerPreviewChecks {
                 .scale(state.scale(), state.scale(), -state.scale())
                 .translate(state.translation()).rotate(state.rotation())
                 .transformPosition(new Vector3f(0, modelY, 0)).add(state.x1(), state.y1(), 0);
-    }
-
-    private static List<String> calls(ClassNode view, String name) {
-        MethodNode method = view.methods.stream().filter(candidate -> candidate.name.equals(name)).findFirst().orElseThrow();
-        List<String> names = new ArrayList<>();
-        for (AbstractInsnNode instruction : method.instructions) {
-            if (instruction instanceof MethodInsnNode call) names.add(call.name);
-        }
-        return names;
     }
 
     private static boolean near(float value, float expected) { return near(value, expected, 0.001F); }

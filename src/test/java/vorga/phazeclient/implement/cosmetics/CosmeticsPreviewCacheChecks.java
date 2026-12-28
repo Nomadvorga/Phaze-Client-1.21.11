@@ -281,21 +281,28 @@ public final class CosmeticsPreviewCacheChecks {
 
     private static void livePathUsesTheCacheAndSkipsWorldShadowCapture() throws Exception {
         ClassNode view = bytecode("vorga/phazeclient/implement/menu/components/implement/other/CosmeticsViewComponent");
-        List<String> capture = calls(view, "captureEntityRenderState");
+        ClassNode preview = bytecode("vorga/phazeclient/implement/menu/components/implement/other/CosmeticPlayerPreview");
+        ClassNode loadout = bytecode("vorga/phazeclient/implement/menu/components/implement/other/CosmeticLoadoutPanel");
+        List<String> capture = calls(preview, "captureEntityRenderState");
         check(capture.contains("createRenderState") && capture.contains("updateRenderState") && !capture.contains("getAndUpdateRenderState"),
                 "live preview reuses its own native state and never computes world shadows");
-        List<String> submit = calls(view, "renderPlayerPreviewEntity");
+        List<String> submit = calls(preview, "renderPlayerPreviewEntity");
         check(submit.contains("needsCapture") && submit.contains("captured") && submit.contains("phaze$previewFrame")
                         && submit.contains("playerPreviewState") && submit.contains("addSpecialElement") && submit.contains("replay"),
                 "real UI capture, invalidation and corrected native geometry are wired together");
-        check(calls(view, "close").contains("releasePlayerPreview") && calls(view, "open").contains("releasePlayerPreview"),
+        check(calls(view, "close").contains("releasePlayerPreview") && calls(view, "open").contains("releasePlayerPreview")
+                        && calls(loadout, "releasePlayerPreview").contains("releasePlayerPreview")
+                        && calls(preview, "releasePlayerPreview").containsAll(List.of("release", "close")),
                 "page close/reopen cannot retain the previous preview's owner/resources");
-        check(calls(view, "renderPreview").contains("island"), "preview remains a live island between the menu's cached layers");
-        long uploads = view.methods.stream().flatMap(m -> calls(m).stream()).filter("uploadPrewarmed"::equals).count();
+        check(calls(view, "render").contains("renderPreview") && calls(loadout, "renderPreview").contains("renderPreview")
+                        && calls(preview, "renderPreview").contains("island"), "preview remains a live island between the menu's cached layers");
+        var panels = List.of(view, loadout, preview,
+                bytecode("vorga/phazeclient/implement/menu/components/implement/other/CosmeticCatalogPanel"));
+        long uploads = panels.stream().flatMap(type -> type.methods.stream()).flatMap(m -> calls(m).stream()).filter("uploadPrewarmed"::equals).count();
         check(uploads == 1 && !calls(view, "render").contains("uploadPrewarmed"),
                 "only the live island pumps assets, never an additional page-capture upload budget");
-        check(!calls(view, "renderPreview").contains("longDescriptionFor")
-                        && view.methods.stream().noneMatch(m -> m.name.equals("wrapCosmeticDescription")),
+        check(panels.stream().flatMap(type -> type.methods.stream()).noneMatch(m ->
+                        m.name.equals("wrapCosmeticDescription") || calls(m).contains("longDescriptionFor")),
                 "descriptions and their per-frame word wrapping are removed");
         ClassNode mixin = bytecode("vorga/phazeclient/mixins/SpecialGuiElementFadeMixin");
         check(calls(mixin, "phaze$cachedCosmeticPreview").contains("render")

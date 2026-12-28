@@ -61,7 +61,7 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 MenuScreen.INSTANCE.animation.setDirectionAndFinish(Direction.FORWARDS);
                 MenuScreen.INSTANCE.openCosmeticsView();
                 require(cosmetics.isAvailable(CosmeticsState.DEFAULT_WING), "Missing bundled wing fixture");
-                set(view(), "previewSelection", CosmeticsState.DEFAULT_WING);
+                set(get(view(), "ui"), "previewSelection", CosmeticsState.DEFAULT_WING);
             });
             context.waitFor(client -> {
                 CosmeticPreviewFrame frame = frame(view());
@@ -117,11 +117,11 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                         "Catalog thumbnail caches kept repainting the surrounding menu: replays="
                                 + (GuiDrawStats.menuReplays - menuReplays));
 
-                float yaw = (float) get(view, "previewYaw");
-                set(view, "previewYaw", yaw + 31);
+                float yaw = (float) get(get(view, "ui"), "previewYaw");
+                set(get(view, "ui"), "previewYaw", yaw + 31);
                 client.gameRenderer.render(RenderTickCounter.ZERO, true);
                 require(frame.revision() > captures && frame.rasters() > rasters, "Rotation did not invalidate immediately");
-                set(view, "previewYaw", yaw);
+                set(get(view, "ui"), "previewYaw", yaw);
                 require(specialPreparations == preparations, "Rotation repeated vanilla GUI entity preparation");
                 Object cache = get(get(null, CosmeticPlayerPreviewRenderer.class, "active"), "cache");
                 int rasterWidth = (int) get(cache, "width"), rasterHeight = (int) get(cache, "height");
@@ -184,7 +184,7 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 CosmeticPreviewFrame frame = frame(view());
                 beforeWingChange[0] = frame.revision();
                 beforeWingChange[1] = frame.rasters();
-                set(view(), "previewSelection", "angel_wings");
+                set(get(view(), "ui"), "previewSelection", "angel_wings");
             });
             context.waitFor(client -> frame(view()).revision() > beforeWingChange[0]
                     && frame(view()).rasters() > beforeWingChange[1]);
@@ -231,9 +231,10 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
 
     private static java.util.List<?> catalogItems(CosmeticsViewComponent view) {
         try {
-            var catalog = CosmeticsViewComponent.class.getDeclaredMethod("allCatalogItems");
+            var ui = get(view, "ui");
+            var catalog = ui.getClass().getDeclaredMethod("items");
             catalog.setAccessible(true);
-            return (java.util.List<?>) catalog.invoke(view);
+            return (java.util.List<?>) catalog.invoke(ui);
         } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
     }
 
@@ -244,6 +245,7 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
             var layout = CosmeticsViewComponent.class.getDeclaredMethod("layout");
             layout.setAccessible(true);
             Object search = get(layout.invoke(view), "search");
+            Object filter = get(get(view, "ui"), "search");
             double scale = (float) get(menu, "overlayRenderScale");
             double zoom = MenuUiSettings.getInstance().getGuiScale();
             double cx = menu.x + menu.width * .5, cy = menu.y + menu.height * .5;
@@ -252,9 +254,9 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
             var click = new Click(scale * (cx + (x - cx) * zoom), scale * (cy + (y - cy) * zoom), new MouseInput(0, 0));
             menu.mouseClicked(click, false);
             menu.mouseReleased(click);
-            require((boolean) get(view, "searchFocused"), "Click did not focus cosmetics search");
+            require((boolean) get(filter, "focused"), "Click did not focus cosmetics search");
             for (char c : "Крылья".toCharArray()) menu.charTyped(new CharInput(c, 0));
-            require("Крылья".equals(get(view, "searchQuery")), "Cyrillic input lost");
+            require("Крылья".equals(get(filter, "query")), "Cyrillic input lost");
             var selectAll = new KeyInput(GLFW.GLFW_KEY_A, 0, GLFW.GLFW_MOD_CONTROL);
             var backspace = new KeyInput(GLFW.GLFW_KEY_BACKSPACE, 0, 0);
             menu.keyPressed(selectAll);
@@ -263,14 +265,14 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
             menu.keyPressed(backspace);
             var matches = catalogItems(view);
             require(matches.stream().anyMatch(item -> "angel_wings".equals(get(item, "id")))
-                    && "angel_wings".equals(get(view, "searchQuery")), "Backspace did not restore Angel Wings");
+                    && "angel_wings".equals(get(filter, "query")), "Backspace did not restore Angel Wings");
             menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_ESCAPE, 0, 0));
-            require(!(boolean) get(view, "searchFocused") && view.isOpen(), "Escape did not release search focus");
+            require(!(boolean) get(filter, "focused") && view.isOpen(), "Escape did not release search focus");
             menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_F, 0, GLFW.GLFW_MOD_CONTROL));
             menu.keyPressed(selectAll);
             menu.keyPressed(backspace);
             menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_ENTER, 0, 0));
-            require("".equals(get(view, "searchQuery")) && !(boolean) get(view, "searchFocused"), "Search did not clear");
+            require("".equals(get(filter, "query")) && !(boolean) get(filter, "focused"), "Search did not clear");
             System.out.println("Cosmetics search passed: click, Cyrillic, selection, filtering, backspace, Escape, Ctrl+F, Enter");
         } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
     }
@@ -324,7 +326,7 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                     MenuScreen.INSTANCE.closeCosmeticsView();
                     if (!scene.equals("mods")) {
                         MenuScreen.INSTANCE.openCosmeticsView();
-                        set(view(), "previewSelection", CosmeticsState.DEFAULT_WING);
+                        set(get(view(), "ui"), "previewSelection", CosmeticsState.DEFAULT_WING);
                     }
                 });
                 WorldRenderFrameSampler sample = new WorldRenderFrameSampler(3, 6, .1, 200_000);
@@ -385,7 +387,7 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
         return (CosmeticsViewComponent) get(MenuScreen.INSTANCE, "cosmeticsView");
     }
     private static CosmeticPreviewFrame frame(CosmeticsViewComponent view) {
-        return (CosmeticPreviewFrame) get(view, "previewFrame");
+        return (CosmeticPreviewFrame) get(get(get(view, "loadout"), "playerPreview"), "previewFrame");
     }
     private static Object get(Object target, String name) { return get(target, target.getClass(), name); }
     private static Object get(Object target, Class<?> type, String name) {

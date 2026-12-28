@@ -16,7 +16,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/** CPU pixels only. The caller owns the result until it hands it to PanoramaTexture. */
+/** CPU pixels only. The job owns returned images until publication or cancellation. */
 final class PanoramaPreviews {
     private static final Logger LOG = LoggerFactory.getLogger(PanoramaPreviews.class);
 
@@ -47,6 +47,27 @@ final class PanoramaPreviews {
 
     static NativeImage readImage(InputStream input) throws IOException {
         return readAndClose(input, () -> NativeImage.read(input));
+    }
+
+    static NativeImage readLocal(PanoramaCatalog.Entry archive, String token) throws Exception {
+        Path cache = previewCacheFile(token, archive.stamp());
+        NativeImage cached = archive.readIfUnchanged(() -> readCachedPreview(cache));
+        if (cached != null) return cached;
+        NativeImage decoded = archive.readIfUnchanged(() -> {
+            ZipFile zip = new ZipFile(archive.path().toFile());
+            return readAndClose(zip, () -> readArchive(zip));
+        });
+        return decoded == null ? null : cachePreview(cache, decoded, token);
+    }
+
+    static NativeImage cachePreview(Path cache, NativeImage image, String token) {
+        try {
+            writeCachedPreview(cache, image, token);
+            return image;
+        } catch (RuntimeException | Error failure) {
+            image.close();
+            throw failure;
+        }
     }
 
     static NativeImage readArchive(ZipFile zip) throws IOException {

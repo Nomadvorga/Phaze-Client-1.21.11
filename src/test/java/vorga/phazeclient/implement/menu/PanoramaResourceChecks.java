@@ -35,6 +35,7 @@ public final class PanoramaResourceChecks {
         closeBeforePublish();
         closeDuringDecode();
         closeDuringInstall();
+        parallelPreviews();
         failuresAndPriority();
         System.out.println("Panorama resource checks passed: " + checks);
     }
@@ -119,18 +120,13 @@ public final class PanoramaResourceChecks {
             var entries = new PanoramaCatalog().scan(dir);
             check(entries.size() == 2 && entries.getFirst().id().hashCode() == entries.getLast().id().hashCode(),
                     "two archive names collapse to the same sanitized stem and Java hash");
-            var type = Class.forName(MenuPanoramaRegistry.class.getName() + "$CustomPanoramaDescriptor");
-            var constructor = type.getDeclaredConstructor(PanoramaCatalog.Entry.class);
-            constructor.setAccessible(true);
-            var first = constructor.newInstance(entries.getFirst());
-            var second = constructor.newInstance(entries.getLast());
-            var restored = constructor.newInstance(new PanoramaCatalog().scan(dir).getFirst());
-            for (String name : List.of("cubeMapBase", "previewTextureId")) {
-                var field = type.getDeclaredField(name);
-                field.setAccessible(true);
-                check(!field.get(first).equals(field.get(second)), "distinct ZIPs must not share " + name);
-                check(field.get(first).equals(field.get(restored)), "rescanning preserves " + name);
-            }
+            var first = PanoramaTextures.local(entries.getFirst().id());
+            var second = PanoramaTextures.local(entries.getLast().id());
+            var restored = PanoramaTextures.local(new PanoramaCatalog().scan(dir).getFirst().id());
+            check(!first.cubeBase.equals(second.cubeBase), "distinct ZIPs must not share a cube");
+            check(!first.previewId.equals(second.previewId), "distinct ZIPs must not share a preview");
+            check(first.cubeBase.equals(restored.cubeBase), "rescanning preserves the cube ID");
+            check(first.previewId.equals(restored.previewId), "rescanning preserves the preview ID");
         } finally {
             Files.deleteIfExists(left);
             Files.deleteIfExists(right);
@@ -295,6 +291,34 @@ public final class PanoramaResourceChecks {
             var result = upload.completion().thenApply(ok -> ok && releases.get() == 1 && !Thread.holdsLock(jobs));
             client.take().run();
             check(result.getNow(false), "started upload finishes outside monitor after release");
+        }
+    }
+
+    private static void parallelPreviews() throws Exception {
+        var client = new ClientQueue();
+        var reads = new AtomicInteger();
+        var releases = new AtomicInteger();
+        var uploads = new AtomicInteger();
+        try (var jobs = new PanoramaJobs(() -> client, 2, "Test previews")) {
+            var tasks = new ArrayList<CompletableFuture<Boolean>>();
+            for (int i = 0; i < 4; i++) {
+                tasks.add(jobs.submit(reads::incrementAndGet, value -> uploads.incrementAndGet(),
+                        value -> releases.incrementAndGet(), false).completion());
+            }
+            var first = client.take();
+            var second = client.take();
+            check(reads.get() == 2 && releases.get() == 0, "paused client bounds both preview workers");
+            first.run();
+            var third = client.take();
+            check(reads.get() == 3 && uploads.get() == 1 && releases.get() == 1, "one upload frees one slot");
+            jobs.close();
+            second.run();
+            third.run();
+            check(tasks.stream().allMatch(CompletableFuture::isDone)
+                            && tasks.stream().filter(task -> task.getNow(false)).count() == 1,
+                    "shutdown completes all accepted previews, even queued jobs");
+            check(reads.get() == 3 && releases.get() == 3 && uploads.get() == 1,
+                    "late callbacks cannot upload or release pending previews twice");
         }
     }
 

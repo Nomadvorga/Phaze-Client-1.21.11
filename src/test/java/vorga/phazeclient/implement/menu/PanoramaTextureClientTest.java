@@ -15,6 +15,7 @@ import org.lwjgl.system.MemoryUtil;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,7 +37,7 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
     private void verifyPreviewBackoff(ClientGameTestContext context) {
         var requests = new java.util.concurrent.atomic.AtomicInteger();
         com.sun.net.httpserver.HttpServer server = null;
-        try {
+        try (var previews = new PanoramaJobs(); var archives = new PanoramaJobs()) {
             server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/preview", exchange -> {
                 try (exchange) {
@@ -46,11 +47,9 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
             });
             server.start();
             String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/preview";
-            var constructor = Class.forName(MenuPanoramaRegistry.class.getName() + "$RemotePanoramaDescriptor")
-                    .getDeclaredConstructor(String.class, String.class, String.class, String.class, String.class);
-            constructor.setAccessible(true);
-            var remote = (MenuUiSettings.PanoramaDescriptor) constructor.newInstance(
-                    "offline-test", "Offline", "offline-test.zip", url, url);
+            var preset = new PanoramaRemoteCatalog.Preset("offline-test", "Offline", "offline-test.zip",
+                    URI.create(url), URI.create(url));
+            var remote = new RemotePanoramaDescriptor(preset, previews, archives);
             context.runOnClient(client -> remote.previewTexture());
             context.waitFor(client -> !((java.util.concurrent.atomic.AtomicBoolean) field(remote, "previewLoading")).get());
             context.runOnClient(client -> {
@@ -63,7 +62,7 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
             });
             context.waitFor(client -> requests.get() == 2 && (long) field(remote, "retryPreviewAtMs") > 0);
             System.out.println("Panorama backoff passed: 10000 redraws, 1 request, retry after cooldown");
-        } catch (IOException | ReflectiveOperationException error) {
+        } catch (IOException error) {
             throw new AssertionError(error);
         } finally {
             if (server != null) server.stop(0);
@@ -102,7 +101,7 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
             var cancelled = context.computeOnClient(client -> {
                 var panorama = MenuPanoramaRegistry.findById(id);
                 check(panorama.isCustom(), "fixture is discovered");
-                check(!((boolean) field(panorama, "faceLoadAttempted")), "a preview alone does not decode six faces");
+                check(field(panorama, "faceLoad") == null, "a preview alone does not decode six faces");
                 var settings = MenuUiSettings.getInstance();
                 var previous = settings.getSelectedPanoramaPreset();
                 var pending = settings.completePanoramaSelection(settings.beginPanoramaSelection(), panorama);
@@ -119,7 +118,7 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
                 verifyArchiveStaging(fixture);
                 GpuTexture oldPreview = client.getTextureManager().getTexture(panorama.previewTexture()).getGlTexture();
                 client.getTextureManager().destroyTexture(panorama.previewTexture());
-                setField(panorama, "previewTexture", null);
+                check(!panorama.hasPreviewTexture(), "externally disposed preview becomes eligible for upload");
                 MenuPanoramaRegistry.startupTextureTasks().forEach(Runnable::run);
                 check(oldPreview.isClosed(), "deferred preview replaces a disposed GPU allocation");
             });
@@ -158,17 +157,17 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
             });
             check(!await(context, failedSelection), "six named entries with an unreadable face cannot replace the current panorama");
             context.runOnClient(client -> {
-                var broken = MenuPanoramaRegistry.findById(id);
+                var broken = (CustomPanoramaDescriptor) MenuPanoramaRegistry.findById(id);
                 var settings = MenuUiSettings.getInstance();
                 settings.setSelectedPanoramaPreset(broken);
                 check(before.equals(settings.getSelectedPanoramaPresetId()), "failed manual selection keeps the current background");
                 broken.getRenderer().prepareTextures(client);
-                check(Boolean.TRUE.equals(field(broken, "faceLoadAttempted")), "failed face decode finishes its attempt");
-                check(Boolean.FALSE.equals(field(broken, "facesLoaded")) && field(broken, "cubeMapTexture") == null,
+                check(((CompletableFuture<?>) field(broken, "faceLoad")).isDone(), "failed face decode finishes its attempt");
+                check(!broken.textures.hasCube() && field(broken.textures, "cube") == null,
                         "partial decode failure retains no cubemap");
                 assertNoCpuCopies(broken);
                 for (int retry = 0; retry < 3; retry++) {
-                    check(!MenuPanoramaRegistry.prepareDynamicCubeMap(client, (Identifier) field(broken, "cubeMapBase")),
+                    check(!MenuPanoramaRegistry.prepareDynamicCubeMap(client, broken.textures.cubeBase),
                             "unchanged invalid archive is not repeatedly decoded");
                 }
                 rewriteFixture(fixture, 3, false);
@@ -188,7 +187,7 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
             check(await(context, invalid).isEmpty(), "an invalid ZIP must not return Vanilla as an imported panorama");
             context.runOnClient(client -> {
                 staleTasks.forEach(Runnable::run);
-                check(field(recovered.descriptor, "cubeMapTexture") == null, "closed descriptor cannot re-upload pixels");
+                check(recovered.descriptor.textures.closed() && field(recovered.descriptor.textures, "cube") == null, "closed descriptor cannot re-upload pixels");
                 check(glGetError() == GL_NO_ERROR, "panorama lifecycle leaves no GL errors");
             });
         } catch (IOException error) {
@@ -388,19 +387,20 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
     }
 
     private Snapshot snapshot(MinecraftClient client, String id, int seed) {
-        var descriptor = MenuPanoramaRegistry.findById(id);
+        var descriptor = (CustomPanoramaDescriptor) MenuPanoramaRegistry.findById(id);
         descriptor.getRenderer().prepareTextures(client);
-        Identifier cubeBase = (Identifier) field(descriptor, "cubeMapBase");
+        Identifier cubeBase = descriptor.textures.cubeBase;
         AbstractTexture cube = client.getTextureManager().getTexture(cubeBase);
         AbstractTexture preview = client.getTextureManager().getTexture(descriptor.previewTexture());
-        check(cube instanceof PhazeCubeMapTexture && cube == field(descriptor, "cubeMapTexture"),
+        check(cube instanceof PhazeCubeMapTexture && cube == field(descriptor.textures, "cube"),
                 "renderer uses the descriptor's native cubemap");
         check(preview instanceof PanoramaTexture && descriptor.hasPreviewTexture(), "preview is uploaded");
-        check(Boolean.TRUE.equals(field(descriptor, "facesLoaded")), "all six faces finish uploading");
+        check(descriptor.textures.hasCube(), "all six faces finish uploading");
         check(cube.getSampler().getMinFilterMode() == FilterMode.LINEAR
                         && cube.getSampler().getMagFilterMode() == FilterMode.LINEAR,
                 "cubemap keeps smooth filtering");
         assertNoCpuCopies(descriptor);
+        assertNoCpuCopies(descriptor.textures);
         assertNoCpuCopies(cube);
         assertNoCpuCopies(preview);
         verifyCubePixels(cube.getGlTexture(), seed);
@@ -540,6 +540,6 @@ public final class PanoramaTextureClientTest implements FabricClientGameTest {
         checks++;
     }
 
-    private record Snapshot(MenuUiSettings.PanoramaDescriptor descriptor, AbstractTexture cube, AbstractTexture preview,
+    private record Snapshot(CustomPanoramaDescriptor descriptor, AbstractTexture cube, AbstractTexture preview,
                             GpuTexture cubeGpu, GpuTexture previewGpu) { }
 }

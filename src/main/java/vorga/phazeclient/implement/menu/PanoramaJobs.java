@@ -5,6 +5,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -15,17 +17,17 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
-/** Serialize disk work. Next decode starts after the previous upload, so even a paused client owns
- * at most one pending set of native pixels. Only the client thread consumes successfully read data. */
+/** A slot stays occupied through publication. Even a paused client owns at most one decoded
+ * result per worker. The local queue is serial, remote previews have two independent slots. */
 final class PanoramaJobs implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(PanoramaJobs.class);
     private static final int CAPACITY = 24;
     private final ArrayDeque<Job<?, ?>> queue = new ArrayDeque<>();
     private final ArrayDeque<Job<?, ?>> priority = new ArrayDeque<>();
     private final Supplier<? extends Executor> clientExecutor;
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(
-            Thread.ofPlatform().daemon().name("Phaze Panorama Decoder").factory());
-    private Job<?, ?> current;
+    private final ExecutorService worker;
+    private final int parallelism;
+    private final Set<Job<?, ?>> active = new HashSet<>();
     private boolean stopped;
 
     PanoramaJobs() {
@@ -33,7 +35,15 @@ final class PanoramaJobs implements AutoCloseable {
     }
 
     PanoramaJobs(Supplier<? extends Executor> clientExecutor) {
+        this(clientExecutor, 1, "Phaze Panorama Decoder");
+    }
+
+    PanoramaJobs(Supplier<? extends Executor> clientExecutor, int parallelism, String name) {
         this.clientExecutor = clientExecutor;
+        this.parallelism = parallelism;
+        var factory = Thread.ofPlatform().daemon();
+        worker = Executors.newFixedThreadPool(parallelism,
+                (parallelism == 1 ? factory.name(name) : factory.name(name + " ", 1)).factory());
     }
 
     /** Queue pressure is retryable. A failed decode of an accepted job has different semantics. */
@@ -88,8 +98,8 @@ final class PanoramaJobs implements AutoCloseable {
 
     synchronized <T, R> Submission<R> submit(Callable<T> read, Function<T, R> install,
                                              Consumer<T> release, boolean urgent, R fallback) {
-        Executor client = clientExecutor.get();
-        if (stopped || client == null || queue.size() + priority.size() >= (urgent ? CAPACITY : CAPACITY - 2)) {
+        Executor client = stopped ? null : clientExecutor.get();
+        if (client == null || queue.size() + priority.size() >= (urgent ? CAPACITY : CAPACITY - 2)) {
             return new Submission<>(false, CompletableFuture.completedFuture(fallback));
         }
         Job<T, R> job = new Job<>(client, read, install, release, fallback);
@@ -99,9 +109,10 @@ final class PanoramaJobs implements AutoCloseable {
     }
 
     private void startNext() {
-        if (!stopped && current == null && (!queue.isEmpty() || !priority.isEmpty())) {
-            current = (priority.isEmpty() ? queue : priority).removeFirst();
-            worker.execute(current::decode);
+        if (!stopped && active.size() < parallelism && (!queue.isEmpty() || !priority.isEmpty())) {
+            var next = (priority.isEmpty() ? queue : priority).removeFirst();
+            active.add(next);
+            worker.execute(next::decode);
         }
     }
 
@@ -115,10 +126,11 @@ final class PanoramaJobs implements AutoCloseable {
             priority.clear();
             queue.clear();
             // Once publication starts, only its finally block may release the borrowed pixels.
-            if (current != null && !current.publishing) {
-                cancelled.addLast(current);
-                current = null;
-            }
+            active.removeIf(job -> {
+                if (job.publishing) return false;
+                cancelled.addLast(job);
+                return true;
+            });
         }
         worker.shutdownNow();
         cancelled.forEach(Job::cancel);
@@ -147,7 +159,7 @@ final class PanoramaJobs implements AutoCloseable {
             try {
                 value = read.call();
             } catch (Exception failure) {
-                LOG.warn("Cannot read local panorama", failure);
+                LOG.warn("Cannot read panorama", failure);
             } finally {
                 scheduleUpload(value);
             }
@@ -156,7 +168,7 @@ final class PanoramaJobs implements AutoCloseable {
         private void scheduleUpload(T value) {
             boolean cancelled;
             synchronized (PanoramaJobs.this) {
-                cancelled = current != this;
+                cancelled = !active.contains(this);
                 if (!cancelled) pending = value;
             }
             if (cancelled) {
@@ -174,7 +186,7 @@ final class PanoramaJobs implements AutoCloseable {
         private void publish(boolean upload) {
             T value;
             synchronized (PanoramaJobs.this) {
-                if (current != this || publishing) return;
+                if (!active.contains(this) || publishing) return;
                 publishing = true;
                 value = pending;
                 pending = null;
@@ -184,12 +196,12 @@ final class PanoramaJobs implements AutoCloseable {
             try {
                 if (upload && value != null) result = install.apply(value);
             } catch (RuntimeException failure) {
-                LOG.warn("Cannot upload local panorama", failure);
+                LOG.warn("Cannot publish panorama", failure);
             } finally {
                 discard(value);
                 done.complete(result);
                 synchronized (PanoramaJobs.this) {
-                    current = null;
+                    active.remove(this);
                     startNext();
                 }
             }

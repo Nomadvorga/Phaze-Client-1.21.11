@@ -154,7 +154,7 @@ public final class StartupCacheClientTest implements FabricClientGameTest {
                     check(callbacks.get() == 1, "exactly one vanilla completion callback with custom loading " + custom);
                     var panorama = MenuPanoramaRegistry.findById(panoramaId);
                     check(panorama.isCustom() && panorama.hasPreviewTexture(), "local panorama preview is ready");
-                    check((Boolean) field(panorama, "facesLoaded"), "fixture faces remain uploaded after ordinary reload");
+                    check(((CustomPanoramaDescriptor) panorama).textures.hasCube(), "fixture faces remain uploaded after ordinary reload");
                     client.setScreen(saved);
                 });
             }
@@ -354,12 +354,12 @@ public final class StartupCacheClientTest implements FabricClientGameTest {
     }
 
     private static List<PanoramaState> panoramaTextures(String panoramaId) {
-        var panorama = MenuPanoramaRegistry.findById(panoramaId);
-        var preview = (AbstractTexture) field(panorama, "previewTexture");
-        var cube = (AbstractTexture) field(panorama, "cubeMapTexture");
+        var panorama = (CustomPanoramaDescriptor) MenuPanoramaRegistry.findById(panoramaId);
+        var preview = (AbstractTexture) field(panorama.textures, "preview");
+        var cube = (AbstractTexture) field(panorama.textures, "cube");
         check(preview != null && cube != null, "fixture preview and native cubemap are prepared before resource reloads");
         return List.of(new PanoramaState(panorama.previewTexture(), preview, preview.getGlTexture()),
-                new PanoramaState((Identifier) field(panorama, "cubeMapBase"), cube, cube.getGlTexture()));
+                new PanoramaState(panorama.textures.cubeBase, cube, cube.getGlTexture()));
     }
 
     private static Map<String, String> cachedFiles() {

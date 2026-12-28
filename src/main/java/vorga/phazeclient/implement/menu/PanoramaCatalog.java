@@ -41,6 +41,10 @@ final class PanoramaCatalog {
             return revision.equals(Revision.read(path));
         }
 
+        boolean deleteIfUnchanged() throws IOException {
+            return unchanged() && Files.deleteIfExists(path);
+        }
+
         /** A ZIP can be replaced while an open stream still reads its previous contents. */
         <T extends AutoCloseable> T readIfUnchanged(Callable<T> decode) throws Exception {
             if (!unchanged()) return null;
@@ -116,10 +120,6 @@ final class PanoramaCatalog {
         }
     }
 
-    List<Entry> scan() throws IOException {
-        return scan(MenuPanoramaRegistry.getPanoramasDirectory());
-    }
-
     List<Entry> scan(Path directory) throws IOException {
         Files.createDirectories(directory);
         List<Path> archives;
@@ -162,8 +162,8 @@ final class PanoramaCatalog {
         }
     }
 
-    Import importArchives(List<Path> paths) throws IOException {
-        Files.createDirectories(MenuPanoramaRegistry.getPanoramasDirectory());
+    Import importArchives(Path directory, List<Path> paths) throws IOException {
+        Files.createDirectories(directory);
         List<String> importedIds = new ArrayList<>();
         for (Path path : paths) {
             if (path == null || !Files.isRegularFile(path)) continue;
@@ -171,7 +171,7 @@ final class PanoramaCatalog {
             if (!fileName.toLowerCase(Locale.ROOT).endsWith(".zip")) continue;
 
             try {
-                Path target = resolveImportTarget(path);
+                Path target = resolveImportTarget(directory, path);
                 Path sourceAbsolute = path.toAbsolutePath().normalize();
                 Path targetAbsolute = target.toAbsolutePath().normalize();
                 if (!sourceAbsolute.equals(targetAbsolute)) {
@@ -183,11 +183,10 @@ final class PanoramaCatalog {
             }
         }
 
-        return new Import(List.copyOf(importedIds), scan());
+        return new Import(List.copyOf(importedIds), scan(directory));
     }
 
-    private static Path resolveImportTarget(Path source) throws IOException {
-        Path directory = MenuPanoramaRegistry.getPanoramasDirectory();
+    private static Path resolveImportTarget(Path directory, Path source) {
         Path sourceAbsolute = source.toAbsolutePath().normalize();
         if (sourceAbsolute.getParent() != null && sourceAbsolute.getParent().equals(directory.toAbsolutePath().normalize())) {
             return sourceAbsolute;

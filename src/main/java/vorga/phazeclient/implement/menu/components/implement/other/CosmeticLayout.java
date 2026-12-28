@@ -126,6 +126,15 @@ final class CosmeticLayout {
                     cardWidth, cardHeight);
         }
 
+        int cardAt(double mouseX, double mouseY, double scroll, int itemCount) {
+            if (!catalog.contains(mouseX, mouseY)) return -1;
+            int limit = cardLimit(scroll, itemCount);
+            for (int i = firstCard(scroll); i < limit; i++) {
+                if (cardVisualRect(i, scroll).contains(mouseX, mouseY)) return i;
+            }
+            return -1;
+        }
+
         Rect cardVisualRect(int index, double scroll) {
             Rect card = cardRect(index, scroll);
             return new Rect(card.x, card.y, card.width, card.height - CARD_CAPTION_HEIGHT);

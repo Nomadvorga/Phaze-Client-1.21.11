@@ -58,11 +58,11 @@ final class CosmeticItemIconClientComparison {
         context.runOnClient(client -> {
             client.setScreen(MenuScreen.INSTANCE);
             MenuScreen.INSTANCE.openCosmeticsView();
-            Object view = get(MenuScreen.INSTANCE, "cosmeticsView");
-            set(view, "itemPickerOpen", true);
-            set(view, "materialPickerOpen", true);
-            set(view, "selectedItemType", 1);
-            set(view, "selectedPreviewItem", new ItemStack(Items.DIAMOND_PICKAXE));
+            Object ui = get(get(MenuScreen.INSTANCE, "cosmeticsView"), "ui");
+            set(ui, "itemPickerOpen", true);
+            set(ui, "materialPickerOpen", true);
+            set(ui, "selectedItemType", 1);
+            set(ui, "selectedPreviewItem", new ItemStack(Items.DIAMOND_PICKAXE));
         });
         context.getInput().setCursorPos(2, 2);
         context.waitTicks(5);
@@ -98,7 +98,7 @@ final class CosmeticItemIconClientComparison {
     }
 
     private static Animation animation(String key) {
-        return (Animation) ((Map<?, ?>) get(get(MenuScreen.INSTANCE, "cosmeticsView"), "controlHoverAnimations")).get(key);
+        return (Animation) ((Map<?, ?>) get(get(get(MenuScreen.INSTANCE, "cosmeticsView"), "paint"), "controlHoverAnimations")).get(key);
     }
 
     private static boolean finished(String key, Direction direction) {
