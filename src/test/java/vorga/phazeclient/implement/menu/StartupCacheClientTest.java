@@ -6,16 +6,21 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.gui.screen.SplashOverlay;
 import net.minecraft.client.gui.screen.world.WorldCreator;
+import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.texture.AbstractTexture;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.resource.ResourceReload;
 import net.minecraft.resource.ResourceType;
 import net.minecraft.util.Identifier;
 import net.minecraft.world.Difficulty;
+import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.system.cache.ClientAssetCache;
 import vorga.phazeclient.api.system.cache.StartupCache;
 import vorga.phazeclient.api.system.shape.batched.GuiBatch;
+import vorga.phazeclient.implement.features.modules.hud.CpsHud;
+import vorga.phazeclient.implement.features.modules.hud.FpsHud;
+import vorga.phazeclient.implement.menu.components.implement.other.SearchComponent;
 import vorga.phazeclient.implement.menu.loading.StartupPreloader;
 import vorga.phazeclient.testsupport.ClientGpu;
 
@@ -29,6 +34,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -87,6 +93,7 @@ public final class StartupCacheClientTest implements FabricClientGameTest {
                 check(cache.hits() + cache.misses() == reads, "first category switch needs no parsing: " + category);
                 check(glGetError() == GL_NO_ERROR, "first category switch renders cleanly: " + category);
             }
+            verifyClipboardRouting(MenuScreen.INSTANCE);
         });
         context.takeScreenshot("startup-prewarmed-first-gui");
         context.runOnClient(client -> {
@@ -105,10 +112,15 @@ public final class StartupCacheClientTest implements FabricClientGameTest {
         Path fixture = context.computeOnClient(client -> createPanoramaFixture());
         String panoramaId = "custom:" + fixture.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
         try {
-            context.runOnClient(client -> {
-                MenuPanoramaRegistry.reload();
+            var scan = context.computeOnClient(client -> MenuPanoramaRegistry.reload());
+            context.waitFor(client -> scan.isDone());
+            check(scan.getNow(false), "panorama directory scanned");
+            var upload = context.computeOnClient(client -> {
                 for (Runnable task : MenuPanoramaRegistry.startupTextureTasks()) task.run();
+                return MenuPanoramaRegistry.prepareSelection(MenuPanoramaRegistry.findById(panoramaId));
             });
+            context.waitFor(client -> upload.isDone() && MenuPanoramaRegistry.findById(panoramaId).hasPreviewTexture());
+            check(upload.getNow(false), "custom panorama uploaded");
             for (boolean custom : dashCompat ? new boolean[0] : new boolean[]{true, false}) {
                 AtomicInteger callbacks = new AtomicInteger();
                 int generation = StartupPreloader.generation();
@@ -152,8 +164,10 @@ public final class StartupCacheClientTest implements FabricClientGameTest {
                 MenuUiSettings.syncCustomLoadingScreenEnabled(customLoading);
                 client.setOverlay(null);
                 client.setScreen(saved);
-                MenuPanoramaRegistry.deleteCustomPanorama(panoramaId);
             });
+            var deleted = context.computeOnClient(client -> MenuPanoramaRegistry.deleteCustomPanorama(panoramaId));
+            context.waitFor(client -> deleted.isDone());
+            check(deleted.getNow(false), "fixture removed after upload");
         }
         try (var paths = Files.walk(cache.directory())) {
             long size = paths.filter(Files::isRegularFile).mapToLong(path -> {
@@ -163,6 +177,60 @@ public final class StartupCacheClientTest implements FabricClientGameTest {
             System.out.println("[Phaze startup check] cache bytes=" + size);
         } catch (IOException error) { throw new AssertionError(error); }
         System.out.println("Startup cache client checks passed: " + checks);
+    }
+
+    /** All four categories already own a card for the same module. Never touch the user clipboard. */
+    private static void verifyClipboardRouting(MenuScreen menu) {
+        var fps = FpsHud.getInstance();
+        boolean original = fps.reverseOrder.isValue();
+        var search = menu.getSearchComponent();
+        String previousText = search.getText();
+        boolean wasTyping = SearchComponent.typing;
+        var previousCategory = menu.getCategory();
+        var previousSearchCategory = search.getPreviousCategory();
+        var text = new AtomicReference<String>();
+        var reads = new AtomicInteger();
+        var clipboard = new ModuleClipboard(() -> {
+            reads.incrementAndGet();
+            return text.get();
+        }, text::set);
+        int modifiers = GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SUPER;
+        var paste = new KeyInput(GLFW.GLFW_KEY_V, 0, modifiers);
+        try {
+            clipboard.copy(fps);
+            check(text.get() != null, "FPS module settings copied to isolated clipboard");
+            fps.reverseOrder.setValue(!original);
+            SearchComponent.typing = false;
+            menu.setCategory(ModuleCategory.UTILITIES);
+            menu.routeClipboard(paste, clipboard);
+            check(reads.get() == 1 && fps.reverseOrder.isValue() != original,
+                    "hidden HUD cards cannot consume a paste from Utilities");
+            menu.setCategory(ModuleCategory.ALL);
+            check(menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_F, 0, modifiers)) && SearchComponent.typing,
+                    "keyboard search takes input focus");
+            menu.routeClipboard(paste, clipboard);
+            check(reads.get() == 2 && !search.getText().isEmpty() && text.get().startsWith(search.getText())
+                            && fps.reverseOrder.isValue() != original,
+                    "pasting a module while typing only inserts search text");
+            SearchComponent.typing = false;
+            search.setText("");
+            menu.setCategory(ModuleCategory.HUD);
+            menu.openModuleDetail(CpsHud.getInstance());
+            menu.routeClipboard(paste, clipboard);
+            check(reads.get() == 3 && fps.reverseOrder.isValue() != original,
+                    "open CPS details block a paste for another visible HUD card");
+            menu.closeModuleDetail();
+            menu.routeClipboard(paste, clipboard);
+            check(reads.get() == 4 && fps.reverseOrder.isValue() == original,
+                    "active HUD card applies one paste after category and focus changes");
+        } finally {
+            menu.closeModuleDetail();
+            fps.reverseOrder.setValue(original);
+            search.setText(previousText);
+            search.setPreviousCategory(previousSearchCategory);
+            SearchComponent.typing = wasTyping;
+            menu.setCategory(previousCategory);
+        }
     }
 
     private static void verifyPreparation() {

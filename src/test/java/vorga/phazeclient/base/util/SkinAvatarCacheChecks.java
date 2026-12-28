@@ -1,5 +1,6 @@
 package vorga.phazeclient.base.util;
 
+import net.minecraft.client.texture.NativeImage;
 import vorga.phazeclient.base.util.SkinAvatarService.AtlasCache;
 
 import java.util.concurrent.atomic.AtomicLong;
@@ -13,6 +14,7 @@ public final class SkinAvatarCacheChecks {
         preloadRace(false);
         preloadRace(true);
         uploadFailure();
+        resourceReload();
         System.out.println("Skin avatar cache checks passed");
     }
 
@@ -100,6 +102,33 @@ public final class SkinAvatarCacheChecks {
             check(cache.lookup("user0", true) == AtlasCache.REQUEST, "old owner cannot read partial data");
             cache.publish("user0", cell -> check(cell == 2, "failed upload releases the cell"));
             check(cache.lookup("user1", true) == 3, "no extra eviction after a failure");
+        }
+    }
+
+    private static void resourceReload() {
+        AtlasCache old = fill(1);
+        check(old.lookup("queued", true) == AtlasCache.REQUEST, "queue upload before reload");
+        check(old.lookup("decoding", false) == AtlasCache.REQUEST, "begin decode before reload");
+        NativeImage queued = new NativeImage(1, 1, false);
+        check(old.stage("queued", queued), "handoff transfers a decoded head");
+        old.retire();
+        old.retire();
+        check(queued.pointer == 0L && old.take("queued") == null, "reload releases a queued upload exactly once");
+        NativeImage late = new NativeImage(1, 1, false);
+        check(!old.stage("decoding", late) && late.pointer == 0L, "late decode closes before reaching the GPU");
+        check(old.lookup("new", true) == 0 && old.lookup("user0", true) == 0, "retired atlas is inert");
+
+        AtlasCache current = new AtlasCache(() -> 0L);
+        check(current.lookup("queued", true) == AtlasCache.REQUEST, "reload can fetch the same username immediately");
+        old.failed("queued");
+        old.publish("queued", cell -> { throw new AssertionError("published to an old atlas"); });
+        try (NativeImage fresh = new NativeImage(1, 1, false)) {
+            check(current.stage("queued", fresh), "new generation accepts its own result");
+            check(current.take("queued") == fresh && current.take("queued") == null, "client claims each upload once");
+            current.publish("queued", cell -> check(cell == 2, "new atlas starts with the first user cell"));
+            check(current.lookup("queued", true) == 2, "stale failure does not poison new requests");
+            current.retire();
+            check(fresh.pointer != 0L, "only the upload owner may close a claimed image");
         }
     }
 

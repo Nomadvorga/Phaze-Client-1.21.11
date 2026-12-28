@@ -196,12 +196,17 @@ final class MainMenuThemes {
 
     boolean drop(List<Path> paths) {
         if (!isOpen() || themeSelectorSettingsOpen) return false;
-        List<MenuUiSettings.PanoramaDescriptor> imported = MenuPanoramaRegistry.importArchives(paths);
-        if (!imported.isEmpty()) {
-            MenuUiSettings.getInstance().setSelectedPanoramaPreset(imported.get(imported.size() - 1));
-            setThemeSearchQuery("");
-            cards.imported();
-        }
+        MenuUiSettings settings = MenuUiSettings.getInstance();
+        long request = settings.beginPanoramaSelection();
+        MenuPanoramaRegistry.importArchives(paths).thenAccept(imported -> {
+            if (imported.isEmpty()) return;
+            settings.completePanoramaSelection(request, imported.getLast()).thenAccept(selected -> {
+                if (selected && isOpen()) {
+                    setThemeSearchQuery("");
+                    cards.imported();
+                }
+            });
+        });
         return true;
     }
 

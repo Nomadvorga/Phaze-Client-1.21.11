@@ -7,6 +7,8 @@ import vorga.phazeclient.implement.config.ConfigManager;
 import vorga.phazeclient.implement.config.MenuPreferences;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 
+import java.util.concurrent.CompletableFuture;
+
 public final class MenuUiSettings implements MenuPreferences {
     public static final int MIN_GUI_FPS_LIMIT = 10;
     public static final int MAX_GUI_FPS_LIMIT = 260;
@@ -52,8 +54,8 @@ public final class MenuUiSettings implements MenuPreferences {
     }
 
     public String getSelectedPanoramaPresetId() {
-        PanoramaDescriptor selected = getSelectedPanoramaPreset();
-        return selected == null ? DEFAULT_PANORAMA_PRESET_ID : selected.getId();
+        // The catalog can still be scanning while a profile is copied or saved.
+        return selectedPanoramaPresetId;
     }
 
     public boolean isCustomMainMenuEnabled() {
@@ -83,15 +85,17 @@ public final class MenuUiSettings implements MenuPreferences {
     }
 
     public void setSelectedPanoramaPreset(PanoramaDescriptor preset) {
-        setSelectedPanoramaPresetInternal(preset, true);
+        long request = beginPanoramaSelection();
+        if (preset != null && preset.isCustom()) completePanoramaSelection(request, preset);
+        else commitPanorama(preset == null ? DEFAULT_PANORAMA_PRESET_ID : preset.getId());
     }
 
     public void setSelectedPanoramaPreset(PanoramaPreset preset) {
-        setSelectedPanoramaPresetInternal(preset, true);
+        setSelectedPanoramaPreset((PanoramaDescriptor) preset);
     }
 
     public void setSelectedPanoramaPreset(String presetId) {
-        setSelectedPanoramaPresetInternal(MenuPanoramaRegistry.findById(presetId), true);
+        setSelectedPanoramaPreset(MenuPanoramaRegistry.findById(presetId));
     }
 
     public void setCustomMainMenuEnabled(boolean enabled) {
@@ -99,7 +103,7 @@ public final class MenuUiSettings implements MenuPreferences {
     }
 
     public void applyConfig(double panoramaSpeed, int guiFpsLimit, float guiScale, String presetId, boolean customMainMenuEnabled) {
-        setSelectedPanoramaPresetInternal(MenuPanoramaRegistry.findById(presetId), false);
+        restorePanorama(presetId);
         setPanoramaSpeedInternal(panoramaSpeed, false);
         setGuiFpsLimitInternal(guiFpsLimit, false);
         this.guiScale = quantizeGuiScale(guiScale);
@@ -108,14 +112,14 @@ public final class MenuUiSettings implements MenuPreferences {
     }
 
     public void applyLegacyScaleV2Config(double panoramaSpeed, int guiFpsLimit, String presetId, boolean customMainMenuEnabled) {
-        setSelectedPanoramaPresetInternal(MenuPanoramaRegistry.findById(presetId), false);
+        restorePanorama(presetId);
         setPanoramaSpeedInternal(Math.min(100.0D, panoramaSpeed * 2.0D), false);
         setGuiFpsLimitInternal(guiFpsLimit, false);
         setCustomMainMenuEnabledInternal(customMainMenuEnabled, false);
     }
 
     public void applyLegacyScaleV1Config(double panoramaSpeed, int guiFpsLimit, String presetId, boolean customMainMenuEnabled) {
-        setSelectedPanoramaPresetInternal(MenuPanoramaRegistry.findById(presetId), false);
+        restorePanorama(presetId);
         setPanoramaSpeedInternal(Math.min(100.0D, panoramaSpeed * 10.0D), false);
         setGuiFpsLimitInternal(guiFpsLimit, false);
         setCustomMainMenuEnabledInternal(customMainMenuEnabled, false);
@@ -154,21 +158,36 @@ public final class MenuUiSettings implements MenuPreferences {
         return ++panoramaSelection;
     }
 
-    boolean completePanoramaSelection(long request, PanoramaDescriptor preset) {
-        if (request != panoramaSelection || preset == null || !preset.isCustom()) return false;
-        return setSelectedPanoramaPresetInternal(preset, true);
+    CompletableFuture<Boolean> completePanoramaSelection(long request, PanoramaDescriptor preset) {
+        if (request != panoramaSelection || preset == null || !preset.isCustom()) {
+            return CompletableFuture.completedFuture(false);
+        }
+        return MenuPanoramaRegistry.prepareSelection(preset).thenApply(ready -> {
+            if (!ready || request != panoramaSelection) return false;
+            commitPanorama(preset.getId());
+            return true;
+        });
     }
 
-    private boolean setSelectedPanoramaPresetInternal(PanoramaDescriptor preset, boolean markDirty) {
+    private void restorePanorama(String presetId) {
         beginPanoramaSelection();
-        PanoramaDescriptor resolved = preset == null ? PanoramaPreset.VANILLA : preset;
-        // Keep config restore lazy. User selections already run on the render thread.
-        if (markDirty && resolved.isCustom() && !MenuPanoramaRegistry.readyToSelect(resolved)) return false;
-        this.selectedPanoramaPresetId = resolved.getId();
-        if (markDirty) {
-            ConfigManager.getInstance().markDirty();
+        if (presetId != null && presetId.regionMatches(true, 0, "custom:", 0, 7)) {
+            selectedPanoramaPresetId = presetId;
+        } else if (MenuPanoramaRegistry.isRemotePanorama(presetId)) {
+            selectedPanoramaPresetId = MenuPanoramaRegistry.findById(presetId).getId();
+        } else {
+            selectedPanoramaPresetId = PanoramaPreset.byId(presetId).getId();
         }
-        return true;
+    }
+
+    void onPanoramaDeleted(String id) {
+        // A different panorama may already be loading. Preserve that pending choice.
+        if (id.equalsIgnoreCase(selectedPanoramaPresetId)) commitPanorama(DEFAULT_PANORAMA_PRESET_ID);
+    }
+
+    private void commitPanorama(String id) {
+        selectedPanoramaPresetId = id;
+        ConfigManager.getInstance().markDirty();
     }
 
     private void setCustomMainMenuEnabledInternal(boolean enabled, boolean markDirty) {

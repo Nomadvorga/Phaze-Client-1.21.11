@@ -14,22 +14,25 @@ import vorga.phazeclient.implement.menu.MenuUiSettings;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 
 @Getter
-public class Main implements ModInitializer {
-    private static Main instance;
+public final class Main implements ModInitializer {
+    private static volatile Main instance;
+    private final ShutdownSteps shutdown = new ShutdownSteps();
     private final ScissorManager scissorManager = new ScissorManager();
     private final ModuleProvider moduleProvider = new ModuleProvider();
     private final ConfigManager configManager = ConfigManager.getInstance();
     private final DiscordManager discordManager = new DiscordManager();
 
-    public Main() {
-        instance = this;
+    public static Main getInstance() {
+        Main current = instance;
+        if (current == null) throw new IllegalStateException("Phaze accessed before Fabric initialization");
+        return current;
     }
 
-    public static Main getInstance() {
-        if (instance == null) {
-            instance = new Main();
-        }
-        return instance;
+    private static synchronized boolean claim(Main owner) {
+        if (instance == owner) return false;
+        if (instance != null) throw new IllegalStateException("Duplicate Phaze entry point");
+        instance = owner;
+        return true;
     }
 
     public static MenuPreferences menuPreferences() {
@@ -42,6 +45,7 @@ public class Main implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        if (!claim(this)) return;
         HolyWorldFeatureControlService.getInstance().init();
 
         BuiltinModules.registerAll(moduleProvider);
@@ -70,13 +74,13 @@ public class Main implements ModInitializer {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(
                 client -> configManager.flushIfDirty()
         );
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> configManager.saveOnShutdown(), "phaze-config-shutdown"));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> configManager.finishPendingOnExit(), "phaze-config-shutdown"));
 
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
-                client -> configManager.saveOnShutdown()
-        );
-        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
-                client -> vorga.phazeclient.api.system.logging.FullLog.stop()
+                client -> shutdown.once(() -> {
+                    ShutdownSteps.run("profiles", () -> configManager.saveOnShutdown());
+                    ShutdownSteps.run("full log", () -> vorga.phazeclient.api.system.logging.FullLog.stop());
+                })
         );
 
         ClientPlayConnectionEvents.JOIN.register(

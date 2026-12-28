@@ -69,6 +69,16 @@ public final class CosmeticsLifecycleChecks {
 
     private static void wiringAndRetirement() throws Exception {
         ClassNode renderer = readClass(ROOT + "cosmetics/CosmeticsRenderer");
+        MethodNode disconnect = method(renderer, "releaseWorld");
+        for (String name : List.of("contextWorld", "companionWorld", "companionOwner")) {
+            check(clearsReference(disconnect, name), "disconnect releases " + name);
+        }
+        check(calls(disconnect).contains("endWorldFrame") && !calls(disconnect).contains("shutdownNow"),
+                "world switches end active draws and keep workers available for the next world");
+        check(calls(method(renderer, "releaseRenderBuffers")).containsAll(List.of("discard", "shutdownNow", "clear")),
+                "resource owner can retire decoded data, GPU caches and prewarm workers");
+        check(!calls(method(renderer, "<clinit>")).contains("register"),
+                "cosmetic renderer has no independent shutdown registration");
         for (String name : List.of("thumbnailModel", "capePreviewTextureIfReady")) {
             List<String> calls = calls(method(renderer, name));
             check(!calls.contains("registerTextures") && !calls.contains("registerCapeFrames")
@@ -162,6 +172,18 @@ public final class CosmeticsLifecycleChecks {
             transferred.close();
             unused.close();
         }
+    }
+
+    private static boolean clearsReference(MethodNode method, String fieldName) {
+        for (AbstractInsnNode instruction : method.instructions) {
+            if (instruction instanceof FieldInsnNode field && field.getOpcode() == Opcodes.PUTSTATIC
+                    && field.name.equals(fieldName)) {
+                AbstractInsnNode previous = instruction.getPrevious();
+                while (previous != null && previous.getOpcode() < 0) previous = previous.getPrevious();
+                if (previous != null && previous.getOpcode() == Opcodes.ACONST_NULL) return true;
+            }
+        }
+        return false;
     }
 
     private static boolean writesString(MethodNode method, String fieldName, String value) {

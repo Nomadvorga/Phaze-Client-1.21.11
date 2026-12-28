@@ -104,10 +104,6 @@ public final class CosmeticsRenderer {
     private static boolean catalogPrewarmActive;
     private static final Set<Path> REQUESTED_CAPES = new java.util.HashSet<>();
 
-    static {
-        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
-                client -> releaseRenderBuffers());
-    }
     private static final long ANIMATION_EPOCH_NANOS = System.nanoTime();
 
     static final CosmeticsPhysics.Pose STATIC_POSE =
@@ -156,24 +152,31 @@ public final class CosmeticsRenderer {
         worldFrameActive = false;
     }
 
-    public static synchronized void releaseRenderBuffers() {
+    public static synchronized void releaseRenderBuffers(boolean stopping) {
         PREWARMED.discard();
+        if (stopping) PREWARM_EXECUTOR.shutdownNow();
         REQUESTED_CAPES.clear();
+        assetRevision++;
         CosmeticsGpuRenderer.clear();
         MODELS.clear();
         ENTRIES.clear();
         CAPES.values().forEach(CosmeticCape::close);
         CAPES.clear();
-        WORLD.clear();
-        trailBuffers.clear();
-        assetRevision++;
+    }
+
+    /** Release world references even when the title screen never renders another world frame. */
+    public static void releaseWorld() {
         PLAYER_CONTEXTS.clear();
         contextWorld = null;
         companionWorld = null;
+        companionOwner = null;
+        VISIBLE_TRAIL_STAMPS.clear();
         COMPANION_CLOCK.reset();
         LOCAL_PET.reset();
         LOCAL_TRAIL.reset();
-        worldFrameActive = false;
+        endWorldFrame();
+        try { WORLD.clear(); }
+        finally { trailBuffers.clear(); }
     }
 
     private static PlayerEntity resolvePlayerCached(MinecraftClient client, int entityId) {

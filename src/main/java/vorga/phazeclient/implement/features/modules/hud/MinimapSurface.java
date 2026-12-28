@@ -93,13 +93,15 @@ final class MinimapSurface {
     private static int index(int x, int z) { return (z & 31) * 32 + (x & 31); }
 
     void reset(MinecraftClient client) {
-        if (texture != null) client.getTextureManager().destroyTexture(TEXTURE);
+        boolean resident = texture != null;
         texture = null;
         worldRef.clear();
         Arrays.fill(tiles, null);
         Arrays.fill(dirty, 0);
         pending = false;
-        tick = 0;
+        tick = centerX = centerZ = coverage = refreshCursor = 0;
+        previousX = previousZ = 0;
+        if (resident) client.getTextureManager().destroyTexture(TEXTURE);
     }
 
     private static int radius(View view) {

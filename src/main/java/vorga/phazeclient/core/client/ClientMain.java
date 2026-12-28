@@ -4,6 +4,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.SpecialGuiElementRegistry;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
@@ -14,6 +15,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
+import vorga.phazeclient.core.ShutdownSteps;
 import vorga.phazeclient.implement.cosmetics.CosmeticsRenderer;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuPanoramaRenderer;
@@ -24,6 +26,8 @@ import vorga.phazeclient.implement.features.modules.graphics.MotionBlur;
 import vorga.phazeclient.implement.features.modules.graphics.ColorCorrection;
 
 public class ClientMain implements ClientModInitializer {
+    private static final ShutdownSteps SHUTDOWN = new ShutdownSteps();
+    private static final java.util.concurrent.atomic.AtomicBoolean INITIALIZED = new java.util.concurrent.atomic.AtomicBoolean();
 
     private static final KeyBinding.Category PHAZE_CATEGORY =
             KeyBinding.Category.create(Identifier.of("phaze", "phaze"));
@@ -48,7 +52,8 @@ public class ClientMain implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        MenuPanoramaRegistry.ensureDirectoryExists();
+        if (!INITIALIZED.compareAndSet(false, true)) return;
+        MenuPanoramaRegistry.reload();
         vorga.phazeclient.implement.update.UpdateService.checkAsync();
         vorga.phazeclient.implement.messenger.MessengerToasts.install();
         SpecialGuiElementRegistry.register(context ->
@@ -60,6 +65,7 @@ public class ClientMain implements ClientModInitializer {
                 vorga.phazeclient.core.Main.getInstance().getModuleProvider().getModules());
         ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(this::onClientStopping);
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientRenderResources.disconnect(client));
         net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.END_MAIN.register(CosmeticsRenderer::drawTrails);
 
         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
@@ -103,14 +109,20 @@ public class ClientMain implements ClientModInitializer {
     }
 
     private void onClientStopping(MinecraftClient client) {
-        for (var module : vorga.phazeclient.core.Main.getInstance().getModuleProvider().getModules()) {
-            if (module instanceof vorga.phazeclient.implement.features.modules.hud.PvpStatsHud panel) panel.saveHistory();
-        }
-        vorga.phazeclient.implement.waypoints.WaypointStore.flushPending();
-        ClientRenderResources.close(client);
-        vorga.phazeclient.base.util.MessengerService.getInstance().stop();
-        vorga.phazeclient.base.util.RemoteRulesService.getInstance().stop();
-        vorga.phazeclient.core.Main.getInstance().getDiscordManager().stopRPC();
-        vorga.phazeclient.implement.menu.loading.BootstrapLoadingRenderer.close();
+        SHUTDOWN.once(() -> {
+            ShutdownSteps.run("statistics", () -> {
+                for (var module : vorga.phazeclient.core.Main.getInstance().getModuleProvider().getModules()) {
+                    if (module instanceof vorga.phazeclient.implement.features.modules.hud.PvpStatsHud panel)
+                        ShutdownSteps.run(panel.getIdentifier(), panel::saveHistory);
+                }
+            });
+            ShutdownSteps.run("waypoints", () -> vorga.phazeclient.implement.waypoints.WaypointStore.flushPending());
+            ShutdownSteps.run("profile sharing", () -> vorga.phazeclient.implement.menu.components.implement.other.ConfigShareApi.shutdown());
+            ShutdownSteps.run("messenger", () -> vorga.phazeclient.base.util.MessengerService.getInstance().stop());
+            ShutdownSteps.run("remote rules", () -> vorga.phazeclient.base.util.RemoteRulesService.getInstance().stop());
+            ShutdownSteps.run("Discord", () -> vorga.phazeclient.core.Main.getInstance().getDiscordManager().stopRPC());
+            ShutdownSteps.run("render resources", () -> ClientRenderResources.close(client));
+            ShutdownSteps.run("loading screen", () -> vorga.phazeclient.implement.menu.loading.BootstrapLoadingRenderer.close());
+        });
     }
 }

@@ -27,6 +27,12 @@ public final class MinimapWaypointChecks {
         View round = new View(128, 128, 0, 0, 1, 1, 0, true, 1, 0);
         pins.project(round, List.of(point(4, 60, 80)), 100, true);
         check(pins.hit(34.8, 46.4).pinned, "circular edge");
+        var selected = pins.hit(34.8, 46.4);
+        pins.clear();
+        pins.clear();
+        check(selected.point == null && pins.hit(34.8, 46.4) == null, "disconnect clears waypoint references and hit targets");
+        pins.project(rotated, List.of(place), 100, false);
+        check(pins.hit(-6, 10).point == place, "map is reusable after a resource reload");
     }
 
     private static void checkMarkerRange() {

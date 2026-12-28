@@ -1,13 +1,17 @@
 package vorga.phazeclient.api.system.render;
 
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.io.InputStream;
+import java.util.HashSet;
+import java.util.Set;
 
 public final class RenderLifecycleChecks {
     private static final String ROOT = "vorga/phazeclient/";
@@ -50,13 +54,53 @@ public final class RenderLifecycleChecks {
 
         ClassNode client = read(ROOT + "core/client/ClientMain");
         check(client.methods.stream().noneMatch(m -> calls(m, "saveCurrentConfig", null)), "client resource lifecycle does not duplicate config saves");
-        check(calls(method(client, "onClientStopping", "(Lnet/minecraft/client/MinecraftClient;)V"), "close", null), "normal shutdown closes render resources");
-        check(read(ROOT + "core/client/ClientRenderResources").methods.stream().anyMatch(m -> calls(m, "execute", null)), "GPU lifecycle is scheduled on client thread");
+        ClassNode resources = read(ROOT + "core/client/ClientRenderResources");
+        String clientArg = "(Lnet/minecraft/client/MinecraftClient;)V";
+        var stopping = targets(client, method(client, "onClientStopping", clientArg));
+        check(stopping.contains(resources.name + ".close"), "normal shutdown closes render resources via a shutdown step");
+        check(targets(client, method(client, "onInitializeClient", "()V")).contains(resources.name + ".disconnect"),
+                "world resources are released on disconnect even if no further world frame is drawn");
+        var clearing = targets(resources, method(resources, "clear", "(Lnet/minecraft/client/MinecraftClient;Z)V"));
+        check(clearing.contains("net/minecraft/client/MinecraftClient.execute"), "GPU lifecycle is scheduled on client thread");
+        check(clearing.contains(ROOT + "base/util/SkinAvatarService.release"), "resource resets retire the chat atlas");
+        check(clearing.contains(ROOT + "implement/features/modules/hud/MinimapHud.releaseResources"), "resource resets drop map caches");
+        check(clearing.contains(ROOT + "implement/cosmetics/CosmeticsRenderer.releaseRenderBuffers"), "one owner closes cosmetic meshes");
+        var disconnect = targets(resources, method(resources, "disconnect", clientArg));
+        check(disconnect.contains(ROOT + "implement/features/modules/hud/MinimapHud.deactivate")
+                && disconnect.contains(ROOT + "implement/cosmetics/CosmeticsRenderer.releaseWorld"), "disconnect drops world references");
+        check(!disconnect.contains(ROOT + "base/util/SkinAvatarService.release"), "chat avatars survive ordinary world switches");
+        ClassNode avatars = read(ROOT + "base/util/SkinAvatarService");
+        var release = method(avatars, "release", "(Lnet/minecraft/client/MinecraftClient;Z)V");
+        check(calls(release, "retire", "()V") && calls(release, "destroyTexture", null) && calls(release, "shutdownNow", null),
+                "atlas release retires requests, unregisters the GPU texture and stops workers at shutdown");
         ClassNode rpc = read(ROOT + "api/system/discord/DiscordManager");
         check(rpc.fields.stream().anyMatch(f -> f.name.equals("running") && (f.access & Opcodes.ACC_VOLATILE) != 0), "RPC shutdown flag is visible to its worker");
         check(calls(method(rpc, "init", "()V"), "setDaemon", "(Z)V"), "RPC worker cannot keep the process alive");
         check(calls(method(rpc, "stopRPC", "()V"), "interrupt", "()V"), "RPC shutdown wakes the sleeping worker");
         System.out.println("Render lifecycle checks PASSED (" + checks + " contracts; no GL context)");
+    }
+
+    // Include nested lambda bodies and method references, keeping unrelated methods out of each check.
+    private static Set<String> targets(ClassNode owner, MethodNode entry) {
+        var found = new HashSet<String>();
+        visitTargets(owner, entry, found, new HashSet<>());
+        return found;
+    }
+
+    private static void visitTargets(ClassNode owner, MethodNode entry, Set<String> found, Set<MethodNode> seen) {
+        if (!seen.add(entry)) return;
+        for (var instruction : entry.instructions) {
+            if (instruction instanceof MethodInsnNode call) found.add(call.owner + "." + call.name);
+            if (instruction instanceof InvokeDynamicInsnNode dynamic) {
+                for (Object argument : dynamic.bsmArgs) {
+                    if (!(argument instanceof Handle handle)) continue;
+                    found.add(handle.getOwner() + "." + handle.getName());
+                    if (handle.getOwner().equals(owner.name)) {
+                        visitTargets(owner, method(owner, handle.getName(), handle.getDesc()), found, seen);
+                    }
+                }
+            }
+        }
     }
 
     private static boolean writes(MethodNode method, String owner, String name) {

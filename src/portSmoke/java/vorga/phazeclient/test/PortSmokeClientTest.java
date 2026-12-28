@@ -24,6 +24,14 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
         context.waitFor(client -> client.getOverlay() == null);
         context.runOnClient(client -> {
             org.spongepowered.asm.mixin.MixinEnvironment.getCurrentEnvironment().audit();
+            Main owner = Main.getInstance();
+            owner.onInitialize(); // Re-entry must not register new listeners or load a profile twice.
+            try {
+                new Main().onInitialize();
+                throw new AssertionError("A duplicate Fabric entry point replaced the original owner");
+            } catch (IllegalStateException expected) {
+                if (Main.getExistingInstance() != owner || !"Duplicate Phaze entry point".equals(expected.getMessage())) throw expected;
+            }
             verifyCatalog();
             PortGpuCaptureChecks.verify(client);
             client.options.pauseOnLostFocus = false;

@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
 /** Stage beside the destination. A failed import must not publish or overwrite a user's ZIP. */
@@ -45,7 +46,7 @@ final class PanoramaArchive {
         try (ZipFile zip = new ZipFile(archivePath.toFile())) {
             for (int i = 0; i < 6; i++) {
                 if (findEntryIgnoreCase(zip, "panorama_" + i + ".png") == null) {
-                    throw new IOException("missing panorama_" + i + ".png");
+                    throw new ZipException("missing panorama_" + i + ".png");
                 }
             }
         }

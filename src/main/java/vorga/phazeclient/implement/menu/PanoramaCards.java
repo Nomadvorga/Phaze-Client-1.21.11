@@ -111,15 +111,13 @@ final class PanoramaCards {
         if (preset == null || !preset.isCustom()) {
             return;
         }
-        boolean wasSelected = MenuUiSettings.getInstance().getSelectedPanoramaPresetId().equalsIgnoreCase(preset.getId());
         shownPresets = List.of();
-        if (MenuPanoramaRegistry.deleteDisplayedPanorama(preset)) {
+        MenuPanoramaRegistry.deleteDisplayedPanorama(preset).thenAccept(deleted -> {
+            if (!deleted) return;
+            invalidate();
             states.remove(preset.getId());
-            if (wasSelected) {
-                MenuUiSettings.getInstance().setSelectedPanoramaPreset(MenuUiSettings.PanoramaPreset.VANILLA);
-            }
             themeSelectorCardScrollTarget = Math.max(0.0F, Math.min(themeSelectorCardMaxScroll, themeSelectorCardScrollTarget));
-        }
+        });
     }
 
     void scroll(ThemeSelectorLayout layout, float x, float y, double verticalAmount) {

@@ -27,9 +27,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntConsumer;
 import java.util.function.LongSupplier;
@@ -56,19 +56,36 @@ public final class SkinAvatarService {
         private static final SkinAvatarService INSTANCE = new SkinAvatarService();
     }
 
-    private final ExecutorService io = Executors.newFixedThreadPool(2, runnable -> {
-        Thread thread = new Thread(runnable, "phaze-skin-avatar");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private final ThreadPoolExecutor io = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(AtlasCache.MAX_PENDING), runnable -> {
+                Thread thread = new Thread(runnable, "phaze-skin-avatar");
+                thread.setDaemon(true);
+                return thread;
+            });
 
-    private final AtlasCache cache = new AtlasCache(System::nanoTime);
+    // Each resource generation owns its requests, including decoded images waiting on the client queue.
+    private volatile AtlasCache cache = new AtlasCache(System::nanoTime);
     // Only the render thread reads this map. Cell IDs and temporary misses must never be cached here.
     private final Map<String, String> normalizedNames = new HashMap<>();
     private NativeImageBackedTexture atlas;
 
     public static SkinAvatarService getInstance() {
         return Holder.INSTANCE;
+    }
+
+    public void release(MinecraftClient client, boolean stopping) {
+        RenderSystem.assertOnRenderThread();
+        AtlasCache previous = cache;
+        if (previous == null) return;
+        previous.retire();
+        if (stopping) io.shutdownNow();
+        else io.getQueue().clear();
+        cache = stopping ? null : new AtlasCache(System::nanoTime);
+        normalizedNames.clear();
+        if (atlas != null) {
+            atlas = null;
+            client.getTextureManager().destroyTexture(ATLAS_ID);
+        }
     }
 
     public int head(String username) {
@@ -105,6 +122,7 @@ public final class SkinAvatarService {
     }
 
     private boolean ensureAtlas() {
+        if (cache == null) return false;
         if (atlas != null) return true;
         MinecraftClient client = MinecraftClient.getInstance();
         NativeImageBackedTexture texture = null;
@@ -117,7 +135,7 @@ public final class SkinAvatarService {
             client.getTextureManager().registerTexture(ATLAS_ID, texture);
             atlas = texture;
             return true;
-        } catch (Throwable error) {
+        } catch (RuntimeException error) {
             LOG.debug("Could not create the head atlas", error);
             if (texture != null) texture.close();
             return false;
@@ -129,7 +147,7 @@ public final class SkinAvatarService {
              NativeImage image = NativeImage.read(NativeImage.Format.RGBA, stream);
              NativeImage head = composeHead(image)) {
             writeCell(target, cell, head);
-        } catch (Throwable error) {
+        } catch (java.io.IOException | RuntimeException error) {
             LOG.debug("Could not build bundled head {}", skin, error);
         }
     }
@@ -201,56 +219,68 @@ public final class SkinAvatarService {
     }
 
     private int request(String key, boolean visible) {
-        int result = cache.lookup(key, visible);
+        AtlasCache owner = cache;
+        if (owner == null) return STEVE_CELL;
+        int result = owner.lookup(key, visible);
         if (result != AtlasCache.REQUEST) return result;
         try {
-            io.execute(() -> load(key));
+            io.execute(() -> load(owner, key));
         } catch (RejectedExecutionException error) {
-            cache.failed(key);
+            owner.failed(key);
             LOG.debug("Could not schedule skin for {}", key, error);
         }
         return STEVE_CELL;
     }
 
-    private void load(String key) {
+    private void load(AtlasCache owner, String key) {
         try {
+            if (owner != cache) return;
             String uuid = readProfileUuid(key);
+            if (owner != cache) return;
             if (uuid == null) throw new IllegalStateException("profile not found");
             String skinUrl = readSkinUrl(uuid);
+            if (owner != cache) return;
             if (skinUrl == null) throw new IllegalStateException("profile has no skin");
             URI uri = URI.create(skinUrl);
             if (!TEXTURE_HOST.equalsIgnoreCase(uri.getHost())) throw new SecurityException("untrusted skin host");
             byte[] bytes = readBytes(uri);
+            if (owner != cache) return;
             MinecraftClient client = MinecraftClient.getInstance();
             if (client == null) throw new IllegalStateException("client unavailable");
             NativeImage head;
             try (NativeImage image = NativeImage.read(NativeImage.Format.RGBA, new ByteArrayInputStream(bytes))) {
                 head = composeHead(image);
             }
+            if (!owner.stage(key, head)) return;
             try {
-                client.execute(() -> upload(key, head));
-            } catch (RuntimeException error) {
-                head.close();
+                client.execute(() -> upload(owner, key));
+            } catch (RuntimeException | Error error) {
+                NativeImage abandoned = owner.take(key);
+                if (abandoned != null) abandoned.close();
                 throw error;
             }
         } catch (Exception error) {
-            cache.failed(key);
+            if (owner != cache) return;
+            owner.failed(key);
             LOG.debug("Could not load Mojang skin for {}", key, error);
         }
     }
 
-    private void upload(String key, NativeImage head) {
+    private void upload(AtlasCache owner, String key) {
+        NativeImage head = owner.take(key);
+        if (head == null) return;
         try (head) {
+            if (owner != cache) return;
             if (!ensureAtlas()) {
-                cache.failed(key);
+                owner.failed(key);
                 return;
             }
-            cache.publish(key, cell -> {
+            owner.publish(key, cell -> {
                 writeCell(atlas.getImage(), cell, head);
                 uploadCell(cell);
             });
         } catch (RuntimeException error) {
-            cache.failed(key);
+            owner.failed(key);
             LOG.debug("Could not upload skin for {}", key, error);
         }
     }
@@ -266,13 +296,37 @@ public final class SkinAvatarService {
         private final ArrayDeque<Integer> free = new ArrayDeque<>(CELLS);
         private final Map<String, Boolean> pending = new HashMap<>(); // true once requested by a draw
         private final LinkedHashMap<String, Long> failures = new LinkedHashMap<>();
+        private final Map<String, NativeImage> decoded = new HashMap<>();
+        private boolean retired;
 
         AtlasCache(LongSupplier clock) {
             this.clock = clock;
             for (int cell = FIRST_USER_CELL; cell < CELLS; cell++) free.addLast(cell);
         }
 
+        // A queued callback captures the owner and name only. Retiring the owner releases the image
+        // even if the client stops processing callbacks before the upload runs.
+        synchronized boolean stage(String key, NativeImage head) {
+            if (!retired && pending.containsKey(key) && decoded.putIfAbsent(key, head) == null) return true;
+            head.close();
+            return false;
+        }
+
+        synchronized NativeImage take(String key) {
+            return decoded.remove(key);
+        }
+
+        synchronized void retire() {
+            retired = true;
+            pending.clear();
+            loaded.clear();
+            failures.clear();
+            decoded.values().forEach(NativeImage::close);
+            decoded.clear();
+        }
+
         synchronized int lookup(String key, boolean visible) {
+            if (retired) return STEVE_CELL;
             if (visible) {
                 Integer cell = loaded.get(key);
                 if (cell != null) return cell;

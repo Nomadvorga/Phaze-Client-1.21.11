@@ -100,7 +100,7 @@ public final class HolyWorldFeatureControlService {
         });
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> resetCache());
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> stop());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> vorga.phazeclient.core.ShutdownSteps.run("feature rules", this::stop));
     }
 
     private synchronized void stop() {

@@ -135,12 +135,17 @@ public final class MinimapHud extends RectHudModule implements HudContent {
     }
 
     @Override public void deactivate() {
-        surface.reset(MinecraftClient.getInstance());
+        keyHeld = false;
+        releaseResources(MinecraftClient.getInstance());
+    }
+
+    public void releaseResources(MinecraftClient client) {
         faces.clear();
+        pins.clear();
         visible.clear();
         waypoints = List.of();
-        keyHeld = false;
         coordinates = clock = biome = "";
+        surface.reset(client);
     }
 
     @Override public void tickHud(MinecraftClient client) {

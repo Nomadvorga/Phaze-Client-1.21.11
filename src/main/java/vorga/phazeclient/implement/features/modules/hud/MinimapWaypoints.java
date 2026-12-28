@@ -24,6 +24,10 @@ final class MinimapWaypoints {
         boolean pinned;
     }
 
+    void clear() {
+        while (count > 0) pins[--count].point = null;
+    }
+
     void project(View view, List<Waypoint> points, double range, boolean distant) {
         int previous = count;
         count = 0;

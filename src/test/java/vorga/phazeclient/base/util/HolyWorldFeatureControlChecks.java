@@ -2,6 +2,8 @@ package vorga.phazeclient.base.util;
 
 import com.google.gson.JsonParser;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.LdcInsnNode;
@@ -96,11 +98,26 @@ public final class HolyWorldFeatureControlChecks {
                 "server locks are centrally enforced each client tick");
     }
 
+    // this::stop is a LambdaMetafactory argument. It must feed the isolated shutdown step.
+    private static boolean invokesIsolatedStop(MethodNode callback) {
+        for (AbstractInsnNode instruction : callback.instructions) {
+            if (!(instruction instanceof InvokeDynamicInsnNode reference)
+                    || !reference.bsm.getOwner().equals("java/lang/invoke/LambdaMetafactory")
+                    || !(reference.getNext() instanceof MethodInsnNode run)
+                    || !run.owner.equals("vorga/phazeclient/core/ShutdownSteps") || !run.name.equals("run")) continue;
+            for (Object argument : reference.bsmArgs) {
+                if (argument instanceof Handle target && target.getOwner().equals(SERVICE)
+                        && target.getName().equals("stop") && target.getDesc().equals("()V")) return true;
+            }
+        }
+        return false;
+    }
+
     private static void lifecycleContracts() throws Exception {
         ClassNode features = readClass(SERVICE);
         MethodNode close = method(features, "stop");
         check(features.methods.stream().anyMatch(callback -> callback.name.startsWith("lambda$init$")
-                        && callIndex(callback, SERVICE, "stop") >= 0)
+                        && invokesIsolatedStop(callback))
                         && callIndex(close, SERVICE, "stopRetryTask") >= 0
                         && callIndex(close, "java/util/concurrent/ScheduledExecutorService", "shutdownNow") >= 0,
                 "client shutdown cancels feature retries and closes the scheduler");

@@ -27,8 +27,13 @@ final class PanoramaTexture extends AbstractTexture {
 
     static PanoramaTexture upload(Identifier id, NativeImage image) {
         try (image) {
-            RenderSystem.assertOnRenderThread();
-            return new PanoramaTexture(id, image);
+            return uploadBorrowed(id, image);
         }
+    }
+
+    /** PanoramaJobs owns these pixels until its release callback, including a skipped or failed upload. */
+    static PanoramaTexture uploadBorrowed(Identifier id, NativeImage image) {
+        RenderSystem.assertOnRenderThread();
+        return new PanoramaTexture(id, image);
     }
 }
