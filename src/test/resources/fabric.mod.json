@@ -47,5 +47,5 @@
       "vorga.phazeclient.api.system.hud.HudBlurClientTest"
     ]
   },
-  "mixins": ["phaze-overlay-test.mixins.json", "phaze-boss-bar-test.mixins.json", "phaze-hud-editor-test.mixins.json"]
+  "mixins": ["phaze-overlay-test.mixins.json", "phaze-boss-bar-test.mixins.json", "phaze-hud-editor-test.mixins.json", "phaze-cosmetics-preview-test.mixins.json"]
 }

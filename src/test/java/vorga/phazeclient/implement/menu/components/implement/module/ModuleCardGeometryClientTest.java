@@ -11,6 +11,7 @@ import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.system.animation.Direction;
 import vorga.phazeclient.api.system.shape.batched.BatchedRectangle;
+import vorga.phazeclient.implement.menu.MenuLayout;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.components.implement.window.AbstractWindow;
@@ -49,7 +50,27 @@ public final class ModuleCardGeometryClientTest implements FabricClientGameTest 
                 }
             }
             context.runOnClient(client -> {
-                for (Card card : fixture.cards) verifyGeometryAndInput(card);
+                // Screenshots use framebuffer-local coordinates. Hover also checks the
+                // live menu clip, whose origin depends on the preceding screen.
+                MenuScreen menu = MenuScreen.INSTANCE;
+                int width = menu.width, height = menu.height;
+                try {
+                    menu.width = (int) (MenuLayout.SIDEBAR_WIDTH + 2 * MenuLayout.CONTENT_INSET) + 376;
+                    menu.height = (int) (MenuLayout.MODULE_GRID_TOP + MenuLayout.MODULE_GRID_BOTTOM_PADDING) + 206;
+                    for (Card card : fixture.cards) {
+                        ModuleComponent row = card.component;
+                        float x = row.x, y = row.y;
+                        try {
+                            row.position(MenuLayout.moduleGridX(menu.x) + x, MenuLayout.moduleGridY(menu.y) + y);
+                            verifyGeometryAndInput(card);
+                        } finally {
+                            row.position(x, y);
+                        }
+                    }
+                } finally {
+                    menu.width = width;
+                    menu.height = height;
+                }
             });
             System.out.println("Module card geometry/pixel/input checks PASSED");
         } catch (IOException e) {

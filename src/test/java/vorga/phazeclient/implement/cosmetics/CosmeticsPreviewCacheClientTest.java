@@ -17,13 +17,13 @@ import net.minecraft.world.Difficulty;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11C;
 import vorga.phazeclient.api.system.animation.Direction;
+import vorga.phazeclient.api.system.animation.FrameRepaint;
 import vorga.phazeclient.api.system.shape.batched.GuiDrawStats;
 import vorga.phazeclient.benchmark.world.WorldRenderFrameSampler;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import net.minecraft.client.input.CharInput;
 import net.minecraft.client.input.KeyInput;
-import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.implement.menu.MenuUiSettings;
 import vorga.phazeclient.implement.menu.components.implement.category.CategoryComponent;
 import net.minecraft.client.gui.Click;
@@ -67,11 +67,28 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 CosmeticPreviewFrame frame = frame(view());
                 return frame != null && frame.rasters() > 0;
             });
+            // Player selection does not scroll the localized catalog. Check a visible card
+            // while still exercising the default wings on the player and the full catalog.
+            String firstCard = context.computeOnClient(client -> {
+                var items = catalogItems(view());
+                require(!items.isEmpty(), "Missing cosmetic catalog");
+                String id = (String) get(items.getFirst(), "id");
+                require(cosmetics.isAvailable(id), "Missing first catalog fixture: " + id);
+                return id;
+            });
+            // Uploading the first card does not finish asynchronous loading of the rest.
+            var queue = (CosmeticPrewarmQueue<?, ?>) get(null, CosmeticsRenderer.class, "PREWARMED");
+            context.waitFor(client -> {
+                synchronized (queue) {
+                    return ((Map<?, ?>) get(queue, "pending")).isEmpty()
+                            && CosmeticGuiElementRenderer.hasCachedThumbnail(firstCard);
+                }
+            });
             context.waitTicks(40);
             context.runOnClient(client -> {
                 CosmeticsViewComponent view = view();
-                require(CosmeticGuiElementRenderer.hasCachedThumbnail(CosmeticsState.DEFAULT_WING),
-                        "Visible catalog thumbnail did not finish warming up");
+                require(CosmeticGuiElementRenderer.hasCachedThumbnail(firstCard),
+                        "Visible catalog thumbnail lost after warmup: " + firstCard);
                 int rendererCount = (int) get(null, CosmeticGuiElementRenderer.class, "rendererCount");
                 Map<?, ?> thumbnails = (Map<?, ?>) get(null, CosmeticGuiElementRenderer.class, "thumbnails");
                 Map<?, ?> retained = new LinkedHashMap<>(thumbnails);
@@ -80,12 +97,9 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                 pooled.close();
                 require((int) get(null, CosmeticGuiElementRenderer.class, "rendererCount") == rendererCount
                                 && thumbnails.equals(retained)
-                                && CosmeticGuiElementRenderer.hasCachedThumbnail(CosmeticsState.DEFAULT_WING),
+                                && CosmeticGuiElementRenderer.hasCachedThumbnail(firstCard),
                         "Closing a temporary Fabric renderer discarded shared catalog thumbnails");
-                long warmUntil = System.nanoTime() + 3 * CosmeticCatalogAnimation.BUDGET_NANOS;
-                for (int i = 0; i < 8 || System.nanoTime() < warmUntil; i++) {
-                    client.gameRenderer.render(RenderTickCounter.ZERO, true);
-                }
+                waitForFrozenCatalog(client);
                 CosmeticPreviewFrame frame = frame(view);
                 require(frame != null, "Missing native preview session");
                 long captures = frame.revision(), rasters = frame.rasters(), composites = frame.composites();
@@ -97,7 +111,8 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
                         "Idle menu replay captured/rasterised the unchanged entity");
                 require(frame.composites() - composites == 128, "Preview was lost or duplicated between menu layers");
                 require((long) get(null, CosmeticGuiElementRenderer.class, "rasterCount") == catalogRasters,
-                        "Frozen catalog cards repeated their 3D raster");
+                        "Frozen catalog cards repeated their 3D raster, before=" + catalogRasters
+                                + ", after=" + get(null, CosmeticGuiElementRenderer.class, "rasterCount"));
                 require(GuiDrawStats.menuReplays - menuReplays >= 120,
                         "Catalog thumbnail caches kept repainting the surrounding menu: replays="
                                 + (GuiDrawStats.menuReplays - menuReplays));
@@ -190,14 +205,44 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
         }
     }
 
+    private static void waitForFrozenCatalog(net.minecraft.client.MinecraftClient client) {
+        // A tick can change more thumbnails than fit into three raster budgets.
+        // Keep game time frozen until the pending work actually drains.
+        long stableSince = System.nanoTime();
+        long deadline = stableSince + 2_000_000_000L;
+        long count = (long) get(null, CosmeticGuiElementRenderer.class, "rasterCount");
+        int stableFrames = 0;
+        do {
+            // A cached menu may replay a previous per-card animation phase. Submit the
+            // current frozen pose during warmup only, then test normal replay untouched.
+            FrameRepaint.invalidate();
+            client.gameRenderer.render(RenderTickCounter.ZERO, true);
+            long current = (long) get(null, CosmeticGuiElementRenderer.class, "rasterCount");
+            if (current != count) {
+                count = current;
+                stableSince = System.nanoTime();
+                stableFrames = 0;
+            } else if (++stableFrames >= 8 && System.nanoTime() - stableSince >= 3 * CosmeticCatalogAnimation.BUDGET_NANOS) {
+                return;
+            }
+        } while (System.nanoTime() < deadline);
+        throw new AssertionError("Frozen catalog never finished rasterizing, count=" + count);
+    }
+
+    private static java.util.List<?> catalogItems(CosmeticsViewComponent view) {
+        try {
+            var catalog = CosmeticsViewComponent.class.getDeclaredMethod("allCatalogItems");
+            catalog.setAccessible(true);
+            return (java.util.List<?>) catalog.invoke(view);
+        } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
+    }
+
     private static void verifySearch() {
         MenuScreen menu = MenuScreen.INSTANCE;
         var view = view();
         try {
             var layout = CosmeticsViewComponent.class.getDeclaredMethod("layout");
-            var catalog = CosmeticsViewComponent.class.getDeclaredMethod("allCatalogItems");
             layout.setAccessible(true);
-            catalog.setAccessible(true);
             Object search = get(layout.invoke(view), "search");
             double scale = (float) get(menu, "overlayRenderScale");
             double zoom = MenuUiSettings.getInstance().getGuiScale();
@@ -214,9 +259,9 @@ public final class CosmeticsPreviewCacheClientTest implements FabricClientGameTe
             var backspace = new KeyInput(GLFW.GLFW_KEY_BACKSPACE, 0, 0);
             menu.keyPressed(selectAll);
             for (char c : "angel_wingsx".toCharArray()) menu.charTyped(new CharInput(c, 0));
-            require(((java.util.List<?>) catalog.invoke(view)).isEmpty(), "Invalid query still matched");
+            require(catalogItems(view).isEmpty(), "Invalid query still matched");
             menu.keyPressed(backspace);
-            var matches = (java.util.List<?>) catalog.invoke(view);
+            var matches = catalogItems(view);
             require(matches.stream().anyMatch(item -> "angel_wings".equals(get(item, "id")))
                     && "angel_wings".equals(get(view, "searchQuery")), "Backspace did not restore Angel Wings");
             menu.keyPressed(new KeyInput(GLFW.GLFW_KEY_ESCAPE, 0, 0));

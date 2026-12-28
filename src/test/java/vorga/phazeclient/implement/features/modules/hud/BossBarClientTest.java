@@ -675,7 +675,10 @@ public final class BossBarClientTest implements FabricClientGameTest {
     }
 
     private static void editor(ClientGameTestContext context) {
-        try (var mouse = new NativeMouseInput()) {
+        boolean callbacks = Boolean.getBoolean("phaze.test.hudEditorCallbacks");
+        check(callbacks == context.computeOnClient(client -> (Object) client.mouse instanceof HudEditorInput.ButtonState),
+                "Boss Bar input must match the selected mouse fixture");
+        try (HudEditorInput mouse = callbacks ? new HudEditorInput.Callbacks() : new NativeMouseInput()) {
             context.getInput().resizeWindow(1600, 900);
             context.runOnClient(client -> {
                 resetBossBar();
@@ -687,16 +690,17 @@ public final class BossBarClientTest implements FabricClientGameTest {
             screenshot(context, "editor-live-bars");
             context.getInput().setCursorPos(110, 100);
             render(context, 2);
-            context.getInput().holdMouse(0);
+            if (callbacks) mouse.hold(context);
+            else context.getInput().holdMouse(0);
             context.runOnClient(client -> {
                 check(((BossBarTestMixins.MouseState) client.mouse).phazeTest$getActiveButton().button() == 0,
                         "Fabric delivered the synthetic mouse callback");
                 check(GLFW.glfwGetMouseButton(client.getWindow().getHandle(), 0) == GLFW.GLFW_RELEASE,
                         "Fabric's callback does not alter native GLFW button state");
             });
-            mouse.hold(context);
+            if (!callbacks) mouse.hold(context);
             render(context, 2);
-            context.runOnClient(client -> check(HudStateProbe.dragging(BossBarHud.getInstance()), "native chat mouse press begins the shared Boss Bar drag"));
+            context.runOnClient(client -> check(HudStateProbe.dragging(BossBarHud.getInstance()), "chat mouse press begins the shared Boss Bar drag"));
             context.getInput().setCursorPos(240, 250);
             render(context, 3);
             context.runOnClient(client -> {
@@ -734,8 +738,9 @@ public final class BossBarClientTest implements FabricClientGameTest {
             });
             screenshot(context, "editor-resize-3x");
             context.runOnClient(client -> {
-                check(GLFW.glfwGetMouseButton(client.getWindow().getHandle(), 0) == GLFW.GLFW_PRESS,
-                        "native mouse stays held across the resize screenshot; focused=" + client.isWindowFocused());
+                boolean held = callbacks ? ((HudEditorInput.ButtonState) (Object) client.mouse).phazeTest$leftDown()
+                        : GLFW.glfwGetMouseButton(client.getWindow().getHandle(), 0) == GLFW.GLFW_PRESS;
+                check(held, "mouse stays held across the resize screenshot; focused=" + client.isWindowFocused());
                 check(HudStateProbe.resizing(BossBarHud.getInstance()), "shared resizing remains active across the screenshot");
             });
             context.getInput().setCursorPos(50, 50);

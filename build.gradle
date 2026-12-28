@@ -202,7 +202,10 @@ tasks.named('processTestResources') {
     def enabled = modes.keySet().findAll { project.hasProperty(it) }
     if (enabled.size() > 1) throw new GradleException('Conflicting client test modes: ' + enabled.join(', '))
     def mode = enabled ? enabled.first() : null
-    [hudEditorCallbacks: 'hudEditorOnly', guiBenchWorld: 'guiBenchOnly', skinLayersRuntime: 'skinLayersOnly'].each { flag, parent ->
+    if (callbacks && mode != null && mode != 'hudEditorOnly') {
+        throw new GradleException('Use -PhudEditorCallbacks with the full suite or -PhudEditorOnly')
+    }
+    [guiBenchWorld: 'guiBenchOnly', skinLayersRuntime: 'skinLayersOnly'].each { flag, parent ->
         if (project.hasProperty(flag) && mode != parent) throw new GradleException("Use -P${flag} with -P${parent}")
     }
     def manifest = new groovy.json.JsonSlurper().parse(file('src/test/resources/fabric.mod.json'), 'UTF-8')
@@ -221,6 +224,10 @@ tasks.named('processTestResources') {
     def keep = ['hudBlurOnly','textureFilterOnly','hudEditorOnly','hudScaleOnly','bossBarOnly','guiBenchOnly','paperDollOnly','fullLogsOnly']
     if (mode && custom.containsKey(mode)) manifest.mixins = ['phaze-' + custom[mode] + '.mixins.json']
     else if (mode && !keep.contains(mode)) manifest.mixins = []
+    // Only the catalog comparison consumes the per-frame preview sampler.
+    if (!selected.any { it.endsWith('.CosmeticsPreviewCacheClientTest') }) {
+        manifest.mixins.remove('phaze-cosmetics-preview-test.mixins.json')
+    }
     if (callbacks) manifest.mixins.add('phaze-hud-callback-test.mixins.json')
     def json = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(manifest))
     inputs.property 'clientTestManifest', json
@@ -493,6 +500,7 @@ loom {
             client()
             source sourceSets.test
             runDir 'build/pack-preview-client-test'
+            if (project.hasProperty('hudEditorCallbacks')) vmArg '-Dphaze.test.hudEditorCallbacks=true'
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=phaze_preview_tests'
             vmArg '-Dfabric.client.gametest.disableNetworkSynchronizer=true'

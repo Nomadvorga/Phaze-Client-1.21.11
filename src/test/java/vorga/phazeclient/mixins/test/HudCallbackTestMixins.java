@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vorga.phazeclient.implement.features.modules.hud.HudEditorInput;
 import vorga.phazeclient.implement.hud.CustomHudRenderer;
 
-/** Only registered with -PhudEditorOnly -PhudEditorCallbacks. No change to the native suite. */
+/** Explicit -PhudEditorCallbacks for the complete suite or -PhudEditorOnly. Native input remains the default. */
 public final class HudCallbackTestMixins {
     private HudCallbackTestMixins() {}
 

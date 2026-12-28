@@ -13,6 +13,25 @@ public final class GlintClientTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
         context.waitFor(client -> client.getOverlay() == null);
+        record Saved(String language, String active, boolean state, String mode, float speed) {}
+        var glint = GlintColorizer.getInstance();
+        var saved = context.computeOnClient(client -> new Saved(Theme.getInstance().language.getSelected(),
+                Lang.getActive(), glint.state, glint.mode.getSelected(), glint.speed.getValue()));
+        try {
+            verifyGlint(context);
+        } finally {
+            context.runOnClient(client -> {
+                client.setScreen(new TitleScreen());
+                glint.mode.setSelected(saved.mode());
+                glint.speed.setValue(saved.speed());
+                glint.restoreStateSilent(saved.state());
+                Theme.getInstance().language.setSelected(saved.language());
+                Lang.setActive(saved.active());
+            });
+        }
+    }
+
+    private static void verifyGlint(ClientGameTestContext context) {
         context.runOnClient(client -> {
             Theme.getInstance().language.setSelected(Lang.RU);
             GlintColorizer glint = GlintColorizer.getInstance();
@@ -33,11 +52,6 @@ public final class GlintClientTest implements FabricClientGameTest {
         double fast = measureRate(context, 4.0f);
         check(slow > 0 && fast / slow > 12 && fast / slow < 28,
                 "texture movement scales about 20x from 0.2 to 4: slow=" + slow + ", fast=" + fast);
-        context.runOnClient(client -> {
-            GlintColorizer.getInstance().mode.setSelected("Custom");
-            GlintColorizer.getInstance().speed.setValue(1.0f);
-            client.setScreen(new TitleScreen());
-        });
         System.out.println("Glint client smoke PASSED: measured speed ratio=" + fast / slow);
     }
 

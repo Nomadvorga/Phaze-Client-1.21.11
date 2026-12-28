@@ -410,11 +410,11 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         Method quad = method("gaussianQuad", vorga.phazeclient.api.system.shape.ShapeProperties.class,
                 org.joml.Matrix4f.class, float.class, float.class, int.class);
         BuiltBuffer built = (BuiltBuffer) quad.invoke(blur, shape, matrix, pad / scale, pad / scale, color);
-        Method draw = method("drawComposite", BuiltBuffer.class, org.joml.Matrix4f.class, GpuTextureView.class, GpuTextureView.class,
+        Method draw = method("drawComposite", BuiltBuffer.class, GpuTextureView.class, GpuTextureView.class,
                 float.class, float.class, Vector4f.class, float.class, float.class, int.class, Vector4f.class,
-                float.class, boolean.class, boolean.class, float.class, float.class);
-        draw.invoke(blur, built, matrix, source, null, shape.getWidth() * scale, shape.getHeight() * scale,
-                new Vector4f(10 * scale), 1.0F, radius, mode, new Vector4f(0.2F, 0.4F, 0.8F, 0.3F), 1.0F, false, true, pad, pad);
+                float.class, boolean.class, float.class, float.class);
+        draw.invoke(blur, built, source, null, shape.getWidth() * scale, shape.getHeight() * scale,
+                new Vector4f(10 * scale), 1.0F, radius, mode, new Vector4f(0.2F, 0.4F, 0.8F, 0.3F), 1.0F, true, pad, pad);
     }
 
     private void roundedEdges(net.minecraft.client.MinecraftClient client) throws Exception {
