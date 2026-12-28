@@ -39,7 +39,8 @@ public final class MessengerConversations implements AutoCloseable {
         receipts.retryPending();
     }
 
-    void forget(String id) {
+    synchronized void forget(String id) {
+        if (id.equals(selectedConversation)) selectedConversation = null;
         receipts.forget(id);
     }
 
@@ -56,6 +57,7 @@ public final class MessengerConversations implements AutoCloseable {
     public void select(String conversationId) {
         synchronized (this) {
             if (closed) return;
+            if (conversationId != null && roster.removedConversation(conversationId)) return;
             selectedConversation = conversationId;
         }
         if (conversationId == null) return;
@@ -118,7 +120,7 @@ public final class MessengerConversations implements AutoCloseable {
 
     void refreshUnknown(String conversationId, Post source) {
         requests.postCurrent(() -> {
-            if (roster.removedGroup(conversationId) || (source != null && !source.isCurrent())) return;
+            if (roster.removedConversation(conversationId) || (source != null && !source.isCurrent())) return;
             // A concurrent bootstrap may already have supplied the previously unknown chat.
             if (findConversation(conversationId) != null || roster.group(conversationId) != null) return;
             sync.refreshConversations();

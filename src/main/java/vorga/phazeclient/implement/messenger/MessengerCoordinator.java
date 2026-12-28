@@ -41,7 +41,7 @@ public final class MessengerCoordinator implements AutoCloseable {
         teammates = new MessengerTeammates(session, requests);
         MessengerAvatars avatars = new MessengerAvatars(preload, roster, messages);
         MessengerSync sync = new MessengerSync(session, roster, messages, privacy, currentUser, this::setStatus,
-                requests, this::selectedConversation);
+                requests, this::selectedConversation, this::removeDirect);
         conversations = new MessengerConversations(session, requests, sync, roster, messages, this::setStatus);
         delivery = new MessengerDelivery(session, requests, roster, messages, this::setStatus, conversations::refreshUnknown);
         friends = new MessengerFriendRequests(session, requests, sync, roster, id -> {
@@ -88,6 +88,11 @@ public final class MessengerCoordinator implements AutoCloseable {
         return conversations.selected();
     }
 
+    private void removeDirect(String id) {
+        messages.removeConversation(id);
+        conversations.forget(id);
+    }
+
     private void removeGroup(String id) {
         delivery.removeGroup(id);
         conversations.forget(id);
@@ -96,7 +101,8 @@ public final class MessengerCoordinator implements AutoCloseable {
     public String status() { return status; }
     public long statusChangedAt() { return statusChangedAt; }
     public boolean subscribed() { return !stopped && stream.isConnected(); }
-    public boolean connected() { return loader.ready() && subscribed(); }
+    public boolean connected() { return subscribed() && loader.attempted(); }
+    public boolean synchronizing() { return subscribed() && !loader.complete(); }
     public boolean ensureSession() { return session.ensure(); }
     public boolean bootstrap() { return loader.bootstrap(); }
     public MessageStore messages() { return messages; }

@@ -295,10 +295,24 @@ public final class GuiInteractionChecks {
                                     && call.name.equals(paletteMethod)),
                     "messenger cards reuse the shared setting palette: " + paletteMethod);
         }
-        check(calls(method(messenger, "drawStatus")).stream().noneMatch(call -> call.owner.endsWith("/ShapeProperties")),
-                "online and offline labels no longer draw status dots");
-        check(calls(method(messenger, "drawStatus")).stream().anyMatch(call -> call.name.equals("drawText")),
-                "removing status dots retains the localized status text");
+        for (String name : List.of("drawStatus", "drawOwnStatus", "drawStatusText")) {
+            check(calls(method(messenger, name)).stream().noneMatch(call -> call.owner.endsWith("/ShapeProperties")),
+                    "status labels no longer draw status dots: " + name);
+        }
+        for (String name : List.of("drawStatus", "drawOwnStatus")) {
+            var statusCalls = calls(method(messenger, name));
+            check(statusCalls.stream().anyMatch(call -> call.owner.endsWith("/Lang") && call.name.equals("t"))
+                    && statusCalls.stream().anyMatch(call -> call.owner.equals(owner) && call.name.equals("drawStatusText")),
+                    "online, offline and syncing labels pass localized text to the shared painter: " + name);
+        }
+        var textCalls = calls(method(messenger, "drawStatusText"));
+        check(textCalls.stream().anyMatch(call -> call.name.equals("drawText"))
+                        && textCalls.stream().anyMatch(call -> call.name.equals("fitSingleLine")),
+                "localized status is fitted to the card and rendered");
+        check(calls(method(readClass(prefix + "Sidebar"), "renderProfile")).stream().anyMatch(call ->
+                        call.owner.equals(owner) && call.name.equals("drawOwnStatus"))
+                && calls(method(messenger, "drawOwnStatus")).stream().anyMatch(call -> call.name.equals("isSynchronizing")),
+                "the local profile shows outstanding sync separately from friends' presence");
         boolean dotSpacing = false;
         for (AbstractInsnNode instruction : method(messenger, "drawCenteredStatus").instructions) {
             if (instruction instanceof LdcInsnNode constant && Float.valueOf(7.0F).equals(constant.cst)) {

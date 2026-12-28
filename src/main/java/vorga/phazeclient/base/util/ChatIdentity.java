@@ -48,7 +48,8 @@ public final class ChatIdentity {
     private final String deviceKey;
     private final String machineKey;
 
-    private ChatIdentity(KeyPair device, KeyPair machine) {
+    // The local protocol test injects ephemeral pairs without touching the player's identity.
+    ChatIdentity(KeyPair device, KeyPair machine) {
         this.device = device;
         this.machine = machine;
         this.deviceKey = rawPublicKey(device);

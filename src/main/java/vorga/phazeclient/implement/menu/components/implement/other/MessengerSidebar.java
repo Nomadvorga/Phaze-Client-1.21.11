@@ -92,7 +92,7 @@ final class MessengerSidebar {
                 gearX - 2.0F, panelY + 5.0F, 12.0F,
                 MenuStyle.TEXT_PRIMARY, true,
                 inside(mouseX, mouseY, panelX + 34.0F, panelY + 4.0F, gearX - panelX - 34.0F, 16.0F));
-        paint.drawStatus(context, panelX + 36.0F, panelY + 18.0F, service.isConnected(), null, panelW - 38.0F);
+        paint.drawOwnStatus(context, panelX + 36.0F, panelY + 18.0F, panelW - 38.0F);
 
         float hover = paint.animatedHover("profile:settings", inside(mouseX, mouseY, gearX, gearY, GEAR_SIZE, GEAR_SIZE));
         boolean active = nav.forms.kind() == Form.SETTINGS;

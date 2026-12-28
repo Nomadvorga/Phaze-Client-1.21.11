@@ -86,6 +86,10 @@ public final class MessengerService {
         return messenger.connected();
     }
 
+    public boolean isSynchronizing() {
+        return messenger.synchronizing();
+    }
+
     public void clearError() {
         messenger.clearError();
     }

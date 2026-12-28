@@ -191,9 +191,21 @@ final class MessengerPainter {
                 textSize, MenuStyle.TEXT_PRIMARY, true);
     }
 
+    void drawOwnStatus(DrawContext context, float x, float y, float maxWidth) {
+        if (service.isSynchronizing()) {
+            drawStatusText(context, x, y, Lang.t("messenger.syncing"), false, maxWidth);
+        } else {
+            drawStatus(context, x, y, service.isConnected(), null, maxWidth);
+        }
+    }
+
     void drawStatus(DrawContext context, float statusX, float statusY, boolean online, String server, float maxWidth) {
         String text = Lang.t(online ? "messenger.online" : "messenger.offline");
         if (online && server != null) text = text + " · " + server;
+        drawStatusText(context, statusX, statusY, text, online, maxWidth);
+    }
+
+    private void drawStatusText(DrawContext context, float statusX, float statusY, String text, boolean online, float maxWidth) {
         drawText(context, textLayout.fitSingleLine(text, Math.max(10.0F, maxWidth), 4.8F, "..."), statusX, statusY,
                 4.8F, online ? MenuStyle.ACCENT_GREEN : MenuStyle.TEXT_MUTED, false);
     }

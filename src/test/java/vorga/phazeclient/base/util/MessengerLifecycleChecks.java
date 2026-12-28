@@ -1,80 +1,33 @@
 package vorga.phazeclient.base.util;
 
-import com.google.gson.JsonParser;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import vorga.phazeclient.implement.messenger.MessengerSession;
 import vorga.phazeclient.implement.messenger.MessengerStream;
-import vorga.phazeclient.implement.messenger.model.Conversation;
 import vorga.phazeclient.implement.messenger.model.NoticeKind;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.zip.GZIPOutputStream;
+
+import static vorga.phazeclient.base.util.MessengerLoopback.*;
 
 /** Real JDK HTTP and SSE on loopback. Pass a cycle count to main for a longer isolated soak. */
 public final class MessengerLifecycleChecks {
-    private static final String GLOBAL = Conversation.GLOBAL_CONVERSATION_ID;
-    private static final String TEAM = "abcdef0123456789abcdef0123456789";
-    private static final String SNAPSHOT = "GET /api/chat/bootstrap?history=none";
-    private static final String REQUEST = """
-            event: friend_request
-            data: {"request":{"id":8,"status":"pending","createdAt":1,"requester":{"id":"guest","username":"Guest"},
-            data: "target":{"id":"local","username":"Local"}}}
-
-            """;
-    private static final String INVITE = """
-            event: group_invite
-            data: {"invite":{"id":9,"groupId":"other","groupName":"Test","inviter":{"id":"guest","username":"Guest"}}}
-
-            """;
-    private static final String LOGIN = """
-            {"token":"fixture","user":{"id":"local","username":"Local"}}
-            """;
-    private static final String BOOTSTRAP = """
-            {"friends":[{"id":"buddy","username":"Buddy","online":true}],"blocked":[],"blockedBy":[],
-             "requests":[],"conversations":[],"groups":[{"id":"%s","name":"Team","ownerId":"local","members":[]}],
-             "groupInvites":[],"privacy":{"shareServer":true},
-             "messages":{},"global":{"messages":[]}}
-            """.formatted(TEAM);
-    private static final String ACK = """
-            {"message":{"id":11,"senderId":"local","senderUsername":"Local","text":"sent","createdAt":1}}
-            """;
-    private static final String PING = """
-            event: ping
-            data: {"userId":"buddy","username":"Buddy","serverKey":"local","dimension":"world","x":1,"y":2,"z":3}
-
-            """;
-    private static final MessengerStream.Timing FAST = new MessengerStream.Timing(15_000, 25, 15, 0);
-
     public static void main(String[] args) throws Exception {
         int cycles = args.length == 0 ? 24 : Integer.parseInt(args[0]);
         require(cycles > 0, "expected a positive cycle count");
         try (Server server = new Server()) {
-            bodyTimeout(server);
-            headerTimeout(server);
-            streamHeaders(server);
-            streamLimits(server);
+            MessengerWireCases.run(server);
             stopDuringLogin(server);
             blockedSubscription(server);
             fallbackOrder(server);
             eventReplay(server);
+            sameLoginReconnect(server);
             obsoleteSnapshot(server);
             obsoleteNotification(server);
             queuedReconnects(server);
@@ -90,113 +43,6 @@ public final class MessengerLifecycleChecks {
             server.verify();
         }
         System.out.println("Messenger lifecycle checks passed (" + cycles + " reconnect/release cycles)");
-    }
-
-    private static void bodyTimeout(Server server) throws Exception {
-        // Partial HTTP body, no EOF. A timed-out mutation must never be replayed.
-        MessengerHttp http = server.http(5_000);
-        var result = CompletableFuture.supplyAsync(() -> http.send("POST", "/api/chat/global/messages",
-                "{}", "fixture", 500, null));
-        try (Exchange post = server.next("POST /api/chat/global/messages")) {
-            post.begin("application/json", "{");
-            require(result.get(5, TimeUnit.SECONDS).status() == 599, "body deadline did not fail the request");
-            post.awaitDisconnect();
-        }
-        server.verify();
-    }
-
-    private static void headerTimeout(Server server) throws Exception {
-        MessengerService service = server.service(500, FAST);
-        try {
-            service.start();
-            try (Exchange stalled = server.next("GET /api/chat/events");
-                 Exchange pending = server.next("GET /api/chat/events")) {
-                require(!service.isConnected(), "a header timeout cannot publish a connection");
-                stop(service);
-                // A late 200 response cannot restart a subscription after shutdown.
-                pending.tryLateResponse();
-                stalled.tryLateResponse();
-            }
-        } finally {
-            service.stop();
-        }
-        server.verify();
-    }
-
-    private static void streamHeaders(Server server) throws Exception {
-        AtomicInteger subscriptions = new AtomicInteger();
-        BlockingQueue<String> events = new LinkedBlockingQueue<>();
-        try (var session = new MessengerSession(server.http(5_000),
-                () -> new MessengerSession.Account("fixture", "Local", null), ignored -> {}, ignored -> {});
-             var stream = new MessengerStream(session, ignored -> {}, retry -> subscriptions.incrementAndGet(),
-                     (event, data) -> events.add(event + ":" + data), new MessengerStream.Timing(1_000, 25, 15, 0))) {
-            stream.start();
-            for (String type : new String[]{null, "text/html", "text/event-stream-extra", "text/event-stream"}) {
-                try (Exchange response = server.next("GET /api/chat/events")) {
-                    if (type != null) response.http.getResponseHeaders().set("Content-Type", type);
-                    if ("text/event-stream".equals(type)) response.http.getResponseHeaders().set("Content-Encoding", "br");
-                    response.reply(200, "event: invalid\ndata: rejected\n\n");
-                }
-            }
-            // A peer that never finishes a gzip header must not block the next subscription.
-            try (Exchange stalled = server.next("GET /api/chat/events")) {
-                stalled.http.getResponseHeaders().set("Content-Encoding", "gzip");
-                stalled.http.getResponseHeaders().set("Content-Type", "text/event-stream");
-                stalled.http.sendResponseHeaders(200, 0);
-                stalled.http.getResponseBody().write(0x1f);
-                stalled.http.getResponseBody().flush();
-                try (Exchange compressed = server.next("GET /api/chat/events")) {
-                    stalled.awaitDisconnect();
-                    require(subscriptions.get() == 0 && events.isEmpty() && !stream.isConnected(),
-                            "invalid SSE headers published a subscription or delivered events");
-                    compressed.beginGzip("event: sample\ndata: привет\n\n");
-                    require("sample:привет".equals(events.poll(5, TimeUnit.SECONDS))
-                                    && subscriptions.get() == 1 && stream.isConnected(),
-                            "gzip SSE must deliver UTF-8 before the response ends");
-                    stream.close();
-                    compressed.awaitDisconnect();
-                }
-            }
-        }
-        server.verify();
-    }
-
-    private static void streamLimits(Server server) throws Exception {
-        BlockingQueue<String> events = new LinkedBlockingQueue<>();
-        int lineLimit = 256 * 1024;
-        int dataLimit = 1024 * 1024;
-        String line = "data:" + "x".repeat(lineLimit - 5);
-        String prefix = "event: sample\r\n" + (line + "\r\n").repeat(4);
-        String boundary = prefix + "data:" + "y".repeat(dataLimit - 4 * (lineLimit - 5 + 1));
-        try (var session = new MessengerSession(server.http(5_000),
-                () -> new MessengerSession.Account("fixture", "Local", null), ignored -> {}, ignored -> {});
-             var stream = new MessengerStream(session, ignored -> {}, retry -> {}, (event, data) -> events.add(data), FAST)) {
-            stream.start();
-            // Keep both offending responses open. The 15s idle timeout exceeds next()'s 6s deadline.
-            try (Exchange longLine = server.next("GET /api/chat/events")) {
-                longLine.beginGzip("event: sample\n" + line + "!");
-                try (Exchange largeEvent = server.next("GET /api/chat/events")) {
-                    longLine.awaitDisconnect();
-                    largeEvent.beginGzip(boundary + "!\n");
-                    try (Exchange exact = server.next("GET /api/chat/events")) {
-                        largeEvent.awaitDisconnect();
-                        require(events.isEmpty(), "over-limit data escaped the old connection");
-                        exact.beginGzip(boundary + "\r\n\r\n");
-                        String data = events.poll(5, TimeUnit.SECONDS);
-                        require(data != null && data.length() == dataLimit && data.lines().count() == 5,
-                                "valid data at the line and event limits must be delivered intact");
-                    }
-                }
-            }
-            try (Exchange live = server.next("GET /api/chat/events")) {
-                live.begin("text/event-stream", "event: sample\rdata: one\r");
-                live.write("\ndata: two\r\r");
-                require("one\ntwo".equals(events.poll(5, TimeUnit.SECONDS)), "CR and CRLF framing after reconnect");
-                stream.close();
-                live.awaitDisconnect();
-            }
-        }
-        server.verify();
     }
 
     private static void stopDuringLogin(Server server) throws Exception {
@@ -252,6 +98,8 @@ public final class MessengerLifecycleChecks {
                 live.begin("text/event-stream", ": ready\n\n");
                 for (int pass = 0; pass < 2; pass++) {
                     try (Exchange bootstrap = server.next(SNAPSHOT)) {
+                        require(service.isSynchronizing() && service.isConnected() == (pass == 1),
+                                "partial fallback must keep SSE available and still report outstanding sync");
                         bootstrap.reply(404, "{}");
                     }
                     // A malformed first part must not abandon the rest of the pass.
@@ -264,7 +112,8 @@ public final class MessengerLifecycleChecks {
                 }
                 until(() -> service.isConnected() && service.isFriend("buddy") && server.refreshes.get() >= batches + 2,
                         "ordered fallback did not recover within the same subscription");
-                require(server.refreshes.get() == batches + 2, "request avatars loaded twice during fallback");
+                require(server.refreshes.get() == batches + 2 && !service.isSynchronizing(),
+                        "request avatars loaded twice or sync pending after fallback");
                 stop(service);
                 live.awaitDisconnect();
             }
@@ -333,6 +182,46 @@ public final class MessengerLifecycleChecks {
                         NoticeKind.MENTION, NoticeKind.MENTION)), "snapshot replay or duplicate SSE repeated side effects");
                 stop(service);
                 live.awaitDisconnect();
+            }
+        } finally {
+            server.holdBootstrap = false;
+            service.stop();
+        }
+        server.verify();
+    }
+
+    private static void sameLoginReconnect(Server server) throws Exception {
+        MessengerService service = server.service(5_000, FAST);
+        int logins = server.logins.get();
+        try {
+            service.start();
+            try (Exchange first = server.connect(service)) {
+                server.holdBootstrap = true;
+            }
+            try (Exchange second = server.next("GET /api/chat/events")) {
+                second.begin("text/event-stream", ": second\n\n");
+                try (Exchange stale = server.next(SNAPSHOT)) {
+                    require(!service.isConnected() && service.isSynchronizing(), "old snapshot made a new subscription ready");
+                    second.close();
+                    try (Exchange current = server.next("GET /api/chat/events")) {
+                        current.begin("text/event-stream", PING);
+                        until(() -> !service.getActivePings().isEmpty(), "live events blocked behind old bootstrap");
+                        int batches = server.refreshes.get();
+                        stale.reply(200, BOOTSTRAP.replace("\"Buddy\"", "\"Obsolete\""));
+                        stale.close();
+                        try (Exchange latest = server.next(SNAPSHOT)) {
+                            require(!service.isConnected() && service.isSynchronizing(), "late snapshot marked its successor ready");
+                            require(server.refreshes.get() == batches && service.getFriends().size() == 1
+                                    && "Buddy".equals(service.getFriends().getFirst().username()),
+                                    "superseded subscription replaced current friends or preloaded old avatars");
+                            latest.reply(200, BOOTSTRAP);
+                        }
+                        until(() -> service.isConnected() && !service.isSynchronizing(), "current subscription never became ready");
+                        require(server.logins.get() == logins + 1, "normal EOF forced a new login");
+                        stop(service);
+                        current.awaitDisconnect();
+                    }
+                }
             }
         } finally {
             server.holdBootstrap = false;
@@ -624,216 +513,4 @@ public final class MessengerLifecycleChecks {
         server.verify();
     }
 
-    private static void stop(MessengerService service) throws Exception {
-        CompletableFuture.runAsync(service::stop).get(3, TimeUnit.SECONDS);
-        service.stop();
-        service.start();
-        until(() -> Thread.getAllStackTraces().keySet().stream().noneMatch(thread ->
-                thread.isAlive() && thread.getName().startsWith("phaze-messenger-")), "messenger worker leaked");
-        require(!service.isConnected() && "Offline".equals(service.getStatus()) && service.getCurrentUser() == null
-                && service.getSelectedConversation() == null && service.getActivePings().isEmpty()
-                && service.getGroups().isEmpty() && service.getGlobalMessages().isEmpty() && service.getFriends().isEmpty() && !service.isSharingServer()
-                && !service.isUserOnline("buddy") && service.getTeammates().isEmpty(), "session data survived stop");
-    }
-
-    private static String message(long id) {
-        return """
-                event: message
-                data: {"conversationId":"%s",
-                data: "message":{"id":%d,"senderId":"buddy","senderUsername":"Buddy","text":"@Local привет","createdAt":1}}
-
-                """.formatted(GLOBAL, id);
-    }
-
-    private static final class Server implements AutoCloseable {
-        private final HttpServer server;
-        private final ExecutorService handlers = Executors.newVirtualThreadPerTaskExecutor();
-        private final BlockingQueue<Exchange> pending = new LinkedBlockingQueue<>();
-        private final AtomicReference<Throwable> failure = new AtomicReference<>();
-        private final AtomicInteger logins = new AtomicInteger();
-        private final AtomicInteger bootstraps = new AtomicInteger();
-        private final AtomicInteger refreshes = new AtomicInteger();
-        private final AtomicInteger active = new AtomicInteger();
-        private volatile boolean holdLogin;
-        private volatile boolean holdBootstrap;
-
-        Server() throws IOException {
-            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            server.setExecutor(handlers);
-            server.createContext("/", this::handle);
-            server.start();
-        }
-
-        MessengerHttp http(int timeout) {
-            String base = "http://127.0.0.1:" + server.getAddress().getPort();
-            return new MessengerHttp(() -> base, timeout);
-        }
-
-        MessengerService service(int timeout, MessengerStream.Timing timing) {
-            return new MessengerService(http(timeout), () -> new MessengerSession.Account("fixture", "Local", null),
-                    ignored -> refreshes.incrementAndGet(), timing);
-        }
-
-        void handle(HttpExchange request) {
-            active.incrementAndGet();
-            try (request) {
-                String path = request.getRequestMethod() + " " + request.getRequestURI();
-                String body = new String(request.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-                boolean sse = path.equals("GET /api/chat/events");
-                require(List.of(sse ? "identity" : "gzip").equals(request.getRequestHeaders().get("Accept-Encoding")),
-                        "unexpected compression negotiation for " + path);
-                Exchange exchange = new Exchange(request);
-                String authorization = request.getRequestHeaders().getFirst("Authorization");
-                if (path.equals("POST /api/chat/session")) {
-                    var login = JsonParser.parseString(body).getAsJsonObject();
-                    require(authorization == null && login.size() == 2 && "fixture".equals(login.get("clientId").getAsString())
-                            && "Local".equals(login.get("username").getAsString()), "unexpected login data");
-                    logins.incrementAndGet();
-                    if (holdLogin) hold(exchange);
-                    else exchange.reply(201, LOGIN);
-                    return;
-                }
-                require("Bearer fixture".equals(authorization), "missing fixture authorization");
-                switch (path) {
-                    case SNAPSHOT -> {
-                        bootstraps.incrementAndGet();
-                        if (holdBootstrap) hold(exchange);
-                        else exchange.reply(200, BOOTSTRAP);
-                    }
-                    case "GET /api/chat/friends", "GET /api/chat/friends/requests", "GET /api/chat/friends/blocked",
-                            "GET /api/chat/conversations", "GET /api/chat/groups", "GET /api/chat/global/messages?limit=20"
-                            -> hold(exchange);
-                    case "GET /api/chat/teammates" -> exchange.reply(200, "{\"usernames\":[\"Buddy\"]}");
-                    case "GET /api/chat/events", "POST /api/chat/global/messages", "POST /api/chat/me/privacy",
-                            "POST /api/chat/friends/requests", "POST /api/chat/groups/" + TEAM + "/leave",
-                            "POST /api/chat/friends/remove" -> {
-                        if (path.startsWith("GET")) require("text/event-stream".equals(request.getRequestHeaders()
-                                .getFirst("Accept")), "missing SSE header");
-                        hold(exchange);
-                    }
-                    default -> throw new AssertionError("unexpected request " + path);
-                }
-            } catch (Exception | AssertionError problem) {
-                failure.compareAndSet(null, problem);
-            } finally {
-                active.decrementAndGet();
-            }
-        }
-
-        void read(String route, String body) throws Exception {
-            try (Exchange request = next("GET /api/chat/" + route)) {
-                request.reply(200, body);
-            }
-        }
-
-        private void hold(Exchange exchange) throws InterruptedException {
-            pending.add(exchange);
-            require(exchange.done.await(15, TimeUnit.SECONDS), "server exchange was never released");
-        }
-
-        Exchange next(String expected) throws Exception {
-            Exchange exchange = pending.poll(6, TimeUnit.SECONDS);
-            checkServer();
-            require(exchange != null, "missing " + expected);
-            String actual = exchange.http.getRequestMethod() + " " + exchange.http.getRequestURI();
-            require(actual.equals(expected), "expected " + expected + ", received " + actual);
-            return exchange;
-        }
-
-        Exchange connect(MessengerService service) throws Exception {
-            Exchange exchange = next("GET /api/chat/events");
-            int previous = refreshes.get();
-            exchange.begin("text/event-stream", ": ready\r\n\r\n");
-            until(() -> service.isConnected() && refreshes.get() > previous, "subscription did not resync");
-            return exchange;
-        }
-
-        void verify() throws Exception {
-            require(pending.isEmpty(), "unexpected retry");
-            until(() -> active.get() == 0, "server still handling requests");
-            checkServer();
-        }
-
-        private void checkServer() {
-            if (failure.get() != null) throw new AssertionError("loopback server failed", failure.get());
-        }
-
-        @Override public void close() {
-            server.stop(0);
-            handlers.shutdownNow();
-            handlers.close();
-        }
-    }
-
-    /** Keep the handler alive until the test releases the response or observes cancellation on the wire. */
-    private static final class Exchange implements AutoCloseable {
-        private final HttpExchange http;
-        private final CountDownLatch done = new CountDownLatch(1);
-
-        Exchange(HttpExchange http) { this.http = http; }
-
-        void begin(String type, String first) throws IOException {
-            http.getResponseHeaders().set("Content-Type", type);
-            http.sendResponseHeaders(200, 0);
-            write(first);
-        }
-
-        void beginGzip(String frame) throws IOException {
-            http.getResponseHeaders().set("Content-Type", "Text/Event-Stream; charset=UTF-8");
-            http.getResponseHeaders().set("Content-Encoding", "GZip");
-            http.sendResponseHeaders(200, 0);
-            // Sync-flush without a trailer. Delivery and limit enforcement must not wait for EOF.
-            var bytes = new ByteArrayOutputStream();
-            try (var gzip = new GZIPOutputStream(bytes, true)) {
-                gzip.write(frame.getBytes(StandardCharsets.UTF_8));
-                gzip.flush();
-                bytes.writeTo(http.getResponseBody());
-                http.getResponseBody().flush();
-            }
-        }
-
-        void write(String frame) throws IOException {
-            http.getResponseBody().write(frame.getBytes(StandardCharsets.UTF_8));
-            http.getResponseBody().flush();
-        }
-
-        void reply(int status, String body) throws IOException {
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            http.sendResponseHeaders(status, bytes.length);
-            http.getResponseBody().write(bytes);
-        }
-
-        void tryLateResponse() {
-            try {
-                begin("text/event-stream", message(9));
-            } catch (IOException disconnected) {
-                // Cancellation may already have reached the server.
-            }
-        }
-
-        void awaitDisconnect() throws Exception {
-            until(() -> {
-                try {
-                    write(": probe\n\n");
-                    return false;
-                } catch (IOException disconnected) {
-                    return true;
-                }
-            }, "client left response socket open");
-        }
-
-        @Override public void close() { done.countDown(); }
-    }
-
-    private static void until(BooleanSupplier ready, String failure) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!ready.getAsBoolean()) {
-            require(System.nanoTime() < deadline, failure);
-            Thread.sleep(5);
-        }
-    }
-
-    private static void require(boolean ok, String message) {
-        if (!ok) throw new AssertionError(message);
-    }
 }

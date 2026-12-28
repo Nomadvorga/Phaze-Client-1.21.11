@@ -60,7 +60,7 @@ public final class ArchitectureChecks {
     private static final String VIEWPORT = MENU + "MenuViewport";
     private static final Set<String> PROFILE_IO = Set.of(CONFIG + "JsonFiles", CONFIG + "ProfileFiles",
             CONFIG + "ProfileStorage", CONFIG + "ProfileQueue", CONFIG + "ProfileLock", CONFIG + "ProfileCatalog",
-            CONFIG + "ConfigMetadata");
+            CONFIG + "ConfigMetadata", CONFIG + "ProfileDocuments", CONFIG + "LegacyProfileStorage");
     private final CallSiteAudit calls = new CallSiteAudit();
     // Only roots that dispatch to multiple feature packages terminate a graph walk.
     private static final Set<String> DISPATCH = Set.of(MENU + "MenuScreen", MENU + "MenuUiSettings",
@@ -90,7 +90,8 @@ public final class ArchitectureChecks {
         for (var group : List.of(HUD_PLANS, MESSAGE_MODELS, PROFILE_IO, SUPPORT, Set.of(MODULE, LOCALIZATION, VIEWPORT,
                 SETTINGS + "Setting", SETTINGS + "implement/SliderInput", CONFIG + "SettingSerializer",
                 CONFIG + "SettingMigrations", MESSENGER + "MessengerCoordinator", MESSENGER + "MessengerEvents",
-                MESSENGER + "MessengerLoader", MESSENGER + "MessengerConversations", MESSENGER + "MessengerAvatars",
+                MESSENGER + "MessengerLoader", MESSENGER + "MessengerEventReader",
+                MESSENGER + "MessengerConversations", MESSENGER + "MessengerAvatars",
                 SHUTDOWN, RELOAD, PROVIDER, SCOPED, HTTP_TRANSPORT, MESSENGER_HTTP))) {
             for (String name : group) if (!checks.models.containsKey(name)) throw new AssertionError("Missing guarded class: " + name);
         }
@@ -232,6 +233,8 @@ public final class ArchitectureChecks {
         expectViolation("Unexpected dependency", VIEWPORT, MENU + "MenuScreen");
         expectViolation("Unexpected dependency", LOCALIZATION, MODULE);
         expectViolation("Unexpected dependency", CONFIG + "ProfileStorage", CONFIG + "ConfigManager");
+        expectViolation("Unexpected dependency", CONFIG + "LegacyProfileStorage", MENU + "profile/MenuProfileManager");
+        expectViolation("Unexpected dependency", MESSENGER + "MessengerEventReader", SERVICE);
         expectViolation("Unexpected dependency", SHUTDOWN, ROOT + "core/Main");
         expectViolation("Unexpected dependency", RELOAD, ROOT + "core/client/ClientMain");
         expectViolation("Unexpected dependency", SCOPED + "$Input", client);
@@ -367,6 +370,9 @@ public final class ArchitectureChecks {
         if (from.equals(LIFETIME)) return to.equals(SHUTDOWN);
         if (from.equals(WORKER_SHUTDOWN) || from.equals(FAILURE_NOTICE)) return target.startsWith("org/slf4j/");
         if (from.equals(HUD + "HotbarSlideAnimation")) return false;
+        if (from.equals(MESSENGER + "MessengerEventReader")) {
+            return target.startsWith("java/io/") || to.equals(from);
+        }
         if (from.equals(HUD + "HudBackgroundSettings")) return target.startsWith("com/google/gson/");
         if (from.equals(COSMETICS + "CosmeticLayout") || from.equals(COSMETICS + "CosmeticCatalogScroll")) {
             return to.equals(ROOT + "base/util/math/MathUtil") || to.equals(COSMETICS + "CosmeticLayout");

@@ -37,6 +37,7 @@ public final class MessengerSync {
     private final MessengerSession session;
     private final MessengerRequests requests;
     private final Supplier<String> selectedConversation;
+    private final Consumer<String> directRemoved;
     private final ChatRoster roster;
     private final MessageStore messages;
     private final MessengerPrivacy privacy;
@@ -45,9 +46,10 @@ public final class MessengerSync {
 
     public MessengerSync(MessengerSession session, ChatRoster roster, MessageStore messages,
                          MessengerPrivacy privacy, Supplier<ChatUser> currentUser, Consumer<String> status,
-                         MessengerRequests requests, Supplier<String> selectedConversation) {
+                         MessengerRequests requests, Supplier<String> selectedConversation, Consumer<String> directRemoved) {
         this.requests = requests;
         this.selectedConversation = selectedConversation;
+        this.directRemoved = directRemoved;
         this.session = session;
         this.roster = roster;
         this.messages = messages;
@@ -78,15 +80,44 @@ public final class MessengerSync {
 
     public enum Bootstrap { COMPLETE, RETRY, FALLBACK }
 
-    public Bootstrap bootstrap() {
-        return bootstrap(session.generation());
+    // A subscription may be replaced without logging in again. Bind a complete HTTP pass,
+    // including pagination and fallback, to the connection that requested it. Manual reads
+    // and startup without SSE use only the login as their publication boundary.
+    final class Read {
+        private final Login login = session.generation();
+        private final MessengerStream.Subscription subscription;
+
+        private Read(MessengerStream.Subscription subscription) {
+            this.subscription = subscription;
+        }
+
+        boolean current() {
+            return !requests.isClosed() && !Thread.currentThread().isInterrupted() && session.current(login)
+                    && (subscription == null || subscription.current());
+        }
+
+        private HttpResult get(String path) {
+            return session.get(login, path);
+        }
+
+        boolean publish(Runnable mutation) {
+            if (!current()) return false;
+            return subscription == null ? session.publish(login, mutation) : subscription.publish(mutation);
+        }
     }
 
-    Bootstrap bootstrap(Login generation) {
+    Read read(MessengerStream.Subscription source) { return new Read(source); }
+
+    public Bootstrap bootstrap() {
+        return bootstrap(read(null));
+    }
+
+    Bootstrap bootstrap(Read read) {
+        if (!read.current()) return Bootstrap.RETRY;
         try (ChatRoster.Refresh snapshot = roster.beginRefresh(true);
              MessageStore.Refresh refresh = messages.beginRefresh()) {
-            HttpResult result = session.get(generation, "/api/chat/bootstrap?history=none");
-            if (!current(generation)) return Bootstrap.RETRY;
+            HttpResult result = read.get("/api/chat/bootstrap?history=none");
+            if (!read.current()) return Bootstrap.RETRY;
             if (result.status() == 404 || !stateResponseOk(result, "bootstrap")) return Bootstrap.FALLBACK;
             JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
             readFriends(root, snapshot);
@@ -124,11 +155,11 @@ public final class MessengerSync {
                 activeIds.addAll(inline.keySet());
             }
 
-            if (!current(generation)) return Bootstrap.RETRY;
-            if (!session.publish(generation, () -> {
+            if (!read.current()) return Bootstrap.RETRY;
+            if (!read.publish(() -> {
                 privacy.acceptSnapshot(root);
                 inline.forEach(refresh::install);
-                snapshot.commit();
+                snapshot.commitConversations().forEach(directRemoved);
                 for (String id : inline.keySet()) reconcilePreview(id);
             })) return Bootstrap.RETRY;
             // Paged histories are separate responses. Publish the roster immediately, but do
@@ -137,10 +168,10 @@ public final class MessengerSync {
                 Map<String, History> pending = new LinkedHashMap<>();
                 pending.put(GLOBAL_CONVERSATION_ID, new History());
                 for (String id : historyIds) pending.put(id, new History());
-                if (!loadPages(pending, refresh, generation, activeIds)) return Bootstrap.RETRY;
+                if (!loadPages(pending, refresh, read, activeIds)) return Bootstrap.RETRY;
             }
-            if (!current(generation)) return Bootstrap.RETRY;
-            return session.publish(generation, () -> refresh.retainConversations(activeIds))
+            if (!read.current()) return Bootstrap.RETRY;
+            return read.publish(() -> refresh.retainConversations(activeIds))
                     ? Bootstrap.COMPLETE : Bootstrap.RETRY;
         } catch (RuntimeException malformed) {
             LOG.warn("Messenger bootstrap could not be parsed", malformed);
@@ -155,83 +186,88 @@ public final class MessengerSync {
         }
     }
 
-    public boolean refreshFriends() {
-        Login generation = session.generation();
+    public boolean refreshFriends() { return refreshFriends(read(null)); }
+
+    boolean refreshFriends(Read read) {
         try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
-            HttpResult result = session.get(generation, "/api/chat/friends");
+            HttpResult result = read.get("/api/chat/friends");
             if (!stateResponseOk(result, "friends")) return false;
             readFriends(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
-            return session.publish(generation, snapshot::commit);
+            return read.publish(snapshot::commit);
         }
     }
 
-    public boolean refreshRequests() {
-        Login generation = session.generation();
+    public boolean refreshRequests() { return refreshRequests(read(null)); }
+
+    boolean refreshRequests(Read read) {
         try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
-            HttpResult result = session.get(generation, "/api/chat/friends/requests");
+            HttpResult result = read.get("/api/chat/friends/requests");
             if (!stateResponseOk(result, "requests")) return false;
             readRequests(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
-            return session.publish(generation, snapshot::commit);
+            return read.publish(snapshot::commit);
         }
     }
 
-    public boolean refreshBlocked() {
-        Login generation = session.generation();
+    public boolean refreshBlocked() { return refreshBlocked(read(null)); }
+
+    boolean refreshBlocked(Read read) {
         try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
-            HttpResult result = session.get(generation, "/api/chat/friends/blocked");
+            HttpResult result = read.get("/api/chat/friends/blocked");
             if (!stateResponseOk(result, "blocked users")) return false;
             readBlocked(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
-            return session.publish(generation, snapshot::commit);
+            return read.publish(snapshot::commit);
         }
     }
 
-    public boolean refreshGroups() {
-        Login generation = session.generation();
+    public boolean refreshGroups() { return refreshGroups(read(null)); }
+
+    boolean refreshGroups(Read read) {
         try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
-            HttpResult result = session.get(generation, "/api/chat/groups");
-            if (result.status() == 404) return current(generation);
+            HttpResult result = read.get("/api/chat/groups");
+            if (result.status() == 404) return read.current();
             if (!stateResponseOk(result, "groups")) return false;
             JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
             if (!root.has("groups") || !root.has("invites")) return false;
             readGroups(root.getAsJsonArray("groups"), root.getAsJsonArray("invites"), snapshot, currentUser.get());
-            return session.publish(generation, snapshot::commit);
+            return read.publish(snapshot::commit);
         }
     }
 
-    public boolean refreshConversations() {
-        Login generation = session.generation();
+    public boolean refreshConversations() { return refreshConversations(read(null)); }
+
+    boolean refreshConversations(Read read) {
         try (ChatRoster.Refresh snapshot = roster.beginRefresh(false)) {
-            HttpResult result = session.get(generation, "/api/chat/conversations");
+            HttpResult result = read.get("/api/chat/conversations");
             if (!stateResponseOk(result, "conversations")) {
-                session.publish(generation, () -> status.accept(parseError(result.body(), "Conversations unavailable")));
+                read.publish(() -> status.accept(parseError(result.body(), "Conversations unavailable")));
                 return false;
             }
             readConversations(JsonParser.parseString(result.body()).getAsJsonObject(), snapshot);
-            return session.publish(generation, snapshot::commit);
+            return read.publish(() -> snapshot.commitConversations().forEach(directRemoved));
         }
     }
 
     public boolean loadMessages(String conversationId) {
+        return loadMessages(conversationId, read(null));
+    }
+
+    boolean loadMessages(String conversationId, Read read) {
         try (MessageStore.Refresh refresh = messages.beginRefresh()) {
             Map<String, History> pending = new LinkedHashMap<>();
             pending.put(conversationId, new History());
-            return loadPages(pending, refresh, session.generation(), null);
+            return loadPages(pending, refresh, read, null);
         }
-    }
-
-    private boolean current(Login generation) {
-        return !requests.isClosed() && !Thread.currentThread().isInterrupted() && session.current(generation);
     }
 
     // Preserve the single SSE journal and partially collected pages across changes of focus.
     // A failed chat cannot erase a good history or block the remaining conversations.
-    private boolean loadPages(Map<String, History> pending, MessageStore.Refresh refresh, Login generation,
+    private boolean loadPages(Map<String, History> pending, MessageStore.Refresh refresh, Read read,
                               Set<String> activeIds) {
         Set<String> failed = new HashSet<>();
         while (!pending.isEmpty()) {
-            if (!current(generation)) return false;
+            if (!read.current()) return false;
             requests.dispatchSends();
-            if (!current(generation)) return false;
+            if (!read.current()) return false;
             String selected = selectedConversation.get();
             if (selected != null && !pending.containsKey(selected) && !failed.contains(selected)
                     && !messages.hasHistory(selected) && !refresh.isRemoved(selected)
@@ -245,8 +281,8 @@ public final class MessengerSync {
             }
             History history = pending.get(id);
             try {
-                HttpResult result = session.get(generation, history.path(id));
-                if (!current(generation)) return false;
+                HttpResult result = read.get(history.path(id));
+                if (!read.current()) return false;
                 if (refresh.isRemoved(id)) {
                     pending.remove(id);
                     continue;
@@ -255,9 +291,9 @@ public final class MessengerSync {
                     failed.add(id);
                 } else {
                     if (history.more(result.body())) continue;
-                    if (!current(generation)) return false;
+                    if (!read.current()) return false;
                     List<Message> page = new ArrayList<>(history.loaded.values());
-                    if (!session.publish(generation, () -> {
+                    if (!read.publish(() -> {
                         refresh.install(id, page);
                         reconcilePreview(id);
                     })) return false;
@@ -268,7 +304,7 @@ public final class MessengerSync {
             }
             pending.remove(id);
         }
-        return failed.isEmpty() && current(generation);
+        return failed.isEmpty() && read.current();
     }
 
     private static final class History {

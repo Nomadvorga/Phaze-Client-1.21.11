@@ -83,6 +83,7 @@ public final class ChatRoster implements AutoCloseable {
     private final LinkedHashSet<Long> resolvedRequests = new LinkedHashSet<>();
     private final LinkedHashSet<Long> resolvedInvites = new LinkedHashSet<>();
     private final LinkedHashSet<String> removedGroups = new LinkedHashSet<>();
+    private final LinkedHashSet<String> removedDirects = new LinkedHashSet<>();
     private Refresh active;
     private boolean closed;
 
@@ -94,6 +95,7 @@ public final class ChatRoster implements AutoCloseable {
         resolvedRequests.clear();
         resolvedInvites.clear();
         removedGroups.clear();
+        removedDirects.clear();
         visible = new State();
     }
 
@@ -183,6 +185,29 @@ public final class ChatRoster implements AutoCloseable {
             next.awaitingHistory.remove(chat);
             if (id > 0L) next.lastIds.put(chat, id);
             else next.lastIds.remove(chat);
+        }
+
+        // Only a complete, parsed direct roster can revoke a conversation. Blocking also emits
+        // "friend: removed" to the initiator, but the server keeps that conversation readable.
+        List<String> commitConversations() {
+            synchronized (ChatRoster.this) {
+                if (closed) return List.of();
+                if (active != this) throw new IllegalStateException("Roster refresh is closed");
+                Set<String> retained = new HashSet<>();
+                for (Conversation chat : next.conversations) retained.add(chat.id());
+                List<String> departed = new ArrayList<>();
+                for (Conversation chat : visible.conversations) {
+                    if (!retained.contains(chat.id())) departed.add(chat.id());
+                }
+                commit();
+                for (String id : departed) {
+                    remember(removedDirects, id);
+                    visible.lastIds.remove(id);
+                    visible.awaitingHistory.remove(id);
+                }
+                removedDirects.removeAll(retained);
+                return departed;
+            }
         }
 
         public void commit() {
@@ -310,8 +335,8 @@ public final class ChatRoster implements AutoCloseable {
         });
     }
 
-    synchronized boolean removedGroup(String chat) {
-        return removedGroups.contains(chat);
+    synchronized boolean removedConversation(String chat) {
+        return removedGroups.contains(chat) || removedDirects.contains(chat);
     }
 
     public synchronized void removeGroup(String chat) {

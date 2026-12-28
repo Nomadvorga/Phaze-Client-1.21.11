@@ -83,15 +83,15 @@ public final class MessengerModelChecks {
                     "a delayed edit, page or repeated frame revived a deletion, or affected another chat");
             var group = new Group("g", "Team", "a", List.of(), null, "", 0, 0);
             roster.removeGroup("g");
-            require(roster.removedGroup("g"), "late traffic should be ignored after leaving");
+            require(roster.removedConversation("g"), "late traffic should be ignored after leaving");
             roster.upsertGroup(group, Map.of());
-            require(!roster.removedGroup("g"), "joining the same group must allow new events");
+            require(!roster.removedConversation("g"), "joining the same group must allow new events");
             roster.removeGroup("g");
             try (var snapshot = roster.beginRefresh(true)) {
                 snapshot.groups(List.of(group), List.of());
                 snapshot.commit();
             }
-            require(!roster.removedGroup("g"), "restored membership must allow new events");
+            require(!roster.removedConversation("g"), "restored membership must allow new events");
         }
     }
 

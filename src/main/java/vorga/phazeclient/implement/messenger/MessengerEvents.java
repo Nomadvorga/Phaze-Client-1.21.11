@@ -121,8 +121,8 @@ final class MessengerEvents implements AutoCloseable {
                     String name = usernameOf(user);
                     friends.friendAdded(new Friend(id, name, System.currentTimeMillis()), onlineOf(root));
                     effects.preload = () -> avatars.submit(List.of(name));
-                } else {
-                    roster.removeFriend(id);
+                } else if ("removed".equals(root.get("action").getAsString())) {
+                    friends.onFriendRemoved(id);
                 }
             }
             case "friend_request" -> {
@@ -164,6 +164,8 @@ final class MessengerEvents implements AutoCloseable {
                 }
             }
             case "ping" -> {
+                // The server sends an empty ping as its stream keepalive.
+                if (root.isEmpty()) return;
                 Ping ping = pingOf(root);
                 synchronized (this) {
                     if (closed) return;

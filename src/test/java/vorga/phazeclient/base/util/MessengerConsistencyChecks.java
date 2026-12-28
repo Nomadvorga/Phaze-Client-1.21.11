@@ -63,6 +63,7 @@ public final class MessengerConsistencyChecks {
         delayedLoginResponse(200);
         renewedStream();
         directConversationOwnership();
+        directConversationRemoval();
         privacyWrites();
         groupFailures();
         for (GroupRemoval order : GroupRemoval.values()) removedGroupAcknowledgement(order);
@@ -447,6 +448,61 @@ public final class MessengerConsistencyChecks {
         CompletableFuture<String> stopped = new CompletableFuture<>();
         service.openConversation("bob", stopped::complete);
         require(get(stopped) == null, "an open rejected during shutdown releases its callback");
+    }
+
+    private static void directConversationRemoval() throws Exception {
+        Api api = new Api();
+        MessengerService service = service(api);
+        String removed = """
+                {"action":"removed","user":{"id":"bob","username":"Bob"},"online":false}
+                """;
+        String echo = """
+                {"conversationId":"%s","message":{"id":5,"sequence":5,"senderId":"bob","senderUsername":"Bob",
+                "text":"Point","createdAt":5,"attachment":{"type":"waypoint","serverKey":"%s",
+                "dimension":"minecraft:overworld","x":2,"y":64,"z":3}}}
+                """.formatted(CHAT, "a".repeat(64));
+        try {
+            var opened = new CompletableFuture<String>();
+            service.openConversation("bob", opened::complete);
+            require(CHAT.equals(get(opened)), "initial chat");
+            service.selectConversation(CHAT);
+            drain(service);
+            service.handleEvent("message", echo);
+            drain(service);
+            require(service.sharedPoints().size() == 1, "point in direct history");
+            HttpResult retained = api.directs;
+            for (HttpResult response : List.of(retained, FAILURE, OK)) {
+                api.directs = response;
+                service.handleEvent("friend", removed);
+                drain(service);
+                require(service.sharedPoints().size() == 1 && service.getConversations().size() == 1
+                        && CHAT.equals(service.getSelectedConversation()),
+                        "block, failed or malformed list must not erase a retained conversation");
+            }
+            api.directs = new HttpResult(200, "{\"conversations\":[]}");
+            service.handleEvent("friend", removed);
+            drain(service);
+            require(service.getSelectedConversation() == null && service.getConversations().isEmpty()
+                    && service.sharedPoints().isEmpty() && service.getMessages(CHAT).isEmpty(),
+                    "confirmed remote removal clears selection, messages and points");
+            service.handleEvent("message", echo);
+            service.selectConversation(CHAT);
+            var sent = new CompletableFuture<Boolean>();
+            api.groupPost = () -> { throw new AssertionError("POST after removal"); };
+            service.send(CHAT, "late", sent::complete);
+            require(!get(sent) && service.getSelectedConversation() == null && service.getMessages(CHAT).isEmpty(),
+                    "late echo and queued UI actions cannot restore removed history");
+            api.directs = retained;
+            var reopened = new CompletableFuture<String>();
+            service.openConversation("bob", reopened::complete);
+            require(CHAT.equals(get(reopened)), "confirmed membership can restore a conversation id");
+            service.handleEvent("message", echo);
+            require(service.sharedPoints().size() == 1, "confirmed conversation accepts new events");
+            service.handleEvent("ping", "{}");
+            require(service.getActivePings().isEmpty(), "heartbeat is not a waypoint");
+        } finally {
+            service.stop();
+        }
     }
 
     private static void privacyWrites() throws Exception {
@@ -1227,6 +1283,10 @@ public final class MessengerConsistencyChecks {
         BiFunction<String, String, HttpResult> friends;
         Supplier<HttpResult> snapshot = () -> SHARING;
         HttpResult direct = new HttpResult(201, "{\"conversationId\":\"" + CHAT + "\"}");
+        volatile HttpResult directs = new HttpResult(200, """
+                {"conversations":[{"id":"%s","participant":{"id":"bob","username":"Bob"},
+                 "lastMessage":null,"unreadCount":2}]}
+                """.formatted(CHAT));
         final Queue<Supplier<HttpResult>> privacy = new ConcurrentLinkedQueue<>();
         final List<String> reads = new ArrayList<>();
         final AtomicInteger creates = new AtomicInteger(), groupReads = new AtomicInteger(), snapshotReads = new AtomicInteger();
@@ -1251,10 +1311,7 @@ public final class MessengerConsistencyChecks {
                 case "POST /api/chat/conversations/" + CHAT + "/messages/42/point" -> editPoint.apply(body);
                 case "POST /api/chat/conversations/" + CHAT + "/messages/42/delete" -> deletePoint.get();
                 case "POST /api/chat/conversations" -> direct;
-                case "GET /api/chat/conversations" -> new HttpResult(200, """
-                        {"conversations":[{"id":"%s","participant":{"id":"bob","username":"Bob"},
-                         "lastMessage":null,"unreadCount":2}]}
-                        """.formatted(CHAT));
+                case "GET /api/chat/conversations" -> directs;
                 case "GET /api/chat/teammates" -> {
                     teamReads.incrementAndGet();
                     yield teammates.get();

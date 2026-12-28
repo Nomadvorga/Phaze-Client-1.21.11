@@ -233,6 +233,17 @@ public final class MessengerFriendRequests {
         });
     }
 
+    void onFriendRemoved(String userId) {
+        roster.removeFriend(userId);
+        // The event can arrive during bootstrap, before the direct chat is published.
+        // Recheck on the serial worker. A local remove may already have reconciled it.
+        requests.postCurrent(() -> {
+            if (roster.conversations().stream().anyMatch(row -> userId.equals(row.participantId()))) {
+                MessengerSync.refreshPart("conversations", sync::refreshConversations);
+            }
+        });
+    }
+
     public void removeFriend(String userId, Consumer<Boolean> completion) {
         if (userId == null || userId.isBlank()) {
             complete(completion, false);

@@ -16,9 +16,10 @@ final class MessengerAccount {
         RemoteRulesService rules = RemoteRulesService.getInstance();
         String base = rules.getApiBase();
         if (base == null || base.isBlank()) return null;
-        String clientId = rules.getClientId();
-        String username = chatUsername();
-        ChatIdentity identity = ChatIdentity.get();
+        return forIdentity(rules.getClientId(), chatUsername(), ChatIdentity.get());
+    }
+
+    static Account forIdentity(String clientId, String username, ChatIdentity identity) {
         return new Account(clientId, username, identity == null ? null : value -> {
             ChatIdentity.Proof signed = identity.sign(value, clientId, username);
             JsonObject proof = new JsonObject();

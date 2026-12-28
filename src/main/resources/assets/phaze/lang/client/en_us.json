@@ -1960,6 +1960,7 @@
   "messenger.set_toasts": "In-game notifications",
   "messenger.set_toasts_desc": "Messages, requests and invites",
   "messenger.settings": "Messenger settings",
+  "messenger.syncing": "Syncing…",
   "messenger.title": "GLOBAL CHAT",
   "messenger.toast_invite": "invites you to",
   "messenger.toast_mention": "mentioned you",

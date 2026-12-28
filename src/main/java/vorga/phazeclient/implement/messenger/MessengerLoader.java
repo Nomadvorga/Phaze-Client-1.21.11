@@ -2,7 +2,7 @@ package vorga.phazeclient.implement.messenger;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import vorga.phazeclient.implement.messenger.MessengerSession.Login;
+import vorga.phazeclient.implement.messenger.MessengerSync.Read;
 import vorga.phazeclient.implement.messenger.MessengerStream.Subscription;
 import vorga.phazeclient.implement.messenger.MessengerSync.Bootstrap;
 import vorga.phazeclient.implement.messenger.model.ChatUser;
@@ -26,7 +26,9 @@ final class MessengerLoader implements AutoCloseable {
     private final MessengerAvatars avatars;
     private final Supplier<ChatUser> currentUser;
     private final Consumer<String> status;
-    private volatile Login refreshed;
+    private volatile Subscription latest;
+    private record Refresh(Subscription source, boolean complete) {}
+    private volatile Refresh refreshed;
     private volatile boolean closed;
     private ScheduledFuture<?> retry;
     private long delayMs = INITIAL_RETRY_MS;
@@ -45,83 +47,95 @@ final class MessengerLoader implements AutoCloseable {
 
     @Override public synchronized void close() {
         closed = true;
+        latest = null;
         refreshed = null;
         // The HTTP executor cancels its timers on close. Only its own worker touches retry.
     }
 
-    boolean ready() {
-        return session.current(refreshed);
+    // A partial refresh leaves the live stream usable. The UI separately reports outstanding sync.
+    boolean attempted() {
+        Refresh last = refreshed;
+        return last != null && last.source.current();
+    }
+
+    boolean complete() {
+        Refresh last = refreshed;
+        return last != null && last.complete && last.source.current();
     }
 
     void loadIfStreamBlocked(MessengerStream stream) {
         requests.schedule(() -> {
-            if (!stream.isConnected() && !ready()) refresh();
+            if (latest == null && !stream.isConnected()) refresh(null);
         }, 2L, TimeUnit.SECONDS);
     }
 
     void connected(Subscription source, boolean resync) {
-        if (!source.current()) return;
+        synchronized (this) {
+            if (closed || !source.current()) return;
+            latest = source;
+        }
         conversations.retryPending();
         requests.post(() -> {
             // Reconnects can queue behind a long history or a POST. Skip superseded work.
             if (!source.current()) return;
-            if (!refresh() && !resync && source.current() && !Thread.currentThread().isInterrupted()) refresh();
+            if (!refresh(source) && !resync && source.current() && !Thread.currentThread().isInterrupted()) refresh(source);
         });
     }
 
-    private boolean refresh() {
-        if (closed || requests.isClosed()) return false;
+    private boolean refresh(Subscription source) {
+        if (closed || requests.isClosed() || source != latest || source != null && !source.current()) return false;
         if (retry != null) {
             retry.cancel(false);
             retry = null;
         }
         boolean loaded = false;
-        Login login = null;
+        Read read = null;
         try {
             if (session.ensure()) {
-                login = session.generation();
-                Bootstrap result = snapshot(login);
-                loaded = result == Bootstrap.COMPLETE || result == Bootstrap.FALLBACK && fallback(login);
+                read = sync.read(source);
+                Bootstrap result = snapshot(read);
+                loaded = result == Bootstrap.COMPLETE || result == Bootstrap.FALLBACK && fallback(read);
             }
         } catch (RuntimeException failure) {
             LOG.warn("Messenger state could not be loaded", failure);
         }
         if (requests.isClosed() || Thread.currentThread().isInterrupted()) return false;
         synchronized (this) {
-            if (closed) return false;
-            refreshed = login;
+            // A successor queues its own refresh. Do not touch its retry delay or preload stale names.
+            if (closed || source != latest || source != null && !source.current()) return false;
+            if (source != null && read != null && read.current()) refreshed = new Refresh(source, loaded);
         }
         if (loaded) {
             delayMs = INITIAL_RETRY_MS;
         } else {
-            retry = requests.schedule(this::refresh, delayMs, TimeUnit.MILLISECONDS);
+            retry = requests.schedule(() -> refresh(source), delayMs, TimeUnit.MILLISECONDS);
             delayMs = Math.min(300_000L, delayMs * 2L);
         }
-        if (session.current(login)) avatars.snapshot(currentUser.get());
+        if (read != null && read.current()) avatars.snapshot(currentUser.get());
         return loaded;
     }
 
     boolean bootstrap() {
-        return snapshot(session.generation()) == Bootstrap.COMPLETE;
+        return snapshot(sync.read(null)) == Bootstrap.COMPLETE;
     }
 
-    private Bootstrap snapshot(Login login) {
-        Bootstrap result = sync.bootstrap(login);
+    private Bootstrap snapshot(Read read) {
+        Bootstrap result = sync.bootstrap(read);
         if (result != Bootstrap.COMPLETE) return result;
-        return session.publish(login, () -> {
+        return read.publish(() -> {
             status.accept("Online");
             conversations.markSelected(conversations.selected());
         }) ? Bootstrap.COMPLETE : Bootstrap.RETRY;
     }
 
     // A malformed part must not suppress unrelated endpoints. A different login needs its own snapshot.
-    private boolean fallback(Login login) {
-        boolean loaded = session.current(login) && refreshPart("friends", sync::refreshFriends);
-        loaded &= session.current(login) && refreshPart("requests", sync::refreshRequests);
-        loaded &= session.current(login) && refreshPart("blocked users", sync::refreshBlocked);
-        loaded &= session.current(login) && refreshPart("conversations", sync::refreshConversations);
-        loaded &= session.current(login) && refreshPart("groups", sync::refreshGroups);
-        loaded &= session.current(login) && refreshPart("global history", () -> sync.loadMessages(GLOBAL_CONVERSATION_ID));
+    private boolean fallback(Read read) {
+        boolean loaded = read.current() && refreshPart("friends", () -> sync.refreshFriends(read));
+        loaded &= read.current() && refreshPart("requests", () -> sync.refreshRequests(read));
+        loaded &= read.current() && refreshPart("blocked users", () -> sync.refreshBlocked(read));
+        loaded &= read.current() && refreshPart("conversations", () -> sync.refreshConversations(read));
+        loaded &= read.current() && refreshPart("groups", () -> sync.refreshGroups(read));
+        loaded &= read.current() && refreshPart("global history", () -> sync.loadMessages(GLOBAL_CONVERSATION_ID, read));
         return loaded;
     }
 }

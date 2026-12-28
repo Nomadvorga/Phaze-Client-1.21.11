@@ -1960,6 +1960,7 @@
   "messenger.set_toasts": "Уведомления в игре",
   "messenger.set_toasts_desc": "Сообщения, заявки и приглашения",
   "messenger.settings": "Настройки мессенджера",
+  "messenger.syncing": "Синхронизация…",
   "messenger.title": "ГЛОБАЛЬНЫЙ ЧАТ",
   "messenger.toast_invite": "приглашает в",
   "messenger.toast_mention": "упомянул тебя",

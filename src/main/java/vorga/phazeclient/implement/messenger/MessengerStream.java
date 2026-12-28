@@ -23,9 +23,6 @@ import java.util.zip.GZIPInputStream;
 /** Owns SSE framing, idle timeout, reconnect backoff and stream lifetime. */
 public final class MessengerStream implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
-    // Limits apply after decompression. Config attachments carry only a short reference.
-    static final int MAX_LINE_CHARS = 256 * 1024;
-    static final int MAX_DATA_CHARS = 1024 * 1024;
 
     public record Timing(long idleMs, long watchdogMs, long reconnectMs, long jitterMs) {
         public static final Timing DEFAULT = new Timing(90_000, 15_000, 5_000, 1_000);
@@ -172,7 +169,8 @@ public final class MessengerStream implements AutoCloseable {
                 }
                 status.accept("Online");
                 connected.accept(source, resync);
-                readEvents(reader, source);
+                new MessengerEventReader((event, data) -> events.accept(source, event, data))
+                        .read(reader, source::current, () -> lastActivity = System.nanoTime());
             } finally {
                 watchdog.cancel(false);
                 synchronized (this) {
@@ -215,47 +213,6 @@ public final class MessengerStream implements AutoCloseable {
             activeStreamBody = null;
         }
         closeBody(body);
-    }
-
-    private void readEvents(Reader reader, Subscription source) throws IOException {
-        // readLine() would allocate an unbounded string before we could inspect its length.
-        char[] buffer = new char[8192];
-        StringBuilder line = new StringBuilder();
-        String event = null;
-        StringBuilder data = null;
-        boolean afterCR = false;
-        while (source.current()) {
-            int count = reader.read(buffer);
-            if (count < 0) return; // Discard a partial frame, including one without the final blank line.
-            for (int i = 0; i < count; i++) {
-                char ch = buffer[i];
-                boolean skipLF = afterCR && ch == '\n';
-                afterCR = ch == '\r';
-                if (skipLF) continue;
-                if (ch != '\n' && ch != '\r') {
-                    if (line.length() >= MAX_LINE_CHARS) throw new IOException("SSE line too long");
-                    line.append(ch);
-                    continue;
-                }
-                if (!source.current()) return;
-                lastActivity = System.nanoTime();
-                if (line.isEmpty()) {
-                    if (event != null && data != null) events.accept(source, event, data.toString());
-                    event = null;
-                    data = null;
-                } else if (line.indexOf("event:") == 0) {
-                    event = line.substring(6).trim();
-                } else if (line.indexOf("data:") == 0) {
-                    String chunk = line.substring(5).trim();
-                    if (data == null) data = new StringBuilder(chunk);
-                    else {
-                        if (data.length() + 1 + chunk.length() > MAX_DATA_CHARS) throw new IOException("SSE event too large");
-                        data.append('\n').append(chunk);
-                    }
-                }
-                line.setLength(0);
-            }
-        }
     }
 
     private static void closeBody(InputStream body) {
