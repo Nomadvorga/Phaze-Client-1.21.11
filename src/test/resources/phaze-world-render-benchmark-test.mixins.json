@@ -4,6 +4,8 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "WorldRenderBenchmarkTestMixins$ClientLoop",
+    "WorldRenderBenchmarkTestMixins$Timers",
+    "WorldRenderBenchmarkTestMixins$Names",
     "WorldRenderBenchmarkTestMixins$Predictions",
     "WorldRenderBenchmarkTestMixins$PredictionGeometry",
     "WorldRenderBenchmarkTestMixins$GpuSubmissions",

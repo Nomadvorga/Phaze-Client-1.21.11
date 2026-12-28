@@ -13,6 +13,9 @@ import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.ContainerComponent;
 import net.minecraft.enchantment.Enchantments;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.TntEntity;
+import vorga.phazeclient.implement.features.modules.hud.NametagHud;
+import vorga.phazeclient.implement.features.modules.overlay.TntCountdown;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
@@ -51,8 +54,33 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class WorldRenderBenchmarkScenes implements AutoCloseable {
-    public enum Feature { PREDICTIONS, HIT_RANGE, HITBOXES, PAPER_DOLL, INVENTORY_HUD, INVENTORY_SCREEN, SHULKER }
-    public record Case(String id, Feature feature, int entities, boolean full, boolean enchanted) { }
+    public enum Feature { PREDICTIONS, HIT_RANGE, HITBOXES, NAMETAGS, TNT, PLAYERS_OFF, ARROWS_OFF, TNT_OFF, PAPER_DOLL, INVENTORY_HUD, INVENTORY_SCREEN, SHULKER }
+    public enum Quality { DEFAULT, OFF, LOW, MEDIUM, HIGH }
+    public record Case(String id, Feature feature, int entities, boolean full, boolean enchanted, Quality quality) {
+        public Case(String id, Feature feature, int entities, boolean full, boolean enchanted) {
+            this(id, feature, entities, full, enchanted, Quality.DEFAULT);
+        }
+        public boolean matrixCase() { return quality != Quality.DEFAULT; }
+    }
+
+    public static List<Case> matrix() {
+        List<Case> result = new ArrayList<>();
+        for (int count : new int[]{1, 10, 25, 50, 100}) {
+            for (Feature feature : new Feature[]{Feature.PLAYERS_OFF, Feature.HITBOXES, Feature.HIT_RANGE,
+                    Feature.NAMETAGS, Feature.TNT_OFF, Feature.TNT, Feature.ARROWS_OFF, Feature.PREDICTIONS}) {
+                String id = feature.name().toLowerCase(java.util.Locale.ROOT) + "-" + count;
+                if (feature == Feature.PLAYERS_OFF || feature == Feature.TNT_OFF || feature == Feature.ARROWS_OFF) {
+                    result.add(new Case(id, feature, count, false, false, Quality.OFF));
+                } else {
+                    for (Quality preset : List.of(Quality.LOW, Quality.MEDIUM, Quality.HIGH)) {
+                        result.add(new Case(id + "-" + preset.name().toLowerCase(java.util.Locale.ROOT), feature,
+                                count, false, false, preset));
+                    }
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
     private static final class Contents {
         private static final Item[] ITEMS = {
             Items.STONE, Items.GRANITE, Items.DIORITE, Items.ANDESITE, Items.DEEPSLATE,
@@ -84,7 +112,7 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
         preserve(client.options.getGuiScale()); preserve(client.options.getEnableVsync()); preserve(client.options.getMaxFps());
         preserve(client.options.getInactivityFpsLimit()); preserve(client.options.getFov()); preserve(client.options.getFovEffectScale());
         for (Module module : new Module[]{Predictions.getInstance(), HitRange.getInstance(), HitboxCustomizer.getInstance(),
-                PaperDoll.getInstance(), InventoryHud.getInstance(), ShulkerPreview.getInstance()}) {
+                NametagHud.getInstance(), TntCountdown.getInstance(), PaperDoll.getInstance(), InventoryHud.getInstance(), ShulkerPreview.getInstance()}) {
             for (Setting setting : module.settings()) preserveSetting(setting);
             if (module instanceof RectHudModule rect) {
                 float x = rect.getHudX(), y = rect.getHudY(), scale = rect.getHudScale();
@@ -147,10 +175,34 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
             case PAPER_DOLL -> PaperDoll.getInstance();
             case INVENTORY_HUD -> InventoryHud.getInstance();
             case SHULKER -> ShulkerPreview.getInstance();
-            case INVENTORY_SCREEN -> null;
+            case NAMETAGS -> NametagHud.getInstance();
+            case TNT -> TntCountdown.getInstance();
+            case PLAYERS_OFF, ARROWS_OFF, TNT_OFF, INVENTORY_SCREEN -> null;
         };
         if (target != null) target.setStateSilent(true);
+        boolean low = scene.quality() == Quality.LOW, high = scene.quality() == Quality.HIGH;
         switch (scene.feature()) {
+            case PLAYERS_OFF, TNT_OFF, ARROWS_OFF -> {
+                TntCountdown.getInstance().showText.setValue(false);
+                spawnFixtures(scene.entities(), scene.feature() == Feature.ARROWS_OFF);
+            }
+            case NAMETAGS -> {
+                NametagHud module = NametagHud.getInstance();
+                module.background.setValue(!low);
+                module.backgroundBlurRadius.setValue(low ? 0 : high ? 32 : 8);
+                module.backgroundOpacity.setValue(high ? 100 : 60);
+                module.nametagTextShadow.setValue(high);
+                spawnFixtures(scene.entities(), false);
+            }
+            case TNT -> {
+                TntCountdown module = TntCountdown.getInstance();
+                module.showText.setValue(true);
+                module.showBackground.setValue(!low);
+                module.dynamicColor.setValue(!low);
+                module.timeFormat.setSelected(low ? "Ticks" : high ? "0.00s" : "0.0s");
+                module.scale.setValue(low ? 1 : high ? 2.5f : 1.5f);
+                spawnFixtures(scene.entities(), false);
+            }
             case PREDICTIONS -> {
                 Predictions module = Predictions.getInstance();
                 module.predictHeld.setValue(false);
@@ -163,6 +215,15 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
                 module.sphereYOffset.setValue(-.1F); module.glowStrength.setValue(1.5F);
                 module.useThemeColor.setValue(false);
                 module.colorPreset.setSelected("Blue");
+                if (scene.matrixCase()) {
+                    module.lineWidth.setValue(low ? 1 : high ? 6 : 3);
+                    module.fadeTrail.setValue(!low);
+                    module.showImpactSphere.setValue(!low);
+                    module.showGlow.setValue(high);
+                    module.sphereOpacity.setValue(high ? 100 : 50);
+                    module.impactSphereRadius.setValue(high ? 1.5f : .35f);
+                    module.glowStrength.setValue(high ? 4 : 1.5f);
+                }
                 spawnFixtures(scene.entities(), true);
             }
             case HIT_RANGE -> {
@@ -173,6 +234,12 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
                 module.circleSegments.setValue(60); module.maxDistance.setValue(100);
                 module.randomColors.setValue(false); module.colorWhenInRange.setValue(false);
                 module.color.setColor(0xFF44DDFF); module.outlineOpacity.setValue(.5F);
+                if (scene.matrixCase()) {
+                    module.renderMode.setSelected(low ? "Line" : "Filled");
+                    module.circleSegments.setValue(low ? 60 : high ? 180 : 120);
+                    module.color.setColor(scene.quality() == Quality.MEDIUM ? 0x8044DDFF : 0xFF44DDFF);
+                    module.outlineOpacity.setValue(high ? 1 : .5f);
+                }
                 WorldRenderBenchmarkProbe.hitRangeCase = true;
                 spawnFixtures(scene.entities(), false);
             }
@@ -181,6 +248,12 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
                 module.fill.setValue(false); module.fillOpacity.setValue(.30F);
                 module.showLookLine.setValue(true); module.outlineThickness.setValue(1.0F);
                 module.redInReach.setValue(false); module.hitboxColor.setColor(0xFFFFFFFF);
+                if (scene.matrixCase()) {
+                    module.fill.setValue(!low);
+                    module.fillOpacity.setValue(high ? 1 : .5f);
+                    module.outlineThickness.setValue(low ? 1 : high ? 6 : 3.5f);
+                    module.showLookLine.setValue(!low);
+                }
                 client.debugHudEntryList.setEntryVisibility(DebugHudEntries.ENTITY_HITBOXES, DebugHudEntryVisibility.ALWAYS_ON);
                 check(module.isEnabled() && client.debugHudEntryList.isEntryVisible(DebugHudEntries.ENTITY_HITBOXES), "native hitbox module/debug flag inactive");
                 WorldRenderBenchmarkProbe.hitboxCase = true;
@@ -258,10 +331,11 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
     }
 
     private void spawnFixtures(int count, boolean arrows) {
-        int columns = count == 50 ? 10 : count == 10 ? 5 : 1;
+        int columns = count >= 50 ? 10 : count >= 10 ? 5 : 1;
+        boolean compact = current.matrixCase();
         for (int i = 0; i < count; i++) {
-            Vec3d origin = new Vec3d(.5 + (i % columns - (columns - 1) / 2.0) * 2.4,
-                    arrows ? 202.7 : 201, (i / columns) * 3.0 + (i % 2) * .25);
+            Vec3d origin = new Vec3d(.5 + (i % columns - (columns - 1) / 2.0) * (compact ? 1.85 : 2.4),
+                    arrows ? 202.7 : 201, (compact ? -10 + (i / columns) * 1.35 : (i / columns) * 3.0) + (i % 2) * .25);
             Entity entity;
             if (arrows) {
                 ArrowEntity arrow = new ArrowEntity(client.world, origin.x, origin.y, origin.z,
@@ -269,6 +343,11 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
                 arrow.setOwner(client.player);
                 arrow.setVelocity(0, .12, .20);
                 entity = arrow;
+            } else if (current.feature() == Feature.TNT || current.feature() == Feature.TNT_OFF) {
+                TntEntity tnt = new TntEntity(client.world, origin.x, origin.y, origin.z, client.player);
+                tnt.setVelocity(Vec3d.ZERO);
+                tnt.setFuse(80 + i % 20);
+                entity = tnt;
             } else {
                 OtherClientPlayerEntity player = new OtherClientPlayerEntity(client.world,
                         new GameProfile(new UUID(0x7068617A65000000L, i + 1), "Bench" + i));
@@ -286,7 +365,7 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
             entity.setSilent(true);
             client.world.addEntity(entity);
             fixtures.add(entity); origins.add(origin);
-            if (entity instanceof ArrowEntity arrow) Predictions.getInstance().trackProjectile(arrow);
+            if (entity instanceof ArrowEntity arrow && current.feature() == Feature.PREDICTIONS) Predictions.getInstance().trackProjectile(arrow);
         }
     }
 
@@ -301,6 +380,11 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
                 entity.setLastPositionAndAngles(origin, 0, -31);
                 entity.setVelocity(0, .12, .20);
             } else {
+                if (entity instanceof TntEntity tnt) {
+                    tnt.setFuse(80 + i % 20 - (int) (fixtureTicks % 75));
+                    tnt.refreshPositionAndAngles(origin.x, origin.y, origin.z, 180, 0);
+                    tnt.setLastPositionAndAngles(origin, 180, 0);
+                }
                 entity.setVelocity(Vec3d.ZERO);
             }
         }
@@ -368,17 +452,29 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
         }
         if (current.entities() > 0) check(WorldRenderBenchmarkProbe.rendered() == current.entities(), "not every fixture entered normal entity render path");
         switch (current.feature()) {
+            case NAMETAGS -> check(WorldRenderBenchmarkProbe.names == current.entities(), "nametag count " + WorldRenderBenchmarkProbe.names);
+            case TNT -> check(WorldRenderBenchmarkProbe.timers == current.entities(), "timer count " + WorldRenderBenchmarkProbe.timers);
+            case ARROWS_OFF, PLAYERS_OFF, TNT_OFF -> check(WorldRenderBenchmarkProbe.timers == 0
+                    && WorldRenderBenchmarkProbe.predictionTrails == 0 && WorldRenderBenchmarkProbe.circles() == 0
+                    && WorldRenderBenchmarkProbe.hitboxes() == 0, "unexpected overlay in control");
             case PREDICTIONS -> {
                 check(Predictions.getInstance().getTrails().size() == current.entities(), "live trail shortage");
                 for (var trail : Predictions.getInstance().getTrails()) check(trail.result != null && trail.result.path().size() >= 2, "empty real trajectory");
                 check(WorldRenderBenchmarkProbe.predictionBuffers > 0 && WorldRenderBenchmarkProbe.predictionVertices > 0, "no prediction geometry");
                 check(WorldRenderBenchmarkProbe.predictionTrails == current.entities()
-                        && WorldRenderBenchmarkProbe.predictionMarkers == current.entities(), "actual trail/impact marker output count mismatch");
+                        && WorldRenderBenchmarkProbe.predictionMarkers == (current.quality() == Quality.LOW ? 0 : current.entities()), "actual trail/impact marker output count mismatch");
             }
             case HIT_RANGE -> {
                 WorldRenderBenchmarkProbe.requireExactCircleIds();
-                check(WorldRenderBenchmarkProbe.circleVertices == 240 * current.entities()
-                        && WorldRenderBenchmarkProbe.circleBuffers == 1, "Thick HitRange actual submitted geometry must be 240 vertices per remote player in one batch");
+                int vertices = switch (current.quality()) {
+                    case LOW -> 2 * 60;
+                    case MEDIUM -> 5 * 120;
+                    case HIGH -> 5 * 180;
+                    default -> 4 * 60;
+                };
+                check(WorldRenderBenchmarkProbe.circleVertices == vertices * current.entities()
+                        && WorldRenderBenchmarkProbe.circleBuffers == (vertices >= 600 ? 2 : 1), "unexpected circle geometry "
+                        + WorldRenderBenchmarkProbe.circleVertices + " vertices in " + WorldRenderBenchmarkProbe.circleBuffers + " buffers");
             }
             case HITBOXES -> {
                 check(HitboxCustomizer.getInstance().isEnabled() && client.debugHudEntryList.isEntryVisible(DebugHudEntries.ENTITY_HITBOXES), "native debug hitbox activation drift");
@@ -405,13 +501,14 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("case", current); details.put("fixtureTicks", fixtureTicks);
         details.put("fixtureOrigins", origins.stream().map(p -> List.of(p.x, p.y, p.z)).toList());
-        details.put("fixtureKind", current.feature() == Feature.PREDICTIONS ? "real local-player-owned ArrowEntity; fixed launch reset before each vanilla client tick"
+        details.put("fixtureKind", current.feature() == Feature.TNT || current.feature() == Feature.TNT_OFF ? "TntEntity with cycling fuse"
+                : current.feature() == Feature.PREDICTIONS || current.feature() == Feature.ARROWS_OFF ? "real local-player-owned ArrowEntity; fixed launch reset before each vanilla client tick"
                 : "visible OtherClientPlayerEntity grid in disposable ClientWorld");
         details.put("storageSlots", 27); details.put("storageOccupied", current.full() && current.feature() != Feature.SHULKER ? 27 : 0);
         details.put("inventoryEmptyMeaning", "36 main slots empty; diamond armor and offhand shield preserved; selected mainhand is necessarily empty");
         details.put("inventoryWorkload", current.feature() == Feature.INVENTORY_HUD || current.feature() == Feature.INVENTORY_SCREEN
                 ? "InventoryHudTestWorkloads: 36 main slots, 27 visible storage slots, 9 repeated model signatures; damaged/enchanted tools, shield, clock, compass" : "standard diamond armor, sword and shield");
-        details.put("remotePlayerCount", current.feature() == Feature.HIT_RANGE || current.feature() == Feature.HITBOXES ? fixtures.size() : 0);
+        details.put("remotePlayerCount", fixtures.stream().filter(PlayerEntity.class::isInstance).count());
         details.put("localViewerCount", 1);
         details.put("shulkerLogicalSlots", current.feature() == Feature.SHULKER ? 27 : 0);
         details.put("shulkerOccupied", current.feature() == Feature.SHULKER && current.full() ? 27 : 0);

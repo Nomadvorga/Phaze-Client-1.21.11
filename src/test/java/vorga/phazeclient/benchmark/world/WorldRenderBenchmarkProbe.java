@@ -24,9 +24,10 @@ public final class WorldRenderBenchmarkProbe {
     public static int scope;
     public static int predictionCalls, predictionBuffers, predictionVertices;
     public static int predictionTrails, predictionMarkers;
+    public static int timers, names;
     public static int circleBuffers, circleVertices, cachedHudBlits;
     public static int inventoryCalls, inventoryItems, shulkerCalls, shulkerItems, guiItems, dollElements;
-    private static final int[] circles = new int[64], hitboxes = new int[64], rendered = new int[64];
+    private static final int[] circles = new int[128], hitboxes = new int[128], rendered = new int[128];
     private static int circleCount, hitboxCount, renderedCount;
     private static int[] expectedIds = new int[0];
     private static final Map<String, long[]> ranges = new LinkedHashMap<>();
@@ -93,6 +94,7 @@ public final class WorldRenderBenchmarkProbe {
         predictionCalls = predictionBuffers = predictionVertices = 0;
         predictionTrails = predictionMarkers = 0;
         inventoryCalls = inventoryItems = shulkerCalls = shulkerItems = guiItems = dollElements = 0;
+        timers = names = 0;
         circleCount = hitboxCount = renderedCount = 0;
         circleBuffers = circleVertices = cachedHudBlits = 0;
         states.clear();
@@ -101,6 +103,7 @@ public final class WorldRenderBenchmarkProbe {
     public static void frameEnd(MinecraftClient client) {
         if (!diagnostic) return;
         diagnosticFrames++;
+        metric("timers", timers); metric("names", names);
         metric("circles", circleCount); metric("hitboxes", hitboxCount); metric("renderedFixtures", renderedCount);
         metric("predictionCalls", predictionCalls); metric("predictionBuffers", predictionBuffers);
         metric("predictionVertices", predictionVertices); metric("inventoryCalls", inventoryCalls);

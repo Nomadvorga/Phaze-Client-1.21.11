@@ -62,6 +62,14 @@ public final class WorldRenderBenchmarkChecks {
         }
         String expectedHash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         check(WorldRenderBenchmarkClientTest.sha256("abc".getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(expectedHash), "known SHA-256");
+        var matrix = WorldRenderBenchmarkClientTest.selectedCases("matrix");
+        check(matrix.size() == 90 && matrix.stream().map(WorldRenderBenchmarkScenes.Case::id).distinct().count() == 90, "90 distinct matrix cases");
+        for (int count : new int[]{1, 10, 25, 50, 100}) {
+            for (var quality : WorldRenderBenchmarkScenes.Quality.values()) {
+                int expected = switch (quality) { case DEFAULT -> 0; case OFF -> 3; default -> 5; };
+                check(matrix.stream().filter(c -> c.entities() == count && c.quality() == quality).count() == expected, "preset matrix coverage");
+            }
+        }
         checkCaseSettings();
         Path report = Path.of(System.getProperty("java.io.tmpdir"), "world-render-cpu-contract.json");
         WorldRenderBenchmarkClientTest.writeJson(report, java.util.Map.of("profile", WorldRenderBenchmarkClientTest.profile(), "stats", stats));
@@ -83,7 +91,8 @@ public final class WorldRenderBenchmarkChecks {
                     "feature": "INVENTORY_HUD",
                     "entities": 0,
                     "full": false,
-                    "enchanted": false
+                    "enchanted": false,
+                    "quality": "DEFAULT"
                   },
                   "actualFeatureSettings": {
                     "scale": 2

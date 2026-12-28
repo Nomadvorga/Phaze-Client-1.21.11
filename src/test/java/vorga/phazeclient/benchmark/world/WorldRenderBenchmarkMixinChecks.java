@@ -21,7 +21,7 @@ public final class WorldRenderBenchmarkMixinChecks {
 
     public static void main(String[] args) throws Exception {
         int checked = 0;
-        for (String nested : List.of("ClientLoop", "Predictions", "PredictionGeometry", "GpuSubmissions", "PredictionOutputs", "Circles",
+        for (String nested : List.of("ClientLoop", "Timers", "Names", "Predictions", "PredictionGeometry", "GpuSubmissions", "PredictionOutputs", "Circles",
                 "Hitboxes", "VisibleEntities", "VanillaInventory", "Inventory", "InventoryDisplay", "Shulker", "GuiSubmissions")) {
             ClassNode mixin = read(BASE + nested);
             AnnotationNode declaration = mixin.invisibleAnnotations == null ? null : mixin.invisibleAnnotations.stream()

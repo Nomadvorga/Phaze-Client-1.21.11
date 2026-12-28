@@ -50,7 +50,15 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
         String label = System.getProperty(PREFIX + "label", "run");
         if (!label.matches("[a-zA-Z0-9_-]{1,48}")) throw new AssertionError("invalid benchmark label");
         List<WorldRenderBenchmarkScenes.Case> cases = selectedCases(System.getProperty(PREFIX + "cases", ""));
+        boolean matrix = cases.stream().anyMatch(WorldRenderBenchmarkScenes.Case::matrixCase);
         Map<String, Object> profile = profile();
+        if (matrix) {
+            profile.put("schema", "world-render-matrix-v2");
+            profile.put("fixtureGrid", "1.85 x 1.35 blocks, alternate z+0.25, z=-10, arrows y=202.7, players/TNT y=201");
+            profile.put("hitRange", "Line 60, Filled 120 alpha 128, Filled 180 alpha 255");
+            profile.put("hitboxes", "native outline=1/3.5/6, fill=off/0.5/1, eye-line off/on/on");
+            profile.put("cases", WorldRenderBenchmarkScenes.matrix());
+        }
         String profileSha = sha256(JSON.toJson(profile).getBytes(StandardCharsets.UTF_8));
         String runId = label + "-" + Instant.now().toString().replace(':', '-');
         Path report = Path.of(System.getProperty(PREFIX + "reportDir", "build/reports/port-v1.2/world-render")).toAbsolutePath().resolve(runId);
@@ -59,8 +67,8 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
         Map<String, Object> metadata = context.computeOnClient(client -> metadata(buildSha, profileSha, label));
         metadata.put("profile", profile);
         metadata.put("requestedSeconds", Map.of("warmup", warmup, "sample", sample, "diagnostics", diagnostics));
-        metadata.put("primaryCaseCount", 17); metadata.put("selectedCases", cases);
-        metadata.put("smokeDurations", warmup != 20 || sample != 20 || diagnostics != 5);
+        metadata.put("primaryCaseCount", matrix ? WorldRenderBenchmarkScenes.matrix().size() : WorldRenderBenchmarkScenes.cases().size()); metadata.put("selectedCases", cases);
+        metadata.put("smokeDurations", matrix ? warmup < 2 || sample < 7 || diagnostics < 1 : warmup != 20 || sample != 20 || diagnostics != 5);
         metadata.put("normalLoopCaveat", "Fabric GameTest synchronizes client/server tasks once per tick; raw intervals include those waits. Keep identical in A/B.");
         List<Map<String, Object>> completed = new ArrayList<>();
         writeJson(report.resolve("metadata.json"), metadata);
@@ -216,8 +224,10 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
     public static List<WorldRenderBenchmarkScenes.Case> selectedCases(String filter) {
         filter = filter.trim();
         if (filter.isEmpty()) return WorldRenderBenchmarkScenes.cases();
+        if (filter.equals("matrix")) return WorldRenderBenchmarkScenes.matrix();
         Set<String> ids = Arrays.stream(filter.split(",", -1)).map(String::trim).collect(Collectors.toSet());
         List<WorldRenderBenchmarkScenes.Case> selected = WorldRenderBenchmarkScenes.cases().stream().filter(c -> ids.contains(c.id())).toList();
+        if (selected.isEmpty()) selected = WorldRenderBenchmarkScenes.matrix().stream().filter(c -> ids.contains(c.id())).toList();
         if (ids.contains("") || selected.size() != ids.size()) throw new IllegalArgumentException("unknown/empty world benchmark case selector");
         return selected;
     }

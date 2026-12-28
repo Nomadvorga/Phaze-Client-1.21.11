@@ -1,6 +1,11 @@
 package vorga.phazeclient.mixins.test;
 
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
+import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.text.Text;
+import org.joml.Matrix4f;
+import vorga.phazeclient.implement.features.modules.overlay.TntCountdown;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
@@ -33,6 +38,24 @@ import vorga.phazeclient.implement.features.modules.overlay.HitRange;
 
 public final class WorldRenderBenchmarkTestMixins {
     private WorldRenderBenchmarkTestMixins() { }
+
+    @Mixin(value = TntCountdown.class, remap = false)
+    public abstract static class Timers {
+        @Inject(method = "renderTimer", at = @At("RETURN"))
+        private static void count(CallbackInfo ci) {
+            if (WorldRenderBenchmarkProbe.diagnostic) WorldRenderBenchmarkProbe.timers++;
+        }
+    }
+
+    @Mixin(TextRenderer.class)
+    public abstract static class Names {
+        @Inject(method = "draw(Lnet/minecraft/text/Text;FFIZLorg/joml/Matrix4f;Lnet/minecraft/client/render/VertexConsumerProvider;Lnet/minecraft/client/font/TextRenderer$TextLayerType;II)V", at = @At("HEAD"))
+        private void count(Text text, float x, float y, int color, boolean shadow, Matrix4f matrix,
+                           VertexConsumerProvider consumers, TextRenderer.TextLayerType layer, int background, int light, CallbackInfo ci) {
+            if (WorldRenderBenchmarkProbe.diagnostic && layer == TextRenderer.TextLayerType.NORMAL
+                    && text.getString().startsWith("Bench")) WorldRenderBenchmarkProbe.names++;
+        }
+    }
 
     @Mixin(MinecraftClient.class)
     public abstract static class ClientLoop {
