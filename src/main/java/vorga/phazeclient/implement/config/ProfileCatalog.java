@@ -19,7 +19,7 @@ public final class ProfileCatalog {
     private final Supplier<String[]> names;
     private final Function<String, Path> path;
     private Snapshot snapshot = new Snapshot(List.of(), Map.of());
-    private long generation;
+    private volatile long generation;
     private long nextRefresh;
     private boolean reading;
 
@@ -52,9 +52,14 @@ public final class ProfileCatalog {
 
     private void read(long expected) {
         try {
+            // Directory scans share the writer with saves. Drop obsolete work between files.
+            if (expected != generation) return;
             List<String> entries = List.of(names.get());
             Map<String, ConfigMetadata> cards = new LinkedHashMap<>();
-            for (String name : entries) cards.put(name, metadata.read(path.apply(name)));
+            for (String name : entries) {
+                if (expected != generation) return;
+                cards.put(name, metadata.read(path.apply(name)));
+            }
             Snapshot updated = new Snapshot(entries, Map.copyOf(cards));
             synchronized (this) {
                 if (expected == generation && !updated.equals(snapshot)) snapshot = updated;

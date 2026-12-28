@@ -86,8 +86,12 @@ final class ProfileQueue {
         return ready;
     }
 
-    void drain() {
+    void stopAccepting() {
         stopping = true;
+    }
+
+    void drain() {
+        stopAccepting();
         while (handoff != null) handoff.run();
     }
 

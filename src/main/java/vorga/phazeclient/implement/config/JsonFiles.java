@@ -19,11 +19,14 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 
 /** UTF-8 publication shared by .Phaze, active profile metadata and legacy .profile files. */
 public final class JsonFiles {
     private static final Logger LOG = LoggerFactory.getLogger(JsonFiles.class);
     static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    // An explicit null in an opaque profile extension is distinct from an absent field.
+    private static final Gson PROFILE_GSON = GSON.newBuilder().serializeNulls().create();
 
     private JsonFiles() {}
 
@@ -58,7 +61,28 @@ public final class JsonFiles {
     /** A newer client may have staged the next generation just before it crashed. */
     static boolean writeProfile(Path path, JsonObject document, boolean rotateBackup) {
         if (!writableStage(path, false) || (rotateBackup && !writableStage(backup(path), false))) return false;
-        return write(path, document, rotateBackup);
+        return write(path, document, rotateBackup, PROFILE_GSON);
+    }
+
+    /** A recovery name is only a candidate. Neither its stage nor its primary may be replaced. */
+    static boolean createProfile(Path target, JsonObject document) {
+        Path stage = temporary(target);
+        boolean created = false;
+        try {
+            try (Writer writer = Files.newBufferedWriter(stage, StandardOpenOption.CREATE_NEW)) {
+                created = true;
+                PROFILE_GSON.toJson(document, writer);
+            }
+            if (!Files.notExists(backup(target)) || !Files.notExists(temporary(backup(target)))) return false;
+            Files.move(stage, target);
+            created = false;
+            return true;
+        } catch (IOException | RuntimeException failure) {
+            LOG.error("Could not create {}", target, failure);
+            return false;
+        } finally {
+            if (created) deleteTemporary(stage);
+        }
     }
 
     private static boolean writableStage(Path target, boolean flat) {
@@ -132,13 +156,17 @@ public final class JsonFiles {
 
     /** Only rotate a verified primary. A failed recovery save must leave the last usable backup intact. */
     public static boolean write(Path target, JsonObject document, boolean rotateBackup) {
+        return write(target, document, rotateBackup, GSON);
+    }
+
+    private static boolean write(Path target, JsonObject document, boolean rotateBackup, Gson gson) {
         Path tmp = temporary(target);
         Path backup = backup(target);
         Path backupTmp = temporary(backup);
         try {
             Files.createDirectories(target.getParent());
             try (Writer writer = Files.newBufferedWriter(tmp)) {
-                GSON.toJson(document, writer);
+                gson.toJson(document, writer);
             }
             if (rotateBackup) {
                 Files.copy(target, backupTmp, StandardCopyOption.REPLACE_EXISTING);

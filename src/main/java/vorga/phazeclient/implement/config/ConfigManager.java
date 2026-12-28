@@ -5,6 +5,7 @@ import net.minecraft.client.MinecraftClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import vorga.phazeclient.api.feature.module.Module;
+import vorga.phazeclient.api.feature.module.ModuleProvider;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.features.modules.client.Theme;
@@ -29,17 +30,16 @@ public final class ConfigManager {
     private static final Logger LOG = LoggerFactory.getLogger(ConfigManager.class);
     private static final Executor AUTOSAVE_WRITER = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().name("phaze-config-save").daemon().factory());
-    private static final class Holder {
-        private static final ConfigManager INSTANCE = new ConfigManager();
-    }
-
     private final ProfileStorage storage;
     private final Supplier<List<Module>> moduleSupplier;
+    private final Supplier<Theme> themeSupplier;
+    private final MinecraftClient client;
     private final ProfileQueue actions;
     private final ProfileCatalog catalog;
     private final MenuPreferences menu;
     private final ConfigMetadata.Cache metadata = new ConfigMetadata.Cache();
     private CompletableFuture<ProfileStorage.Startup> startup;
+    private CompletableFuture<Void> startupRecovery;
     private volatile CompletableFuture<Boolean> pendingSave;
     private boolean finalSaveScheduled;
     private long finalSaveRevision;
@@ -60,13 +60,13 @@ public final class ConfigManager {
     private volatile boolean isLoadingConfig = false;
 
     public static ConfigManager getInstance() {
-        return Holder.INSTANCE;
+        return Main.getInstance().getConfigManager();
     }
 
-    private ConfigManager() {
-        this(MinecraftClient.getInstance().runDirectory,
-                () -> Main.getInstance().getModuleProvider().getModules(), AUTOSAVE_WRITER,
-                Main.menuPreferences(), command -> MinecraftClient.getInstance().execute(command), true);
+    /** Start reading before registration. Resolve modules only when the owner applies the result. */
+    public static ConfigManager open(MinecraftClient client, ModuleProvider modules, MenuPreferences menu) {
+        return new ConfigManager(client.runDirectory, modules::getModules, AUTOSAVE_WRITER, menu,
+                command -> client.execute(command), true, () -> modules.get(Theme.class), client);
     }
 
     ConfigManager(File minecraftDir, Supplier<List<Module>> moduleSupplier) {
@@ -87,6 +87,13 @@ public final class ConfigManager {
 
     ConfigManager(File minecraftDir, Supplier<List<Module>> moduleSupplier, Executor writer, MenuPreferences menu,
                   Executor owner, boolean prefetch) {
+        this(minecraftDir, moduleSupplier, writer, menu, owner, prefetch, Theme::getInstance, null);
+    }
+
+    private ConfigManager(File minecraftDir, Supplier<List<Module>> moduleSupplier, Executor writer, MenuPreferences menu,
+                          Executor owner, boolean prefetch, Supplier<Theme> themeSupplier, MinecraftClient client) {
+        this.client = client;
+        this.themeSupplier = themeSupplier;
         this.menu = menu;
         this.actions = new ProfileQueue(writer, command -> owner.execute(() -> {
             synchronized (ConfigManager.this) {
@@ -97,7 +104,7 @@ public final class ConfigManager {
         storage = new ProfileStorage(minecraftDir);
         catalog = new ProfileCatalog(writer, storage::listConfigNames, storage::displaySource);
         if (prefetch) {
-            // Fabric constructs Main before it registers modules. Overlap file reads with registration.
+            // Overlap file reads with module registration.
             startup = actions.submit(storage::readStartup);
         } else {
             select(storage.initialize());
@@ -175,6 +182,12 @@ public final class ConfigManager {
     }
 
     public synchronized boolean isProfileBusy() {
+        // Between recovery attempts there is no writable old profile for activate() to save.
+        // Only the recovery retry or shutdown may publish the still-live edits in that gap.
+        return operationInProgress() || (!activeLoaded && startupRecovery != null);
+    }
+
+    private boolean operationInProgress() {
         return startup != null || actions.busy() || isLoadingConfig || shutdownSaved;
     }
 
@@ -215,8 +228,9 @@ public final class ConfigManager {
             if (live != null) return actions.io(() -> ProfileTransfer.encode(live));
             Path path = getConfigFile(name).toPath();
             return actions.io(() -> JsonFiles.inspectProfile(ProfileFiles.displaySource(path)).document()).thenCompose(document -> {
-                if (document == null || prepareSnapshot(path, document.deepCopy()) == null) return completedFuture(null);
-                return actions.io(() -> ProfileTransfer.encode(document));
+                if (document == null) return completedFuture(null);
+                JsonObject portable = ConfigSnapshot.forShare(document, moduleSupplier.get(), menu, themeSupplier.get());
+                return actions.io(() -> ProfileTransfer.encode(portable));
             });
         });
     }
@@ -248,7 +262,7 @@ public final class ConfigManager {
             parsed.addProperty("imported", true);
             List<Module> modules = moduleSupplier.get();
             ConfigSharing.prepareImport(parsed, modules);
-            Runnable apply = ConfigSnapshot.prepare(parsed.deepCopy(), modules, menu);
+            Runnable apply = ConfigSnapshot.prepare(parsed.deepCopy(), modules, menu, themeSupplier.get());
             return activate(data.name(), apply, parsed, false).thenApply(committed -> {
                 if (!committed) return null;
                 // Preserve local account fields until the first normal save of the sanitized share.
@@ -276,7 +290,7 @@ public final class ConfigManager {
         }
 
         config.add("modules", modules);
-        Theme theme = Theme.getInstance();
+        Theme theme = themeSupplier.get();
         config.addProperty("theme", theme.menuTheme.getSerializedSelection());
         config.addProperty("blurRadius", theme.blurRadius.getSerializedValue());
         config.addProperty("menuPanoramaSpeed", menu.getPanoramaSpeed());
@@ -290,14 +304,16 @@ public final class ConfigManager {
     }
 
     public synchronized void saveCurrentConfig() {
-        if (isProfileBusy()) {
-            return;
-        }
+        if (operationInProgress()) return;
         saveCurrentConfigInternal();
     }
 
     private boolean saveCurrentConfigInternal() {
         finishAutoSave();
+        if (!activeLoaded && startupRecovery != null) {
+            // Last chance after a failed recovery job, including rejection by a closing executor.
+            return installRecovery(storage.createRecovery(currentConfig, buildCurrentConfigJson()), revision);
+        }
         if (activeLoaded) {
             saveNextTick = false;
             if (saveSnapshot(currentConfig) && storage.saveActiveName(currentConfigName)) {
@@ -312,6 +328,12 @@ public final class ConfigManager {
     /** Capture on the owner. File publication can run while the remaining shutdown steps execute. */
     public synchronized void beginShutdown() {
         if (shutdownSaved || finalSaveScheduled || isLoadingConfig || startup != null) return;
+        invalidateConfigList(); // Let the writer skip any remaining card metadata before the final save.
+        // A recovery only selects a new destination. It cannot reactivate modules after cleanup.
+        if (startupRecovery != null && !startupRecovery.isDone()) {
+            actions.stopAccepting();
+            return;
+        }
         actions.drain();
         if (!activeLoaded) return;
         finalSaveRevision = revision;
@@ -321,6 +343,7 @@ public final class ConfigManager {
     /** Durability barrier. Synchronous fallback also supports callers that skip beginShutdown(). */
     public synchronized void saveOnShutdown() {
         if (shutdownSaved || isLoadingConfig || startup != null) return;
+        invalidateConfigList();
         actions.drain();
         boolean published = finalSaveScheduled && finishAutoSave() && revision == finalSaveRevision;
         finalSaveScheduled = false;
@@ -356,7 +379,11 @@ public final class ConfigManager {
     }
 
     public synchronized void flushIfDirty() {
-        if (!autoSaveEnabled || isLoadingConfig || shutdownSaved || !activeLoaded || actions.busy()) return;
+        if (!autoSaveEnabled || isLoadingConfig || shutdownSaved || actions.busy()) return;
+        if (!activeLoaded) {
+            if (startupRecovery != null && System.currentTimeMillis() - dirtyAt >= AUTOSAVE_DEBOUNCE_MS) recoverStartup(true);
+            return;
+        }
         if (pendingSave != null && !pendingSave.isDone()) return;
         finishAutoSave();
         if (dirtyAt == 0L || (!saveNextTick && System.currentTimeMillis() - dirtyAt < AUTOSAVE_DEBOUNCE_MS)) return;
@@ -454,7 +481,7 @@ public final class ConfigManager {
         if (name.equals("default") && files.missing()) {
             JsonObject defaults = new JsonObject();
             defaults.add("modules", new JsonObject());
-            return new LoadedProfile(ConfigSnapshot.prepare(defaults, moduleSupplier.get(), menu), false);
+            return new LoadedProfile(ConfigSnapshot.prepare(defaults, moduleSupplier.get(), menu, themeSupplier.get()), false);
         }
         Runnable prepared = prepareSnapshot(path, files.primary().document());
         if (prepared != null) return new LoadedProfile(prepared, false);
@@ -470,7 +497,7 @@ public final class ConfigManager {
     private Runnable prepareSnapshot(Path path, JsonObject config) {
         if (config == null) return null;
         try {
-            return ConfigSnapshot.prepare(config, moduleSupplier.get(), menu);
+            return ConfigSnapshot.prepare(config, moduleSupplier.get(), menu, themeSupplier.get());
         } catch (RuntimeException ex) {
             LOG.warn("Invalid config {}", path, ex);
             return null;
@@ -530,7 +557,7 @@ public final class ConfigManager {
     }
 
     private void applyConfigJson(JsonObject config) {
-        ConfigSnapshot.prepare(config, moduleSupplier.get(), menu).run();
+        ConfigSnapshot.prepare(config, moduleSupplier.get(), menu, themeSupplier.get()).run();
     }
 
     private void applyInCodeDefaults() {
@@ -545,13 +572,13 @@ public final class ConfigManager {
             }
             if (module instanceof RectHudModule hud) hud.resetHudTransform();
         }
-        Theme.getInstance().menuTheme.setSelected("Blue");
-        Theme.getInstance().blurRadius.setValue(5.0F);
+        Theme theme = themeSupplier.get();
+        theme.menuTheme.setSelected("Blue");
+        theme.blurRadius.setValue(5.0F);
         menu.resetToDefaults();
     }
 
-    private static void writeScreenReference(JsonObject config) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    private void writeScreenReference(JsonObject config) {
         if (client == null || client.getWindow() == null) {
             return;
         }
@@ -565,7 +592,8 @@ public final class ConfigManager {
 
     public synchronized void loadCurrentConfig() {
         boolean loaded;
-        if (startup != null) {
+        boolean prefetched = startup != null;
+        if (prefetched) {
             // Apply only after registration, before services read their enabled state.
             ProfileStorage.Startup initial;
             try {
@@ -582,23 +610,40 @@ public final class ConfigManager {
             if (isProfileBusy()) return;
             loaded = operation(false, false, () -> reloadFromDisk(currentConfigName, revision)).join();
         }
-        if (!loaded && !activeLoaded) recoverStartup();
+        if (!loaded && !activeLoaded) recoverStartup(prefetched);
     }
 
-    private void recoverStartup() {
-        // Initial load failed for both copies. Keep both untouched, including on the next shutdown.
+    private void recoverStartup(boolean background) {
+        // Until publication succeeds neither generation of the failed profile is a save target.
         failedProfile = currentConfigName;
-        String replacement = storage.nextNewConfigName("recovered-", currentConfig);
-        if (replacement == null) return;
-        select(replacement);
-        recoveryProfile = replacement;
+        File source = currentConfig;
+        long expected = revision;
+        // No active profile or pending autosave exists yet. Keep ordinary operations locked out on retry.
+        startupRecovery = actions.start(background, false, () -> {
+            JsonObject snapshot = buildCurrentConfigJson();
+            return actions.io(() -> storage.createRecovery(source, snapshot))
+                    .thenApply(result -> installRecovery(result, expected));
+        }).thenAccept(saved -> {
+            if (!saved) dirtyAt = System.currentTimeMillis();
+        });
+    }
+
+    private boolean installRecovery(ProfileStorage.Recovery result, long expected) {
+        if (result == null) return false;
+        select(result.name());
+        recoveryProfile = result.name();
         activeLoaded = true;
         recoveredFromBackup = false;
-        if (saveCurrentConfigInternal()) {
-            LOG.warn("Could not open {} at startup. Further changes will be saved to {}", failedProfile, replacement);
-        } else {
-            LOG.error("Could not create recovery profile {}. Autosave will retry", replacement);
+        metadata.invalidate(currentConfig.toPath());
+        invalidateConfigList();
+        if (revision == expected && result.markerSaved()) {
+            dirtyAt = 0L;
+            saveNextTick = false;
+        } else if (dirtyAt == 0L) {
+            dirtyAt = System.currentTimeMillis();
         }
+        LOG.warn("Could not open {} at startup. Further changes will be saved to {}", failedProfile, recoveryProfile);
+        return result.markerSaved();
     }
 
     public synchronized String getFailedProfile() {
@@ -682,7 +727,7 @@ public final class ConfigManager {
                         try {
                             JsonObject defaults = new JsonObject();
                             defaults.add("modules", new JsonObject());
-                            applyWithRollback(ConfigSnapshot.prepare(defaults, moduleSupplier.get(), menu),
+                            applyWithRollback(ConfigSnapshot.prepare(defaults, moduleSupplier.get(), menu, themeSupplier.get()),
                                     buildCurrentConfigJson(), false);
                             recoveredFromBackup = false;
                             saveNextTick = false;

@@ -11,6 +11,8 @@ import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.*;
+import vorga.phazeclient.core.ShutdownSteps;
+import vorga.phazeclient.implement.features.modules.feedback.LowHealthWarning;
 import vorga.phazeclient.implement.features.modules.hud.ArmorHud;
 import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
 import vorga.phazeclient.implement.features.modules.hud.PaperDoll;
@@ -60,6 +62,10 @@ public final class ConfigPersistenceChecks {
         gameDirectory.set(loader, root.toAbsolutePath());
         try {
             shapeAndImportedMarker(root.resolve("shape"));
+            profileExtensions(root.resolve("extensions"));
+            extensionRecovery(root.resolve("extension-recovery"));
+            extensionSharing(root.resolve("extension-sharing"));
+            migratedProfileFields(root.resolve("migrated-fields"));
             legacyNameSettings(root.resolve("legacy-names"));
             distinctIdsAndLiteralText(root.resolve("distinct"));
             exactProfileValues(root.resolve("numbers"));
@@ -79,6 +85,11 @@ public final class ConfigPersistenceChecks {
             concurrentSaves(root.resolve("concurrent"));
             dirtyNotificationDuringSave(root.resolve("dirty"));
             backgroundLifecycle(root.resolve("background-lifecycle"));
+            backgroundRecovery(root.resolve("background-recovery"));
+            recoveryRetry(root.resolve("recovery-retry"));
+            shutdownDuringRecovery(root.resolve("recovery-exit"));
+            overlappingShutdown(root.resolve("overlapping-shutdown"));
+            obsoleteCatalogReads(root.resolve("catalog-exit"));
             exitDuringProfileDrain();
             shutdownBarrier(root.resolve("shutdown"));
             failureRetry(root.resolve("retry"));
@@ -177,6 +188,163 @@ public final class ConfigPersistenceChecks {
         check(!decode(manager.exportCurrentToString()).has("imported"), "portable snapshot does not inherit file-local imported marker");
         manager.saveConfig("local-copy");
         check(!read(manager.getConfigFile("local-copy").toPath()).has("imported"), "saving a fresh local copy does not inherit imported marker");
+    }
+
+    private static JsonObject withExtensions(JsonObject original, String owner) {
+        JsonObject profile = original.deepCopy();
+        JsonObject extra = JsonParser.parseString("""
+                {"optional":null,"values":[1,false,{"note":"opaque"}]}
+                """).getAsJsonObject();
+        extra.addProperty("owner", owner);
+        profile.add("extension", extra);
+        JsonObject modules = profile.getAsJsonObject("modules");
+        JsonObject unknown = new JsonObject();
+        unknown.addProperty("enabled", true);
+        unknown.addProperty("key", 45);
+        unknown.add("settings", extra.deepCopy());
+        modules.add("unregistered", unknown);
+        JsonObject module = modules.getAsJsonObject("config_test");
+        module.addProperty("customFlag", owner);
+        JsonObject settings = module.getAsJsonObject("settings");
+        settings.add("Unrecognized", extra.deepCopy());
+        settings.getAsJsonObject("Group").getAsJsonObject("Nested").addProperty("Private", owner);
+        settings.getAsJsonObject("Item").addProperty("extra", owner);
+        settings.getAsJsonObject("MultiColor").addProperty("extra", owner);
+        return profile;
+    }
+
+    private static void profileExtensions(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module), Runnable::run);
+        manager.saveCurrentConfig();
+        Path first = manager.getConfigFile("default").toPath();
+        Path second = manager.getConfigFile("second").toPath();
+        JsonObject clean = read(first);
+        JsonObject initial = withExtensions(clean, "private-one");
+        initial.addProperty("imported", true);
+        Files.writeString(first, initial.toString());
+        check(manager.loadConfig("default"), "supported documents with opaque fields still load");
+        fixture.text.setText("first edit");
+        manager.saveCurrentConfig();
+        JsonObject firstEdit = initial.deepCopy();
+        firstEdit.getAsJsonObject("modules").getAsJsonObject("config_test").getAsJsonObject("settings")
+                .addProperty("Text", "first edit");
+        check(read(first).equals(firstEdit) && read(JsonFiles.backup(first)).equals(initial),
+                "first save updates known values and retains unknown modules, nested fields, arrays and explicit nulls");
+        fixture.text.setText("second edit");
+        manager.enableAutoSave();
+        manager.requestAutoSave();
+        manager.flushIfDirty();
+        clean.getAsJsonObject("modules").getAsJsonObject("config_test").getAsJsonObject("settings")
+                .addProperty("Text", "second edit");
+        JsonObject latest = withExtensions(clean, "private-one");
+        latest.addProperty("imported", true);
+        check(read(first).equals(latest) && read(JsonFiles.backup(first)).equals(firstEdit),
+                "second rotation through the autosave writer preserves extensions in both generations");
+        check(decode(manager.exportCurrentToString()).equals(clean),
+                "active share contains all portable settings and no opaque fields or imported marker");
+        manager.saveConfig("second");
+        check(read(second).equals(clean), "save as a new profile cannot inherit the source's private fields");
+        JsonObject other = withExtensions(clean, "private-two");
+        Files.writeString(second, other.toString());
+        manager.saveConfig("second");
+        check(read(second).equals(other) && read(first).equals(latest),
+                "overwriting an existing destination retains only that destination's extensions");
+        fixture.text.setText("switched away");
+        check(manager.loadConfigAsync("second").join() && fixture.text.getText().equals("second edit")
+                        && textOf(read(first)).equals("switched away") && read(first).get("extension").equals(latest.get("extension")),
+                "switching preserves local extensions in the outgoing file without applying them to the target");
+        ((ItemPickerSetting) fixture.module.get("Item")).reset();
+        fixture.text.setText("other live edit");
+        clean.getAsJsonObject("modules").getAsJsonObject("config_test").getAsJsonObject("settings")
+                .addProperty("Text", "switched away");
+        check(decode(manager.exportConfigToStringAsync("default").join()).equals(clean),
+                "inactive share retains its own item and text, omits private extensions and never substitutes live values");
+        String created = manager.createNewConfig();
+        check(created != null && !read(manager.getConfigFile(created).toPath()).has("extension")
+                        && read(second).get("extension").equals(other.get("extension"))
+                        && !read(second).toString().contains("private-one"),
+                "copy activation cannot transfer either profile's opaque data to the new file");
+    }
+
+    private static void extensionRecovery(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module), Runnable::run);
+        manager.saveCurrentConfig();
+        Path primary = manager.getConfigFile("default").toPath();
+        Path backup = JsonFiles.backup(primary);
+        JsonObject clean = read(primary);
+        JsonObject good = withExtensions(clean, "backup-only");
+        JsonObject invalid = withExtensions(clean, "invalid-primary");
+        invalid.addProperty("blurRadius", "bad slider");
+        invalid.addProperty("unrelated", "invalid-primary");
+        Files.writeString(backup, good.toString());
+        Files.writeString(primary, invalid.toString());
+        check(manager.loadConfig("default"), "semantic failure in a structurally valid primary falls back to backup");
+        fixture.text.setText("final edit");
+        manager.beginShutdown();
+        manager.saveOnShutdown();
+        clean.getAsJsonObject("modules").getAsJsonObject("config_test").getAsJsonObject("settings")
+                .addProperty("Text", "final edit");
+        check(read(primary).equals(withExtensions(clean, "backup-only")) && read(backup).equals(good),
+                "shutdown publishes only recovered extensions, preserving the verified backup and excluding the bad primary");
+    }
+
+    private static void extensionSharing(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        manager.saveCurrentConfig();
+        JsonObject clean = read(manager.getConfigFile("default").toPath());
+        JsonObject local = withExtensions(clean, "private-data");
+        local.getAsJsonObject("modules").add("translator", JsonParser.parseString("""
+                {"enabled":true,"key":92,"settings":{"Apify Token":"private-token","Future Account":"private-id"}}
+                """));
+        local.getAsJsonObject("modules").getAsJsonObject("config_test").getAsJsonObject("settings")
+                .getAsJsonObject("MultiColor").getAsJsonArray("colors").add("private-tail");
+        Path path = manager.getConfigFile("external").toPath();
+        Files.writeString(path, local.toString());
+        fixture.text.setText("unrelated live value");
+        String share = manager.exportConfigToString("external");
+        check(decode(share).equals(clean) && read(path).equals(local) && fixture.text.getText().equals("unrelated live value"),
+                "sharing a never-loaded file omits opaque data and unregistered account fields without editing either profile");
+        check(manager.loadConfig("external"), "additional palette slots do not prevent opening the local file");
+        ((MultiColorSetting) fixture.module.get("MultiColor")).getColor1().setColor(0xFF112233);
+        manager.saveCurrentConfig();
+        var colors = read(path).getAsJsonObject("modules").getAsJsonObject("config_test").getAsJsonObject("settings")
+                .getAsJsonObject("MultiColor").getAsJsonArray("colors");
+        check(colors.size() == 3 && colors.get(0).getAsInt() == 0xFF112233 && colors.get(2).getAsString().equals("private-tail")
+                        && !decode(manager.exportCurrentToString()).toString().contains("private-"),
+                "editing a known color retains unknown palette slots locally and omits them from sharing");
+        check("shared".equals(manager.importFromString(share, "shared"))
+                        && !read(manager.getConfigFile("shared").toPath()).toString().contains("private-")
+                        && textOf(clean).equals(fixture.text.getText()),
+                "the shared profile receives the chosen portable values without private fields");
+    }
+
+    private static void migratedProfileFields(Path root) throws Exception {
+        LowHealthWarning warning = LowHealthWarning.getInstance();
+        JsonObject original = SettingSerializer.writeFlat(warning);
+        try {
+            ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(warning));
+            Path path = manager.getConfigFile("default").toPath();
+            Files.writeString(path, """
+                    {"settingsVersion":1,"modules":{"low_health_warning":{"settings":{
+                      "Intensity":0.5,"Color":-1,"Other":42}},"other":{"settings":{"Intensity":0.25}}}}
+                    """);
+            manager.loadCurrentConfig();
+            int migrated = warning.color.getColor();
+            manager.saveCurrentConfig();
+            JsonObject saved = read(path).getAsJsonObject("modules");
+            JsonObject known = saved.getAsJsonObject("low_health_warning").getAsJsonObject("settings");
+            check(!known.has("Intensity") && known.get("Other").getAsInt() == 42
+                            && saved.getAsJsonObject("other").getAsJsonObject("settings").get("Intensity").getAsDouble() == 0.25,
+                    "only the migrated key of its registered owner is retired, even in a version-one profile");
+            manager.loadCurrentConfig();
+            check(migrated == 0x80FFFFFF && warning.color.getColor() == migrated,
+                    "retaining extensions cannot apply legacy opacity twice");
+        } finally {
+            SettingSerializer.CURRENT.prepareFlat(warning, original).run();
+        }
     }
 
     private static void legacyNameSettings(Path root) throws Exception {
@@ -1112,6 +1280,228 @@ public final class ConfigPersistenceChecks {
         }
     }
 
+    private static void backgroundRecovery(Path root) throws Exception {
+        var fixture = new Fixture();
+        var disk = new ArrayDeque<Runnable>();
+        var ui = new ArrayDeque<Runnable>();
+        Thread owner = Thread.currentThread();
+        var manager = new ConfigManager(root.toFile(), () -> {
+            check(Thread.currentThread() == owner, "recovery never reads the live module from the writer");
+            return List.of(fixture.module);
+        }, disk::add, vorga.phazeclient.core.Main.menuPreferences(), ui::add, true);
+        Path broken = manager.getConfigFile("default").toPath();
+        Files.createDirectories(broken.getParent());
+        String future = "{\"settingsVersion\":99,\"modules\":{}}";
+        Files.writeString(broken, future);
+        Files.writeString(JsonFiles.backup(broken), "{damaged");
+        Path marker = root.resolve("Phaze/files/current_config.json");
+        Path reserved = manager.getConfigFile("recovered-1").toPath();
+        try (var writer = Executors.newSingleThreadExecutor()) {
+            writer.submit(disk.removeFirst()).get(5, TimeUnit.SECONDS);
+            fixture.text.setText("at launch");
+            manager.loadCurrentConfig();
+            manager.enableAutoSave();
+            check(manager.isProfileBusy() && disk.size() == 1 && Files.notExists(reserved)
+                            && Files.notExists(marker) && "default".equals(manager.getUnsupportedProfile()),
+                    "startup returns before allocating a recovery name or writing the profile and marker");
+            check(Files.notExists(marker.getParent()), "reading an existing profile needs no marker directory creation");
+            // The user adds a file between registration and the disk step. A failed marker is retryable.
+            Files.writeString(reserved, "user data");
+            Files.createDirectories(JsonFiles.temporary(marker));
+            fixture.text.setText("during recovery");
+            manager.requestAutoSave();
+            manager.flushIfDirty();
+            check(disk.size() == 1 && !manager.deleteConfigAsync("default").join(),
+                    "a recovery excludes overlapping saves and profile actions");
+            writer.submit(disk.removeFirst()).get(5, TimeUnit.SECONDS);
+            Path recovered = manager.getConfigFile("recovered-2").toPath();
+            check(manager.getRecoveryProfile() == null && textOf(read(recovered)).equals("at launch"),
+                    "the detached snapshot is published before the client selects its destination");
+            ui.removeFirst().run();
+            check("recovered-2".equals(manager.getRecoveryProfile()) && dirtyAt(manager) != 0 && Files.notExists(marker),
+                    "a failed marker preserves the selected recovery slot and pending edits");
+            Files.delete(JsonFiles.temporary(marker));
+            manager.flushIfDirty();
+            writer.submit(disk.removeFirst()).get(5, TimeUnit.SECONDS);
+            manager.flushIfDirty();
+            check(textOf(read(recovered)).equals("during recovery") && textOf(read(JsonFiles.backup(recovered))).equals("at launch")
+                            && read(marker).get("current_config").getAsString().equals("recovered-2") && dirtyAt(manager) == 0,
+                    "the next save publishes live edits and repairs the marker without another recovery copy");
+            check(Files.readString(reserved).equals("user data") && Files.readString(broken).equals(future)
+                            && Files.readString(JsonFiles.backup(broken)).equals("{damaged"),
+                    "recovery preserves the occupied name and both generations of the unsupported profile");
+            check(!JsonFiles.createProfile(reserved, read(recovered)) && Files.readString(reserved).equals("user data")
+                            && Files.notExists(JsonFiles.temporary(reserved)), "exclusive creation never replaces a late primary");
+            Path late = manager.getConfigFile("late").toPath();
+            Files.writeString(JsonFiles.temporary(late), "foreign stage");
+            check(!JsonFiles.createProfile(late, read(recovered)) && Files.notExists(late)
+                            && Files.readString(JsonFiles.temporary(late)).equals("foreign stage"),
+                    "exclusive creation leaves a competing stage intact");
+        }
+    }
+
+    private static void recoveryRetry(Path root) throws Exception {
+        var fixture = new Fixture();
+        var seed = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        fixture.text.setText("other profile");
+        seed.saveConfig("other");
+        String share = seed.exportCurrentToString();
+        var disk = new ArrayDeque<Runnable>();
+        var ui = new ArrayDeque<Runnable>();
+        var submissions = new AtomicInteger();
+        var manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module), command -> {
+            if (submissions.incrementAndGet() == 2) throw new java.util.concurrent.RejectedExecutionException();
+            disk.add(command);
+        }, vorga.phazeclient.core.Main.menuPreferences(), ui::add, true);
+        Path damaged = manager.getConfigFile("default").toPath();
+        Files.createDirectories(damaged.getParent());
+        Files.writeString(damaged, "{bad");
+        disk.removeFirst().run();
+        manager.loadCurrentConfig();
+        manager.enableAutoSave();
+        check(submissions.get() == 2 && manager.getRecoveryProfile() == null && dirtyAt(manager) != 0,
+                "a rejected recovery remains retryable without enabling writes to the failed source");
+        fixture.text.setText("edit before retry");
+        manager.markDirty();
+        var load = manager.loadConfigAsync("other");
+        check(load.isDone() && !load.join() && disk.isEmpty() && fixture.text.getText().equals("edit before retry"),
+                "writer rejection then edit then loadConfigAsync before flush cannot replace unsaved live data");
+        check(manager.isProfileBusy() && share != null && manager.importFromStringAsync(share, "shared").getNow("queued") == null
+                        && manager.createNewConfigAsync().getNow("queued") == null
+                        && !manager.renameConfigAsync("other", "renamed").getNow(true)
+                        && !manager.deleteConfigAsync("other").getNow(true),
+                "imports and other profile transactions are blocked until a safe recovery file exists");
+        manager.setCurrentConfigName("unused");
+        manager.loadCurrentConfig();
+        check(!manager.loadConfig("other") && manager.importFromString(share, "copy") == null
+                        && manager.getCurrentConfigName().equals("default") && submissions.get() == 2
+                        && fixture.text.getText().equals("edit before retry") && dirtyAt(manager) != 0,
+                "direct selection and synchronous reload or import cannot bypass the recovery barrier");
+        ageDirty(manager);
+        manager.flushIfDirty();
+        disk.removeFirst().run();
+        fixture.text.setText("between commit and callback");
+        manager.requestAutoSave();
+        ui.removeFirst().run();
+        check(dirtyAt(manager) != 0 && "recovered-1".equals(manager.getCurrentConfigName()),
+                "successful recovery cannot clear a newer edit while its owner callback is queued");
+        manager.flushIfDirty();
+        disk.removeFirst().run();
+        manager.flushIfDirty();
+        Path saved = manager.getConfigFile("recovered-1").toPath();
+        check(dirtyAt(manager) == 0 && Files.readString(damaged).equals("{bad")
+                        && textOf(read(saved)).equals("between commit and callback")
+                        && textOf(read(JsonFiles.backup(saved))).equals("edit before retry"),
+                "the retry and the newer edit are committed in order without waiting for shutdown");
+        check(!manager.isProfileBusy() && manager.loadConfig("other") && fixture.text.getText().equals("other profile")
+                        && manager.loadConfig("recovered-1") && fixture.text.getText().equals("between commit and callback"),
+                "profile switching resumes and round-trips the latest edit once the recovery has a safe destination");
+    }
+
+    private static void shutdownDuringRecovery(Path root) throws Exception {
+        for (boolean reject : List.of(false, true)) {
+            Path home = root.resolve(reject ? "rejected" : "pending");
+            var fixture = new Fixture();
+            var disk = new ArrayDeque<Runnable>();
+            var ui = new ArrayDeque<Runnable>();
+            var submissions = new AtomicInteger();
+            var manager = new ConfigManager(home.toFile(), () -> List.of(fixture.module), command -> {
+                if (reject && submissions.getAndIncrement() > 0) throw new java.util.concurrent.RejectedExecutionException();
+                disk.add(command);
+            }, vorga.phazeclient.core.Main.menuPreferences(), ui::add, true);
+            Path damaged = manager.getConfigFile("default").toPath();
+            Files.createDirectories(damaged.getParent());
+            Files.writeString(damaged, "{bad");
+            disk.removeFirst().run();
+            fixture.text.setText("initial");
+            manager.loadCurrentConfig();
+            var begin = new java.util.concurrent.FutureTask<Void>(() -> { manager.beginShutdown(); return null; });
+            Thread.ofPlatform().daemon().start(begin);
+            begin.get(5, TimeUnit.SECONDS);
+            check(manager.isProfileBusy() && !manager.loadConfigAsync("default").join(),
+                    "shutdown freezes profile actions before waiting for a recovery");
+            fixture.text.setText("last edit");
+            manager.markDirty();
+            if (!reject) disk.removeFirst().run();
+            manager.saveOnShutdown(); // No further client tick or queued callback is needed.
+            ui.forEach(Runnable::run);
+            manager.saveOnShutdown();
+            Path saved = manager.getConfigFile("recovered-1").toPath();
+            check(Files.readString(damaged).equals("{bad") && textOf(read(saved)).equals("last edit")
+                            && read(home.resolve("Phaze/files/current_config.json")).get("current_config").getAsString().equals("recovered-1")
+                            && disk.isEmpty() && Files.notExists(manager.getConfigFile("recovered-2").toPath()),
+                    "the final barrier preserves the latest edit after pending or rejected recovery");
+            check(reject ? Files.notExists(JsonFiles.backup(saved)) : textOf(read(JsonFiles.backup(saved))).equals("initial"),
+                    "a stale recovery callback and repeated shutdown never rotate the last generation twice");
+        }
+    }
+
+    private static void overlappingShutdown(Path root) throws Exception {
+        var fixture = new Fixture();
+        var steps = new ShutdownSteps();
+        var order = new StringBuilder();
+        var disk = new ArrayDeque<Runnable>();
+        var manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module), disk::add);
+        fixture.text.setText("last state");
+        Runnable snapshot = () -> { manager.beginShutdown(); order.append('s'); };
+        Runnable cleanup = () -> {
+            order.append('c');
+            disk.removeFirst().run(); // Only cleanup can release the queued writer.
+            throw new IllegalStateException("expected cleanup failure");
+        };
+        Runnable barrier = () -> { manager.saveOnShutdown(); order.append('b'); };
+        var close = new java.util.concurrent.FutureTask<Void>(() -> {
+            steps.stop(snapshot, cleanup, barrier);
+            steps.stop(snapshot, cleanup, barrier);
+            return null;
+        });
+        Thread.ofPlatform().daemon().start(close);
+        close.get(5, TimeUnit.SECONDS);
+        Path saved = manager.getConfigFile("default").toPath();
+        check(order.toString().equals("scb") && disk.isEmpty() && textOf(read(saved)).equals("last state")
+                        && Files.notExists(JsonFiles.backup(saved)),
+                "cleanup can release the writer and even fail before the one mandatory profile barrier");
+    }
+
+    private static void obsoleteCatalogReads(Path root) throws Exception {
+        var disk = new ArrayDeque<Runnable>();
+        var manager = new ConfigManager(root.toFile(), List::of, disk::add);
+        var before = manager.catalog();
+        manager.beginShutdown();
+        check(disk.size() == 2, "a refresh and final publication share one writer");
+        disk.removeFirst().run();
+        check(manager.catalog() == before && disk.size() == 1, "shutdown drops a queued refresh before the final save");
+        disk.removeFirst().run();
+        manager.saveOnShutdown();
+        check(Files.isRegularFile(manager.getConfigFile("default").toPath()), "skipping a refresh cannot skip the final write");
+
+        var first = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var reads = new AtomicInteger();
+        var catalog = new ProfileCatalog(disk::add, () -> new String[]{"a", "b", "c"}, name -> {
+            reads.incrementAndGet();
+            first.countDown();
+            await(release);
+            return root.resolve(name);
+        });
+        try (var writer = Executors.newSingleThreadExecutor()) {
+            var empty = catalog.current(true);
+            var reading = writer.submit(disk.removeFirst());
+            try {
+                check(first.await(5, TimeUnit.SECONDS), "the first metadata lookup is in flight");
+                catalog.invalidate();
+            } finally {
+                release.countDown();
+            }
+            reading.get(5, TimeUnit.SECONDS);
+            check(reads.get() == 1 && catalog.current(true) == empty,
+                    "an invalidated scan skips all remaining lookups and publishes no partial list");
+            writer.submit(disk.removeFirst()).get(5, TimeUnit.SECONDS);
+            check(reads.get() == 4 && catalog.current(false).names().equals(List.of("a", "b", "c")),
+                    "normal invalidation still permits a complete later refresh");
+        }
+    }
+
     private static void exitDuringProfileDrain() throws Exception {
         var callbacks = new ArrayDeque<Runnable>();
         var queue = new ProfileQueue(Runnable::run, callbacks::add);
@@ -1726,6 +2116,12 @@ public final class ConfigPersistenceChecks {
 
     private static void lifecycleWiring() throws Exception {
         ClassNode main = bytecode("vorga/phazeclient/core/Main");
+        var client = bytecode("vorga/phazeclient/core/client/ClientMain");
+        check(main.methods.stream().flatMap(m -> calls(m.instructions.toArray()).stream()).anyMatch(call ->
+                        call.owner.equals("vorga/phazeclient/core/ShutdownSteps") && call.name.equals("stop"))
+                        && client.methods.stream().flatMap(m -> calls(m.instructions.toArray()).stream()).anyMatch(call ->
+                        call.owner.equals(main.name) && call.name.equals("registerClientCleanup")),
+                "client cleanup participates in the main profile shutdown barrier");
         long hooks = main.methods.stream().flatMap(method -> calls(method.instructions.toArray()).stream())
                 .filter(call -> call.owner.equals("java/lang/Runtime") && call.name.equals("addShutdownHook")).count();
         check(hooks == 1, "Main registers only one JVM config safety net");
@@ -1741,6 +2137,17 @@ public final class ConfigPersistenceChecks {
         check(saves.contains("requestAutoSave") && saves.contains("flushIfDirty") && !saves.contains("flushNow"),
                 "Main batches module notifications and submits detached snapshots on the client tick");
         ClassNode manager = bytecode(CONFIG_MANAGER);
+        check(saves.contains("open") && !saves.contains("getInstance") && manager.methods.stream()
+                        .filter(m -> m.name.equals("getInstance")).flatMap(m -> calls(m.instructions.toArray()).stream())
+                        .anyMatch(call -> call.owner.equals(main.name) && call.name.equals("getConfigManager")),
+                "the compatibility accessor returns the profile coordinator owned by the accepted entry point");
+        check(manager.methods.stream().flatMap(m -> java.util.Arrays.stream(m.instructions.toArray()))
+                        .filter(org.objectweb.asm.tree.InvokeDynamicInsnNode.class::isInstance)
+                        .map(org.objectweb.asm.tree.InvokeDynamicInsnNode.class::cast)
+                        .flatMap(call -> java.util.Arrays.stream(call.bsmArgs))
+                        .noneMatch(arg -> arg instanceof org.objectweb.asm.Handle handle
+                                && handle.getOwner().equals("net/minecraft/util/thread/ThreadExecutor")),
+                "the owner callback cannot introduce a ThreadExecutor method handle into profile code");
         for (String methodName : List.of("saveSnapshot", "export")) {
             var method = manager.methods.stream().filter(m -> m.name.equals(methodName)).findFirst().orElseThrow();
             check(calls(method.instructions.toArray()).stream().anyMatch(call -> call.owner.equals(CONFIG_MANAGER)
@@ -1748,8 +2155,8 @@ public final class ConfigPersistenceChecks {
         }
         String serializer = "vorga/phazeclient/implement/config/SettingSerializer";
         for (String type : List.of("profile/MenuProfileManager", "ModuleClipboard")) {
-            ClassNode client = bytecode("vorga/phazeclient/implement/menu/" + type);
-            List<String> methods = client.methods.stream().flatMap(m -> calls(m.instructions.toArray()).stream())
+            ClassNode adapter = bytecode("vorga/phazeclient/implement/menu/" + type);
+            List<String> methods = adapter.methods.stream().flatMap(m -> calls(m.instructions.toArray()).stream())
                     .filter(call -> call.owner.equals(serializer)).map(call -> call.name).toList();
             String reader = type.startsWith("profile/") ? "prepareFlat" : "preparePaste";
             check(methods.containsAll(List.of("markCurrent", "forDocument", "writeFlat", reader)),

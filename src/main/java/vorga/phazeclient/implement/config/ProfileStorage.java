@@ -39,17 +39,29 @@ final class ProfileStorage {
     record Startup(String name, ProfileFiles files) {}
 
     Startup readStartup() {
-        String name = initialize();
-        return new Startup(name, ProfileFiles.forLoad(getConfigFile(name).toPath()));
+        String name = activeName();
+        ProfileFiles files = ProfileFiles.forLoad(getConfigFile(name).toPath());
+        // Existing profiles need no directory creation on the startup critical path.
+        // The marker writer creates its own parent if a marker is missing.
+        if (files.missing()) ensureDirectories();
+        return new Startup(name, files);
     }
 
     String initialize() {
+        ensureDirectories();
+        return activeName();
+    }
+
+    private void ensureDirectories() {
         try {
             Files.createDirectories(configsDir.toPath());
             Files.createDirectories(marker.getParent());
         } catch (IOException ex) {
             LOG.error("Could not initialize {}", configsDir.getParent(), ex);
         }
+    }
+
+    private String activeName() {
         String name = readActiveName(marker);
         if (name == null) name = readActiveName(backup(marker));
         return name != null ? name : "default";
@@ -72,6 +84,15 @@ final class ProfileStorage {
 
     boolean saveActiveName(String name) {
         return saveActiveName(marker, name);
+    }
+
+    record Recovery(String name, boolean markerSaved) {}
+
+    Recovery createRecovery(File failed, JsonObject snapshot) {
+        String name = nextNewConfigName("recovered-", failed);
+        if (name == null || !JsonFiles.createProfile(getConfigFile(name).toPath(), snapshot)) return null;
+        // If just the marker failed, retry on this same profile instead of allocating another one.
+        return new Recovery(name, saveActiveName(name));
     }
 
     static boolean saveActiveName(Path marker, String name) {
@@ -172,9 +193,54 @@ final class ProfileStorage {
         ProfileFiles files = ProfileFiles.read(path);
         if (files.protectedFile() || (files.missing() && !ProfileFiles.vacant(path))) return false;
         JsonObject existing = recovered ? null : files.primary().document();
-        JsonObject markerSource = existing != null ? existing : files.backup().document();
-        if (isImported(markerSource)) snapshot.addProperty("imported", true);
-        return JsonFiles.writeProfile(path, snapshot, existing != null);
+        JsonObject base = existing != null ? existing : files.backup().document();
+        return JsonFiles.writeProfile(path, mergeProfile(base, snapshot), existing != null);
+    }
+
+    /** Only the verified destination generation owns extensions. The live snapshot also serves as rollback data. */
+    private static JsonObject mergeProfile(JsonObject base, JsonObject snapshot) {
+        if (base == null) return snapshot;
+        if (isImported(base)) base.addProperty("imported", true);
+        else base.remove("imported");
+        // Optional fields can disappear intentionally, e.g. after manually moving an anchored HUD.
+        base.remove("screen_w");
+        base.remove("screen_h");
+        JsonObject modules = base.getAsJsonObject("modules");
+        modules.remove("hudoptimizer"); // Retired module, not an extension.
+        for (var entry : snapshot.getAsJsonObject("modules").entrySet()) {
+            JsonObject old = modules.getAsJsonObject(entry.getKey());
+            if (old == null) continue;
+            if (entry.getValue().getAsJsonObject().has("hud_scale")) old.remove("hud_auto_position");
+            JsonObject settings = old.getAsJsonObject("settings");
+            if (settings == null) continue;
+            // Drop retired inputs only for their registered owner. Intensity would rescale alpha on every load.
+            switch (entry.getKey()) {
+                case "low_health_warning" -> settings.remove("Intensity");
+                case "bossbar_tweaker" -> settings.keySet().removeAll(List.of("Scale", "Y Offset", "Hide Bossbar"));
+                case "discord_rpc" -> settings.remove("Hide In Menus");
+                case "color_correction" -> settings.keySet().removeAll(
+                        List.of("Blocks", "Fluids", "Sky", "Clouds", "Players", "Entities"));
+            }
+        }
+        overlay(base, snapshot);
+        return base;
+    }
+
+    private static void overlay(JsonObject target, JsonObject updates) {
+        for (var entry : updates.entrySet()) {
+            var previous = target.get(entry.getKey());
+            var value = entry.getValue();
+            if (previous != null && previous.isJsonObject() && value.isJsonObject()) {
+                overlay(previous.getAsJsonObject(), value.getAsJsonObject());
+            } else if ("colors".equals(entry.getKey()) && previous != null && previous.isJsonArray()
+                    && value.isJsonArray() && previous.getAsJsonArray().size() > value.getAsJsonArray().size()) {
+                // Palette slots beyond this client's fixed set are ignored on load and remain local.
+                var colors = value.getAsJsonArray();
+                for (int i = 0; i < colors.size(); i++) previous.getAsJsonArray().set(i, colors.get(i));
+            } else {
+                target.add(entry.getKey(), value);
+            }
+        }
     }
 
     /** All values crossing to the writer are immutable paths, flags or detached documents. */

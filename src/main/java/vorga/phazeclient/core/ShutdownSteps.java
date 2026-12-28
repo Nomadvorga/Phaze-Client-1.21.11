@@ -12,6 +12,18 @@ public final class ShutdownSteps {
         if (started.compareAndSet(false, true)) sequence.run();
     }
 
+    /** Keep the durability barrier on the owner, after work independent of the detached snapshot. */
+    public void stop(Runnable snapshot, Runnable cleanup, Runnable barrier) {
+        once(() -> {
+            try {
+                run("profile snapshot", snapshot);
+                run("client services", cleanup);
+            } finally {
+                run("profiles", barrier);
+            }
+        });
+    }
+
     public static void run(String name, Runnable step) {
         try {
             step.run();

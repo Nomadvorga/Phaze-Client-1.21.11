@@ -3,6 +3,7 @@ package vorga.phazeclient.core;
 import lombok.Getter;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.minecraft.client.MinecraftClient;
 import vorga.phazeclient.api.feature.module.ModuleProvider;
 import vorga.phazeclient.api.system.discord.DiscordManager;
 import vorga.phazeclient.base.util.HolyWorldFeatureControlService;
@@ -19,7 +20,9 @@ public final class Main implements ModInitializer {
     private final ShutdownSteps shutdown = new ShutdownSteps();
     private final ScissorManager scissorManager = new ScissorManager();
     private final ModuleProvider moduleProvider = new ModuleProvider();
-    private final ConfigManager configManager = ConfigManager.getInstance();
+    private ConfigManager configManager;
+    @Getter(lombok.AccessLevel.NONE)
+    private Runnable clientCleanup = () -> {};
     private final DiscordManager discordManager = new DiscordManager();
 
     public static Main getInstance() {
@@ -31,6 +34,8 @@ public final class Main implements ModInitializer {
     private static synchronized boolean claim(Main owner) {
         if (instance == owner) return false;
         if (instance != null) throw new IllegalStateException("Duplicate Phaze entry point");
+        // Only the accepted entry point can start profile I/O. Publish its dependencies together.
+        owner.configManager = ConfigManager.open(MinecraftClient.getInstance(), owner.moduleProvider, menuPreferences());
         instance = owner;
         return true;
     }
@@ -43,15 +48,21 @@ public final class Main implements ModInitializer {
         return instance;
     }
 
+    public void registerClientCleanup(Runnable cleanup) {
+        clientCleanup = cleanup;
+    }
+
     @Override
     public void onInitialize() {
         if (!claim(this)) return;
         HolyWorldFeatureControlService.getInstance().init();
 
         BuiltinModules.registerAll(moduleProvider);
+        // Wiring events does not consume settings. Give the startup reader this time too.
+        registerLifecycle();
         configManager.loadCurrentConfig();
 
-        vorga.phazeclient.api.system.logging.FullLogRuntime.setEnabled(Theme.getInstance().fullLogs.isValue());
+        vorga.phazeclient.api.system.logging.FullLogRuntime.setEnabled(moduleProvider.get(Theme.class).fullLogs.isValue());
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(
                 vorga.phazeclient.api.system.logging.FullLogRuntime::tick
         );
@@ -74,14 +85,22 @@ public final class Main implements ModInitializer {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(
                 client -> configManager.flushIfDirty()
         );
+        discordManager.init();
+        RemoteRulesService.getInstance().start();
+        vorga.phazeclient.base.util.MessengerService.getInstance().start();
+    }
+
+    private void registerLifecycle() {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> configManager.finishPendingOnExit(), "phaze-config-shutdown"));
 
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
-                client -> shutdown.once(() -> {
-                    ShutdownSteps.run("profile snapshot", () -> configManager.beginShutdown());
-                    ShutdownSteps.run("full log", () -> vorga.phazeclient.api.system.logging.FullLog.stop());
-                    ShutdownSteps.run("profiles", () -> configManager.saveOnShutdown());
-                })
+                client -> shutdown.stop(
+                        () -> configManager.beginShutdown(),
+                        () -> {
+                            ShutdownSteps.run("full log", () -> vorga.phazeclient.api.system.logging.FullLog.stop());
+                            clientCleanup.run();
+                        },
+                        () -> configManager.saveOnShutdown())
         );
 
         ClientPlayConnectionEvents.JOIN.register(
@@ -98,10 +117,5 @@ public final class Main implements ModInitializer {
                     discordManager.onWorldDisconnect();
                 }
         );
-        discordManager.init();
-
-        RemoteRulesService.getInstance().start();
-
-        vorga.phazeclient.base.util.MessengerService.getInstance().start();
     }
 }

@@ -56,9 +56,14 @@ public final class RenderLifecycleChecks {
         check(client.methods.stream().noneMatch(m -> calls(m, "saveCurrentConfig", null)), "client resource lifecycle does not duplicate config saves");
         ClassNode resources = read(ROOT + "core/client/ClientRenderResources");
         String clientArg = "(Lnet/minecraft/client/MinecraftClient;)V";
-        var stopping = targets(client, method(client, "onClientStopping", clientArg));
-        check(stopping.contains(resources.name + ".close"), "normal shutdown closes render resources via a shutdown step");
-        check(targets(client, method(client, "onInitializeClient", "()V")).contains(resources.name + ".disconnect"),
+        var initialized = targets(client, method(client, "onInitializeClient", "()V"));
+        check(initialized.contains(ROOT + "core/Main.registerClientCleanup") && initialized.contains(client.name + ".stopServices"),
+                "main owns the service cleanup callback");
+        check(initialized.contains(client.name + ".closeResources"), "client registers graphics cleanup independently");
+        var stopping = targets(client, method(client, "closeResources", clientArg));
+        check(stopping.contains(resources.name + ".close") && stopping.contains(ROOT + "core/ShutdownSteps.once"),
+                "normal shutdown closes render resources once via a shutdown step");
+        check(initialized.contains(resources.name + ".disconnect"),
                 "world resources are released on disconnect even if no further world frame is drawn");
         var clearing = targets(resources, method(resources, "clear", "(Lnet/minecraft/client/MinecraftClient;Z)V"));
         check(clearing.contains("net/minecraft/client/MinecraftClient.execute"), "GPU lifecycle is scheduled on client thread");
@@ -120,7 +125,8 @@ public final class RenderLifecycleChecks {
     }
 
     private static MethodNode method(ClassNode type, String name, String desc) {
-        return type.methods.stream().filter(m -> m.name.equals(name) && m.desc.equals(desc)).findFirst().orElseThrow();
+        return type.methods.stream().filter(m -> m.name.equals(name) && m.desc.equals(desc)).findFirst()
+                .orElseThrow(() -> new AssertionError("Missing method " + type.name + "." + name + desc));
     }
 
     private static ClassNode read(String name) throws Exception {
