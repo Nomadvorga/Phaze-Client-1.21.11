@@ -6,12 +6,7 @@ import com.google.gson.JsonObject;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 import vorga.phazeclient.api.feature.module.setting.implement.*;
-import vorga.phazeclient.api.system.hud.HudBackgroundSettings;
-import vorga.phazeclient.implement.features.modules.client.Theme;
-import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
-import vorga.phazeclient.implement.features.modules.feedback.LowHealthWarning;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -20,37 +15,23 @@ import static vorga.phazeclient.implement.config.ConfigScalars.*;
 
 /** One wire format for nested .Phaze settings, flat .profile settings and module clipboard data. */
 public enum SettingSerializer {
-    LEGACY, CURRENT;
+    LEGACY(SettingMigrations.V1), CURRENT(SettingMigrations.V2);
 
-    private static final String VERSION_KEY = "settingsVersion";
-    private static final int VERSION = 2;
+    final SettingMigrations migrations;
+
+    SettingSerializer(SettingMigrations migrations) {
+        this.migrations = migrations;
+    }
 
     public static void markCurrent(JsonObject document) {
-        document.addProperty(VERSION_KEY, VERSION);
+        CURRENT.migrations.mark(document);
     }
 
     public static SettingSerializer forDocument(JsonObject document) {
-        if (!document.has(VERSION_KEY)) return LEGACY;
-        String encoded = text(document.get(VERSION_KEY));
-        final BigDecimal version;
-        try {
-            version = new BigDecimal(encoded);
-        } catch (NumberFormatException malformed) {
-            throw new IllegalArgumentException("Malformed settings version", malformed);
-        }
-        if (version.compareTo(BigDecimal.ONE) == 0) return LEGACY;
-        if (version.compareTo(BigDecimal.valueOf(VERSION)) == 0) return CURRENT;
-        // A non-positive scale is already integral. Removing more zeros can underflow the scale.
-        if (version.scale() <= 0 || version.stripTrailingZeros().scale() <= 0) {
-            throw new UnsupportedVersion(encoded);
-        }
-        throw new IllegalArgumentException("Malformed settings version");
-    }
-
-    static final class UnsupportedVersion extends IllegalArgumentException {
-        UnsupportedVersion(String version) {
-            super("Unsupported settings version " + version);
-        }
+        return switch (SettingMigrations.forDocument(document)) {
+            case V1 -> LEGACY;
+            case V2 -> CURRENT;
+        };
     }
 
     public static void write(Module module, JsonObject target) {
@@ -154,10 +135,7 @@ public enum SettingSerializer {
 
     /** Parse first. No setting changes, callbacks or partial clipboard pastes on a malformed value. */
     public Runnable prepare(Module module, JsonObject source) {
-        if (module instanceof Theme theme) theme.migrateCosmeticVisibility(source);
-        if (module instanceof RectHudModule) source = HudBackgroundSettings.migrate(source);
-        if (module instanceof LowHealthWarning) source = LowHealthWarning.migrateLegacySettings(source);
-        source = SettingAliases.migrate(module.getIdentifier(), source, this == LEGACY);
+        source = migrations.settings(module, source);
         List<Runnable> changes = new ArrayList<>();
         for (Setting setting : module.settings()) prepareSetting(module, setting, source, changes);
         return () -> changes.forEach(Runnable::run);
@@ -175,26 +153,6 @@ public enum SettingSerializer {
         }
     }
 
-    /** These names only shipped in top-level legacy settings. Nested groups can reuse the same IDs. */
-    String selection(Module root, SelectSetting choice, JsonElement input) {
-        String name = text(input);
-        if (this != LEGACY || root == null || choice.hasDynamicValues() || choice.getList().contains(name)) return name;
-        String key = choice.getConfigId();
-        String owner = root.getIdentifier();
-        if ("chunk_animator".equals(owner) && "Animation Type".equals(key) && "Fade".equalsIgnoreCase(name)) {
-            return "Bottom";
-        }
-        if (!"Lunar Blue".equals(name)) return name;
-        boolean palette = switch (owner) {
-            case "themes" -> "Theme".equals(key);
-            case "holyworld_helper" -> "Color Preset".equals(key);
-            case "ft_helper" -> "circle_color_preset".equals(key) || "box_color_preset".equals(key);
-            case "predictions" -> "Color Preset".equals(key) || "Entity Color Preset".equals(key);
-            default -> root instanceof RectHudModule && "Background Preset".equals(key);
-        };
-        return palette && choice.getList().contains("Blue") ? "Blue" : name;
-    }
-
     private void decode(Module root, Setting setting, JsonElement value, List<Runnable> changes) {
         switch (setting) {
             case BooleanSetting flag -> {
@@ -207,12 +165,7 @@ public enum SettingSerializer {
             }
             case TextSetting text -> {
                 String raw = ConfigScalars.text(value);
-                if (this == LEGACY) {
-                    String decoded = raw.replace("%%", " ").replace("++", "/");
-                    changes.add(() -> text.setSerializedText(decoded));
-                } else {
-                    changes.add(() -> text.setText(raw));
-                }
+                changes.add(migrations.textChange(text, raw));
             }
             case BindSetting bind -> {
                 int key = integer(value);
@@ -223,7 +176,7 @@ public enum SettingSerializer {
                 changes.add(() -> color.setColor(bits));
             }
             case SelectSetting choice -> {
-                String selected = selection(root, choice, value);
+                String selected = migrations.selection(root, choice, value);
                 changes.add(() -> choice.restoreSelection(selected));
             }
             case MultiSelectSetting choices -> {
@@ -281,8 +234,7 @@ public enum SettingSerializer {
         return () -> {
             boolean state = enabled != null ? enabled : picker.isEnabled();
             int highlight = color != null ? color : picker.getHighlightColor();
-            if (this == LEGACY) picker.setSerializedState(active, id, displayName, matchName, state, highlight);
-            else picker.restoreState(active, id, displayName, matchName, state, highlight);
+            migrations.restorePicker(picker, active, id, displayName, matchName, state, highlight);
         };
     }
 }

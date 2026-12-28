@@ -8,9 +8,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.ButtonSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ItemPickerSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.MultiColorSetting;
-import vorga.phazeclient.api.system.hud.HudBackgroundSettings;
 import vorga.phazeclient.implement.features.modules.client.Theme;
-import vorga.phazeclient.implement.features.modules.feedback.LowHealthWarning;
 import vorga.phazeclient.implement.features.modules.hud.BossBarHud;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 
@@ -25,7 +23,7 @@ final class ConfigSnapshot {
      * ProfileTransfer still removes registered local settings just as it does for the active profile. */
     static JsonObject forShare(JsonObject document, List<Module> modules, MenuPreferences menu, Theme theme) {
         prepare(document, modules, menu, theme);
-        boolean legacy = SettingSerializer.forDocument(document) == SettingSerializer.LEGACY;
+        SettingMigrations migrations = SettingMigrations.forDocument(document);
         JsonObject result = scalars(document, "settingsVersion", "theme", "blurRadius", "screen_w", "screen_h",
                 "menuPanoramaSpeed", "menuGuiFpsLimit", "menuGuiScale", "menuPanoramaPreset",
                 "customMainMenuEnabled", "menuPanoramaSpeedScaleVersion");
@@ -40,10 +38,7 @@ final class ConfigSnapshot {
                             "hud_ref_h", "hud_layout_w", "hud_layout_h", "hud_scale", "hud_auto_position")
                     : scalars(data, "enabled", "key");
             if (data.has("settings")) {
-                JsonObject settings = data.getAsJsonObject("settings");
-                if (module instanceof RectHudModule) settings = HudBackgroundSettings.migrate(settings);
-                if (module instanceof LowHealthWarning) settings = LowHealthWarning.migrateLegacySettings(settings);
-                settings = SettingAliases.migrate(module.getIdentifier(), settings, legacy);
+                JsonObject settings = migrations.settings(module, data.getAsJsonObject("settings"));
                 copy.add("settings", portableSettings(settings, module.settings()));
             }
             shared.add(module.getName(), copy);
@@ -120,7 +115,7 @@ final class ConfigSnapshot {
             if (module instanceof RectHudModule hud) changes.add(HudConfig.prepare(hud, data, screenWidth, screenHeight));
         }
         if (document.has("theme")) {
-            String selected = serializer.selection(theme, theme.menuTheme, document.get("theme"));
+            String selected = serializer.migrations.selection(theme, theme.menuTheme, document.get("theme"));
             changes.add(() -> theme.menuTheme.restoreSelection(selected));
         }
         if (document.has("blurRadius")) {

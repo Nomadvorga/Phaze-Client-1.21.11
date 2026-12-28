@@ -185,6 +185,7 @@ public final class ConfigPersistenceChecks {
                 "Boss Bar automatic positioning is persisted");
         saved.addProperty("imported", true);
         Files.writeString(target, saved.toString());
+        manager.loadCurrentConfig();
         manager.saveCurrentConfig();
         check(read(target).get("imported").getAsBoolean(), "autosave preserves destination's imported marker");
         check(!decode(manager.exportCurrentToString()).has("imported"), "portable snapshot does not inherit file-local imported marker");
@@ -1149,6 +1150,9 @@ public final class ConfigPersistenceChecks {
         edited.addProperty("imported", true);
         Files.writeString(path, edited.toString());
         check(manager.isImportedConfig("default"), "external file changes refresh the source badge");
+        check(!manager.renameConfig("default", "named") && read(path).equals(edited),
+                "metadata refresh does not authorize renaming a generation we have not loaded");
+        manager.loadCurrentConfig();
         check(manager.renameConfig("default", "named") && !manager.metadata("default").exists()
                 && manager.isImportedConfig("named"), "rename updates both metadata entries");
         manager.deleteConfig("named");
@@ -1607,6 +1611,7 @@ public final class ConfigPersistenceChecks {
         JsonObject imported = read(target);
         imported.addProperty("imported", true);
         Files.writeString(target, imported.toString());
+        manager.loadCurrentConfig();
         manager.saveCurrentConfig();
         Path backup = target.resolveSibling("default.Phaze.bak");
         String previousGood = Files.readString(backup);
@@ -1897,6 +1902,7 @@ public final class ConfigPersistenceChecks {
         Files.writeString(primary, "{}");
         check(JsonFiles.inspectProfile(primary).status() == JsonFiles.Status.INVALID,
                 "a JSON object without the required modules map is rejected as a profile");
+        check(manager.loadConfig("other"), "load the new backup generation before repairing its invalid primary");
         manager.saveConfig("other");
         check(Files.readString(backup).equals(previousGood)
                         && JsonFiles.inspectProfile(primary).status() == JsonFiles.Status.VALID,

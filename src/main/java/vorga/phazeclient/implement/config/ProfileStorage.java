@@ -10,9 +10,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import static vorga.phazeclient.implement.config.JsonFiles.backup;
 
@@ -21,6 +24,15 @@ final class ProfileStorage {
     private static final Logger LOG = LoggerFactory.getLogger(ProfileStorage.class);
     private final File configsDir;
     private final Path marker;
+
+    // Accessed in queue order. An owner handoff/join always precedes the next operation.
+    private record Baseline(ProfileFiles.Version version, boolean recovered) {}
+    private final Map<Path, Baseline> known = new HashMap<>();
+    private String pendingConflict;
+    private String detached;
+    private String recoveryMarker;
+    private String retryMarker;
+    private ProfileFiles.Version recoverySource;
 
     ProfileStorage(File minecraftDir) {
         File configDir = new File(minecraftDir, "Phaze");
@@ -32,24 +44,50 @@ final class ProfileStorage {
         return configsDir;
     }
 
-    Path marker() {
-        return marker;
+    private <T> T locked(T failure, Supplier<T> work) {
+        return ProfileLock.run(configsDir.toPath(), failure, work);
     }
 
-    record Startup(String name, ProfileFiles files) {}
+    record Selection(String name, ProfileFiles files, String markerName) {}
 
-    Startup readStartup() {
-        String name = activeName();
-        ProfileFiles files = ProfileFiles.forLoad(getConfigFile(name).toPath());
-        // Existing profiles need no directory creation on the startup critical path.
-        // The marker writer creates its own parent if a marker is missing.
-        if (files.missing()) ensureDirectories();
-        return new Startup(name, files);
+    Selection candidate(String name) {
+        return name == null ? null : new Selection(name, null, activeName());
     }
 
-    String initialize() {
+    Selection readSelection(String requested) {
+        recoverySource = null;
+        return locked(null, () -> {
+            String markerName = activeName();
+            String name = requested != null ? requested : markerName;
+            ProfileFiles files = ProfileFiles.loadLocked(getConfigFile(name).toPath());
+            if (!files.unreadable() && name.equals(markerName)) recoverySource = files.version();
+            if (requested == null && files.missing()) ensureDirectories();
+            return new Selection(name, files, markerName);
+        });
+    }
+
+    Selection readStartup() {
+        return readSelection(null);
+    }
+
+    record Initial(String name, boolean vacant) {}
+
+    Initial initialize() {
         ensureDirectories();
-        return activeName();
+        return locked(new Initial("default", false), () -> {
+            String name = activeName();
+            return new Initial(name, ProfileFiles.vacant(getConfigFile(name).toPath()));
+        });
+    }
+
+    void loaded(Path path, ProfileFiles.Version version, boolean recovered) {
+        known.put(path.toAbsolutePath().normalize(), new Baseline(version, recovered));
+    }
+
+    void switched() {
+        detached = null;
+        recoveryMarker = null;
+        retryMarker = null;
     }
 
     private void ensureDirectories() {
@@ -73,7 +111,10 @@ final class ProfileStorage {
     }
 
     private static String readActiveName(Path path) {
-        JsonObject json = JsonFiles.read(path);
+        return readActiveName(path, JsonFiles.read(path));
+    }
+
+    private static String readActiveName(Path path, JsonObject json) {
         if (json == null) return null;
         var value = json.get("current_config");
         if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
@@ -82,21 +123,63 @@ final class ProfileStorage {
         return null;
     }
 
-    boolean saveActiveName(String name) {
-        return saveActiveName(marker, name);
-    }
-
     record Recovery(String name, boolean markerSaved) {}
 
     Recovery createRecovery(File failed, JsonObject snapshot) {
-        String name = nextNewConfigName("recovered-", failed);
-        if (name == null || !JsonFiles.createProfile(getConfigFile(name).toPath(), snapshot)) return null;
-        // If just the marker failed, retry on this same profile instead of allocating another one.
-        return new Recovery(name, saveActiveName(name));
+        return locked(null, () -> {
+            String name = createSeparate("recovered-", failed, snapshot);
+            if (name == null) return null;
+            // Do not claim another client's newer selection. Retry a failed marker on the same recovery.
+            String prior = activeName();
+            if (!getConfigFile(prior).equals(failed) || recoverySource == null
+                    || !recoverySource.equals(ProfileFiles.read(failed.toPath()).version())) {
+                detached = name;
+                return new Recovery(name, true);
+            }
+            recoveryMarker = prior;
+            return new Recovery(name, ensureMarker(name));
+        });
     }
 
-    static boolean saveActiveName(Path marker, String name) {
-        String previous = readActiveName(marker);
+    private String createSeparate(String prefix, File source, JsonObject snapshot) {
+        String name = nextNewConfigName(prefix, source);
+        return name != null && create(getConfigFile(name).toPath(), snapshot) ? name : null;
+    }
+
+    private boolean create(Path path, JsonObject snapshot) {
+        if (!ProfileFiles.vacant(path)) return false;
+        String digest = JsonFiles.createProfileDigest(path, snapshot);
+        if (digest == null) return false;
+        loaded(path, new ProfileFiles.Version(digest, null), false);
+        return true;
+    }
+
+    private boolean ensureMarker(String name) {
+        if (name.equals(detached)) return true;
+        JsonFiles.Read read = JsonFiles.inspectMetadata(marker);
+        if (read.protectedFile()) {
+            retryMarker = name;
+            return false;
+        }
+        String previous = readActiveName(marker, read.document());
+        if (!name.equals(previous)) {
+            String selected = previous == null ? readActiveName(backup(marker)) : previous;
+            if (selected == null) selected = "default";
+            if (!name.equals(selected) && !selected.equals(recoveryMarker)) return true;
+            if (!writeActiveName(marker, name, previous != null)) {
+                retryMarker = name;
+                return false;
+            }
+        }
+        retryMarker = null;
+        recoveryMarker = null;
+        return true;
+    }
+
+    private boolean saveActiveName(String name) {
+        JsonFiles.Read read = JsonFiles.inspectMetadata(marker);
+        if (read.protectedFile()) return false;
+        String previous = readActiveName(marker, read.document());
         if (name.equals(previous)) return true;
         return writeActiveName(marker, name, previous != null);
     }
@@ -104,7 +187,7 @@ final class ProfileStorage {
     private static boolean writeActiveName(Path marker, String name, boolean rotateBackup) {
         JsonObject json = new JsonObject();
         json.addProperty("current_config", name);
-        return JsonFiles.write(marker, json, rotateBackup);
+        return JsonFiles.writeMetadata(marker, json, rotateBackup);
     }
 
     File getConfigFile(String configName) {
@@ -187,14 +270,56 @@ final class ProfileStorage {
                 && config.get("imported").getAsBoolean();
     }
 
-    // No manager lock or Minecraft state on the writer thread. Explicit profile actions can safely join it.
-    static boolean publishSnapshot(Path path, JsonObject snapshot, boolean recovered) {
-        // Recheck on the writer as the files may have been replaced since the last load.
+    /** A final save can be queued behind a conflicting autosave, before the owner observes the redirect. */
+    boolean save(File file, JsonObject snapshot, boolean active, boolean updateMarker) {
+        return locked(false, () -> {
+            File target = active && pendingConflict != null ? getConfigFile(pendingConflict) : file;
+            if (!publishSnapshot(target, snapshot, active)) return false;
+            return !updateMarker || pendingConflict != null || ensureMarker(baseName(target));
+        });
+    }
+
+    private static String baseName(File file) {
+        String name = file.getName();
+        return name.substring(0, name.length() - ".Phaze".length());
+    }
+
+    String takeConflict() {
+        String name = pendingConflict;
+        pendingConflict = null;
+        return name;
+    }
+
+    private boolean publishSnapshot(File target, JsonObject snapshot, boolean active) {
+        Path path = target.toPath();
         ProfileFiles files = ProfileFiles.read(path);
+        if (files.unreadable()) return false;
+        Baseline expected = known.get(path.toAbsolutePath().normalize());
+        if (expected != null && !expected.version.equals(files.version())) {
+            if (!active) {
+                LOG.warn("Refusing to overwrite {} after an external change", target);
+                return false;
+            }
+            String name = createSeparate("conflict-", target, snapshot);
+            if (name == null) return false;
+            pendingConflict = detached = name;
+            recoveryMarker = null;
+            LOG.warn("Profile {} changed on disk. Saved local changes separately to {}", target, name);
+            return true;
+        }
         if (files.protectedFile() || (files.missing() && !ProfileFiles.vacant(path))) return false;
-        JsonObject existing = recovered ? null : files.primary().document();
+        JsonObject existing = expected != null && expected.recovered ? null : files.primary().document();
         JsonObject base = existing != null ? existing : files.backup().document();
-        return JsonFiles.writeProfile(path, mergeProfile(base, snapshot), existing != null);
+        // Retrying a failed marker must not rotate an identical primary over the previous good backup.
+        String retryDigest = active && baseName(target).equals(retryMarker) ? files.primary().digest() : null;
+        JsonFiles.Write result = JsonFiles.writeProfile(path, mergeProfile(base, snapshot), existing != null, retryDigest);
+        if (result.saved() || result.rotated()) {
+            // A failed final move may already have installed our backup. Never adopt arbitrary disk contents.
+            String primary = result.saved() ? result.digest() : files.primary().digest();
+            String backup = result.rotated() ? files.primary().digest() : files.backup().digest();
+            loaded(path, new ProfileFiles.Version(primary, backup), false);
+        }
+        return result.saved();
     }
 
     /** Only the verified destination generation owns extensions. The live snapshot also serves as rollback data. */
@@ -243,36 +368,64 @@ final class ProfileStorage {
         }
     }
 
-    /** All values crossing to the writer are immutable paths, flags or detached documents. */
-    record Activation(String name, File target, String oldName, File oldFile, Path marker,
-                      boolean writeOld, boolean recoveredOld, JsonObject previous, JsonObject creating) {
+    /** Revalidate the selected bytes inside the same critical section as the outgoing save and marker. */
+    record Activation(ProfileStorage storage, File target, File oldFile, boolean writeOld,
+                      Selection selection, JsonObject previous, JsonObject creating) {
         boolean switching() {
             return !target.equals(oldFile);
         }
 
         boolean publish() {
-            if (writeOld && !publishSnapshot(oldFile.toPath(), previous, recoveredOld)) return false;
-            if (creating != null) {
-                Path path = target.toPath();
-                if (!ProfileFiles.vacant(path) || !JsonFiles.createProfile(path, creating)) return false;
-            }
-            if (!switching() || saveActiveName(marker, name)) return true;
-            if (creating != null) JsonFiles.rollbackCreation(target.toPath(), creating);
-            return false;
+            // No publication on startup or explicit reload. A later save still compares the bytes read.
+            if (!switching()) return true;
+            return storage.locked(false, () -> {
+                if (!selection.markerName.equals(storage.activeName())) return false;
+                if (creating == null && !unchanged(target.toPath(), selection.files.version())) return false;
+                if (creating != null && !ProfileFiles.vacant(target.toPath())) return false;
+                if (writeOld && (!storage.publishSnapshot(oldFile, previous, true)
+                        || storage.pendingConflict != null)) return false;
+                if (creating != null && !storage.create(target.toPath(), creating)) return false;
+                if (storage.saveActiveName(selection.name)) return true;
+                if (creating != null) JsonFiles.rollbackCreation(target.toPath(), creating);
+                return false;
+            });
         }
 
         boolean undoPublication() {
-            // Keep the last committed marker as backup. Rotating here would back up the discarded target.
-            if (switching() && !writeActiveName(marker, oldName, false)) LOG.error("Could not restore active profile metadata");
-            if (creating != null) JsonFiles.rollbackCreation(target.toPath(), creating);
-            return false;
+            if (!switching()) return false;
+            return storage.locked(false, () -> {
+                // A second client may have selected another card while the owner was applying this one.
+                if (!selection.name.equals(readActiveName(storage.marker))) return false;
+                if (!writeActiveName(storage.marker, selection.markerName, false)) {
+                    LOG.error("Could not restore active profile metadata");
+                    return false; // Never remove the card still referenced by the marker.
+                }
+                if (creating != null) JsonFiles.rollbackCreation(target.toPath(), creating);
+                return false;
+            });
         }
     }
 
+    private static boolean unchanged(Path path, ProfileFiles.Version expected) {
+        ProfileFiles files = ProfileFiles.read(path);
+        return !files.protectedFile() && files.version().equals(expected)
+                && (!files.missing() || ProfileFiles.vacant(path));
+    }
+
+    private boolean changedSinceLoad(Path path) {
+        Baseline baseline = known.get(path.toAbsolutePath().normalize());
+        return baseline != null && !unchanged(path, baseline.version);
+    }
+
     boolean deleteProfile(Path target, String activeName) {
-        if (!deleteFiles(target)) return false;
-        if (backupRefersTo(target)) refreshBackup(activeName);
-        return true;
+        return locked(false, () -> {
+            String selected = activeName();
+            if (!selected.equals(activeName) && getConfigFile(selected).toPath().equals(target)) return false;
+            if (changedSinceLoad(target) || !deleteFiles(target)) return false;
+            loaded(target, ProfileFiles.Version.EMPTY, false);
+            if (backupRefersTo(target)) refreshBackup(selected);
+            return true;
+        });
     }
 
     private boolean backupRefersTo(Path file) {
@@ -301,6 +454,19 @@ final class ProfileStorage {
     }
 
     boolean moveProfile(Path from, Path to, boolean active, String newName) {
+        return locked(false, () -> {
+            if (!ProfileFiles.vacant(to) || changedSinceLoad(from)) return false;
+            boolean selected = getConfigFile(activeName()).toPath().equals(from);
+            if (selected && !active) return false;
+            if (!moveLocked(from, to, selected, newName)) return false;
+            Baseline moved = known.remove(from.toAbsolutePath().normalize());
+            if (moved != null) known.put(to.toAbsolutePath().normalize(), moved);
+            if (active && !selected) detached = newName;
+            return true;
+        });
+    }
+
+    private boolean moveLocked(Path from, Path to, boolean active, String newName) {
         List<Path> sources = ProfileFiles.generations(from);
         List<Path> targets = ProfileFiles.generations(to);
         List<Integer> moved = new java.util.ArrayList<>();

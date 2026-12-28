@@ -6,7 +6,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -17,6 +16,8 @@ import java.util.function.Supplier;
 final class ProfileQueue {
     private final Executor writer;
     private final Executor owner;
+    private final Object diskGate = new Object();
+    private volatile boolean closed;
     private volatile CompletableFuture<?> pending;
     private Runnable handoff;
     private boolean busy;
@@ -40,22 +41,29 @@ final class ProfileQueue {
         CompletableFuture<T> result = new CompletableFuture<>();
         CompletableFuture.completedFuture(null).thenCompose(ignored -> action.get()).whenComplete((value, error) -> {
             busy = false;
-            if (error != null) LoggerFactory.getLogger(ProfileQueue.class).warn("Profile operation failed", error);
+            if (error != null && !closed) LoggerFactory.getLogger(ProfileQueue.class).warn("Profile operation failed", error);
             result.complete(error == null ? value : failure);
         });
         return result;
     }
 
     <T> CompletableFuture<T> submit(Supplier<T> work) {
-        return CompletableFuture.supplyAsync(work, writer);
+        return CompletableFuture.supplyAsync(() -> runDisk(work), writer);
+    }
+
+    private <T> T runDisk(Supplier<T> work) {
+        synchronized (diskGate) {
+            if (closed) throw new IllegalStateException("Profile queue closed");
+            return work.get();
+        }
     }
 
     /** A final write can follow a pending autosave without blocking the caller on the older write. */
-    CompletableFuture<Boolean> publishAfter(CompletableFuture<Boolean> prior, Function<Boolean, Boolean> publish) {
-        if (prior == null) return submit(() -> publish.apply(false));
+    CompletableFuture<Boolean> publishAfter(CompletableFuture<Boolean> prior, Supplier<Boolean> publish) {
+        if (prior == null) return submit(publish);
         return prior.handleAsync((saved, error) -> {
             if (error != null) LoggerFactory.getLogger(ProfileQueue.class).warn("Previous autosave failed", error);
-            return publish.apply(Boolean.TRUE.equals(saved));
+            return runDisk(publish);
         }, writer);
     }
 
@@ -73,7 +81,8 @@ final class ProfileQueue {
             if (pending != disk || handoff == null) return; // Already claimed by normal shutdown.
             handoff = null;
             try {
-                ready.complete(disk.join());
+                if (closed) ready.completeExceptionally(new IllegalStateException("Profile queue closed"));
+                else ready.complete(disk.join());
             } catch (CompletionException failure) {
                 ready.completeExceptionally(failure.getCause());
             } finally {
@@ -82,12 +91,23 @@ final class ProfileQueue {
             }
         };
         handoff = step;
-        disk.whenComplete((value, error) -> owner.execute(step));
+        disk.whenComplete((value, error) -> {
+            if (!closed) owner.execute(step);
+        });
         return ready;
     }
 
     void stopAccepting() {
         stopping = true;
+    }
+
+    void close() {
+        stopAccepting();
+        synchronized (diskGate) {
+            // Finish any in-flight transaction, skip queued jobs even on a borrowed executor.
+            closed = true;
+        }
+        if (handoff != null) handoff.run();
     }
 
     void drain() {

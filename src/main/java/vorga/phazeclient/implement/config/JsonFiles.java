@@ -9,17 +9,31 @@ import com.google.gson.stream.MalformedJsonException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.security.DigestInputStream;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 
 /** UTF-8 publication shared by .Phaze, active profile metadata and legacy .profile files. */
 public final class JsonFiles {
@@ -31,12 +45,20 @@ public final class JsonFiles {
     private JsonFiles() {}
 
     public static JsonObject read(Path path) {
-        return inspect(path).document();
+        return inspectMetadata(path).document();
+    }
+
+    static Read inspectMetadata(Path path) {
+        return inspect(path, false);
     }
 
     enum Status { VALID, MISSING, INVALID, IO_ERROR, UNSUPPORTED }
 
-    record Read(Status status, JsonObject document) {
+    record Read(Status status, JsonObject document, String digest) {
+        Read(Status status, JsonObject document) {
+            this(status, document, null);
+        }
+
         boolean protectedFile() {
             return status == Status.IO_ERROR || status == Status.UNSUPPORTED;
         }
@@ -52,10 +74,12 @@ public final class JsonFiles {
     }
 
     public static boolean writeLegacyProfile(Path path, JsonObject document) {
-        Read previous = inspectProfile(path, true);
-        if (previous.status != Status.MISSING && previous.status != Status.VALID) return false;
-        if (previous.status == Status.MISSING && !Files.notExists(temporary(path))) return false;
-        return writableStage(path, true) && write(path, document, false);
+        return ProfileLock.run(path.toAbsolutePath().getParent(), false, () -> {
+            Read previous = inspectProfile(path, true);
+            if (previous.status != Status.MISSING && previous.status != Status.VALID) return false;
+            if (previous.status == Status.MISSING && !Files.notExists(temporary(path))) return false;
+            return writableStage(path, true) && writeMetadata(path, document, false);
+        });
     }
 
     private static boolean matchesPublication(Path target, JsonObject published) throws IOException {
@@ -69,28 +93,37 @@ public final class JsonFiles {
         }
     }
 
+    record Write(boolean saved, boolean rotated, String digest) {}
+
     /** A newer client may have staged the next generation just before it crashed. */
-    static boolean writeProfile(Path path, JsonObject document, boolean rotateBackup) {
-        if (!writableStage(path, false) || (rotateBackup && !writableStage(backup(path), false))) return false;
-        return write(path, document, rotateBackup, PROFILE_GSON);
+    static Write writeProfile(Path path, JsonObject document, boolean rotateBackup, String retryDigest) {
+        if (!writableStage(path, false) || !writableStage(backup(path), false)) {
+            return new Write(false, false, null);
+        }
+        return write(path, document, rotateBackup, PROFILE_GSON, true, retryDigest);
     }
 
     /** A recovery, copy or import name is only a candidate. Never replace a stage or primary. */
     static boolean createProfile(Path target, JsonObject document) {
+        return createProfileDigest(target, document) != null;
+    }
+
+    static String createProfileDigest(Path target, JsonObject document) {
         Path stage = temporary(target);
         boolean created = false;
         try {
-            try (Writer writer = Files.newBufferedWriter(stage, StandardOpenOption.CREATE_NEW)) {
+            String digest;
+            try (FileChannel channel = FileChannel.open(stage, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
                 created = true;
-                PROFILE_GSON.toJson(document, writer);
+                digest = stage(channel, document, PROFILE_GSON, true);
             }
-            if (!Files.notExists(backup(target)) || !Files.notExists(temporary(backup(target)))) return false;
+            if (!Files.notExists(backup(target)) || !Files.notExists(temporary(backup(target)))) return null;
             Files.move(stage, target);
             created = false;
-            return true;
+            return digest;
         } catch (IOException | RuntimeException failure) {
             LOG.error("Could not create {}", target, failure);
-            return false;
+            return null;
         } finally {
             if (created) deleteTemporary(stage);
         }
@@ -118,22 +151,22 @@ public final class JsonFiles {
     }
 
     private static Read inspectProfile(Path path, boolean flat) {
-        Read read = inspect(path);
+        Read read = inspect(path, !flat);
         if (read.document == null) return read;
         try {
-            SettingSerializer.forDocument(read.document);
+            SettingMigrations.forDocument(read.document);
             if (flat ? read.document.has("modules") && !read.document.get("modules").isJsonObject()
                     : !hasProfileStructure(read.document)) {
                 LOG.warn("Malformed profile structure in {}. Preserving its backup", path);
-                return new Read(Status.INVALID, null);
+                return new Read(Status.INVALID, null, read.digest);
             }
             return read;
-        } catch (SettingSerializer.UnsupportedVersion unsupported) {
+        } catch (SettingMigrations.UnsupportedVersion unsupported) {
             LOG.warn("{} in {}. Preserving both files", unsupported.getMessage(), path);
-            return new Read(Status.UNSUPPORTED, null);
+            return new Read(Status.UNSUPPORTED, null, read.digest);
         } catch (IllegalArgumentException malformed) {
             LOG.warn("Malformed profile in {}", path, malformed);
-            return new Read(Status.INVALID, null);
+            return new Read(Status.INVALID, null, read.digest);
         }
     }
 
@@ -151,26 +184,47 @@ public final class JsonFiles {
         return true;
     }
 
-    private static Read inspect(Path path) {
-        try (Reader reader = Files.newBufferedReader(path)) {
-            JsonObject result = GSON.fromJson(reader, JsonObject.class);
-            if (result == null) LOG.warn("Empty JSON file {}", path);
-            return new Read(result == null ? Status.INVALID : Status.VALID, result);
+    private static Read inspect(Path path, boolean versioned) {
+        MessageDigest digest = versioned ? sha256() : null;
+        try (InputStream input = versioned ? new DigestInputStream(Files.newInputStream(path), digest)
+                : Files.newInputStream(path);
+             var reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder()))) {
+            try {
+                JsonObject result = GSON.fromJson(reader, JsonObject.class);
+                if (result == null) LOG.warn("Empty JSON file {}", path);
+                return new Read(result == null ? Status.INVALID : Status.VALID, result, hex(digest));
+            } catch (JsonIOException ex) {
+                LOG.warn("Could not read {}", path, ex);
+                return new Read(Status.IO_ERROR, null);
+            } catch (JsonParseException ex) {
+                // Gson wraps some reader failures in JsonSyntaxException, including interrupted disk reads.
+                if (ex.getCause() instanceof IOException cause && !(cause instanceof MalformedJsonException)
+                        && !(cause instanceof EOFException) && !(cause instanceof CharacterCodingException)) {
+                    throw cause;
+                }
+                // Include the unread tail of a broken primary. A backup restore must compare both generations.
+                if (versioned) input.transferTo(OutputStream.nullOutputStream());
+                LOG.warn("Malformed JSON in {}", path, ex);
+                return new Read(Status.INVALID, null, hex(digest));
+            }
         } catch (NoSuchFileException absent) {
             return new Read(Status.MISSING, null);
-        } catch (JsonIOException | IOException ex) {
+        } catch (IOException ex) {
             LOG.warn("Could not read {}", path, ex);
             return new Read(Status.IO_ERROR, null);
-        } catch (JsonParseException ex) {
-            // Gson wraps some reader failures in JsonSyntaxException, including interrupted disk reads.
-            if (ex.getCause() instanceof IOException cause && !(cause instanceof MalformedJsonException)
-                    && !(cause instanceof EOFException) && !(cause instanceof CharacterCodingException)) {
-                LOG.warn("Could not read {}", path, cause);
-                return new Read(Status.IO_ERROR, null);
-            }
-            LOG.warn("Malformed JSON in {}", path, ex);
-            return new Read(Status.INVALID, null);
         }
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    private static String hex(MessageDigest digest) {
+        return digest == null ? null : HexFormat.of().formatHex(digest.digest());
     }
 
     public static Path backup(Path target) {
@@ -183,30 +237,63 @@ public final class JsonFiles {
 
     /** Only rotate a verified primary. A failed recovery save must leave the last usable backup intact. */
     public static boolean write(Path target, JsonObject document, boolean rotateBackup) {
-        return write(target, document, rotateBackup, GSON);
+        return write(target, document, rotateBackup, GSON, false, null).saved();
     }
 
-    private static boolean write(Path target, JsonObject document, boolean rotateBackup, Gson gson) {
+    static boolean writeMetadata(Path target, JsonObject document, boolean rotateBackup) {
+        return write(target, document, rotateBackup, GSON, true, null).saved();
+    }
+
+    private static Write write(Path target, JsonObject document, boolean rotateBackup, Gson gson,
+                               boolean durable, String retryDigest) {
         Path tmp = temporary(target);
         Path backup = backup(target);
         Path backupTmp = temporary(backup);
+        boolean staged = false;
+        boolean copying = false;
+        boolean rotated = false;
         try {
             Files.createDirectories(target.getParent());
-            try (Writer writer = Files.newBufferedWriter(tmp)) {
-                gson.toJson(document, writer);
+            String digest;
+            try (FileChannel channel = FileChannel.open(tmp, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                    StandardOpenOption.TRUNCATE_EXISTING)) {
+                staged = true;
+                digest = stage(channel, document, gson, durable);
+            }
+            if (retryDigest != null && retryDigest.equals(digest)) {
+                deleteTemporary(tmp);
+                return new Write(true, false, digest);
             }
             if (rotateBackup) {
-                Files.copy(target, backupTmp, StandardCopyOption.REPLACE_EXISTING);
+                try (FileChannel channel = FileChannel.open(backupTmp, StandardOpenOption.CREATE,
+                        StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
+                    copying = true;
+                    Files.copy(target, Channels.newOutputStream(channel));
+                    if (durable) channel.force(true);
+                }
                 replace(backupTmp, backup);
+                rotated = true;
             }
             replace(tmp, target);
-            return true;
+            return new Write(true, rotated, digest);
         } catch (IOException | RuntimeException ex) {
             LOG.error("Could not save {}", target, ex);
-            deleteTemporary(tmp);
-            if (rotateBackup) deleteTemporary(backupTmp);
-            return false;
+            if (staged) deleteTemporary(tmp);
+            if (copying && !rotated) deleteTemporary(backupTmp);
+            return new Write(false, rotated, null);
         }
+    }
+
+    private static String stage(FileChannel channel, JsonObject document, Gson gson, boolean durable) throws IOException {
+        MessageDigest digest = gson == PROFILE_GSON ? sha256() : null;
+        OutputStream bytes = Channels.newOutputStream(channel);
+        if (digest != null) bytes = new DigestOutputStream(bytes, digest);
+        try (Writer writer = new BufferedWriter(new OutputStreamWriter(bytes, StandardCharsets.UTF_8.newEncoder()))) {
+            gson.toJson(document, writer);
+            writer.flush();
+            if (durable) channel.force(true);
+        }
+        return hex(digest);
     }
 
     private static void replace(Path source, Path target) throws IOException {

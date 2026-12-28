@@ -12,6 +12,18 @@ import static vorga.phazeclient.implement.config.JsonFiles.Status.UNSUPPORTED;
 
 /** Read both generations before a load or a rotation. A newer format is not file corruption. */
 record ProfileFiles(JsonFiles.Read primary, JsonFiles.Read backup) {
+    record Version(String primary, String backup) {
+        static final Version EMPTY = new Version(null, null);
+    }
+
+    Version version() {
+        return new Version(primary.digest(), backup.digest());
+    }
+
+    boolean unreadable() {
+        return primary.status() == JsonFiles.Status.IO_ERROR || backup.status() == JsonFiles.Status.IO_ERROR;
+    }
+
     static boolean vacant(Path path) {
         for (Path generation : generations(path)) if (!Files.notExists(generation)) return false;
         return true;
@@ -38,6 +50,11 @@ record ProfileFiles(JsonFiles.Read primary, JsonFiles.Read backup) {
 
     /** Sharing must not publish a staged file or disclose an older generation of a protected profile. */
     static JsonFiles.Read forExport(Path path) {
+        return ProfileLock.run(path.getParent(), new JsonFiles.Read(JsonFiles.Status.IO_ERROR, null),
+                () -> exportLocked(path));
+    }
+
+    private static JsonFiles.Read exportLocked(Path path) {
         ProfileFiles files = read(path);
         if (files.missing()) files = stages(path);
         if (files.primary.protectedFile()) return files.primary;
@@ -46,7 +63,7 @@ record ProfileFiles(JsonFiles.Read primary, JsonFiles.Read backup) {
     }
 
     /** Prefer committed files. A lone backup stage can also survive a failed non-atomic move. */
-    static ProfileFiles forLoad(Path path) {
+    static ProfileFiles loadLocked(Path path) {
         ProfileFiles files = read(path);
         if (!files.missing()) return files;
         Path staged = JsonFiles.temporary(path);
