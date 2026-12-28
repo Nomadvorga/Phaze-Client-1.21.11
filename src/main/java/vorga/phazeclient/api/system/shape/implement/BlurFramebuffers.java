@@ -39,7 +39,7 @@ final class BlurFramebuffers {
             immediateInput = ensure(immediateInput, "phaze/blur/immediate_input", width, height);
             menuInput = ensure(menuInput, "phaze/blur/menu_input", width, height);
             hudHalfInput = ensure(hudHalfInput, "phaze/blur/hud_half_input", halfWidth, halfHeight);
-            nametagInput = ensure(nametagInput, "phaze/blur/nametag_input", width, height);
+            // Resize the label target lazily at its actual divisor, never via an intermediate size.
             halfA = ensure(halfA, "phaze/blur/half_a", halfWidth, halfHeight);
             halfB = ensure(halfB, "phaze/blur/half_b", halfWidth, halfHeight);
             quarterA = ensure(quarterA, "phaze/blur/quarter_a", quarterWidth, quarterHeight);
@@ -64,6 +64,20 @@ final class BlurFramebuffers {
         if (target == null) return new SimpleFramebuffer(label, width, height, false);
         if (target.textureWidth != width || target.textureHeight != height) target.resize(width, height);
         return target;
+    }
+
+    Framebuffer labelSource(int divisor) {
+        int width = Math.max(1, input.textureWidth / divisor);
+        int height = Math.max(1, input.textureHeight / divisor);
+        try {
+            return nametagInput = ensure(nametagInput, "phaze/blur/nametag_input", width, height);
+        } catch (RuntimeException | Error failure) {
+            // A failed resize can leave the new dimensions on a target with no attachments.
+            Framebuffer damaged = nametagInput;
+            nametagInput = null;
+            if (damaged != null) delete(List.of(damaged), failure);
+            throw failure;
+        }
     }
 
     Framebuffer overlay() {

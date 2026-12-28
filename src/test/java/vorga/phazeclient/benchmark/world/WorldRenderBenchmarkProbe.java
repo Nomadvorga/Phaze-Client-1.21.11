@@ -12,6 +12,9 @@ import java.util.Map;
 import java.lang.reflect.Method;
 
 public final class WorldRenderBenchmarkProbe {
+    public static boolean badgeFixture, codeBadgeFixture;
+    public static int depthFixture; // -1 before accessories, +1 after, 0 untouched
+    public static int depthWrites;
     public static final int NONE = 0, PREDICTIONS = 1, INVENTORY = 2, SHULKER = 3, HIT_RANGE = 4;
     public static WorldRenderFrameSampler sampler;
     public static Runnable beforeTick;

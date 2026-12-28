@@ -67,6 +67,9 @@ public class ClientMain implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(this::onClientStopping);
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientRenderResources.disconnect(client));
+        // Preserve the depth seen by vanilla labels before accessories write to the world target.
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.END_MAIN.register(
+                context -> vorga.phazeclient.api.system.render.WorldOverlayRenderer.captureLabelDepth());
         net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.END_MAIN.register(CosmeticsRenderer::drawTrails);
 
         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {

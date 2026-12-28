@@ -23,6 +23,6 @@ public abstract class GameRendererNametagMixin {
                 && nametag.background.isValue()
                 && nametag.backgroundBlurRadius.getValue() > 0.0F
                 && !hidden;
-        Blur.INSTANCE.beginWorldSpaceFrame(blurEnabled);
+        Blur.INSTANCE.beginWorldSpaceFrame(blurEnabled ? nametag.backgroundBlurRadius.getValue() : 0);
     }
 }

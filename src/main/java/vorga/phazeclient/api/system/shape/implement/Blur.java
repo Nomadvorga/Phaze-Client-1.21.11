@@ -111,6 +111,7 @@ public class Blur implements Shape {
 
     private boolean hudBatchMode = false;
     private final NametagBlurState nametags = new NametagBlurState();
+    private int labelDivisor = 2;
     private boolean hudInputValid = false;
     private boolean useLiveHudSource;
     private final HudBlurSchedule schedule = new HudBlurSchedule();
@@ -365,20 +366,33 @@ public class Blur implements Shape {
     /** Called at late world submission, when all opaque player models are in the main target. */
     public GpuTextureView nametagInput(MinecraftClient client) {
         ensureTargets(client);
-        int width = Math.max(1, client.getWindow().getFramebufferWidth());
-        int height = Math.max(1, client.getWindow().getFramebufferHeight());
+        Framebuffer target = targets.labelSource(labelDivisor);
+        int width = target.textureWidth, height = target.textureHeight;
         if (!nametags.prepared(width, height)) {
             long now = System.nanoTime();
             if (nametags.needsCapture(width, height, now)) {
-                captureFramebufferInput(client, targets.nametagInput);
+                // Read the finished scene directly. No full-size copy and no read/write feedback.
+                Framebuffer source = client.getFramebuffer();
+                if (labelDivisor == 4) {
+                    runDualKawasePass(source, targets.halfA, 0.75F, true, null);
+                    source = targets.halfA;
+                }
+                runDualKawasePass(source, target, 0.75F, true, null);
                 nametags.captured(width, height, now);
             }
         }
-        return targets.nametagInput.getColorAttachmentView();
+        return target.getColorAttachmentView();
     }
 
-    public void beginWorldSpaceFrame(boolean enabled) {
-        MinecraftClient client = enabled ? MinecraftClient.getInstance() : null;
+    public float labelKernelStep(float radiusPixels) {
+        return Math.min(1.15F, radiusPixels / (3.111111F * labelDivisor));
+    }
+
+    public void beginWorldSpaceFrame(float radius) {
+        MinecraftClient client = radius > 0 ? MinecraftClient.getInstance() : null;
+        int divisor = radius > 14 ? 4 : 2;
+        if (labelDivisor != divisor) nametags.invalidateCapture();
+        labelDivisor = divisor;
         nametags.begin(client == null ? null : client.player);
     }
 

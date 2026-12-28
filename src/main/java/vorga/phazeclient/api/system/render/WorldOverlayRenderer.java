@@ -37,9 +37,11 @@ public final class WorldOverlayRenderer {
     private static final Map<Key, Batch> BATCHES = new LinkedHashMap<>();
     private static final Map<Key, RenderPipeline> PIPELINES = new LinkedHashMap<>();
     // The cache may contain hundreds of idle atlas pages. Only visit this frame's writers on submission.
-    private enum Stage { SURFACES, LINES, BACKDROPS, GLYPHS }
+    private enum Stage { SURFACES, LINES, BACKDROPS, LABEL_TEXT, GLYPHS }
     private static final List<List<Batch>> ACTIVE = List.of(new ArrayList<>(), new ArrayList<>(),
-            new ArrayList<>(), new ArrayList<>());
+            new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+    private static final LabelDepth LABEL_DEPTH = new LabelDepth();
+    private static final Identifier LABEL_PAGE = Identifier.of("phaze", "nametag_page");
     private static final Identifier BACKDROP = Identifier.of("phaze", "nametag_backdrop");
     private static final Identifier TEXTURED = Identifier.of("phaze", "textured");
     // Line widths and label radii live in vertex attributes, so they never split a stream.
@@ -49,6 +51,8 @@ public final class WorldOverlayRenderer {
     private static final Key FACE_VISIBLE = geometry(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR, false);
     private static final Key BACKDROP_DEPTH = backdrop(true);
     private static final Key BACKDROP_VISIBLE = backdrop(false);
+    private static final Key PLAIN_DEPTH = plain(true);
+    private static final Key PLAIN_VISIBLE = plain(false);
     private static final MatrixStack OVERLAY_MATRICES = new MatrixStack();
     private static final Matrix4f VIEW = new Matrix4f();
     private static final Matrix4f PROJECTION = new Matrix4f();
@@ -66,6 +70,7 @@ public final class WorldOverlayRenderer {
         if (recording) discardActive(); // previous world pass was interrupted
         if ((frame & 63) == 0) retireIdleBatches();
         frame++;
+        LABEL_DEPTH.beginFrame();
         VIEW.set(view);
         PROJECTION.set(projection);
         camera = worldCamera.getCameraPos();
@@ -107,6 +112,15 @@ public final class WorldOverlayRenderer {
                 BACKDROP, 1, depth, null, false, false);
     }
 
+    private static Key plain(boolean depth) {
+        return new Key(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR,
+                BACKDROP, 1, depth, null, false, false);
+    }
+
+    public static BufferBuilder plainLabelBuffer(boolean depth) {
+        return buffer(depth ? PLAIN_DEPTH : PLAIN_VISIBLE);
+    }
+
     public static BufferBuilder nametagBuffer(boolean depth) {
         return buffer(depth ? BACKDROP_DEPTH : BACKDROP_VISIBLE);
     }
@@ -143,6 +157,22 @@ public final class WorldOverlayRenderer {
         lastWriter = writer;
         return writer;
     };
+
+    private static RenderLayer lastLabelLayer;
+    private static BufferBuilder lastLabelWriter;
+    public static final VertexConsumerProvider LABELS = layer -> {
+        if (lastLabelLayer == layer && lastLabelWriter != null) return lastLabelWriter;
+        BufferBuilder writer = buffer(new Key(layer.getDrawMode(), layer.getVertexFormat(), LABEL_PAGE,
+                1, true, layer, false, false));
+        lastLabelLayer = layer;
+        return lastLabelWriter = writer;
+    };
+
+    public static void captureLabelDepth() {
+        if (!ACTIVE.get(Stage.LABEL_TEXT.ordinal()).isEmpty() && isRecording()) {
+            LABEL_DEPTH.capture(MinecraftClient.getInstance().getFramebuffer().getDepthAttachment());
+        }
+    }
 
     private static final Identifier GLYPHS = Identifier.of("phaze", "glyphs");
 
@@ -211,13 +241,23 @@ public final class WorldOverlayRenderer {
     private static void forgetWriter() {
         lastLayer = null;
         lastWriter = null;
+        lastLabelLayer = null;
+        lastLabelWriter = null;
     }
 
     public static void flush() {
         forgetWriter();
         flush(Stage.SURFACES);
         flush(Stage.LINES);
-        flush(Stage.BACKDROPS);
+        var depth = RenderSystem.outputDepthTextureOverride;
+        try {
+            RenderSystem.outputDepthTextureOverride = LABEL_DEPTH.forPass(depth);
+            flush(Stage.BACKDROPS);
+            flush(Stage.LABEL_TEXT);
+        } finally {
+            RenderSystem.outputDepthTextureOverride = depth;
+            LABEL_DEPTH.beginFrame();
+        }
         flush(Stage.GLYPHS);
     }
 
@@ -318,6 +358,10 @@ public final class WorldOverlayRenderer {
             for (List<Batch> queue : ACTIVE) queue.clear();
             BATCHES.clear();
             PIPELINES.clear();
+            try { LABEL_DEPTH.close(); }
+            catch (RuntimeException | Error problem) {
+                if (failure == null) failure = problem; else failure.addSuppressed(problem);
+            }
             RawProjectionMatrix owned = projectionBuffer;
             projectionBuffer = null;
             if (owned != null) {
@@ -335,6 +379,7 @@ public final class WorldOverlayRenderer {
                        RenderLayer layer, boolean additive, boolean cull) {
         Stage stage() {
             if (texture == BACKDROP) return Stage.BACKDROPS;
+            if (texture == LABEL_PAGE) return Stage.LABEL_TEXT;
             if (layer != null) return Stage.GLYPHS;
             return isLines() ? Stage.LINES : Stage.SURFACES;
         }
@@ -354,7 +399,7 @@ public final class WorldOverlayRenderer {
             builder = null;
             BuiltBuffer built = started.endNullable();
             try {
-                if (built != null && key.mode == VertexFormat.DrawMode.QUADS && key.format == VertexFormats.POSITION_COLOR) {
+                if (built != null && key.texture != BACKDROP && key.mode == VertexFormat.DrawMode.QUADS && key.format == VertexFormats.POSITION_COLOR) {
                     built.sortQuads(allocator, VertexSorter.BY_DISTANCE);
                 }
                 return built;

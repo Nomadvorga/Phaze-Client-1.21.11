@@ -368,17 +368,17 @@ public final class WorldOverlayChecks {
                 passes.add(stage.name);
             }
         }
-        check(passes.equals(List.of("SURFACES", "LINES", "BACKDROPS", "GLYPHS")),
+        check(passes.equals(List.of("SURFACES", "LINES", "BACKDROPS", "LABEL_TEXT", "GLYPHS")),
                 "submission order is independent of the order in which caches were populated");
         check(NametagBatchRenderer.ownsBackground(true, 0x80FFFFFF, 0), "first pass can override a transparent vanilla backdrop");
         check(!NametagBatchRenderer.ownsBackground(false, -1, 0), "paired normal glyphs have no second backdrop");
         check(NametagBatchRenderer.ownsBackground(false, 0x80FFFFFF, 0), "unpaired normal label keeps a depth-tested backdrop");
         check(NametagBatchRenderer.fade(576) == 1 && NametagBatchRenderer.fade(729) == .5F
                 && NametagBatchRenderer.fade(900) == 0 && NametagBatchRenderer.fade(Double.NaN) == 0, "label distance fade");
-        for (String mode : List.of("NORMAL", "SEE_THROUGH")) {
+        for (String mode : List.of("NORMAL", "SEE_THROUGH", "PLAIN_NORMAL", "PLAIN_SEE_THROUGH")) {
             var backdrop = (com.mojang.blaze3d.pipeline.RenderPipeline) field(NametagBatchRenderer.class, mode).get(null);
             check(backdrop.getBlendFunction().isPresent() && !backdrop.isWriteDepth() && backdrop.getDepthTestFunction() ==
-                    (mode.equals("NORMAL") ? com.mojang.blaze3d.platform.DepthTestFunction.LEQUAL_DEPTH_TEST
+                    (mode.endsWith("NORMAL") ? com.mojang.blaze3d.platform.DepthTestFunction.LEQUAL_DEPTH_TEST
                             : com.mojang.blaze3d.platform.DepthTestFunction.NO_DEPTH_TEST), "label depth mode " + mode);
         }
         Object fillKey = key(VertexFormat.DrawMode.QUADS);
@@ -408,8 +408,13 @@ public final class WorldOverlayChecks {
             for (Object key : batches.keySet()) cachedOrder.add((boolean) isLines.invoke(key));
             check(cachedOrder.equals(List.of(true, false)), "enabling Fill after the outline reproduces the reversed cache order");
             check(WorldOverlayRenderer.nametagBuffer(false) != WorldOverlayRenderer.nametagBuffer(true), "depth isolation");
+            check(WorldOverlayRenderer.plainLabelBuffer(false) != WorldOverlayRenderer.plainLabelBuffer(true), "plain depth isolation");
+            var page = net.minecraft.client.render.RenderLayers.text(net.minecraft.util.Identifier.ofVanilla("test"));
+            var badge = WorldOverlayRenderer.LABELS.getBuffer(page);
+            check(badge == WorldOverlayRenderer.LABELS.getBuffer(page), "label writer reused");
+            check(badge != WorldOverlayRenderer.CONSUMERS.getBuffer(page), "TNT must not inherit label depth");
             List<?> active = (List<?>) field(WorldOverlayRenderer.class, "ACTIVE").get(null);
-            check(active.stream().map(q -> ((List<?>) q).size()).toList().equals(List.of(1, 1, 2, 0)),
+            check(active.stream().map(q -> ((List<?>) q).size()).toList().equals(List.of(1, 1, 4, 1, 1)),
                     "the reverse insertion order still routes each stream to the proper pass");
             accessibleMethod(WorldOverlayRenderer.class, "discardActive").invoke(null);
             check(active.stream().allMatch(q -> ((List<?>) q).isEmpty()), "aborted frame does not submit stale streams");

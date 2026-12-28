@@ -82,8 +82,33 @@ public final class WorldRenderBenchmarkTestMixins {
         private static void leave(CallbackInfo ci) { WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.NONE; }
     }
 
+    @Mixin(value = vorga.phazeclient.base.util.PhazeBadgeUtil.class, remap = false)
+    public abstract static class BadgeFixture {
+        @Inject(method = "isCodeBadgeUser", at = @At("HEAD"), cancellable = true)
+        private static void code(String name, CallbackInfoReturnable<Boolean> result) {
+            if (WorldRenderBenchmarkProbe.codeBadgeFixture && "Bench0".equalsIgnoreCase(name)) result.setReturnValue(true);
+        }
+
+        @Inject(method = "isPhazeUser", at = @At("HEAD"), cancellable = true)
+        private static void fixture(String name, CallbackInfoReturnable<Boolean> result) {
+            if (WorldRenderBenchmarkProbe.badgeFixture && "Bench0".equalsIgnoreCase(name)) result.setReturnValue(true);
+        }
+    }
+
     @Mixin(value = WorldOverlayRenderer.class, remap = false)
     public abstract static class PredictionGeometry {
+        @Inject(method = "captureLabelDepth", at = @At("HEAD"))
+        private static void obstruction(CallbackInfo ci) { phaze$cover(-1); }
+        @Inject(method = "captureLabelDepth", at = @At("RETURN"))
+        private static void accessory(CallbackInfo ci) { phaze$cover(1); }
+        @Unique private static void phaze$cover(int phase) {
+            if (WorldRenderBenchmarkProbe.depthFixture != phase) return;
+            // Synthetic occluder at the near plane. No changes to the colour attachment or models.
+            com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(
+                    MinecraftClient.getInstance().getFramebuffer().getDepthAttachment(), 0.0);
+            WorldRenderBenchmarkProbe.depthWrites++;
+        }
+
         @Inject(method = "flush()V", at = @At("HEAD"))
         private static void enter(CallbackInfo ci) {
             if (WorldRenderBenchmarkProbe.diagnostic && WorldRenderBenchmarkProbe.hitRangeCase) WorldRenderBenchmarkProbe.scope = WorldRenderBenchmarkProbe.HIT_RANGE;

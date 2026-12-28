@@ -26,7 +26,23 @@ public final class NametagBatchRenderer {
     private static final RenderPipeline NORMAL = pipeline(true);
     private static final RenderPipeline SEE_THROUGH = pipeline(false);
 
+    private static final RenderPipeline PLAIN_NORMAL = plain(true);
+    private static final RenderPipeline PLAIN_SEE_THROUGH = plain(false);
+
     private NametagBatchRenderer() {}
+
+    private static RenderPipeline plain(boolean depth) {
+        return RenderPipeline.builder()
+                .withLocation(Identifier.of("phaze", depth ? "pipeline/label_depth" : "pipeline/label_visible"))
+                .withVertexShader(Identifier.ofVanilla("core/position_color"))
+                .withFragmentShader(Identifier.ofVanilla("core/position_color"))
+                .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
+                .withUniform("Projection", UniformType.UNIFORM_BUFFER)
+                .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+                .withBlend(BlendFunction.TRANSLUCENT)
+                .withDepthTestFunction(depth ? DepthTestFunction.LEQUAL_DEPTH_TEST : DepthTestFunction.NO_DEPTH_TEST)
+                .withDepthWrite(false).withCull(false).build();
+    }
 
     private static RenderPipeline pipeline(boolean depth) {
         return RenderPipeline.builder()
@@ -54,10 +70,13 @@ public final class NametagBatchRenderer {
     }
 
     public static VertexConsumerProvider capture(int tint, float setting, float fade, boolean depth) {
+        if (!(setting > 0 && fade > 0)) {
+            return new Background(WorldOverlayRenderer.plainLabelBuffer(depth), tint, 0, 0);
+        }
         float speed = Blur.INSTANCE.getPlayerSpeed(MinecraftClient.getInstance());
         float radius = 4 * MathHelper.clamp(0.35F + setting * 0.1F, 0.35F, 4.2F) * fade;
         if (speed > 20) radius *= Math.max(0.3F, 20 / speed);
-        return new Background(WorldOverlayRenderer.nametagBuffer(depth), tint, radius, fade);
+        return new Background(WorldOverlayRenderer.nametagBuffer(depth), tint, Blur.INSTANCE.labelKernelStep(radius), fade);
     }
 
     /**
@@ -79,13 +98,14 @@ public final class NametagBatchRenderer {
         }
 
         @Override public VertexConsumer getBuffer(RenderLayer layer) {
-            if (claimed) return WorldOverlayRenderer.CONSUMERS.getBuffer(layer);
+            if (claimed) return WorldOverlayRenderer.LABELS.getBuffer(layer);
             claimed = true;
             return this;
         }
 
         @Override public VertexConsumer vertex(float x, float y, float z) {
-            target.vertex(x, y, z).texture(radius, fade).color(tint);
+            if (radius > 0) target.vertex(x, y, z).texture(radius, fade).color(tint);
+            else target.vertex(x, y, z).color(tint);
             return this;
         }
 
@@ -101,6 +121,11 @@ public final class NametagBatchRenderer {
 
     /** The overlay owns and closes built. Both depth variants use the same pre-label snapshot. */
     public static void submit(BuiltBuffer built, boolean depth) {
+        if (built.getDrawParameters().format() == VertexFormats.POSITION_COLOR) {
+            GpuDraw.draw(depth ? PLAIN_NORMAL : PLAIN_SEE_THROUGH, built, null, null,
+                    FilterMode.NEAREST, RenderSystem.getModelViewMatrix());
+            return;
+        }
         var source = Blur.INSTANCE.nametagInput(MinecraftClient.getInstance());
         GpuDraw.draw(depth ? NORMAL : SEE_THROUGH, built, "Sampler0", source,
                 FilterMode.LINEAR, RenderSystem.getModelViewMatrix());

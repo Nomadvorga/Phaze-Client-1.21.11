@@ -47,26 +47,28 @@ public class LabelCommandRendererMixin {
     ) {
         VertexConsumerProvider backdropConsumer = null;
         NametagHud module = NametagHud.getInstance();
-        if (module != null && module.isEnabled()) {
+        boolean custom = module != null && module.isEnabled();
+        boolean through = layerType == TextRenderer.TextLayerType.SEE_THROUGH;
+        if (custom) {
             shadow = module.nametagTextShadow.isValue();
-            boolean through = layerType == TextRenderer.TextLayerType.SEE_THROUGH;
             boolean backdrop = NametagBatchRenderer.ownsBackground(through, command.color(), command.backgroundColor());
-            int tint = module.background.isValue() ? module.getResolvedBackgroundColor(MinecraftClient.getInstance()) : 0;
-            backgroundColor = backdrop ? tint : 0;
-            float radius = module.backgroundBlurRadius.getValue();
-            if ((tint >>> 24) != 0 && radius > 0 && WorldOverlayRenderer.isRecording()) {
-                float fade = NametagBatchRenderer.fade(command.distanceToCameraSq());
-                if (fade > 0) {
-                    if (backdrop) backdropConsumer = NametagBatchRenderer.capture(tint, radius, fade, !through);
-                    // Record both text passes now. Never defer an Operation or a vanilla Immediate.
-                    consumers = WorldOverlayRenderer.CONSUMERS;
-                }
+            backgroundColor = backdrop && module.background.isValue()
+                    ? module.getResolvedBackgroundColor(MinecraftClient.getInstance()) : 0;
+        }
+        boolean badge = text != null && PhazeBadgeUtil.hasBadgePadding(text);
+        // A plain plate and its badge must use the same late ordering as a blurred one.
+        if ((custom || badge) && WorldOverlayRenderer.isRecording()) {
+            consumers = WorldOverlayRenderer.LABELS;
+            if ((backgroundColor >>> 24) != 0) {
+                float radius = custom ? module.backgroundBlurRadius.getValue() : 0;
+                float fade = radius > 0 ? NametagBatchRenderer.fade(command.distanceToCameraSq()) : 0;
+                backdropConsumer = NametagBatchRenderer.capture(backgroundColor, radius, fade, !through);
             }
         }
         original.call(renderer, text, x, y, color, shadow, matrix,
                 backdropConsumer == null ? consumers : backdropConsumer, layerType, backgroundColor, light);
 
-        if (text == null || !PhazeBadgeUtil.hasBadgePadding(text)) {
+        if (!badge) {
             return;
         }
         String identity = PhazeBadgeUtil.extractNametagIdentity(text.getString());

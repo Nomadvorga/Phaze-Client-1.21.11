@@ -38,9 +38,25 @@ public final class BlurFramebuffersChecks {
         dimensions(targets.input, 321, 181);
         dimensions(targets.hudHalfInput, 160, 90);
         dimensions(targets.quarterB, 80, 45);
+        dimensions(targets.labelSource(2), 160, 90);
+        dimensions(targets.labelSource(4), 80, 45);
+        dimensions(targets.labelSource(2), 160, 90);
         dimensions(targets.overlay(), 321, 181);
         targets.resize(1, 1);
+        dimensions(targets.nametagInput, 160, 90);
+        dimensions(targets.labelSource(4), 1, 1);
         for (Probe probe : replacement) dimensions(probe, 1, 1);
+        Probe label = replacement.get(4);
+        label.resizeFailure = resize;
+        targets.resize(321, 181);
+        try {
+            targets.labelSource(4);
+            throw new AssertionError("Expected label target resize failure");
+        } catch (RuntimeException failure) {
+            check(failure == resize && targets.nametagInput == null && label.deletes == 1,
+                    "detach only failed label target and preserve the original error");
+        }
+        dimensions(targets.hudHalfInput, 160, 90);
         check(BlurFramebuffers.delete(targets.detach(), null) == null, "release replacement targets");
         check(BlurFramebuffers.delete(targets.detach(), null) == null, "repeated cleanup is harmless");
         for (Probe probe : replacement) check(probe.deletes == 1, "no double release");

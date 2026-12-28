@@ -139,6 +139,9 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                             context.runOnClient(client -> vorga.phazeclient.implement.features.modules.hud.NametagHud.getInstance().background.setValue(false));
                             context.waitTicks(2);
                             context.takeScreenshot(TestScreenshotOptions.of(scene.id() + "-transparent").withDestinationDir(report).disableCounterPrefix());
+                            if (scene.entities() == 1 && scene.quality() == WorldRenderBenchmarkScenes.Quality.HIGH) {
+                                checkLabels(context, report, scene.id());
+                            }
                         }
                         result.put("status", "passed");
                     } catch (Throwable failure) {
@@ -173,6 +176,35 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
         }
         progress(report, metadata, completed, "complete");
         System.out.println("World render benchmark completed: " + completed.size() + " cases; profile SHA-256 " + profileSha);
+    }
+
+    private static void checkLabels(ClientGameTestContext context, Path report, String id) {
+        try {
+            for (String mode : List.of("badge", "badge-plain", "badge-blur", "accessory", "wall",
+                    "code", "code-plain", "code-blur")) {
+                context.runOnClient(client -> {
+                    WorldRenderBenchmarkProbe.badgeFixture = true;
+                    WorldRenderBenchmarkProbe.codeBadgeFixture = mode.startsWith("code");
+                    WorldRenderBenchmarkProbe.depthWrites = 0;
+                    WorldRenderBenchmarkProbe.depthFixture = mode.equals("accessory") ? 1 : mode.equals("wall") ? -1 : 0;
+                    var nametag = vorga.phazeclient.implement.features.modules.hud.NametagHud.getInstance();
+                    nametag.background.setValue(!mode.equals("badge") && !mode.equals("code"));
+                    nametag.backgroundBlurRadius.setValue(mode.endsWith("-blur") ? 32 : 0);
+                });
+                context.waitTicks(3);
+                context.takeScreenshot(TestScreenshotOptions.of(id + "-" + mode).withDestinationDir(report).disableCounterPrefix());
+                context.runOnClient(client -> {
+                    if (WorldRenderBenchmarkProbe.depthFixture != 0 && WorldRenderBenchmarkProbe.depthWrites == 0)
+                        throw new AssertionError("Missing test occluder: " + mode);
+                });
+            }
+            LabelImageAssertions.verify(report, id);
+        } finally {
+            context.runOnClient(client -> {
+                WorldRenderBenchmarkProbe.badgeFixture = WorldRenderBenchmarkProbe.codeBadgeFixture = false;
+                WorldRenderBenchmarkProbe.depthFixture = 0;
+            });
+        }
     }
 
     private static void prepareWorld(TestSingleplayerContext world) {

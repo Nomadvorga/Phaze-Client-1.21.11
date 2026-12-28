@@ -6,6 +6,7 @@
     "WorldRenderBenchmarkTestMixins$ClientLoop",
     "WorldRenderBenchmarkTestMixins$Timers",
     "WorldRenderBenchmarkTestMixins$Names",
+    "WorldRenderBenchmarkTestMixins$BadgeFixture",
     "WorldRenderBenchmarkTestMixins$Predictions",
     "WorldRenderBenchmarkTestMixins$PredictionGeometry",
     "WorldRenderBenchmarkTestMixins$GpuSubmissions",
