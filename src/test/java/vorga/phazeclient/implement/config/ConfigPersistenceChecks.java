@@ -37,6 +37,7 @@ import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -78,6 +79,7 @@ public final class ConfigPersistenceChecks {
             concurrentSaves(root.resolve("concurrent"));
             dirtyNotificationDuringSave(root.resolve("dirty"));
             backgroundLifecycle(root.resolve("background-lifecycle"));
+            exitDuringProfileDrain();
             shutdownBarrier(root.resolve("shutdown"));
             failureRetry(root.resolve("retry"));
             backupRecovery(root.resolve("backup"));
@@ -1102,6 +1104,46 @@ public final class ConfigPersistenceChecks {
             waiting.saveOnShutdown();
             check(jobs.isEmpty() && textOf(read(target)).equals("final") && textOf(read(JsonFiles.backup(target))).equals("auto"),
                     "shutdown preserves the newest edit and its predecessor in publication order");
+        }
+    }
+
+    private static void exitDuringProfileDrain() throws Exception {
+        var callbacks = new ArrayDeque<Runnable>();
+        var queue = new ProfileQueue(Runnable::run, callbacks::add);
+        var first = new CompletableFuture<Boolean>();
+        var joining = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var write = new CompletableFuture<Boolean>() {
+            @Override public Boolean join() {
+                joining.countDown();
+                await(release);
+                return super.join();
+            }
+        };
+        var result = queue.start(true, false, () -> queue.await(first).thenCompose(ok -> queue.await(write)));
+        first.complete(true); // The owner must drain both steps without pumping its callback queue.
+        try (var owner = Executors.newSingleThreadExecutor()) {
+            var drain = owner.submit(queue::drain);
+            try {
+                check(joining.await(5, TimeUnit.SECONDS), "the owner joins the second disk step during shutdown");
+                // The owner is held on the latch. Only the hook can attach another waiter to this write.
+                int callbacksBeforeHook = write.getNumberOfDependents();
+                Thread hook = Thread.ofPlatform().daemon().start(() -> queue.finishPendingOnExit(null));
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+                while (hook.isAlive() && write.getNumberOfDependents() == callbacksBeforeHook
+                        && System.nanoTime() < deadline) hook.join(5);
+                check(hook.isAlive() && write.getNumberOfDependents() > callbacksBeforeHook,
+                        "the JVM hook waits for the in-flight write even without an autosave");
+                write.complete(true);
+                hook.join(2_000);
+                check(!hook.isAlive() && !drain.isDone(), "the hook finishes while the owner is still blocked");
+            } finally {
+                write.complete(false); // Unblock the owner if an earlier assertion failed.
+                release.countDown();
+            }
+            drain.get(5, TimeUnit.SECONDS);
+            check(result.get(5, TimeUnit.SECONDS), "the owner completes the whole profile transaction");
+            callbacks.forEach(Runnable::run);
         }
     }
 

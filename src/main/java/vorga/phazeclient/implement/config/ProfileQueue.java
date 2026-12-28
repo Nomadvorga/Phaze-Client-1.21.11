@@ -70,13 +70,15 @@ final class ProfileQueue {
         CompletableFuture<T> ready = new CompletableFuture<>();
         pending = disk;
         Runnable step = () -> {
-            if (pending != disk) return; // Already drained during normal shutdown.
-            pending = null;
+            if (pending != disk || handoff == null) return; // Already claimed by normal shutdown.
             handoff = null;
             try {
                 ready.complete(disk.join());
             } catch (CompletionException failure) {
                 ready.completeExceptionally(failure.getCause());
+            } finally {
+                // Keep the write visible to the JVM hook during join. Completing ready may start the next step.
+                if (pending == disk) pending = null;
             }
         };
         handoff = step;
