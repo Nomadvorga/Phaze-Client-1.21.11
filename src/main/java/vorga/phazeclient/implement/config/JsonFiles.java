@@ -3,15 +3,20 @@ package vorga.phazeclient.implement.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonIOException;
 import com.google.gson.JsonParseException;
+import com.google.gson.stream.MalformedJsonException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
@@ -23,14 +28,97 @@ public final class JsonFiles {
     private JsonFiles() {}
 
     public static JsonObject read(Path path) {
-        if (Files.notExists(path)) return null;
+        return inspect(path).document();
+    }
+
+    enum Status { VALID, MISSING, INVALID, IO_ERROR, UNSUPPORTED }
+
+    record Read(Status status, JsonObject document) {
+        boolean protectedFile() {
+            return status == Status.IO_ERROR || status == Status.UNSUPPORTED;
+        }
+    }
+
+    static Read inspectProfile(Path path) {
+        return inspectProfile(path, false);
+    }
+
+    /** Legacy .profile files also allow module entries directly in the root object. */
+    public static JsonObject readLegacyProfile(Path path) {
+        return inspectProfile(path, true).document();
+    }
+
+    public static boolean writeLegacyProfile(Path path, JsonObject document) {
+        Read previous = inspectProfile(path, true);
+        if (previous.status != Status.MISSING && previous.status != Status.VALID) return false;
+        if (previous.status == Status.MISSING && !Files.notExists(temporary(path))) return false;
+        return writableStage(path, true) && write(path, document, false);
+    }
+
+    /** A newer client may have staged the next generation just before it crashed. */
+    static boolean writeProfile(Path path, JsonObject document, boolean rotateBackup) {
+        if (!writableStage(path, false) || (rotateBackup && !writableStage(backup(path), false))) return false;
+        return write(path, document, rotateBackup);
+    }
+
+    private static boolean writableStage(Path target, boolean flat) {
+        Path stage = temporary(target);
+        return Files.notExists(stage) || !inspectProfile(stage, flat).protectedFile();
+    }
+
+    private static Read inspectProfile(Path path, boolean flat) {
+        Read read = inspect(path);
+        if (read.document == null) return read;
+        try {
+            SettingSerializer.forDocument(read.document);
+            if (flat ? read.document.has("modules") && !read.document.get("modules").isJsonObject()
+                    : !hasProfileStructure(read.document)) {
+                LOG.warn("Malformed profile structure in {}. Preserving its backup", path);
+                return new Read(Status.INVALID, null);
+            }
+            return read;
+        } catch (SettingSerializer.UnsupportedVersion unsupported) {
+            LOG.warn("{} in {}. Preserving both files", unsupported.getMessage(), path);
+            return new Read(Status.UNSUPPORTED, null);
+        } catch (IllegalArgumentException malformed) {
+            LOG.warn("Malformed profile in {}", path, malformed);
+            return new Read(Status.INVALID, null);
+        }
+    }
+
+    /** Validate the profile envelope before it can be selected as a rotation source. */
+    private static boolean hasProfileStructure(JsonObject document) {
+        if (!document.has("modules") || !document.get("modules").isJsonObject()) return false;
+        var modules = document.getAsJsonObject("modules");
+        for (var entry : modules.entrySet()) {
+            if (!entry.getValue().isJsonObject()) return false;
+            JsonObject module = entry.getValue().getAsJsonObject();
+            if (module.has("enabled")) ConfigScalars.bool(module.get("enabled"));
+            if (module.has("key")) ConfigScalars.integer(module.get("key"));
+            if (module.has("settings") && !module.get("settings").isJsonObject()) return false;
+        }
+        return true;
+    }
+
+    private static Read inspect(Path path) {
         try (Reader reader = Files.newBufferedReader(path)) {
             JsonObject result = GSON.fromJson(reader, JsonObject.class);
             if (result == null) LOG.warn("Empty JSON file {}", path);
-            return result;
-        } catch (JsonParseException | IOException ex) {
+            return new Read(result == null ? Status.INVALID : Status.VALID, result);
+        } catch (NoSuchFileException absent) {
+            return new Read(Status.MISSING, null);
+        } catch (JsonIOException | IOException ex) {
             LOG.warn("Could not read {}", path, ex);
-            return null;
+            return new Read(Status.IO_ERROR, null);
+        } catch (JsonParseException ex) {
+            // Gson wraps some reader failures in JsonSyntaxException, including interrupted disk reads.
+            if (ex.getCause() instanceof IOException cause && !(cause instanceof MalformedJsonException)
+                    && !(cause instanceof EOFException) && !(cause instanceof CharacterCodingException)) {
+                LOG.warn("Could not read {}", path, cause);
+                return new Read(Status.IO_ERROR, null);
+            }
+            LOG.warn("Malformed JSON in {}", path, ex);
+            return new Read(Status.INVALID, null);
         }
     }
 
@@ -38,11 +126,15 @@ public final class JsonFiles {
         return target.resolveSibling(target.getFileName() + ".bak");
     }
 
+    static Path temporary(Path target) {
+        return target.resolveSibling(target.getFileName() + ".tmp");
+    }
+
     /** Only rotate a verified primary. A failed recovery save must leave the last usable backup intact. */
     public static boolean write(Path target, JsonObject document, boolean rotateBackup) {
-        Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+        Path tmp = temporary(target);
         Path backup = backup(target);
-        Path backupTmp = backup.resolveSibling(backup.getFileName() + ".tmp");
+        Path backupTmp = temporary(backup);
         try {
             Files.createDirectories(target.getParent());
             try (Writer writer = Files.newBufferedWriter(tmp)) {

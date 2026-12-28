@@ -2,8 +2,6 @@ package vorga.phazeclient.implement.menu.components.implement.module;
 
 import vorga.phazeclient.base.util.render.GuiMatrix;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonObject;
 import lombok.Getter;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -11,8 +9,6 @@ import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
-import vorga.phazeclient.implement.config.ConfigSharing;
-import vorga.phazeclient.implement.config.SettingSerializer;
 import vorga.phazeclient.implement.menu.components.implement.settings.SettingComponents;
 import vorga.phazeclient.api.system.animation.Animation;
 import vorga.phazeclient.api.system.animation.Direction;
@@ -37,9 +33,6 @@ import java.util.Objects;
 
 @Getter
 public class ModuleComponent extends AbstractComponent {
-    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ModuleComponent.class);
-    private static final Gson GSON_COMPACT = new Gson();
-    private static final long COPY_PASTE_COOLDOWN_MS = 150;
     private static final float TITLE_TEXT_SIZE = 8.4F;
     private static final float ROW_TEXT_SIZE = 6.45F;
     private static final float BIND_TEXT_SIZE = 5.8F;
@@ -71,9 +64,6 @@ public class ModuleComponent extends AbstractComponent {
 
     private boolean binding;
     private boolean isHovered = false;
-
-    private long lastCopyTime = 0;
-    private long lastPasteTime = 0;
 
     private final Animation hoverAnimation = new DecelerateAnimation().setMs(200).setValue(1);
     private final Animation optionsHoverAnimation = new DecelerateAnimation().setMs(180).setValue(1);
@@ -562,82 +552,7 @@ public class ModuleComponent extends AbstractComponent {
             return true;
         }
 
-        if (keyCode == GLFW.GLFW_KEY_C && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
-            if (isHovered) {
-                copyModuleConfig();
-                return true;
-            }
-        }
-
-        if (keyCode == GLFW.GLFW_KEY_V && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
-            pasteModuleConfig();
-        }
-
         return super.keyPressed(keyCode, scanCode, modifiers);
-    }
-
-    private void copyModuleConfig() {
-        long currentTime = System.currentTimeMillis();
-        if (currentTime - lastCopyTime < COPY_PASTE_COOLDOWN_MS) {
-            return;
-        }
-        lastCopyTime = currentTime;
-
-        try {
-            JsonObject rootObject = new JsonObject();
-            SettingSerializer.markCurrent(rootObject);
-            rootObject.addProperty("moduleId", module.getIdentifier());
-            rootObject.addProperty("moduleName", module.getName());
-            rootObject.add("config", ConfigSharing.filterClipboard(module, SettingSerializer.writeFlat(module)));
-
-            String jsonString = GSON_COMPACT.toJson(rootObject);
-
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client == null || client.getWindow() == null) {
-                return;
-            }
-
-            long windowHandle = client.getWindow().getHandle();
-            GLFW.glfwSetClipboardString(windowHandle, jsonString);
-        } catch (RuntimeException ex) {
-            LOG.warn("Could not copy settings for {}", module.getIdentifier(), ex);
-        }
-    }
-
-    private void pasteModuleConfig() {
-        long currentTime = System.currentTimeMillis();
-        if (currentTime - lastPasteTime < COPY_PASTE_COOLDOWN_MS) {
-            return;
-        }
-        lastPasteTime = currentTime;
-
-        try {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client == null || client.getWindow() == null) {
-                return;
-            }
-
-            String jsonString = client.keyboard.getClipboard();
-
-            if (jsonString == null || jsonString.trim().isEmpty()) {
-                return;
-            }
-
-            JsonObject rootObject = GSON_COMPACT.fromJson(jsonString.trim(), JsonObject.class);
-            if (rootObject == null || !rootObject.has("moduleId") || !rootObject.has("config")) {
-                return;
-            }
-
-            String clipboardModuleId = rootObject.get("moduleId").getAsString();
-            if (!clipboardModuleId.equals(module.getIdentifier())) {
-                return;
-            }
-
-            JsonObject moduleData = ConfigSharing.filterClipboard(module, rootObject.getAsJsonObject("config"));
-            SettingSerializer.forDocument(rootObject).prepareFlat(module, moduleData).run();
-        } catch (RuntimeException ex) {
-            LOG.debug("Could not paste settings for {}", module.getIdentifier(), ex);
-        }
     }
 
     @Override

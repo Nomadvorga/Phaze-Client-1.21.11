@@ -11,6 +11,7 @@ import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 import vorga.phazeclient.implement.features.modules.feedback.LowHealthWarning;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -30,11 +31,26 @@ public enum SettingSerializer {
 
     public static SettingSerializer forDocument(JsonObject document) {
         if (!document.has(VERSION_KEY)) return LEGACY;
-        return switch (integer(document.get(VERSION_KEY))) {
-            case 1 -> LEGACY;
-            case VERSION -> CURRENT;
-            default -> throw new IllegalArgumentException("Unsupported settings version");
-        };
+        String encoded = text(document.get(VERSION_KEY));
+        final BigDecimal version;
+        try {
+            version = new BigDecimal(encoded);
+        } catch (NumberFormatException malformed) {
+            throw new IllegalArgumentException("Malformed settings version", malformed);
+        }
+        if (version.compareTo(BigDecimal.ONE) == 0) return LEGACY;
+        if (version.compareTo(BigDecimal.valueOf(VERSION)) == 0) return CURRENT;
+        // A non-positive scale is already integral. Removing more zeros can underflow the scale.
+        if (version.scale() <= 0 || version.stripTrailingZeros().scale() <= 0) {
+            throw new UnsupportedVersion(encoded);
+        }
+        throw new IllegalArgumentException("Malformed settings version");
+    }
+
+    static final class UnsupportedVersion extends IllegalArgumentException {
+        UnsupportedVersion(String version) {
+            super("Unsupported settings version " + version);
+        }
     }
 
     public static void write(Module module, JsonObject target) {
@@ -51,13 +67,38 @@ public enum SettingSerializer {
     }
 
     public Runnable prepareFlat(Module module, JsonObject data) {
+        return prepareFlat(module, data, true);
+    }
+
+    /** Clipboard pastes are user actions. Unlike legacy initialization they must run the module lifecycle. */
+    public Runnable preparePaste(Module module, JsonObject data) {
+        Runnable apply = prepareFlat(module, data, false);
+        return () -> module.batchStateChanges(() -> ConfigEffects.apply(() -> {
+            Runnable rollback = CURRENT.prepareFlat(module, writeFlat(module), false);
+            try {
+                apply.run();
+            } catch (RuntimeException failure) {
+                try {
+                    rollback.run();
+                } catch (RuntimeException undo) {
+                    failure.addSuppressed(undo);
+                }
+                throw failure;
+            }
+        }));
+    }
+
+    private Runnable prepareFlat(Module module, JsonObject data, boolean silent) {
         Runnable settings = prepare(module, data);
         Boolean enabled = data.has("enabled") ? bool(data.get("enabled")) : null;
         Integer bind = data.has("bind") ? integer(data.get("bind")) : null;
         return () -> ConfigEffects.apply(() -> {
             settings.run();
-            if (enabled != null && module.isShowEnable()) module.restoreStateSilent(enabled);
             if (bind != null) module.setKey(bind);
+            if (enabled != null && module.isShowEnable() && module.isState() != enabled) {
+                if (silent) module.restoreStateSilent(enabled);
+                else module.restoreState(enabled);
+            }
         });
     }
 
@@ -77,7 +118,7 @@ public enum SettingSerializer {
             case TextSetting text -> target.addProperty(key, text.getText());
             case BindSetting bind -> target.addProperty(key, bind.getKey());
             case ColorSetting color -> target.addProperty(key, color.getColor());
-            case SelectSetting choice -> target.addProperty(key, choice.getSelected());
+            case SelectSetting choice -> target.addProperty(key, choice.getSerializedSelection());
             case MultiSelectSetting choices -> target.addProperty(key, choices.getSelected() == null
                     ? "" : String.join(",", choices.getSelected()));
             case ItemPickerSetting picker -> {
@@ -119,23 +160,43 @@ public enum SettingSerializer {
         if (module instanceof LowHealthWarning) source = LowHealthWarning.migrateLegacySettings(source);
         source = SettingAliases.migrate(module.getIdentifier(), source, this == LEGACY);
         List<Runnable> changes = new ArrayList<>();
-        for (Setting setting : module.settings()) prepareSetting(setting, source, changes);
+        for (Setting setting : module.settings()) prepareSetting(module, setting, source, changes);
         return () -> changes.forEach(Runnable::run);
     }
 
-    private void prepareSetting(Setting setting, JsonObject source, List<Runnable> changes) {
+    private void prepareSetting(Module root, Setting setting, JsonObject source, List<Runnable> changes) {
         if (!persisted(setting)) return;
         String key = setting.getConfigId();
         JsonElement value = source.get(key);
         if (value == null || value.isJsonNull()) return;
         try {
-            decode(setting, value, changes);
+            decode(root, setting, value, changes);
         } catch (RuntimeException ex) {
             throw new IllegalArgumentException("Invalid setting " + setting.getModuleContext() + "." + key, ex);
         }
     }
 
-    private void decode(Setting setting, JsonElement value, List<Runnable> changes) {
+    /** These names only shipped in top-level legacy settings. Nested groups can reuse the same IDs. */
+    String selection(Module root, SelectSetting choice, JsonElement input) {
+        String name = text(input);
+        if (this != LEGACY || root == null || choice.hasDynamicValues() || choice.getList().contains(name)) return name;
+        String key = choice.getConfigId();
+        String owner = root.getIdentifier();
+        if ("chunk_animator".equals(owner) && "Animation Type".equals(key) && "Fade".equalsIgnoreCase(name)) {
+            return "Bottom";
+        }
+        if (!"Lunar Blue".equals(name)) return name;
+        boolean palette = switch (owner) {
+            case "themes" -> "Theme".equals(key);
+            case "holyworld_helper" -> "Color Preset".equals(key);
+            case "ft_helper" -> "circle_color_preset".equals(key) || "box_color_preset".equals(key);
+            case "predictions" -> "Color Preset".equals(key) || "Entity Color Preset".equals(key);
+            default -> root instanceof RectHudModule && "Background Preset".equals(key);
+        };
+        return palette && choice.getList().contains("Blue") ? "Blue" : name;
+    }
+
+    private void decode(Module root, Setting setting, JsonElement value, List<Runnable> changes) {
         switch (setting) {
             case BooleanSetting flag -> {
                 boolean enabled = bool(value);
@@ -163,8 +224,8 @@ public enum SettingSerializer {
                 changes.add(() -> color.setColor(bits));
             }
             case SelectSetting choice -> {
-                String selected = text(value);
-                changes.add(() -> choice.setSelected(selected));
+                String selected = selection(root, choice, value);
+                changes.add(() -> choice.restoreSelection(selected));
             }
             case MultiSelectSetting choices -> {
                 List<String> selected = new ArrayList<>(Arrays.asList(text(value).split(",")));
@@ -188,7 +249,7 @@ public enum SettingSerializer {
                     JsonArray colors = values.getAsJsonArray("colors");
                     List<ColorSetting> targets = palette.getAllColors();
                     for (int i = 0; i < Math.min(colors.size(), targets.size()); i++) {
-                        decode(targets.get(i), colors.get(i), changes);
+                        decode(null, targets.get(i), colors.get(i), changes);
                     }
                 }
             }
@@ -198,7 +259,7 @@ public enum SettingSerializer {
                     boolean enabled = bool(values.get("state"));
                     changes.add(() -> group.setValue(enabled));
                 }
-                for (Setting child : group.getSubSettings()) prepareSetting(child, values, changes);
+                for (Setting child : group.getSubSettings()) prepareSetting(null, child, values, changes);
             }
             default -> throw new IllegalArgumentException("Unsupported setting type " + setting.getClass());
         }

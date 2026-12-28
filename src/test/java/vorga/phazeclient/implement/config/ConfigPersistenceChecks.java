@@ -33,6 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
@@ -62,6 +63,8 @@ public final class ConfigPersistenceChecks {
             distinctIdsAndLiteralText(root.resolve("distinct"));
             exactProfileValues(root.resolve("numbers"));
             safeProfileOperations(root.resolve("operations"));
+            clipboardLifecycle(root.resolve("clipboard"));
+            backgroundOperations(root.resolve("background"));
             chatHistoryDuringSwitch(root.resolve("history"));
             discordTemplates(root.resolve("discord-templates"));
             portableSettings(root.resolve("portable"));
@@ -77,6 +80,10 @@ public final class ConfigPersistenceChecks {
             shutdownBarrier(root.resolve("shutdown"));
             failureRetry(root.resolve("retry"));
             backupRecovery(root.resolve("backup"));
+            interruptedSave(root.resolve("interrupted"));
+            invalidProfileEnvelope(root.resolve("invalid-envelope"));
+            newerProfileVersion(root.resolve("newer"));
+            legacyProfileVersion(root.resolve("legacy-version"));
             profileNames(root.resolve("names"));
             lifecycleWiring();
         } finally {
@@ -504,6 +511,167 @@ public final class ConfigPersistenceChecks {
                 "after restart, recovery edits persist and both failed files are left for manual repair");
     }
 
+    private static void clipboardLifecycle(Path root) throws Exception {
+        class ClipboardModule extends Module {
+            int transitions;
+            boolean locked;
+            final BooleanSetting first = new BooleanSetting("first", "").setValue(false);
+            final BooleanSetting second = new BooleanSetting("second", "").setValue(false)
+                    .onChange(value -> { if (value) throw new IllegalStateException("mock callback"); });
+
+            ClipboardModule() {
+                super("clipboard", ModuleCategory.OTHER);
+                setup(first, second);
+            }
+
+            @Override public boolean isServerLocked() { return locked; }
+            @Override public void setState(boolean enabled) {
+                boolean previous = state;
+                super.setState(enabled);
+                if (previous != state) transitions++;
+            }
+        }
+        ClipboardModule module = new ClipboardModule();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(module), Runnable::run);
+        manager.enableAutoSave();
+        AtomicInteger notifications = new AtomicInteger();
+        Module.setGlobalStateChangeListener(changed -> {
+            notifications.incrementAndGet();
+            manager.requestAutoSave();
+        });
+        try {
+            JsonObject paste = SettingSerializer.writeFlat(module);
+            paste.addProperty("enabled", true);
+            SettingSerializer.CURRENT.preparePaste(module, paste).run();
+            manager.flushIfDirty();
+            check(module.transitions == 1 && notifications.get() == 1 && read(manager.getConfigFile("default").toPath())
+                    .getAsJsonObject("modules").getAsJsonObject("clipboard").get("enabled").getAsBoolean(),
+                    "pasting only enabled uses the normal module lifecycle and schedules the next tick save");
+            SettingSerializer.CURRENT.preparePaste(module, paste).run();
+            check(module.transitions == 1 && notifications.get() == 1, "an identical paste has no side effects");
+            paste.addProperty("enabled", false);
+            paste.addProperty("bind", 61);
+            SettingSerializer.CURRENT.preparePaste(module, paste).run();
+            check(module.transitions == 2 && module.getKey() == 61 && notifications.get() == 2,
+                    "one paste of state and key publishes one final notification");
+            paste.addProperty("first", true);
+            paste.addProperty("second", true);
+            paste.addProperty("enabled", true);
+            try {
+                SettingSerializer.CURRENT.preparePaste(module, paste).run();
+                throw new AssertionError("failed clipboard callback accepted");
+            } catch (IllegalStateException expected) {
+                check(!module.first.isValue() && !module.second.isValue() && !module.isState()
+                                && notifications.get() == 2, "callback failure rolls back earlier values and discards state updates");
+            }
+            module.locked = true;
+            paste.remove("first");
+            paste.remove("second");
+            SettingSerializer.CURRENT.preparePaste(module, paste).run();
+            check(module.isState() && !module.isEnabled() && module.transitions == 2 && notifications.get() == 3,
+                    "locked modules retain the requested state without activating against server rules");
+        } finally {
+            Module.setGlobalStateChangeListener(null);
+        }
+    }
+
+    private static void backgroundOperations(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        Thread client = Thread.currentThread();
+        try (ExecutorService writer = Executors.newSingleThreadExecutor()) {
+            class ControlledIO {
+                final ArrayDeque<Runnable> disk = new ArrayDeque<>();
+                final ArrayDeque<Runnable> ui = new ArrayDeque<>();
+
+                void step() throws Exception {
+                    writer.submit(disk.removeFirst()).get(5, TimeUnit.SECONDS);
+                    if (!ui.isEmpty()) ui.removeFirst().run();
+                }
+
+                void finish() throws Exception {
+                    for (int i = 0; i < 12 && !disk.isEmpty(); i++) step();
+                    check(disk.isEmpty() && ui.isEmpty(), "bounded profile work finishes without another game tick");
+                }
+            }
+            ControlledIO queue = new ControlledIO();
+            ConfigManager manager = new ConfigManager(root.toFile(), () -> {
+                check(Thread.currentThread() == client, "live modules must only be inspected on the client");
+                return List.of(fixture.module);
+            }, queue.disk::add, vorga.phazeclient.core.Main.menuPreferences(), queue.ui::add);
+            manager.enableAutoSave();
+            manager.saveCurrentConfig();
+            fixture.text.setText("target");
+            manager.saveConfig("other");
+            fixture.text.setText("active");
+            manager.requestAutoSave();
+            manager.flushIfDirty();
+            var loading = manager.loadConfigAsync("other");
+            check(!loading.isDone() && queue.disk.size() == 1 && manager.isProfileBusy()
+                    && !manager.renameConfigAsync("default", "busy").join(), "a busy writer does not block the UI or allow overlapping actions");
+            queue.step(); // autosave
+            queue.step(); // read and prepare the selected card
+            fixture.text.setText("during write");
+            manager.markDirty();
+            queue.finish();
+            Path marker = root.resolve("Phaze/files/current_config.json");
+            check(!loading.join() && fixture.text.getText().equals("during write") && dirtyAt(manager) != 0
+                    && read(marker).get("current_config").getAsString().equals("default"),
+                    "a stale switch restores its marker and never discards edits made during publication");
+            var again = manager.loadConfigAsync("other");
+            queue.finish();
+            check(again.join() && fixture.text.getText().equals("target")
+                    && textOf(read(manager.getConfigFile("default").toPath())).equals("during write"),
+                    "switch persists the newest state before applying the selected card");
+            var export = manager.exportConfigToStringAsync("default");
+            queue.finish();
+            check(textOf(decode(export.join())).equals("during write"), "background export uses the inactive card");
+            var imported = manager.importFromStringAsync(export.join(), "shared");
+            queue.finish();
+            check("shared".equals(imported.join()) && fixture.text.getText().equals("during write"),
+                    "background import applies its validated snapshot on the client");
+            var renamed = manager.renameConfigAsync("shared", "renamed");
+            fixture.text.setText("pending rename");
+            manager.requestAutoSave();
+            manager.flushIfDirty();
+            queue.finish();
+            manager.flushIfDirty();
+            queue.finish();
+            check(renamed.join() && !manager.configExists("shared")
+                    && textOf(read(manager.getConfigFile("renamed").toPath())).equals("pending rename"),
+                    "an edit during rename is published under the new name");
+            check(manager.catalog().names().isEmpty(), "the first menu frame never waits for directory metadata");
+            queue.finish();
+            check(manager.isConfigNameCached("renamed") && manager.catalog().metadata().get("renamed").imported(),
+                    "the immutable card snapshot includes names and source badges");
+            var created = manager.createNewConfigAsync();
+            queue.finish();
+            var deleted = manager.deleteConfigAsync(created.join());
+            queue.finish();
+            check(deleted.join() && !manager.configExists(created.join()) && manager.getCurrentConfigName().equals("default"),
+                    "deleting an active copy selects a valid fallback before removing the former card");
+            var cancelled = manager.loadConfigAsync("other");
+            queue.step();
+            check(cancelled.cancel(false), "a closing screen may abandon the switch result during publication");
+            queue.finish();
+            check(!manager.isProfileBusy() && manager.getCurrentConfigName().equals("other")
+                            && read(marker).get("current_config").getAsString().equals("other")
+                            && fixture.text.getText().equals("target"),
+                    "cancelling a UI callback cannot skip the transaction or leave the manager locked");
+            var back = manager.loadConfigAsync("default");
+            queue.finish();
+            check(back.join(), "another switch is accepted after cancellation");
+            var last = manager.renameConfigAsync("default", "last");
+            writer.submit(queue.disk.removeFirst()).get(5, TimeUnit.SECONDS);
+            manager.finishPendingOnExit();
+            check(!last.isDone() && !queue.ui.isEmpty(), "the emergency barrier does not run owner callbacks");
+            manager.saveOnShutdown();
+            queue.ui.removeFirst().run();
+            check(last.join() && !manager.configExists("default") && manager.configExists("last")
+                    && read(marker).get("current_config").getAsString().equals("last"),
+                    "normal shutdown drains completed writes without waiting on its own client queue");
+        }
+    }
+
     private static void chatHistoryDuringSwitch(Path root) throws Exception {
         class History extends Module {
             final BooleanSetting extended = new BooleanSetting("Longer Chat History", "").setValue(false);
@@ -918,6 +1086,165 @@ public final class ConfigPersistenceChecks {
         check(reopened.getCurrentConfigName().equals("first"), "active-config metadata recovers from its atomic-write backup");
     }
 
+    private static void interruptedSave(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        fixture.text.setText("first save");
+        manager.saveCurrentConfig();
+        Path primary = manager.getConfigFile("default").toPath();
+        Path staged = JsonFiles.temporary(primary);
+        String original = Files.readString(primary);
+        Files.move(primary, staged);
+        fixture.text.setText("unsaved defaults");
+        ConfigManager restarted = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        restarted.saveCurrentConfig();
+        check(Files.notExists(primary) && Files.readString(staged).equals(original),
+                "a staged first save blocks default publication before startup loading");
+        restarted.loadCurrentConfig();
+        check(fixture.text.getText().equals("first save") && Files.readString(primary).equals(original)
+                        && Files.notExists(staged), "a complete first save is recovered before the next write");
+
+        fixture.text.setText("committed");
+        restarted.saveCurrentConfig();
+        Files.writeString(staged, original);
+        Files.writeString(JsonFiles.temporary(JsonFiles.backup(primary)), "{unfinished");
+        fixture.text.setText("new session");
+        restarted.loadCurrentConfig();
+        check(fixture.text.getText().equals("committed"), "a staged rotation cannot displace a committed generation");
+        restarted.saveCurrentConfig();
+        check(textOf(read(JsonFiles.backup(primary))).equals("committed") && Files.notExists(staged)
+                        && Files.notExists(JsonFiles.temporary(JsonFiles.backup(primary))),
+                "the next rotation completes with a verified backup and no stale staging files");
+
+        Path other = manager.getConfigFile("other").toPath();
+        Files.writeString(JsonFiles.backup(other), original);
+        check(List.of(restarted.getConfigList()).contains("other") && restarted.metadata("other").exists()
+                        && restarted.renameConfig("other", "restored") && restarted.loadConfig("restored")
+                        && fixture.text.getText().equals("first save"),
+                "a backup-only profile can still be discovered, renamed and selected");
+
+        Path orphan = JsonFiles.temporary(manager.getConfigFile("new-config1").toPath());
+        JsonObject future = read(primary);
+        future.addProperty("settingsVersion", 3);
+        Files.writeString(orphan, future.toString());
+        restarted.saveConfig("new-config1");
+        check(!restarted.loadConfig("new-config1") && "new-config1".equals(restarted.getUnsupportedProfile())
+                        && "new-config2".equals(restarted.createNewConfig()) && Files.readString(orphan).equals(future.toString()),
+                "a staged future profile is protected from saves, loading and automatic name selection");
+        String committed = Files.readString(primary);
+        String rotated = Files.readString(JsonFiles.backup(primary));
+        for (Path slot : List.of(staged, JsonFiles.temporary(JsonFiles.backup(primary)))) {
+            Files.writeString(slot, future.toString());
+            restarted.saveConfig("default");
+            check(Files.readString(slot).equals(future.toString()) && Files.readString(primary).equals(committed)
+                            && Files.readString(JsonFiles.backup(primary)).equals(rotated),
+                    "an unfinished future rotation blocks publication before any temp file is changed");
+            Files.delete(slot);
+        }
+        Path partial = JsonFiles.temporary(manager.getConfigFile("partial").toPath());
+        Files.writeString(partial, "{unfinished");
+        check(!restarted.loadConfig("partial") && Files.readString(partial).equals("{unfinished"),
+                "an incomplete first save is left untouched for manual repair");
+    }
+
+    private static void invalidProfileEnvelope(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        manager.saveCurrentConfig();
+        manager.saveConfig("other");
+        Path primary = manager.getConfigFile("other").toPath();
+        Path backup = JsonFiles.backup(primary);
+        String previousGood = Files.readString(manager.getConfigFile("default").toPath());
+        Files.writeString(backup, previousGood);
+        Files.writeString(primary, "{}");
+        check(JsonFiles.inspectProfile(primary).status() == JsonFiles.Status.INVALID,
+                "a JSON object without the required modules map is rejected as a profile");
+        manager.saveConfig("other");
+        check(Files.readString(backup).equals(previousGood)
+                        && JsonFiles.inspectProfile(primary).status() == JsonFiles.Status.VALID,
+                "saving over an invalid profile cannot rotate it over the last good backup");
+    }
+
+    private static void newerProfileVersion(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        manager.saveCurrentConfig();
+        Path primary = manager.getConfigFile("default").toPath();
+        Path backup = JsonFiles.backup(primary);
+        String known = Files.readString(primary);
+        Files.writeString(backup, known);
+        JsonObject future = read(primary);
+        future.addProperty("settingsVersion", 3);
+        future.addProperty("futureField", "keep me");
+        String newer = future.toString();
+        Files.writeString(primary, newer);
+        manager.saveCurrentConfig();
+        check(Files.readString(primary).equals(newer) && Files.readString(backup).equals(known),
+                "an externally updated profile cannot be overwritten by a running older client");
+        ConfigManager reopened = new ConfigManager(root.toFile(), () -> List.of(fixture.module), Runnable::run);
+        reopened.loadCurrentConfig();
+        check("default".equals(reopened.getUnsupportedProfile()) && reopened.getRecoveryProfile() != null,
+                "a newer primary is distinguished from corruption even with a compatible backup");
+        reopened.enableAutoSave();
+        fixture.text.setText("new local edit");
+        reopened.requestAutoSave();
+        reopened.flushIfDirty();
+        check(!reopened.loadConfig("default") && reopened.exportConfigToString("default") == null,
+                "cannot silently load the backup or share an unsupported version");
+        reopened.saveConfig("default");
+        reopened.saveOnShutdown();
+        ConfigManager next = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        next.loadCurrentConfig();
+        check(Files.readString(primary).equals(newer) && Files.readString(backup).equals(known)
+                && fixture.text.getText().equals("new local edit"), "both generations survive autosave, shutdown and restart");
+        for (String version : List.of("3", "2147483648", "9223372036854775808", "100e2147483647",
+                "999999999999999999999999999999999999999")) {
+            JsonObject futureBackup = JsonParser.parseString(known).getAsJsonObject();
+            futureBackup.add("settingsVersion", JsonParser.parseString(version));
+            futureBackup.addProperty("futureField", "keep me");
+            String futureBackupText = futureBackup.toString();
+            Files.writeString(primary, known);
+            Files.writeString(backup, futureBackupText);
+            check(JsonFiles.inspectProfile(backup).status() == JsonFiles.Status.UNSUPPORTED,
+                    "integral profile version " + version + " is recognized as unsupported, not malformed");
+            next.saveConfig("default");
+            check(Files.readString(primary).equals(known) && Files.readString(backup).equals(futureBackupText),
+                    "unsupported backup " + version + " survives save without rotation");
+        }
+        Files.delete(primary);
+        Files.createDirectory(primary);
+        Files.writeString(backup, known);
+        check(!next.loadConfig("default") && next.getUnsupportedProfile() == null,
+                "a filesystem failure is not treated as corruption or a future version");
+    }
+
+    private static void legacyProfileVersion(Path root) throws Exception {
+        Path file = Files.createDirectories(root).resolve("old.profile");
+        JsonObject flat = new JsonObject();
+        flat.add("config_test", SettingSerializer.writeFlat(new Fixture().module));
+        Files.writeString(file, flat.toString());
+        check(flat.equals(JsonFiles.readLegacyProfile(file)), "legacy profiles without version or modules retain flat entries");
+        JsonObject current = new JsonObject();
+        current.add("modules", flat);
+        SettingSerializer.markCurrent(current);
+        check(JsonFiles.writeLegacyProfile(file, current) && read(file).equals(current),
+                "compatible flat profiles can be migrated to the current container");
+        JsonObject future = current.deepCopy();
+        future.addProperty("settingsVersion", 3);
+        future.addProperty("futureField", "preserve");
+        Path staged = JsonFiles.temporary(file);
+        Files.writeString(staged, future.toString());
+        check(!JsonFiles.writeLegacyProfile(file, current) && Files.readString(staged).equals(future.toString())
+                && read(file).equals(current), "legacy save preserves a future staged document and the original");
+        Files.delete(staged);
+        for (String protectedText : List.of(future.toString(), "{damaged", "{\"modules\":[]}")) {
+            Files.writeString(file, protectedText);
+            check(JsonFiles.readLegacyProfile(file) == null && !JsonFiles.writeLegacyProfile(file, current)
+                            && Files.readString(file).equals(protectedText),
+                    "legacy rename and save reject incompatible or damaged input before mutation");
+        }
+    }
+
     private static void profileNames(Path root) throws Exception {
         Fixture fixture = new Fixture();
         ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
@@ -1139,23 +1466,27 @@ public final class ConfigPersistenceChecks {
         check(hooks == 1, "Main registers only one JVM config safety net");
         long finalSaves = main.methods.stream().flatMap(method -> calls(method.instructions.toArray()).stream())
                 .filter(call -> call.owner.equals(CONFIG_MANAGER) && call.name.equals("saveOnShutdown")).count();
-        check(finalSaves == 2, "CLIENT_STOPPING and the JVM hook use the shared final-save barrier");
+        long barriers = main.methods.stream().flatMap(method -> calls(method.instructions.toArray()).stream())
+                .filter(call -> call.owner.equals(CONFIG_MANAGER) && call.name.equals("finishPendingOnExit")).count();
+        check(finalSaves == 1 && barriers == 1,
+                "only CLIENT_STOPPING takes a final snapshot, the JVM hook only waits for detached work");
         List<String> saves = main.methods.stream().flatMap(method -> calls(method.instructions.toArray()).stream())
                 .filter(call -> call.owner.equals(CONFIG_MANAGER)).map(call -> call.name).toList();
         check(saves.contains("requestAutoSave") && saves.contains("flushIfDirty") && !saves.contains("flushNow"),
                 "Main batches module notifications and submits detached snapshots on the client tick");
         ClassNode manager = bytecode(CONFIG_MANAGER);
-        for (String methodName : List.of("saveSnapshot", "exportConfigToString")) {
+        for (String methodName : List.of("saveSnapshot", "export")) {
             var method = manager.methods.stream().filter(m -> m.name.equals(methodName)).findFirst().orElseThrow();
             check(calls(method.instructions.toArray()).stream().anyMatch(call -> call.owner.equals(CONFIG_MANAGER)
                             && call.name.equals("buildCurrentConfigJson")), methodName + " reuses the shared snapshot builder");
         }
         String serializer = "vorga/phazeclient/implement/config/SettingSerializer";
-        for (String type : List.of("profile/MenuProfileManager", "components/implement/module/ModuleComponent")) {
+        for (String type : List.of("profile/MenuProfileManager", "ModuleClipboard")) {
             ClassNode client = bytecode("vorga/phazeclient/implement/menu/" + type);
             List<String> methods = client.methods.stream().flatMap(m -> calls(m.instructions.toArray()).stream())
                     .filter(call -> call.owner.equals(serializer)).map(call -> call.name).toList();
-            check(methods.containsAll(List.of("markCurrent", "forDocument", "writeFlat", "prepareFlat")),
+            String reader = type.startsWith("profile/") ? "prepareFlat" : "preparePaste";
+            check(methods.containsAll(List.of("markCurrent", "forDocument", "writeFlat", reader)),
                     type + " delegates both old and current formats to the shared serializer");
         }
     }

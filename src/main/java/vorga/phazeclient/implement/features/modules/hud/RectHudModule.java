@@ -89,12 +89,7 @@ public abstract class RectHudModule extends Module {
     public final SelectSetting backgroundPreset = createBackgroundPreset(background);
 
     static SelectSetting createBackgroundPreset(BooleanSetting background) {
-        return new SelectSetting("Background Preset", "Choose preset background style") {
-            @Override
-            public void setSelected(String value) {
-                super.setSelected(getList().contains(value) ? value : getDefaultSelected());
-            }
-        }
+        return new SelectSetting("Background Preset", "Choose preset background style")
             .value(MenuPalettes.hudPresetNames())
             .selected("Vanilla")
             .visible(() -> background.isValue());

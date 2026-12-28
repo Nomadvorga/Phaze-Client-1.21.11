@@ -40,6 +40,14 @@ public class WindowManager extends AbstractComponent {
         return topVisibleWindow() != null;
     }
 
+    /** A visible popup owns clipboard input until the end of its fade. */
+    public boolean keyPressedOnTop(int keyCode, int scanCode, int modifiers) {
+        AbstractWindow window = topVisibleWindow();
+        if (window == null) return false;
+        if (!window.isClosing()) window.keyPressed(keyCode, scanCode, modifiers);
+        return true;
+    }
+
     private AbstractWindow topVisibleWindow() {
         for (int i = windows.size() - 1; i >= 0; i--) {
             AbstractWindow window = windows.get(i);

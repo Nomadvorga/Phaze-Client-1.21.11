@@ -101,11 +101,11 @@ public final class MenuProfileManager {
         if (!initialized || existing == null || renamed.isBlank() || findExistingProfile(renamed) != null) return false;
         Path from = profilePath(existing);
         Path to = profilePath(renamed);
-        if (Files.exists(to)) return false;
-        JsonObject root = JsonFiles.read(from);
+        if (!Files.notExists(to)) return false;
+        JsonObject root = JsonFiles.readLegacyProfile(from);
         if (root == null) return false;
         root.addProperty("profileName", renamed);
-        if (!JsonFiles.write(to, root, false)) return false;
+        if (!JsonFiles.writeLegacyProfile(to, root)) return false;
         boolean active = existing.equals(activeProfile);
         if (active && !saveActiveProfile(renamed)) {
             deleteFile(to);
@@ -175,7 +175,7 @@ public final class MenuProfileManager {
     private boolean saveProfile(String profileName) {
         String name = sanitizeProfileName(profileName);
         try {
-            if (!JsonFiles.write(profilePath(name), serializeCurrentState(name), false)) return false;
+            if (!JsonFiles.writeLegacyProfile(profilePath(name), serializeCurrentState(name))) return false;
             if (findExistingProfile(name) == null) {
                 profiles.add(name);
                 sortProfiles();

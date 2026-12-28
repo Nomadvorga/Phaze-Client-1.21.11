@@ -235,7 +235,9 @@ public class CategoryComponent extends AbstractComponent {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        visibleComponents.forEach(moduleComponent -> moduleComponent.keyPressed(keyCode, scanCode, modifiers));
+        for (ModuleComponent card : visibleComponents) {
+            if (card.isBinding() && card.keyPressed(keyCode, scanCode, modifiers)) return true;
+        }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
@@ -243,6 +245,21 @@ public class CategoryComponent extends AbstractComponent {
     public boolean charTyped(int chr, int modifiers) {
         visibleComponents.forEach(moduleComponent -> moduleComponent.charTyped(chr, modifiers));
         return super.charTyped(chr, modifiers);
+    }
+
+    public Module hoveredModule() {
+        for (ModuleComponent card : visibleComponents) {
+            if (card.isHover(mouseX, mouseY) && card.getModule().isVisible()) return card.getModule();
+        }
+        return null;
+    }
+
+    public Module moduleById(String id) {
+        Module module = Main.getInstance().getModuleProvider().get(id);
+        if (module == null) return null;
+        MenuScreen menu = MenuScreen.INSTANCE;
+        return matchesFilter(module, menu.getCategory(), menu.getSearchComponent().getText().toLowerCase(Locale.ROOT))
+                ? module : null;
     }
 
     private void drawCategoryTab(DrawContext context, Matrix3x2fc matrix, int mouseX, int mouseY) {
@@ -285,7 +302,7 @@ public class CategoryComponent extends AbstractComponent {
         );
     }
 
-    private boolean shouldRenderContentForCurrentCategory(ModuleCategory currentCategory) {
+    public boolean shouldRenderContentForCurrentCategory(ModuleCategory currentCategory) {
         if (currentCategory == ModuleCategory.SEARCH) {
 
             return category == ModuleCategory.ALL;
@@ -329,11 +346,11 @@ public class CategoryComponent extends AbstractComponent {
         return Math.max(0, maxScroll);
     }
 
-    private boolean shouldRenderComponent(ModuleComponent component, ModuleCategory currentCategory, String searchText) {
-        ModuleCategory moduleCategory = component.getModule().getCategory();
-        ModuleCategory secondaryCategory = component.getModule().getSecondaryCategory();
+    private boolean matchesFilter(Module module, ModuleCategory currentCategory, String searchText) {
+        ModuleCategory moduleCategory = module.getCategory();
+        ModuleCategory secondaryCategory = module.getSecondaryCategory();
 
-        if (!component.getModule().isVisible()) {
+        if (!module.isVisible()) {
             return false;
         }
 
@@ -342,12 +359,12 @@ public class CategoryComponent extends AbstractComponent {
                 return false;
             }
 
-            String moduleName = component.getModule().getLocalizedName().toLowerCase(Locale.ROOT);
+            String moduleName = module.getLocalizedName().toLowerCase(Locale.ROOT);
             if (moduleName.contains(searchText)) {
                 return true;
             }
 
-            return component.getModule().settings().stream().anyMatch(setting ->
+            return module.settings().stream().anyMatch(setting ->
                     searchInSetting(setting, searchText)
             );
         }
@@ -364,7 +381,7 @@ public class CategoryComponent extends AbstractComponent {
         List<ModuleComponent> nextVisible = scratchVisible;
         nextVisible.clear();
         for (ModuleComponent moduleComponent : moduleComponents) {
-            if (shouldRenderComponent(moduleComponent, currentCategory, currentSearchText)) {
+            if (matchesFilter(moduleComponent.getModule(), currentCategory, currentSearchText)) {
                 nextVisible.add(moduleComponent);
             }
         }

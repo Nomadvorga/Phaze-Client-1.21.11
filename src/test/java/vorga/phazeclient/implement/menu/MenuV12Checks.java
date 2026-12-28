@@ -222,7 +222,7 @@ public final class MenuV12Checks {
         manager.superName = "java/lang/Object";
         manager.interfaces.clear();
         manager.fields.removeIf(field -> !field.name.equals("windows"));
-        manager.methods.removeIf(method -> !Set.of("topVisibleWindow", "hasVisibleWindows").contains(method.name));
+        manager.methods.removeIf(method -> !Set.of("topVisibleWindow", "hasVisibleWindows", "keyPressedOnTop").contains(method.name));
         String originalWindow = WINDOWS + "AbstractWindow";
         String stubWindow = WindowStub.class.getName().replace('.', '/');
         for (MethodNode method : manager.methods) {
@@ -250,10 +250,17 @@ public final class MenuV12Checks {
         windows.add(fading);
         windows.add(finished);
         check(top.invoke(instance) == fading, "finished windows are skipped, fading windows still own the top layer");
+        Method shortcut = type.getMethod("keyPressedOnTop", int.class, int.class, int.class);
+        check((boolean) shortcut.invoke(instance, 86, 0, 2) && lower.shortcuts == 0 && fading.shortcuts == 1
+                        && finished.shortcuts == 0, "only the top visible window receives keyboard shortcuts");
+        fading.closing = true;
+        check((boolean) shortcut.invoke(instance, 86, 0, 2) && lower.shortcuts == 0 && fading.shortcuts == 1,
+                "closing popup keeps input from reaching either layer");
         fading.finished = true;
         check(top.invoke(instance) == lower, "the next visible window becomes top after fade completion");
         lower.finished = true;
-        check(!(boolean) type.getMethod("hasVisibleWindows").invoke(instance), "finished fades no longer block the menu");
+        check(!(boolean) type.getMethod("hasVisibleWindows").invoke(instance)
+                        && !(boolean) shortcut.invoke(instance, 86, 0, 2), "finished fades no longer block the menu");
     }
 
     private static void textFocusAndCompletion() throws Exception {
@@ -292,6 +299,8 @@ public final class MenuV12Checks {
         set(type, field, "cursorPosition", 2);
         set(type, field, "selectionStart", -1);
         set(type, field, "selectionEnd", -1);
+        check((boolean) key.invoke(field, 86, 0, 10) && (boolean) key.invoke(field, 67, 0, 10),
+                "focused settings own clipboard shortcuts before a module paste");
         check((boolean) key.invoke(field, 258, 0, 0) && setting.getText().equals("{player}"),
                 "Tab completes and persists the focused template immediately");
         check((boolean) key.invoke(field, 258, 0, 1) && setting.getText().equals("{ping}"),
@@ -321,10 +330,21 @@ public final class MenuV12Checks {
     }
 
     private static void clipboardContracts() throws Exception {
+        ClassNode menu = readClass(MENU + "MenuScreen");
+        ClassNode card = readClass(COMPONENTS + "module/ModuleComponent");
+        check(calls(method(menu, "keyPressed")).stream().filter(call -> call.owner.equals(menu.name)
+                        && call.name.equals("routeClipboard")).count() == 1,
+                "the screen owns a single clipboard route for Ctrl/Cmd+C and Ctrl/Cmd+V");
+        check(card.methods.stream().flatMap(handler -> calls(handler).stream()).noneMatch(call ->
+                        call.name.contains("Clipboard") || call.name.equals("preparePaste")),
+                "prewarmed module cards do not read the clipboard or reapply a paste");
+        MethodNode route = method(menu, "routeClipboard");
+        check(callIndex(route, COMPONENTS + "other/SearchComponent", "pasteText") >= 0
+                        && callIndex(route, MENU + "ModuleClipboard", "paste") >= 0,
+                "search text and module imports share the screen clipboard owner");
         for (String[] target : new String[][]{
                 {SETTINGS + "TextComponent", "pasteFromClipboard"},
-                {COMPONENTS + "other/SearchComponent", "keyPressed"},
-                {COMPONENTS + "module/ModuleComponent", "pasteModuleConfig"}}) {
+                {MENU + "ModuleClipboard", "readMinecraft"}}) {
             ClassNode component = readClass(target[0]);
             check(callIndex(method(component, target[1]), "net/minecraft/client/Keyboard", "getClipboard") >= 0,
                     "paste uses Minecraft's format-unavailable handling: " + target[0]);
@@ -341,6 +361,10 @@ public final class MenuV12Checks {
 
     public static final class WindowStub {
         public boolean finished;
+        public boolean closing;
+        public int shortcuts;
+        public boolean isClosing() { return closing; }
+        public boolean keyPressed(int key, int scan, int modifiers) { shortcuts++; return false; }
         public WindowStub(boolean finished) { this.finished = finished; }
         public boolean isCloseAnimationFinished() { return finished; }
     }

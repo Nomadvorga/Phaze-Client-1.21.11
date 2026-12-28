@@ -30,14 +30,14 @@ public final class ConfigsViewChecks {
                         && reads(method(view, "mouseClicked"), "smoothScrollOffset"),
                 "drawing and hit testing use the same eased scroll position");
         List<String> actions = calls(method(view, "handleActionClick"));
-        check(actions.containsAll(List.of("openConfigRenameModal", "openConfigShareModal", "deleteConfig")),
+        check(actions.containsAll(List.of("openConfigRenameModal", "openConfigShareModal", "deleteConfigAsync")),
                 "rename, share and delete still use the existing flows");
         ClassNode modal = readClass(ConfigShareModalComponent.class);
         List<String> share = calls(method(modal, "triggerShare"));
-        check(share.contains("exportConfigToString") && !share.contains("exportCurrentToString"),
+        check(share.contains("exportConfigToStringAsync") && !share.contains("exportCurrentToString"),
                 "share exports the selected card");
         List<String> rename = calls(method(modal, "triggerRename"));
-        check(rename.contains("renameConfig") && !rename.contains("getMethod") && !rename.contains("renameTo"),
+        check(rename.contains("renameConfigAsync") && !rename.contains("getMethod") && !rename.contains("renameTo"),
                 "rename uses the manager's checked operation directly");
         List<String> clipped = calls(method(view, "renderRows"));
         check(clipped.indexOf("flushIfBatching") < clipped.indexOf("enableScissor")

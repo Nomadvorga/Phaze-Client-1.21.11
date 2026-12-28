@@ -10,15 +10,11 @@ import vorga.phazeclient.core.Main;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,15 +24,12 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.GZIPOutputStream;
 
-import static vorga.phazeclient.implement.config.JsonFiles.GSON;
+import static java.util.concurrent.CompletableFuture.completedFuture;
 import static vorga.phazeclient.implement.config.JsonFiles.backup;
 
 public final class ConfigManager {
     private static final Logger LOG = LoggerFactory.getLogger(ConfigManager.class);
-    private static final String SHARE_PREFIX = "PHAZE1:";
     private static final Executor AUTOSAVE_WRITER = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().name("phaze-config-save").daemon().factory());
     private static final class Holder {
@@ -46,10 +39,12 @@ public final class ConfigManager {
     private final File configsDir;
     private final File currentConfigFile;
     private final Supplier<List<Module>> moduleSupplier;
-    private final Executor writer;
+    private final ProfileQueue actions;
+    private final ProfileCatalog catalog;
     private final MenuPreferences menu;
     private final ConfigMetadata.Cache metadata = new ConfigMetadata.Cache();
-    private CompletableFuture<Boolean> pendingSave;
+    private volatile CompletableFuture<Boolean> pendingSave;
+    private long revision;
     private boolean saveNextTick;
     private File currentConfig;
     private String currentConfigName = "default";
@@ -58,6 +53,7 @@ public final class ConfigManager {
     private boolean recoveredFromBackup;
     private String recoveryProfile;
     private String failedProfile;
+    private String unsupportedProfile;
 
     private static final long AUTOSAVE_DEBOUNCE_MS = 250L;
     private volatile long dirtyAt = 0L;
@@ -82,11 +78,20 @@ public final class ConfigManager {
     }
 
     ConfigManager(File minecraftDir, Supplier<List<Module>> moduleSupplier, Executor writer, MenuPreferences menu) {
+        this(minecraftDir, moduleSupplier, writer, menu, command -> MinecraftClient.getInstance().execute(command));
+    }
+
+    ConfigManager(File minecraftDir, Supplier<List<Module>> moduleSupplier, Executor writer, MenuPreferences menu, Executor owner) {
         this.menu = menu;
-        this.writer = writer;
+        this.actions = new ProfileQueue(writer, command -> owner.execute(() -> {
+            synchronized (ConfigManager.this) {
+                command.run();
+            }
+        }));
         this.moduleSupplier = moduleSupplier;
         File configDir = new File(minecraftDir, "Phaze");
         configsDir = new File(configDir, "configs");
+        catalog = new ProfileCatalog(writer, this::listConfigNames, name -> ProfileFiles.displaySource(getConfigFile(name).toPath()));
         File filesDir = new File(configDir, "files");
         currentConfigFile = new File(filesDir, "current_config.json");
 
@@ -101,7 +106,7 @@ public final class ConfigManager {
         if (name == null) name = readActiveName(backup(marker));
         select(name != null ? name : "default");
         // Never publish defaults over a profile that has not been loaded successfully yet.
-        activeLoaded = Files.notExists(currentConfig.toPath()) && Files.notExists(backup(currentConfig.toPath()));
+        activeLoaded = ProfileFiles.vacant(currentConfig.toPath());
     }
 
     private static boolean validName(String name) {
@@ -145,14 +150,14 @@ public final class ConfigManager {
     }
 
     public synchronized void setCurrentConfigName(String name) {
-        if (isLoadingConfig || shutdownSaved || !validName(name)) return;
+        if (isProfileBusy() || !validName(name)) return;
         finishAutoSave();
         File target = getConfigFile(name);
         if (target.equals(currentConfig) && activeLoaded) {
             if (saveActiveName(name)) select(name);
             return;
         }
-        if (!Files.notExists(target.toPath()) || !Files.notExists(backup(target.toPath()))) {
+        if (!ProfileFiles.vacant(target.toPath())) {
             loadConfig(name);
             return;
         }
@@ -173,7 +178,7 @@ public final class ConfigManager {
     }
 
     public synchronized void save(File configFile) {
-        if (isLoadingConfig || shutdownSaved) return;
+        if (isProfileBusy()) return;
         finishAutoSave();
         saveSnapshot(configFile);
     }
@@ -199,10 +204,13 @@ public final class ConfigManager {
 
     // No manager lock or Minecraft state on the writer thread. Explicit profile actions can safely join it.
     private static boolean publishSnapshot(Path path, JsonObject snapshot, boolean recovered) {
-        JsonObject existing = recovered ? null : JsonFiles.read(path);
-        JsonObject markerSource = existing != null ? existing : JsonFiles.read(backup(path));
+        // Recheck on the writer as the files may have been replaced since the last load.
+        ProfileFiles files = ProfileFiles.read(path);
+        if (files.protectedFile() || (files.missing() && !Files.notExists(JsonFiles.temporary(path)))) return false;
+        JsonObject existing = recovered ? null : files.primary().document();
+        JsonObject markerSource = existing != null ? existing : files.backup().document();
         if (isImported(markerSource)) snapshot.addProperty("imported", true);
-        return JsonFiles.write(path, snapshot, existing != null);
+        return JsonFiles.writeProfile(path, snapshot, existing != null);
     }
 
     public void saveConfig(String configName) {
@@ -213,29 +221,51 @@ public final class ConfigManager {
         return exportConfigToString(currentConfigName);
     }
 
+    public synchronized boolean isProfileBusy() {
+        return actions.busy() || isLoadingConfig || shutdownSaved;
+    }
+
+    /** Client-thread entry point. The existing writer always finishes first, with no join on a UI action. */
+    private <T> CompletableFuture<T> operation(boolean background, T failure, Supplier<CompletableFuture<T>> work) {
+        if (isProfileBusy()) return completedFuture(failure);
+        return actions.start(background, failure, () -> {
+            if (pendingSave == null) return work.get();
+            if (!background) {
+                finishAutoSave();
+                return work.get();
+            }
+            return actions.await(pendingSave).handle((saved, error) -> finishAutoSave())
+                    .thenCompose(saved -> work.get());
+        });
+    }
+
     /** Preserve unsaved edits only for the active card. Never substitute it for a missing selection. */
     public synchronized String exportConfigToString(String name) {
-        if (!validName(name)) return null;
+        return export(name, false).join();
+    }
+
+    public synchronized CompletableFuture<String> exportConfigToStringAsync(String name) {
+        return export(name, true);
+    }
+
+    private CompletableFuture<String> export(String name, boolean background) {
+        if (!validName(name) || isProfileBusy()) return completedFuture(null);
+        // Capture the exact state the user chose, including edits made while an older save was pending.
+        JsonObject live;
         try {
-            JsonObject config;
-            if (getConfigFile(name).equals(currentConfig) && activeLoaded) {
-                config = buildCurrentConfigJson();
-            } else {
-                config = JsonFiles.read(getConfigFile(name).toPath());
-                if (config == null) return null;
-                ConfigSnapshot.prepare(config.deepCopy(), moduleSupplier.get(), menu);
-                config.remove("imported");
-            }
-            ConfigSharing.filterDocument(config);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            try (GZIPOutputStream gz = new GZIPOutputStream(out)) {
-                gz.write(GSON.toJson(config).getBytes(StandardCharsets.UTF_8));
-            }
-            return SHARE_PREFIX + Base64.getEncoder().withoutPadding().encodeToString(out.toByteArray());
-        } catch (IOException | RuntimeException ex) {
-            LOG.error("Could not export config {}", name, ex);
-            return null;
+            live = getConfigFile(name).equals(currentConfig) && activeLoaded ? buildCurrentConfigJson() : null;
+        } catch (RuntimeException failure) {
+            LOG.warn("Could not snapshot config {}", name, failure);
+            return completedFuture(null);
         }
+        return operation(background, null, () -> {
+            if (live != null) return actions.io(() -> ProfileTransfer.encode(live));
+            Path path = getConfigFile(name).toPath();
+            return actions.io(() -> JsonFiles.inspectProfile(ProfileFiles.displaySource(path)).document()).thenCompose(document -> {
+                if (document == null || prepareSnapshot(path, document.deepCopy()) == null) return completedFuture(null);
+                return actions.io(() -> ProfileTransfer.encode(document));
+            });
+        });
     }
 
     public String importFromString(String shareString) {
@@ -243,64 +273,67 @@ public final class ConfigManager {
     }
 
     public synchronized String importFromString(String shareString, String preferredName) {
-        if (isLoadingConfig || shutdownSaved || shareString == null) return null;
-        String trimmed = shareString.trim();
-        if (trimmed.startsWith("\"") && trimmed.endsWith("\"") && trimmed.length() > 1) {
-            trimmed = trimmed.substring(1, trimmed.length() - 1);
-        }
-        if (!trimmed.startsWith(SHARE_PREFIX)) return null;
-        try {
-            byte[] gz = Base64.getDecoder().decode(trimmed.substring(SHARE_PREFIX.length()));
-            JsonObject parsed;
-            try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(gz))) {
-                parsed = GSON.fromJson(new String(in.readAllBytes(), StandardCharsets.UTF_8), JsonObject.class);
-            }
-            if (parsed == null) return null;
+        return importProfile(shareString, preferredName, false).join();
+    }
+
+    public synchronized CompletableFuture<String> importFromStringAsync(String shareString, String preferredName) {
+        return importProfile(shareString, preferredName, true);
+    }
+
+    private record Import(String name, JsonObject document) {}
+
+    private CompletableFuture<String> importProfile(String shareString, String preferredName, boolean background) {
+        if (shareString == null) return completedFuture(null);
+        long expected = revision;
+        File active = currentConfig;
+        return operation(background, null, () -> actions.io(() -> {
+            JsonObject parsed = ProfileTransfer.decode(shareString);
+            return parsed == null ? null : new Import(pickImportName(preferredName, active), parsed);
+        }).thenCompose(data -> {
+            if (data == null || revision != expected) return completedFuture(null);
+            JsonObject parsed = data.document();
             parsed.addProperty("imported", true);
-            String name = pickImportName(preferredName);
             List<Module> modules = moduleSupplier.get();
             ConfigSharing.prepareImport(parsed, modules);
             Runnable apply = ConfigSnapshot.prepare(parsed.deepCopy(), modules, menu);
-            if (!activate(name, apply, parsed, false)) return null;
-            // Local account values live only in memory until the first normal save of the sanitized share.
-            // Protect them from an immediate click on the active card, including for legacy imports.
-            markDirty();
-            return name;
-        } catch (IOException | RuntimeException ex) {
-            LOG.warn("Could not import config", ex);
-            return null;
-        }
+            return activate(data.name(), apply, parsed, false).thenApply(committed -> {
+                if (!committed) return null;
+                // Preserve local account fields until the first normal save of the sanitized share.
+                markDirty();
+                return data.name();
+            });
+        }));
     }
 
-    private boolean nameAvailable(String name) {
+    private boolean nameAvailable(String name, File active) {
         File file = getConfigFile(name);
-        return !file.equals(currentConfig) && Files.notExists(file.toPath()) && Files.notExists(backup(file.toPath()));
+        return !file.equals(active) && ProfileFiles.vacant(file.toPath());
     }
 
-    private String pickImportName(String preferredName) {
+    private String pickImportName(String preferredName, File active) {
         if (preferredName != null) {
             String sanitised = preferredName.trim();
             if (!sanitised.isEmpty()
                     && sanitised.matches("[A-Za-z0-9_\\-]{1,32}")
-                    && nameAvailable(sanitised)) {
+                    && nameAvailable(sanitised, active)) {
                 return sanitised;
             }
             if (sanitised.matches("[A-Za-z0-9_\\-]{1,30}")) {
                 for (int i = 2; i < 1000; i++) {
                     String candidate = sanitised + "_" + i;
-                    if (nameAvailable(candidate)) {
+                    if (nameAvailable(candidate, active)) {
                         return candidate;
                     }
                 }
             }
         }
-        return nextImportedName();
+        return nextImportedName(active);
     }
 
-    private String nextImportedName() {
+    private String nextImportedName(File active) {
         for (int i = 1; i < 1000; i++) {
             String candidate = i == 1 ? "imported" : "imported_" + i;
-            if (nameAvailable(candidate)) {
+            if (nameAvailable(candidate, active)) {
                 return candidate;
             }
         }
@@ -326,7 +359,7 @@ public final class ConfigManager {
 
         config.add("modules", modules);
         Theme theme = Theme.getInstance();
-        config.addProperty("theme", theme.menuTheme.getSelected());
+        config.addProperty("theme", theme.menuTheme.getSerializedSelection());
         config.addProperty("blurRadius", theme.blurRadius.getValue());
         config.addProperty("menuPanoramaSpeed", menu.getPanoramaSpeed());
         config.addProperty("menuGuiFpsLimit", menu.getGuiFpsLimit());
@@ -339,7 +372,7 @@ public final class ConfigManager {
     }
 
     public synchronized void saveCurrentConfig() {
-        if (isLoadingConfig || shutdownSaved) {
+        if (isProfileBusy()) {
             return;
         }
         saveCurrentConfigInternal();
@@ -360,10 +393,15 @@ public final class ConfigManager {
 
     public synchronized void saveOnShutdown() {
         if (shutdownSaved || isLoadingConfig) return;
+        actions.drain();
         if (saveCurrentConfigInternal()) {
             shutdownSaved = true;
             autoSaveEnabled = false;
         }
+    }
+
+    public void finishPendingOnExit() {
+        actions.finishPendingOnExit(pendingSave);
     }
 
     public synchronized void enableAutoSave() {
@@ -371,6 +409,7 @@ public final class ConfigManager {
     }
 
     public synchronized void markDirty() {
+        if (!isLoadingConfig) revision++;
         if (autoSaveEnabled && !isLoadingConfig) {
             dirtyAt = System.currentTimeMillis();
         }
@@ -378,13 +417,14 @@ public final class ConfigManager {
 
     /** Module toggles and key changes skip the slider debounce and share one end-of-tick snapshot. */
     public synchronized void requestAutoSave() {
+        if (!isLoadingConfig) revision++;
         if (!autoSaveEnabled || isLoadingConfig || shutdownSaved) return;
         saveNextTick = true;
         dirtyAt = System.currentTimeMillis();
     }
 
     public synchronized void flushIfDirty() {
-        if (!autoSaveEnabled || isLoadingConfig || shutdownSaved || !activeLoaded) return;
+        if (!autoSaveEnabled || isLoadingConfig || shutdownSaved || !activeLoaded || actions.busy()) return;
         if (pendingSave != null && !pendingSave.isDone()) return;
         finishAutoSave();
         if (dirtyAt == 0L || (!saveNextTick && System.currentTimeMillis() - dirtyAt < AUTOSAVE_DEBOUNCE_MS)) return;
@@ -396,8 +436,8 @@ public final class ConfigManager {
             Path marker = currentConfigFile.toPath();
             String name = currentConfigName;
             boolean recovered = recoveredFromBackup;
-            pendingSave = CompletableFuture.supplyAsync(() -> publishSnapshot(path, snapshot, recovered)
-                    && saveActiveName(marker, name), writer);
+            pendingSave = actions.submit(() -> publishSnapshot(path, snapshot, recovered)
+                    && saveActiveName(marker, name));
         } catch (RuntimeException ex) {
             dirtyAt = System.currentTimeMillis();
             LOG.error("Could not schedule save of {}", currentConfig, ex);
@@ -430,38 +470,63 @@ public final class ConfigManager {
         saveCurrentConfig();
     }
 
-    /** Re-selecting the active card during the autosave delay must not discard an edit. */
     public synchronized boolean loadConfig(String name) {
-        if (activeLoaded && (dirtyAt != 0L || pendingSave != null) && validName(name) && getConfigFile(name).equals(currentConfig)) {
-            return !isLoadingConfig && !shutdownSaved;
-        }
-        boolean loaded = reloadFromDisk(name);
-        if (!loaded) failedProfile = name;
-        return loaded;
+        return load(name, false).join();
     }
 
-    private boolean reloadFromDisk(String name) {
-        if (isLoadingConfig || shutdownSaved || !validName(name)) return false;
-        if (!finishAutoSave() && getConfigFile(name).equals(currentConfig)) return false;
+    public synchronized CompletableFuture<Boolean> loadConfigAsync(String name) {
+        return load(name, true);
+    }
+
+    private CompletableFuture<Boolean> load(String name, boolean background) {
+        if (!validName(name) || isProfileBusy()) return completedFuture(false);
+        // Re-selecting a dirty card must not discard an edit, even while a save is queued.
+        if (activeLoaded && (dirtyAt != 0L || pendingSave != null) && getConfigFile(name).equals(currentConfig)) {
+            return completedFuture(true);
+        }
+        long expected = revision;
+        return operation(background, false, () -> reloadFromDisk(name, expected)).thenApply(loaded -> {
+            if (!loaded && expected == revision) failedProfile = name;
+            return loaded;
+        });
+    }
+
+    private CompletableFuture<Boolean> reloadFromDisk(String name, long expected) {
         Path path = getConfigFile(name).toPath();
-        if (name.equals("default") && Files.notExists(path) && Files.notExists(backup(path))) {
+        return actions.io(() -> ProfileFiles.forLoad(path)).thenCompose(files -> {
+            if (expected != revision) return completedFuture(false);
+            LoadedProfile profile = prepareLoad(name, files);
+            if (profile == null) return completedFuture(false);
+            return activate(name, profile.apply, null, profile.recovered);
+        });
+    }
+
+    private record LoadedProfile(Runnable apply, boolean recovered) {}
+
+    private LoadedProfile prepareLoad(String name, ProfileFiles files) {
+        Path path = getConfigFile(name).toPath();
+        if (name.equals(unsupportedProfile)) unsupportedProfile = null;
+        if (files.protectedFile()) {
+            if (files.unsupported()) unsupportedProfile = name;
+            return null;
+        }
+        if (name.equals("default") && files.missing()) {
             JsonObject defaults = new JsonObject();
             defaults.add("modules", new JsonObject());
-            return activate(name, ConfigSnapshot.prepare(defaults, moduleSupplier.get(), menu), null, false);
+            return new LoadedProfile(ConfigSnapshot.prepare(defaults, moduleSupplier.get(), menu), false);
         }
-        Runnable prepared = readSnapshot(path);
-        if (prepared != null) return activate(name, prepared, null, false);
-        Runnable fallback = readSnapshot(backup(path));
+        Runnable prepared = prepareSnapshot(path, files.primary().document());
+        if (prepared != null) return new LoadedProfile(prepared, false);
+        Runnable fallback = prepareSnapshot(backup(path), files.backup().document());
         if (fallback != null) {
             LOG.warn("Restoring {} from its backup", path);
-            return activate(name, fallback, null, true);
+            return new LoadedProfile(fallback, true);
         }
         LOG.warn("No readable config or backup for {}", path);
-        return false;
+        return null;
     }
 
-    private Runnable readSnapshot(Path path) {
-        JsonObject config = JsonFiles.read(path);
+    private Runnable prepareSnapshot(Path path, JsonObject config) {
         if (config == null) return null;
         try {
             return ConfigSnapshot.prepare(config, moduleSupplier.get(), menu);
@@ -471,60 +536,83 @@ public final class ConfigManager {
         }
     }
 
-    /** The caller holds the manager lock. Keep dirtyAt and the active file intact on any failure. */
-    private boolean activate(String name, Runnable prepared, JsonObject newFile, boolean recovered) {
-        finishAutoSave();
-        isLoadingConfig = true;
-        File target = getConfigFile(name);
-        boolean switching = !target.equals(currentConfig);
-        boolean created = false;
-        boolean committed = false;
-        try {
-            JsonObject previous = prepared == null ? newFile.deepCopy() : buildCurrentConfigJson();
-            if (switching && activeLoaded && !writeSnapshot(currentConfig, previous)) {
-                dirtyAt = System.currentTimeMillis();
-                return false;
-            }
-            if (newFile != null) {
-                if (!nameAvailable(name) || !JsonFiles.write(target.toPath(), newFile, false)) return false;
-                created = true;
-            }
-            if (switching && !saveActiveName(name)) return false;
-            // A copy is already live. Reapplying it would unnecessarily reset modules and their transient state.
-            if (prepared != null) ConfigEffects.apply(() -> {
-                try {
-                    if (newFile == null) applyInCodeDefaults();
-                    else resetDefaults(true);
-                    prepared.run();
-                } catch (RuntimeException failure) {
-                    if (switching && !saveActiveName(currentConfigName)) LOG.error("Could not restore active profile metadata");
-                    try {
-                        applyConfigJson(previous);
-                    } catch (RuntimeException rollback) {
-                        failure.addSuppressed(rollback);
-                    }
-                    throw failure;
-                }
-            });
-            select(name);
-            activeLoaded = true;
-            recoveredFromBackup = recovered;
-            if (name.equals(failedProfile)) failedProfile = null;
-            saveNextTick = false;
-            dirtyAt = 0L;
-            committed = true;
-            return true;
-        } catch (RuntimeException ex) {
-            LOG.error("Could not activate config {}", name, ex);
-            return false;
-        } finally {
-            isLoadingConfig = false;
-            if (created) {
-                if (!committed) deleteFiles(target.toPath());
-                metadata.invalidate(target.toPath());
-                invalidateConfigList();
-            }
+    /** All values crossing to the writer are immutable paths, flags or detached documents. */
+    private record Activation(String name, File target, String oldName, File oldFile, Path marker,
+                              boolean writeOld, boolean recoveredOld, JsonObject previous, JsonObject creating) {
+        boolean switching() {
+            return !target.equals(oldFile);
         }
+
+        boolean publish() {
+            if (writeOld && !publishSnapshot(oldFile.toPath(), previous, recoveredOld)) return false;
+            if (creating != null) {
+                Path path = target.toPath();
+                if (!ProfileFiles.vacant(path) || !JsonFiles.writeProfile(path, creating, false)) {
+                    return false;
+                }
+            }
+            if (!switching() || saveActiveName(marker, name)) return true;
+            if (creating != null) deleteFiles(target.toPath());
+            return false;
+        }
+
+        boolean undoPublication() {
+            if (switching() && !saveActiveName(marker, oldName)) LOG.error("Could not restore active profile metadata");
+            if (creating != null) deleteFiles(target.toPath());
+            return false;
+        }
+    }
+
+    private CompletableFuture<Boolean> activate(String name, Runnable prepared, JsonObject newFile, boolean recovered) {
+        File target = getConfigFile(name);
+        long expected = revision;
+        JsonObject previous = prepared == null ? newFile.deepCopy() : buildCurrentConfigJson();
+        Activation disk = new Activation(name, target, currentConfigName, currentConfig, currentConfigFile.toPath(),
+                !target.equals(currentConfig) && activeLoaded, recoveredFromBackup, previous, newFile);
+        return actions.io(disk::publish).thenCompose(published -> {
+            if (disk.writeOld) metadata.invalidate(disk.oldFile.toPath());
+            if (newFile != null) metadata.invalidate(target.toPath());
+            invalidateConfigList();
+            if (!published) {
+                if (disk.writeOld) dirtyAt = System.currentTimeMillis();
+                return completedFuture(false);
+            }
+            // Changes made while saving the old profile stay live and are picked up by autosave.
+            if (expected != revision) return actions.io(disk::undoPublication);
+            isLoadingConfig = true;
+            try {
+                // Creating a copy must not reset transient state or re-activate any modules.
+                if (prepared != null) applyWithRollback(prepared, previous, newFile != null);
+                select(name);
+                activeLoaded = true;
+                recoveredFromBackup = recovered;
+                if (name.equals(failedProfile)) failedProfile = null;
+                saveNextTick = false;
+                dirtyAt = 0L;
+                return completedFuture(true);
+            } catch (RuntimeException failure) {
+                LOG.error("Could not activate config {}", name, failure);
+                return actions.io(disk::undoPublication);
+            } finally {
+                isLoadingConfig = false;
+            }
+        });
+    }
+
+    private void applyWithRollback(Runnable prepared, JsonObject previous, boolean importing) {
+        ConfigEffects.apply(() -> {
+            try {
+                resetDefaults(importing);
+                prepared.run();
+            } catch (RuntimeException failure) {
+                try {
+                    applyConfigJson(previous);
+                } catch (RuntimeException rollback) {
+                    failure.addSuppressed(rollback);
+                }
+                throw failure;
+            }
+        });
     }
 
     private void applyConfigJson(JsonObject config) {
@@ -562,10 +650,11 @@ public final class ConfigManager {
     }
 
     public synchronized void loadCurrentConfig() {
-        if (isLoadingConfig || shutdownSaved || reloadFromDisk(currentConfigName) || activeLoaded) return;
+        if (isProfileBusy()) return;
+        if (operation(false, false, () -> reloadFromDisk(currentConfigName, revision)).join() || activeLoaded) return;
         // Initial load failed for both copies. Keep both untouched, including on the next shutdown.
         failedProfile = currentConfigName;
-        String replacement = nextNewConfigName("recovered-");
+        String replacement = nextNewConfigName("recovered-", currentConfig);
         if (replacement == null) return;
         select(replacement);
         recoveryProfile = replacement;
@@ -582,46 +671,41 @@ public final class ConfigManager {
         return failedProfile;
     }
 
+    public synchronized String getUnsupportedProfile() {
+        return unsupportedProfile;
+    }
+
     public synchronized String getRecoveryProfile() {
         return recoveryProfile;
     }
 
-    public String[] getConfigList() {
-        ConfigListSnapshot snapshot = configListSnapshot;
-        long now = System.nanoTime();
-        if (snapshot != null && now - snapshot.checkedNs() < CONFIG_LIST_RECHECK_NS) {
-            return snapshot.names().clone();
-        }
-        long generation = configListGeneration.get();
-        long stamp = configsDir.lastModified();
-        String[] names = snapshot != null && stamp != 0L && stamp == snapshot.directoryStamp()
-                ? snapshot.names()
-                : listConfigNames();
-        if (configListGeneration.get() == generation) {
-            configListSnapshot = new ConfigListSnapshot(names, stamp, now);
-        }
-        return names.clone();
+    public synchronized ProfileCatalog.Snapshot catalog() {
+        return catalog.current(!isProfileBusy());
     }
 
-    private record ConfigListSnapshot(String[] names, long directoryStamp, long checkedNs) {}
+    public boolean isConfigNameCached(String name) {
+        return catalog.current(false).names().stream().anyMatch(name::equalsIgnoreCase);
+    }
 
-    private static final long CONFIG_LIST_RECHECK_NS = 250_000_000L;
-    private volatile ConfigListSnapshot configListSnapshot;
-    private final java.util.concurrent.atomic.AtomicLong configListGeneration = new java.util.concurrent.atomic.AtomicLong();
+    /** Synchronous compatibility API. Rendering and hit testing use catalog() instead. */
+    public String[] getConfigList() {
+        return listConfigNames();
+    }
 
     private void invalidateConfigList() {
-        configListGeneration.incrementAndGet();
-        configListSnapshot = null;
+        catalog.invalidate();
     }
 
     private String[] listConfigNames() {
-        File[] files = configsDir.listFiles((dir, name) -> name.endsWith(".Phaze"));
+        File[] files = configsDir.listFiles((dir, name) -> name.endsWith(".Phaze")
+                || name.endsWith(".Phaze.bak") || name.endsWith(".Phaze.tmp"));
 
         Set<String> uniqueNames = new LinkedHashSet<>();
         uniqueNames.add("default");
         if (files != null) {
             for (File file : files) {
-                if (file.isFile()) uniqueNames.add(file.getName().substring(0, file.getName().length() - ".Phaze".length()));
+                String name = file.getName().substring(0, file.getName().lastIndexOf(".Phaze"));
+                if (validName(name) && file.isFile()) uniqueNames.add(name);
             }
         }
 
@@ -644,7 +728,7 @@ public final class ConfigManager {
     }
 
     public synchronized boolean configExists(String configName) {
-        return getConfigFile(configName).exists();
+        return Files.isRegularFile(ProfileFiles.displaySource(getConfigFile(configName).toPath()));
     }
 
     private static boolean isImported(JsonObject config) {
@@ -653,36 +737,71 @@ public final class ConfigManager {
     }
 
     public synchronized ConfigMetadata metadata(String configName) {
-        return metadata.read(getConfigFile(configName).toPath());
+        return metadata.read(ProfileFiles.displaySource(getConfigFile(configName).toPath()));
     }
 
     public boolean isImportedConfig(String configName) {
         return metadata(configName).imported();
     }
 
-    public synchronized void deleteConfig(String configName) {
-        if (isLoadingConfig || shutdownSaved || !validName(configName)) return;
-        finishAutoSave();
-        File file = getConfigFile(configName);
-        if (file.equals(currentConfig)) {
-            String fallback = "default";
-            if (file.equals(getConfigFile(fallback))) {
-                fallback = Arrays.stream(getConfigList()).filter(n -> !n.equalsIgnoreCase("default"))
-                        .findFirst().orElse(null);
+    public synchronized void deleteConfig(String name) {
+        delete(name, false).join();
+    }
+
+    public synchronized CompletableFuture<Boolean> deleteConfigAsync(String name) {
+        return delete(name, true);
+    }
+
+    private CompletableFuture<Boolean> delete(String name, boolean background) {
+        if (!validName(name)) return completedFuture(false);
+        File file = getConfigFile(name);
+        long expected = revision;
+        return operation(background, false, () -> {
+            CompletableFuture<Boolean> switched;
+            if (!file.equals(currentConfig)) {
+                switched = completedFuture(true);
+            } else if (!file.equals(getConfigFile("default"))) {
+                switched = reloadFromDisk("default", expected);
+            } else {
+                switched = actions.io(() -> Arrays.stream(listConfigNames())
+                                .filter(n -> !n.equalsIgnoreCase("default")).findFirst().orElse(null))
+                        .thenCompose(fallback -> fallback == null ? completedFuture(revision == expected)
+                                : reloadFromDisk(fallback, expected));
             }
-            if (fallback != null && !loadConfig(fallback)) return;
-        }
-        if (deleteFiles(file.toPath())) {
-            metadata.invalidate(file.toPath());
-            if (configName.equals(failedProfile)) failedProfile = null;
-            if (configName.equals(recoveryProfile)) recoveryProfile = null;
-            if (file.equals(currentConfig)) loadCurrentConfig();
-        }
-        invalidateConfigList();
+            return switched.thenCompose(ok -> {
+                if (!ok) return completedFuture(false);
+                return actions.io(() -> deleteFiles(file.toPath())).thenApply(deleted -> {
+                    invalidateConfigList();
+                    if (!deleted) return false;
+                    metadata.invalidate(file.toPath());
+                    if (name.equals(failedProfile)) failedProfile = null;
+                    if (name.equals(unsupportedProfile)) unsupportedProfile = null;
+                    if (name.equals(recoveryProfile)) recoveryProfile = null;
+                    if (file.equals(currentConfig) && expected == revision) {
+                        // The only remaining card is the virtual default. Preserve edits made during deletion.
+                        isLoadingConfig = true;
+                        try {
+                            JsonObject defaults = new JsonObject();
+                            defaults.add("modules", new JsonObject());
+                            applyWithRollback(ConfigSnapshot.prepare(defaults, moduleSupplier.get(), menu),
+                                    buildCurrentConfigJson(), false);
+                            recoveredFromBackup = false;
+                            saveNextTick = false;
+                            dirtyAt = 0;
+                        } finally {
+                            isLoadingConfig = false;
+                        }
+                    }
+                    return true;
+                });
+            });
+        });
     }
 
     private static boolean deleteFiles(Path target) {
         try {
+            Path staged = JsonFiles.temporary(target);
+            if (Files.isRegularFile(staged)) Files.deleteIfExists(staged);
             Files.deleteIfExists(backup(target));
             Files.deleteIfExists(target);
             return true;
@@ -693,41 +812,58 @@ public final class ConfigManager {
     }
 
     public synchronized boolean renameConfig(String oldName, String newName) {
-        if (isLoadingConfig || shutdownSaved || !validName(oldName) || !validName(newName) || !nameAvailable(newName)) return false;
-        finishAutoSave();
+        return rename(oldName, newName, false).join();
+    }
+
+    public synchronized CompletableFuture<Boolean> renameConfigAsync(String oldName, String newName) {
+        return rename(oldName, newName, true);
+    }
+
+    private CompletableFuture<Boolean> rename(String oldName, String newName, boolean background) {
+        if (!validName(oldName) || !validName(newName)) return completedFuture(false);
+        File active = currentConfig;
         File file = getConfigFile(oldName);
         Path from = file.toPath();
         Path to = getConfigFile(newName).toPath();
-        if (!Files.isRegularFile(from)) return false;
-        boolean moved = false;
-        boolean movedBackup = false;
-        try {
-            Files.move(from, to);
-            moved = true;
-            if (Files.exists(backup(from))) {
-                Files.move(backup(from), backup(to));
-                movedBackup = true;
-            }
-            if (file.equals(currentConfig)) {
-                if (!saveActiveName(newName)) throw new IOException("Could not update active config metadata");
-                select(newName);
-                // Rotation copied the obsolete name. The safety copy must also resolve after renaming.
-                if (!writeActiveName(backup(currentConfigFile.toPath()), newName, false)) {
-                    LOG.warn("Could not refresh active config metadata backup after rename to {}", newName);
-                }
-            }
+        Path marker = file.equals(active) ? currentConfigFile.toPath() : null;
+        return operation(background, false, () -> actions.io(() -> nameAvailable(newName, active)
+                && moveProfile(from, to, marker, newName)).thenApply(moved -> {
+            invalidateConfigList();
+            if (!moved) return false;
+            if (marker != null) select(newName);
             if (oldName.equals(failedProfile)) failedProfile = newName;
+            if (oldName.equals(unsupportedProfile)) unsupportedProfile = newName;
             if (oldName.equals(recoveryProfile)) recoveryProfile = newName;
             metadata.invalidate(from);
             metadata.invalidate(to);
             return true;
+        }));
+    }
+
+    private static boolean moveProfile(Path from, Path to, Path marker, String newName) {
+        List<Path> sources = ProfileFiles.generations(from);
+        List<Path> targets = ProfileFiles.generations(to);
+        List<Integer> moved = new java.util.ArrayList<>();
+        try {
+            for (int i = 0; i < sources.size(); i++) {
+                Path source = sources.get(i);
+                if (Files.notExists(source)) continue;
+                if (!Files.isRegularFile(source)) throw new IOException("Not a profile file: " + source);
+                Files.move(source, targets.get(i));
+                moved.add(i);
+            }
+            if (moved.isEmpty()) return false;
+            if (marker != null) {
+                if (!saveActiveName(marker, newName)) throw new IOException("Could not update active config metadata");
+                if (!writeActiveName(backup(marker), newName, false)) {
+                    LOG.warn("Could not refresh active config metadata backup after rename to {}", newName);
+                }
+            }
+            return true;
         } catch (IOException ex) {
-            if (moved) undoMove(to, from, ex);
-            if (movedBackup) undoMove(backup(to), backup(from), ex);
+            for (int index : moved.reversed()) undoMove(targets.get(index), sources.get(index), ex);
             LOG.error("Could not rename {} to {}", from, to, ex);
             return false;
-        } finally {
-            invalidateConfigList();
         }
     }
 
@@ -740,19 +876,24 @@ public final class ConfigManager {
     }
 
     public synchronized String createNewConfig() {
-        if (isLoadingConfig || shutdownSaved) return null;
-        String name = nextNewConfigName("new-config");
-        if (name == null) return null;
-        try {
-            JsonObject snapshot = buildCurrentConfigJson();
-            return activate(name, null, snapshot, false) ? name : null;
-        } catch (RuntimeException ex) {
-            LOG.error("Could not create config {}", name, ex);
-            return null;
-        }
+        return create(false).join();
     }
 
-    private String nextNewConfigName(String prefix) {
+    public synchronized CompletableFuture<String> createNewConfigAsync() {
+        return create(true);
+    }
+
+    private CompletableFuture<String> create(boolean background) {
+        File active = currentConfig;
+        long expected = revision;
+        return operation(background, null, () -> actions.io(() -> nextNewConfigName("new-config", active))
+                .thenCompose(name -> {
+                    if (name == null || revision != expected) return completedFuture(null);
+                    return activate(name, null, buildCurrentConfigJson(), false).thenApply(ok -> ok ? name : null);
+                }));
+    }
+
+    private String nextNewConfigName(String prefix, File active) {
         String[] entries = configsDir.list();
         if (entries == null) {
             LOG.warn("Cannot list config directory {}", configsDir);
@@ -761,7 +902,7 @@ public final class ConfigManager {
         // Each entry can reserve one name, plus the active profile before its first save.
         for (int index = 1; index <= entries.length + 2; index++) {
             String candidate = prefix + index;
-            if (nameAvailable(candidate)) return candidate;
+            if (nameAvailable(candidate, active)) return candidate;
         }
         LOG.warn("Could not reserve a new config name in {}", configsDir);
         return null;

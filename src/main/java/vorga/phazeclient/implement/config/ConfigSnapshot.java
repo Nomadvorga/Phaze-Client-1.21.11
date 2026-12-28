@@ -40,8 +40,9 @@ final class ConfigSnapshot {
             if (module instanceof RectHudModule hud) changes.add(HudConfig.prepare(hud, data, screenWidth, screenHeight));
         }
         if (document.has("theme")) {
-            String theme = ConfigScalars.text(document.get("theme"));
-            changes.add(() -> Theme.getInstance().menuTheme.setSelected(theme));
+            Theme theme = Theme.getInstance();
+            String selected = serializer.selection(theme, theme.menuTheme, document.get("theme"));
+            changes.add(() -> theme.menuTheme.restoreSelection(selected));
         }
         if (document.has("blurRadius")) {
             float radius = ConfigScalars.finite(document.get("blurRadius"));

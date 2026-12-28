@@ -72,6 +72,8 @@ public class MenuScreen extends Screen implements QuickImports {
             new vorga.phazeclient.implement.menu.components.implement.other.WaypointEditorModal();
     @Getter(lombok.AccessLevel.NONE)
     private final MenuFrameCache frameCache = new MenuFrameCache();
+    @Getter(lombok.AccessLevel.NONE)
+    private final ModuleClipboard moduleClipboard = new ModuleClipboard();
     public final Animation animation = new LinearAnimation().setMs(200).setValue(1);
     public ModuleCategory category = ModuleCategory.ALL;
     public int x, y, width, height;
@@ -755,6 +757,11 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
+        boolean clipboardShortcut = (keyCode == GLFW.GLFW_KEY_C || keyCode == GLFW.GLFW_KEY_V) && input.hasCtrlOrCmd();
+        if (clipboardShortcut) {
+            routeClipboard(input, moduleClipboard);
+            return true;
+        }
         if (moduleDetailComponent.isOpen() && moduleDetailComponent.keyPressed(keyCode, scanCode, modifiers)) {
             return true;
         }
@@ -775,17 +782,33 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
-        if (keyCode == GLFW.GLFW_KEY_V && input.hasCtrlOrCmd()) {
-            if (!windowManager.keyPressed(keyCode, scanCode, modifiers)) {
-                components.forEach(component -> component.keyPressed(keyCode, scanCode, modifiers));
-            }
-            return true;
-        }
-
         if (!windowManager.keyPressed(keyCode, scanCode, modifiers)) {
             components.forEach(component -> component.keyPressed(keyCode, scanCode, modifiers));
         }
         return super.keyPressed(input);
+    }
+
+    void routeClipboard(KeyInput input, ModuleClipboard clipboard) {
+        if (waypointEditor.shouldRender() || configsView.shouldRender() || cosmeticsView.shouldRender()
+                || messengerView.shouldRender() || backgroundComponent.isEditingConfigName()) return;
+        if (windowManager.keyPressedOnTop(input.key(), input.scancode(), input.modifiers())) return;
+        boolean paste = input.key() == GLFW.GLFW_KEY_V;
+        if (moduleDetailComponent.isOpen()) {
+            if (moduleDetailComponent.keyPressedOnSetting(input.key(), input.scancode(), input.modifiers())) return;
+            var module = moduleDetailComponent.getModule();
+            if (paste) clipboard.paste(id -> module.getIdentifier().equals(id) ? module : null);
+            else clipboard.copy(module);
+            return;
+        }
+        if (SearchComponent.typing) {
+            if (paste) searchComponent.pasteText(clipboard.readText());
+            else searchComponent.keyPressed(input.key(), input.scancode(), input.modifiers());
+            return;
+        }
+        var active = categoryContainerComponent.activeCategory();
+        if (active == null || active.keyPressed(input.key(), input.scancode(), input.modifiers())) return;
+        if (paste) clipboard.paste(active::moduleById);
+        else clipboard.copy(active.hoveredModule());
     }
 
     @Override
@@ -851,6 +874,7 @@ public class MenuScreen extends Screen implements QuickImports {
 
     @Override
     public void removed() {
+        if (configShareModal.isOpen()) configShareModal.close();
         menuDragging = false;
         drag.resetGuides();
         closeCosmeticsView();

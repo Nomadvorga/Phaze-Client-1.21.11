@@ -7,8 +7,6 @@ import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 
 public final class WeatherChanger extends Module {
     private static final WeatherChanger INSTANCE = new WeatherChanger();
-    private float prevRainGradient = 0.0f;
-    private float prevThunderGradient = 0.0f;
 
     public static WeatherChanger getInstance() {
         return INSTANCE;
@@ -33,12 +31,6 @@ public final class WeatherChanger extends Module {
         setup(weatherType, rainDensity, thunderStrength, snowDensity);
     }
 
-    @Override
-    public void deactivate() {
-        prevRainGradient = 0.0f;
-        prevThunderGradient = 0.0f;
-    }
-
     public boolean isWeatherOverrideActive() {
         return isEnabled();
     }
@@ -52,25 +44,17 @@ public final class WeatherChanger extends Module {
     }
 
     public float getRainGradient() {
-        if (!isEnabled() || weatherType.getSelected().equals("Clear")) {
-            prevRainGradient = 0.0f;
-            return 0.0f;
-        }
-        float target = 1.0f;
-        if (weatherType.getSelected().equals("Rain")) target = rainDensity.getValue() / 100.0f;
-        else if (weatherType.getSelected().equals("Snow")) target = snowDensity.getValue() / 100.0f;
-        prevRainGradient = target;
-        return target;
+        if (!isEnabled()) return 0.0f;
+        return switch (weatherType.getSelected()) {
+            case "Rain" -> rainDensity.getValue() / 100.0f;
+            case "Snow" -> snowDensity.getValue() / 100.0f;
+            case "Thunder" -> 1.0f;
+            default -> 0.0f;
+        };
     }
 
     public float getThunderGradient() {
-        if (!isEnabled() || !weatherType.getSelected().equals("Thunder")) {
-            prevThunderGradient = 0.0f;
-            return 0.0f;
-        }
-        float target = thunderStrength.getValue() / 100.0f;
-        prevThunderGradient = target;
-        return target;
+        return isEnabled() && weatherType.isSelected("Thunder") ? thunderStrength.getValue() / 100.0f : 0.0f;
     }
 
     @Override

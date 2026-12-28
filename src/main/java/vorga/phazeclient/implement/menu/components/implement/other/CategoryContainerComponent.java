@@ -115,8 +115,16 @@ public class CategoryContainerComponent extends AbstractComponent {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        categoryComponents.forEach(categoryComponent -> categoryComponent.keyPressed(keyCode, scanCode, modifiers));
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        CategoryComponent active = activeCategory();
+        return active != null && active.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    public CategoryComponent activeCategory() {
+        ModuleCategory current = MenuScreen.INSTANCE.getCategory();
+        for (CategoryComponent component : categoryComponents) {
+            if (component.shouldRenderContentForCurrentCategory(current)) return component;
+        }
+        return null;
     }
 
     @Override

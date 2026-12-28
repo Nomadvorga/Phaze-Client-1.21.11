@@ -348,7 +348,7 @@ public class SearchComponent extends AbstractComponent {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (typing) {
-            if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
+            if (new net.minecraft.client.input.KeyInput(keyCode, scanCode, modifiers).hasCtrlOrCmd()) {
                 switch (keyCode) {
                     case GLFW.GLFW_KEY_A -> { selectionStart = 0; selectionEnd = text.length(); cursorPosition = text.length(); }
                     case GLFW.GLFW_KEY_C -> {
@@ -362,26 +362,6 @@ public class SearchComponent extends AbstractComponent {
                             deleteSelectedText();
                         }
                     }
-                    case GLFW.GLFW_KEY_V -> {
-                        String clip = TextInput.filter(client().keyboard.getClipboard(), 1024);
-                        if (clip != null && !clip.isEmpty()) {
-                            deleteSelectedText();
-                            float maxTextWidth = EXPANDED_WIDTH - ICON_SIZE - 17;
-                            for (int i = 0; i < clip.length();) {
-                                int c = clip.codePointAt(i);
-                                i += Character.charCount(c);
-                                if (MsdfFonts.bold().getWidth(text, SEARCH_TEXT_SIZE) >= maxTextWidth) break;
-                                text = text.substring(0, cursorPosition) + Character.toString(c) + text.substring(cursorPosition);
-                                cursorPosition += Character.charCount(c);
-                            }
-                            clearSelection();
-                            MenuScreen menuScreen = MenuScreen.INSTANCE;
-                            if (!text.isEmpty() && menuScreen.getCategory() != ModuleCategory.SEARCH) {
-                                previousCategory = menuScreen.getCategory();
-                                menuScreen.setCategory(ModuleCategory.SEARCH);
-                            }
-                        }
-                    }
                 }
             } else {
                 switch (keyCode) {
@@ -392,6 +372,27 @@ public class SearchComponent extends AbstractComponent {
             }
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    public void pasteText(String textToPaste) {
+        String clip = TextInput.filter(textToPaste, 1024);
+        if (clip != null && !clip.isEmpty()) {
+            deleteSelectedText();
+            float maxTextWidth = EXPANDED_WIDTH - ICON_SIZE - 17;
+            for (int i = 0; i < clip.length();) {
+                int c = clip.codePointAt(i);
+                i += Character.charCount(c);
+                if (MsdfFonts.bold().getWidth(text, SEARCH_TEXT_SIZE) >= maxTextWidth) break;
+                text = text.substring(0, cursorPosition) + Character.toString(c) + text.substring(cursorPosition);
+                cursorPosition += Character.charCount(c);
+            }
+            clearSelection();
+            MenuScreen menuScreen = MenuScreen.INSTANCE;
+            if (!text.isEmpty() && menuScreen.getCategory() != ModuleCategory.SEARCH) {
+                previousCategory = menuScreen.getCategory();
+                menuScreen.setCategory(ModuleCategory.SEARCH);
+            }
+        }
     }
 
     private void handleTextModification(int keyCode) {

@@ -522,13 +522,17 @@ public class ModuleDetailComponent extends AbstractComponent {
             return false;
         }
 
+        keyPressedOnSetting(keyCode, scanCode, modifiers);
+        return true;
+    }
+
+    public boolean keyPressedOnSetting(int keyCode, int scanCode, int modifiers) {
         for (AbstractSettingComponent component : settingComponents) {
             if (shouldRenderSetting(component.getSetting()) && component.keyPressed(keyCode, scanCode, modifiers)) {
                 return true;
             }
         }
-
-        return true;
+        return false;
     }
 
     @Override

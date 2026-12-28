@@ -264,8 +264,8 @@ public class TextComponent extends AbstractSettingComponent {
             KeyInput input = new KeyInput(keyCode, scanCode, modifiers);
             if (input.hasCtrlOrCmd()) switch (keyCode) {
                 case GLFW.GLFW_KEY_A -> selectAllText();
-                case GLFW.GLFW_KEY_V -> pasteFromClipboard();
-                case GLFW.GLFW_KEY_C -> copyToClipboard();
+                case GLFW.GLFW_KEY_V -> { pasteFromClipboard(); return true; }
+                case GLFW.GLFW_KEY_C -> { copyToClipboard(); return true; }
             }
             else switch (keyCode) {
                 case GLFW.GLFW_KEY_BACKSPACE, GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_ENTER -> handleTextModification(keyCode);

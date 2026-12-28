@@ -112,11 +112,6 @@ public final class ChunkAnimator extends Module {
 
     private ChunkAnimator() {
         super("chunk_animator", "World Animator", ModuleCategory.OTHER);
-        animationType.onChange(value -> {
-            if ("Fade".equalsIgnoreCase(value)) {
-                animationType.setSelected("Bottom");
-            }
-        });
         duration.setFullWidth(true);
         distance.setFullWidth(true);
         animationType.setFullWidth(true);

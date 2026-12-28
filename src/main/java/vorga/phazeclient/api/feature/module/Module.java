@@ -75,6 +75,11 @@ public class Module extends SettingRepository implements QuickImports {
     @Setter(AccessLevel.NONE)
     boolean serverSuppressed;
 
+    @NonFinal
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    boolean batchingState;
+
     @Setter
     private static Consumer<Module> globalStateChangeListener;
 
@@ -98,12 +103,30 @@ public class Module extends SettingRepository implements QuickImports {
     }
 
     private void notifyStateChange() {
+        if (batchingState) return;
         if (vorga.phazeclient.api.system.logging.FullLog.isEnabled()) {
             vorga.phazeclient.api.system.logging.FullLogRuntime.moduleChanged(this);
         }
         if (globalStateChangeListener != null) {
             globalStateChangeListener.accept(this);
         }
+    }
+
+    /** Keep normal activation callbacks but publish only the final enabled flag and key. */
+    public final void batchStateChanges(Runnable changes) {
+        if (batchingState) {
+            changes.run();
+            return;
+        }
+        boolean before = state;
+        int beforeKey = key;
+        batchingState = true;
+        try {
+            changes.run();
+        } finally {
+            batchingState = false;
+        }
+        if (before != state || beforeKey != key) notifyStateChange();
     }
 
     public void setKey(int key) {
@@ -157,7 +180,7 @@ public class Module extends SettingRepository implements QuickImports {
             return;
         }
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || mc.world == null) {
+        if (mc == null || mc.player == null || mc.world == null) {
             return;
         }
         if (locked) {
@@ -169,7 +192,7 @@ public class Module extends SettingRepository implements QuickImports {
 
     private void handleStateChange() {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player != null && mc.world != null && !serverSuppressed) {
+        if (mc != null && mc.player != null && mc.world != null && !serverSuppressed) {
             if (state) {
                 activate();
             } else {

@@ -189,12 +189,12 @@ public class BackgroundComponent extends AbstractComponent {
 
     private void renderConfigs(DrawContext context, int mouseX, int mouseY) {
         Matrix3x2fStack matrix = context.getMatrices();
-        String[] configs = configManager.getConfigList();
+        var configs = configManager.catalog().names();
         float rowX = configRowX();
         float rowWidth = configRowWidth();
         float viewportY = configViewportY();
         float viewportHeight = configViewportHeight();
-        double maxScroll = Math.max(0.0F, configContentHeight(configs.length) - viewportHeight);
+        double maxScroll = Math.max(0.0F, configContentHeight(configs.size()) - viewportHeight);
         configScroll = Math.max(-maxScroll, Math.min(0.0D, configScroll));
         if (maxScroll <= 0.01D) {
             configScroll = 0.0D;
@@ -209,8 +209,8 @@ public class BackgroundComponent extends AbstractComponent {
         var scissor = Main.getInstance().getScissorManager();
         scissor.push(GuiMatrix.mat4(matrix), rowX, viewportY, rowWidth, viewportHeight);
         try {
-        for (int i = 0; i < configs.length; i++) {
-            String config = configs[i];
+        for (int i = 0; i < configs.size(); i++) {
+            String config = configs.get(i);
             float rowY = viewportY + i * (CONFIG_ROW_HEIGHT + CONFIG_ROW_GAP) + (float) smoothedConfigScroll;
             if (rowY + CONFIG_ROW_HEIGHT < viewportY - 1.0F || rowY > viewportY + viewportHeight + 1.0F) {
                 continue;
@@ -348,7 +348,7 @@ public class BackgroundComponent extends AbstractComponent {
         float newConfigY = footerStartY() - 5.0F - FOOTER_BUTTON_HEIGHT - buttonGap;
         if (MathUtil.isHovered(mouseX, mouseY, footerX, newConfigY, footerWidth, FOOTER_BUTTON_HEIGHT)) {
             playButtonClickSound();
-            configManager.createNewConfig();
+            configManager.createNewConfigAsync();
             return true;
         }
 
@@ -368,18 +368,19 @@ public class BackgroundComponent extends AbstractComponent {
         float viewportY = configViewportY();
         float viewportBottom = viewportY + configViewportHeight();
         if (mouseY < viewportY || mouseY >= viewportBottom) return false;
-        String[] configs = configManager.getConfigList();
-        for (int i = 0; i < configs.length; i++) {
-            String config = configs[i];
+        var configs = configManager.catalog().names();
+        for (int i = 0; i < configs.size(); i++) {
+            String config = configs.get(i);
             float rowY = viewportY + i * (CONFIG_ROW_HEIGHT + CONFIG_ROW_GAP) + (float) smoothedConfigScroll;
             if (rowY + CONFIG_ROW_HEIGHT < viewportY || rowY > viewportBottom) {
                 continue;
             }
 
+            if (configManager.isProfileBusy() && MathUtil.isHovered(mouseX, mouseY, rowX, rowY, rowWidth, CONFIG_ROW_HEIGHT)) return true;
             if (isDeleteHovered(mouseX, mouseY, rowY)) {
 
                 playButtonClickSound();
-                configManager.deleteConfig(config);
+                configManager.deleteConfigAsync(config);
                 return true;
             }
 
@@ -395,16 +396,18 @@ public class BackgroundComponent extends AbstractComponent {
                     }
                 } else {
 
-                    if (editingConfigName != null) {
-
-                        if (!editingText.isEmpty() && !editingText.equals(editingConfigName)) {
-                            configManager.renameConfig(editingConfigName, editingText);
-                        }
-                        editingConfigName = null;
-                        editingText = "";
-                    }
+                    String oldName = editingConfigName;
+                    String newName = editingText;
+                    editingConfigName = null;
+                    editingText = "";
                     playButtonClickSound();
-                    configManager.loadConfig(config);
+                    if (oldName != null && !newName.isEmpty() && !newName.equals(oldName)) {
+                        configManager.renameConfigAsync(oldName, newName).thenAccept(renamed -> {
+                            if (renamed) configManager.loadConfigAsync(config.equals(oldName) ? newName : config);
+                        });
+                    } else {
+                        configManager.loadConfigAsync(config);
+                    }
                     lastClickedConfig = config;
                     lastClickTime = currentTime;
                 }
@@ -421,13 +424,17 @@ public class BackgroundComponent extends AbstractComponent {
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
+    public boolean isEditingConfigName() {
+        return editingConfigName != null;
+    }
+
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (editingConfigName != null) {
             if (keyCode == GLFW.GLFW_KEY_ENTER) {
 
                 if (!editingText.isEmpty() && !editingText.equals(editingConfigName)) {
-                    configManager.renameConfig(editingConfigName, editingText);
+                    configManager.renameConfigAsync(editingConfigName, editingText);
                 }
                 editingConfigName = null;
                 editingText = "";
@@ -486,8 +493,8 @@ public class BackgroundComponent extends AbstractComponent {
         float viewportY = configViewportY();
         float viewportBottom = viewportY + configViewportHeight();
         if (mouseY < viewportY || mouseY >= viewportBottom) return false;
-        String[] configs = configManager.getConfigList();
-        for (int i = 0; i < configs.length; i++) {
+        var configs = configManager.catalog().names();
+        for (int i = 0; i < configs.size(); i++) {
             float rowY = viewportY + i * (CONFIG_ROW_HEIGHT + CONFIG_ROW_GAP) + (float) smoothedConfigScroll;
             if (rowY + CONFIG_ROW_HEIGHT < viewportY || rowY > viewportBottom) {
                 continue;
@@ -530,7 +537,7 @@ public class BackgroundComponent extends AbstractComponent {
         if (MenuScreen.INSTANCE.isConfigsViewOpen() || MenuScreen.INSTANCE.isCosmeticsViewOpen()
                 || MenuScreen.INSTANCE.isMessengerViewOpen()
                 || !MathUtil.isHovered(mouseX, mouseY, x, configViewportY(), SIDEBAR_WIDTH, configViewportHeight())) return false;
-        double maxScroll = Math.max(0.0F, configContentHeight(configManager.getConfigList().length) - configViewportHeight());
+        double maxScroll = Math.max(0.0F, configContentHeight(configManager.catalog().names().size()) - configViewportHeight());
         if (maxScroll <= 0.01D) return false;
         configScroll = Math.max(-maxScroll, Math.min(0.0D, configScroll + amount * CONFIG_SCROLL_STEP));
         return true;
