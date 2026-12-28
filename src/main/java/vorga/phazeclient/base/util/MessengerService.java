@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import vorga.phazeclient.implement.messenger.ChatRoster;
 import vorga.phazeclient.implement.messenger.MessageStore;
+import vorga.phazeclient.implement.messenger.MessengerDelivery;
 import vorga.phazeclient.implement.messenger.MessengerFriendRequests;
 import vorga.phazeclient.implement.messenger.MessengerGroups;
 import vorga.phazeclient.implement.messenger.MessengerPayloads;
@@ -28,7 +29,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -67,8 +67,7 @@ public final class MessengerService {
     private volatile boolean stopped;
     private final ChatRoster roster = new ChatRoster();
     private final MessageStore messages = new MessageStore();
-    // Guarded by messages. Leaving invalidates queued and in-flight sends even if the same group is rejoined.
-    private final Map<String, String> pendingGroupSends = new HashMap<>();
+    private final MessengerDelivery delivery;
     private final Consumer<Iterable<String>> preload;
     private final MessengerSession session;
     private final MessengerStream stream;
@@ -104,6 +103,8 @@ public final class MessengerService {
         this.preload = preload;
         session = new MessengerSession(transport, account, this::setStatus, this::loggedIn);
         requests = new MessengerRequests(session, this::setStatus);
+        delivery = new MessengerDelivery(session, requests, roster, messages, this::setStatus,
+                this::refreshUnknownConversation);
         receipts = requests.readReceipts(this::sendReadReceipt);
         privacy = new MessengerPrivacy(session, requests);
         sync = new MessengerSync(session, roster, messages, privacy, () -> currentUser, this::setStatus,
@@ -342,86 +343,15 @@ public final class MessengerService {
     }
 
     public void sendWithAttachment(String conversationId, String text, JsonObject attachment, Consumer<Boolean> completion) {
-        if (conversationId == null || conversationId.isBlank() || text == null || text.isBlank()) {
-            complete(completion, false);
-            return;
-        }
-        boolean global = GLOBAL_CONVERSATION_ID.equals(conversationId);
-        String clientMessageId = UUID.randomUUID().toString();
-        String groupSendId;
-        synchronized (messages) {
-            groupSendId = !global && getGroup(conversationId) != null ? clientMessageId : null;
-            if (groupSendId != null) pendingGroupSends.put(groupSendId, conversationId);
-        }
-        Consumer<Boolean> finished = groupSendId == null ? completion : success -> {
-            synchronized (messages) {
-                pendingGroupSends.remove(groupSendId);
-            }
-            complete(completion, success);
-        };
-        requests.submitSend(finished, () -> {
-            if (groupSendId != null && !currentGroupSend(conversationId, groupSendId)) return false;
-            JsonObject body = new JsonObject();
-            body.addProperty("clientMessageId", clientMessageId);
-            body.addProperty("text", text.strip());
-            if (attachment != null) body.add("attachment", attachment);
-            Post post = session.post(MessengerSync.messagesPath(conversationId), body.toString());
-            if (post.result().status() != 201 && post.result().status() != 200) {
-                post.reportFailure("Send failed");
-                return false;
-            }
-            Message message = post.decode("Send failed", root -> messageOf(root.getAsJsonObject("message")));
-            if (message == null) return false;
-            // Keep a valid ACK even if the session or group was replaced while the POST was in flight.
-            post.apply(() -> {
-                synchronized (messages) {
-                    if (groupSendId != null && !currentGroupSend(conversationId, groupSendId)) return;
-                    if (messages.append(conversationId, message) && !global && !roster.message(conversationId, message, 0)) {
-                        refreshUnknownConversation(conversationId, post);
-                    }
-                }
-                setStatus("Online");
-            });
-            return true;
-        });
+        delivery.send(conversationId, text, attachment, completion);
     }
 
     public void editPoint(String conversationId, long messageId, String text, JsonObject attachment, Consumer<Boolean> completion) {
-        if (conversationId == null || conversationId.isBlank() || messageId <= 0L || attachment == null
-                || text == null || text.isBlank()) {
-            complete(completion, false);
-            return;
-        }
-        requests.submit("Edit failed", completion, () -> {
-            JsonObject body = new JsonObject();
-            body.addProperty("text", text.strip());
-            body.add("attachment", attachment);
-            Post post = session.post(MessengerSync.messagesPath(conversationId) + "/" + messageId + "/point", body.toString());
-            if (post.result().status() != 200) {
-                post.reportFailure("Edit failed");
-                return false;
-            }
-            Message edited = post.decode("Edit failed", root -> messageOf(root.getAsJsonObject("message")));
-            if (edited == null) return false;
-            post.apply(() -> changeMessage(conversationId, edited.id(), edited));
-            return true;
-        });
+        delivery.editPoint(conversationId, messageId, text, attachment, completion);
     }
 
     public void deletePoint(String conversationId, long messageId, Consumer<Boolean> completion) {
-        if (conversationId == null || conversationId.isBlank() || messageId <= 0L) {
-            complete(completion, false);
-            return;
-        }
-        requests.submit("Delete failed", completion, () -> {
-            Post post = session.post(MessengerSync.messagesPath(conversationId) + "/" + messageId + "/delete", "{}");
-            if (post.result().status() != 200) {
-                post.reportFailure("Delete failed");
-                return false;
-            }
-            post.apply(() -> removeMessage(conversationId, messageId));
-            return true;
-        });
+        delivery.deletePoint(conversationId, messageId, completion);
     }
 
     public int messagesVersion() {
@@ -450,29 +380,6 @@ public final class MessengerService {
 
     private static boolean isNameChar(char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-    }
-
-    private void replaceMessage(String conversationId, JsonObject message) {
-        if (message == null || !message.has("id")) return;
-        Message edited = messageOf(message);
-        changeMessage(conversationId, edited.id(), edited);
-    }
-
-    private void removeMessage(String conversationId, long messageId) {
-        changeMessage(conversationId, messageId, null);
-    }
-
-    private void changeMessage(String conversationId, long messageId, Message edited) {
-        synchronized (messages) {
-            List<Message> before = messages.get(conversationId);
-            if (edited == null) messages.delete(conversationId, messageId);
-            else messages.edit(conversationId, edited);
-            if (GLOBAL_CONVERSATION_ID.equals(conversationId)) return;
-            Message previous = before.isEmpty() ? null : before.getLast();
-            List<Message> after = messages.get(conversationId);
-            Message preview = edited != null || after.isEmpty() ? edited : after.getLast();
-            roster.revisePreview(conversationId, messageId, previous, preview);
-        }
     }
 
     public void addFriendByUsername(String username) {
@@ -673,7 +580,7 @@ public final class MessengerService {
         teammates.clear();
         privacy.close();
         synchronized (messages) {
-            pendingGroupSends.clear();
+            delivery.close();
             messages.close();
             roster.close();
         }
@@ -769,17 +676,10 @@ public final class MessengerService {
         try {
             JsonObject root = JsonParser.parseString(data).getAsJsonObject();
             switch (event) {
-                case "message" -> {
-                    String conversationId = root.get("conversationId").getAsString();
-                    if (GLOBAL_CONVERSATION_ID.equals(conversationId)) {
-                        acceptGlobalMessage(root.getAsJsonObject("message"));
-                    } else {
-                        acceptMessage(conversationId, root.getAsJsonObject("message"));
-                    }
-                }
-                case "message_update" -> replaceMessage(root.get("conversationId").getAsString(),
+                case "message" -> acceptMessage(root.get("conversationId").getAsString(), root.getAsJsonObject("message"));
+                case "message_update" -> delivery.onUpdate(root.get("conversationId").getAsString(),
                         root.getAsJsonObject("message"));
-                case "message_delete" -> removeMessage(root.get("conversationId").getAsString(),
+                case "message_delete" -> delivery.onDelete(root.get("conversationId").getAsString(),
                         root.get("messageId").getAsLong());
                 case "presence" -> {
                     String userId = root.get("userId").getAsString();
@@ -875,18 +775,8 @@ public final class MessengerService {
     }
 
     private void removeGroupLocally(String groupId) {
-        synchronized (messages) {
-            pendingGroupSends.values().removeIf(groupId::equals);
-            messages.removeConversation(groupId);
-            roster.removeGroup(groupId);
-        }
+        delivery.removeGroup(groupId);
         receipts.forget(groupId);
-    }
-
-    private boolean currentGroupSend(String conversationId, String clientMessageId) {
-        synchronized (messages) {
-            return conversationId.equals(pendingGroupSends.get(clientMessageId)) && getGroup(conversationId) != null;
-        }
     }
 
     private void acceptMessage(String conversationId, JsonObject message) {
@@ -894,19 +784,15 @@ public final class MessengerService {
         Message parsed = messageOf(message);
         boolean own = isSelf(parsed.senderId());
         boolean onScreen = conversationId.equals(selectedConversation);
-        int bump = !own && !onScreen ? 1 : 0;
-        boolean known;
-        synchronized (messages) {
-            if (!messages.append(conversationId, parsed)) return;
-            known = roster.message(conversationId, parsed, bump);
-        }
-        if (!known) refreshUnknownConversation(conversationId, null);
-        if (onScreen && !own) markRead(conversationId);
-        if (!own && mentionsMe(parsed.text())) {
+        boolean global = GLOBAL_CONVERSATION_ID.equals(conversationId);
+        int bump = !global && !own && !onScreen ? 1 : 0;
+        if (!delivery.receive(conversationId, parsed, bump) || own) return;
+        if (!global && onScreen) markRead(conversationId);
+        if (mentionsMe(parsed.text())) {
             notice(NoticeKind.MENTION, parsed.senderUsername(), parsed.text(), conversationId);
-        } else if (!own && parsed.attachment() != null && parsed.attachment().isPoint()) {
+        } else if (!global && parsed.attachment() != null && parsed.attachment().isPoint()) {
             notice(NoticeKind.POINT, parsed.senderUsername(), parsed.text(), conversationId);
-        } else if (!own && !onScreen) {
+        } else if (!global && !onScreen) {
             notice(NoticeKind.MESSAGE, parsed.senderUsername(), parsed.text(), conversationId);
         }
     }
@@ -926,14 +812,6 @@ public final class MessengerService {
             if (conversation.id().equals(conversationId)) return conversation;
         }
         return null;
-    }
-
-    private void acceptGlobalMessage(JsonObject message) {
-        if (message == null || !message.has("id")) return;
-        Message parsed = messageOf(message);
-        if (messages.append(GLOBAL_CONVERSATION_ID, parsed) && !isSelf(parsed.senderId()) && mentionsMe(parsed.text())) {
-            notice(NoticeKind.MENTION, parsed.senderUsername(), parsed.text(), GLOBAL_CONVERSATION_ID);
-        }
     }
 
     Group groupOf(JsonElement source, boolean withPreview, Map<String, ChatRoster.MemberPresence> players) {

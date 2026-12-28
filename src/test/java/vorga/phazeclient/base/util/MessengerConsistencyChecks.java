@@ -2,6 +2,7 @@ package vorga.phazeclient.base.util;
 
 import com.google.gson.JsonParser;
 import vorga.phazeclient.implement.messenger.ChatRoster;
+import vorga.phazeclient.implement.messenger.MessengerRequests;
 import vorga.phazeclient.implement.messenger.MessengerSession;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
 import vorga.phazeclient.implement.messenger.MessengerStream;
@@ -52,8 +53,10 @@ public final class MessengerConsistencyChecks {
         readRecovery();
         staleTeammates();
         stoppedActions();
+        cancelledTimer();
         stopDuringLogin();
         stopDuringAcknowledgement();
+        deleteBeforeAcknowledgement();
         renewalBeforePublication();
         stopDuringStream();
         delayedLoginResponse(401);
@@ -63,6 +66,7 @@ public final class MessengerConsistencyChecks {
         privacyWrites();
         groupFailures();
         for (GroupRemoval order : GroupRemoval.values()) removedGroupAcknowledgement(order);
+        pointWritesAcrossRejoin();
         pointPreviews(false);
         pointPreviews(true);
         deleteBeforeHistory(false);
@@ -194,14 +198,25 @@ public final class MessengerConsistencyChecks {
         require(failures.get() == 4, "invalid or stopped actions release each pending UI exactly once");
     }
 
+    private static void cancelledTimer() {
+        try (var session = new MessengerSession(new Api(), MessengerConsistencyChecks::account, ignored -> {}, ignored -> {});
+             var requests = new MessengerRequests(session, ignored -> {})) {
+            var timer = requests.schedule(() -> { throw new AssertionError("unexpected timer"); }, 1, TimeUnit.DAYS);
+            requests.close();
+            require(timer.isCancelled(), "shutdown must retire dropped retry futures");
+        }
+    }
+
     private static void stopDuringLogin() throws Exception {
         Api api = new Api();
         MessengerService service = service(api);
         CountDownLatch entered = new CountDownLatch(1);
         CompletableFuture<HttpResult> login = new CompletableFuture<>();
         CompletableFuture<Boolean> running = new CompletableFuture<>();
-        AtomicInteger cancelled = new AtomicInteger(), sends = new AtomicInteger();
+        AtomicInteger cancelled = new AtomicInteger(), sends = new AtomicInteger(), completions = new AtomicInteger();
+        CompletableFuture<Thread> worker = new CompletableFuture<>();
         api.login = () -> {
+            worker.complete(Thread.currentThread());
             entered.countDown();
             return login.join(); // Simulate a transport returning a result despite interruption.
         };
@@ -210,15 +225,22 @@ public final class MessengerConsistencyChecks {
             return FAILURE;
         };
         try {
-            service.sendGlobal("running", running::complete);
+            service.sendGlobal("running", ok -> {
+                completions.incrementAndGet();
+                running.complete(ok);
+            });
             await(entered);
             service.sendGlobal("queued", ok -> { if (!ok) cancelled.incrementAndGet(); });
             service.unblockUser("bob", ok -> { if (!ok) cancelled.incrementAndGet(); });
             get(CompletableFuture.runAsync(service::stop));
             service.stop();
             require(cancelled.get() == 2, "shutdown completes each queued action once while login is blocked");
+            require(running.isDone() && !get(running), "shutdown releases the action still waiting for login");
             login.complete(Api.LOGIN);
-            require(!get(running) && sends.get() == 0, "a late login cannot start a send");
+            Thread thread = get(worker);
+            thread.join(2_000L);
+            require(!thread.isAlive() && completions.get() == 1 && sends.get() == 0,
+                    "a late login cannot start a send or complete it twice");
             service.start();
             service.handleEvent("presence", "{\"userId\":\"bob\",\"online\":true}");
             require(service.getCurrentUser() == null && !service.isUserOnline("bob") && !service.isConnected()
@@ -256,6 +278,36 @@ public final class MessengerConsistencyChecks {
         }
     }
 
+    private static void deleteBeforeAcknowledgement() throws Exception {
+        Api api = new Api();
+        MessengerService service = service(api);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        String message = """
+                {"id":42,"sequence":42,"senderId":"me","senderUsername":"Me","text":"Camp","createdAt":42}
+                """;
+        api.groupPost = () -> {
+            entered.countDown();
+            await(release);
+            return new HttpResult(201, "{\"message\":" + message + "}");
+        };
+        try {
+            service.handleEvent("group", "{\"action\":\"added\",\"group\":" + GROUP + "}");
+            CompletableFuture<Boolean> sent = new CompletableFuture<>();
+            service.send(CHAT, "Camp", sent::complete);
+            await(entered);
+            service.handleEvent("message", "{\"conversationId\":\"" + CHAT + "\",\"message\":" + message + "}");
+            require(service.getMessages(CHAT).size() == 1, "SSE echo visible before POST returns");
+            service.handleEvent("message_delete", "{\"conversationId\":\"" + CHAT + "\",\"messageId\":42}");
+            int version = service.messagesVersion();
+            release.countDown();
+            require(get(sent) && service.getMessages(CHAT).isEmpty() && service.getGroup(CHAT).lastText().isEmpty()
+                    && service.messagesVersion() == version, "ACK must not resurrect a deleted SSE echo or preview");
+        } finally {
+            release.countDown();
+            service.stop();
+        }
+    }
+
     private static void renewalBeforePublication() {
         Api api = new Api();
         api.globalPost = () -> OK;
@@ -276,8 +328,11 @@ public final class MessengerConsistencyChecks {
         CompletableFuture<Thread> reader = new CompletableFuture<>();
         CompletableFuture<Void> resume = new CompletableFuture<>();
         AtomicInteger events = new AtomicInteger();
+        AtomicInteger closes = new AtomicInteger();
         String frame = "event: presence\ndata: {}\n\n";
-        api.stream = new ByteArrayInputStream(frame.repeat(2).getBytes(StandardCharsets.UTF_8));
+        api.stream = new ByteArrayInputStream(frame.repeat(2).getBytes(StandardCharsets.UTF_8)) {
+            @Override public void close() { closes.incrementAndGet(); }
+        };
         MessengerSession session = new MessengerSession(api, MessengerConsistencyChecks::account, ignored -> {}, ignored -> {});
         MessengerStream stream = new MessengerStream(session, ignored -> {}, ignored -> {}, (event, data) -> {
             events.incrementAndGet();
@@ -293,6 +348,7 @@ public final class MessengerConsistencyChecks {
             worker.join(2_000L);
             require(!worker.isAlive() && !stream.isConnected() && events.get() == 1,
                     "close discards buffered events and prevents reconnect after a consumed interrupt");
+            require(closes.get() == 1, "shutdown must release the raw stream exactly once, got " + closes);
         } finally {
             resume.complete(null);
             stream.close();
@@ -482,6 +538,58 @@ public final class MessengerConsistencyChecks {
                 require(get(current) && posts.get() == 2 && service.getMessages(CHAT).size() == 1,
                         "sends from the new membership still work");
             } else require(group == null, "the removed group must stay absent");
+        } finally {
+            release.countDown();
+            service.stop();
+        }
+    }
+
+    private static void pointWritesAcrossRejoin() throws Exception {
+        Api api = new Api();
+        MessengerService service = service(api);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        AtomicInteger deletes = new AtomicInteger();
+        String joined = "{\"action\":\"added\",\"group\":" + GROUP + "}";
+        String point = """
+                {"type":"waypoint","serverKey":"%s","dimension":"minecraft:overworld","x":1,"y":64,"z":2}
+                """.formatted("a".repeat(64));
+        var attachment = JsonParser.parseString(point).getAsJsonObject();
+        String message = """
+                {"id":42,"sequence":42,"senderId":"me","senderUsername":"Me","text":"%s","createdAt":42,"attachment":%s}
+                """;
+        String restored = "{\"conversationId\":\"" + CHAT + "\",\"message\":" + message.formatted("Current", point) + "}";
+        api.editPoint = body -> {
+            String text = JsonParser.parseString(body).getAsJsonObject().get("text").getAsString();
+            entered.countDown();
+            await(release);
+            return new HttpResult(200, "{\"message\":" + message.formatted(text, point) + "}");
+        };
+        api.deletePoint = () -> {
+            deletes.incrementAndGet();
+            return OK;
+        };
+        try {
+            service.handleEvent("group", joined);
+            service.handleEvent("message", restored);
+            CompletableFuture<Boolean> edit = new CompletableFuture<>(), delete = new CompletableFuture<>();
+            service.editPoint(CHAT, 42, "Old", attachment, edit::complete);
+            await(entered);
+            service.deletePoint(CHAT, 42, delete::complete);
+            service.handleEvent("group", "{\"action\":\"removed\",\"groupId\":\"" + CHAT + "\"}");
+            service.handleEvent("group", joined);
+            service.handleEvent("message", restored);
+            release.countDown();
+            require(get(edit) && !get(delete) && deletes.get() == 0, "only the edit had reached the server before leaving");
+            require(service.getGroup(CHAT).lastText().equals("Current")
+                    && service.sharedPoints().getFirst().message().text().equals("Current"), "old edit overwrote rejoined group");
+
+            CompletableFuture<Boolean> changed = new CompletableFuture<>(), removed = new CompletableFuture<>();
+            service.editPoint(CHAT, 42, " New ", attachment, changed::complete);
+            require(get(changed) && service.getGroup(CHAT).lastText().equals("New")
+                    && service.sharedPoints().getFirst().message().text().equals("New"), "current edit updates point and preview");
+            service.deletePoint(CHAT, 42, removed::complete);
+            require(get(removed) && deletes.get() == 1 && service.getGroup(CHAT).lastText().isEmpty()
+                    && service.sharedPoints().isEmpty(), "current delete clears point and preview");
         } finally {
             release.countDown();
             service.stop();
@@ -1113,6 +1221,8 @@ public final class MessengerConsistencyChecks {
         Supplier<HttpResult> teammates;
         volatile Supplier<HttpResult> globalPost = () -> new HttpResult(422, "{}");
         Supplier<HttpResult> groupPost;
+        Function<String, HttpResult> editPoint;
+        Supplier<HttpResult> deletePoint;
         Function<String, HttpResult> history;
         BiFunction<String, String, HttpResult> friends;
         Supplier<HttpResult> snapshot = () -> SHARING;
@@ -1138,6 +1248,8 @@ public final class MessengerConsistencyChecks {
                 case "POST /api/chat/session" -> login.get();
                 case "POST /api/chat/global/messages" -> globalPost.get();
                 case "POST /api/chat/conversations/" + CHAT + "/messages" -> groupPost.get();
+                case "POST /api/chat/conversations/" + CHAT + "/messages/42/point" -> editPoint.apply(body);
+                case "POST /api/chat/conversations/" + CHAT + "/messages/42/delete" -> deletePoint.get();
                 case "POST /api/chat/conversations" -> direct;
                 case "GET /api/chat/conversations" -> new HttpResult(200, """
                         {"conversations":[{"id":"%s","participant":{"id":"bob","username":"Bob"},

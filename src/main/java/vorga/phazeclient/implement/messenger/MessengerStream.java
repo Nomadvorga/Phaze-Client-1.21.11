@@ -3,6 +3,7 @@ package vorga.phazeclient.implement.messenger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -14,6 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.zip.GZIPInputStream;
@@ -108,7 +110,7 @@ public final class MessengerStream implements AutoCloseable {
         if (!session.ensure()) throw new IOException("No chat session");
         MessengerSession.Login login = session.generation();
         HttpResponse<InputStream> response = session.openStream(login);
-        try (InputStream body = response.body()) {
+        try (InputStream body = new StreamBody(response.body())) {
             if (response.statusCode() != 200) throw new IOException("SSE " + response.statusCode());
             var types = response.headers().allValues("Content-Type");
             if (types.size() != 1 || !"text/event-stream".equalsIgnoreCase(types.getFirst().split(";", 2)[0].trim())) {
@@ -145,6 +147,20 @@ public final class MessengerStream implements AutoCloseable {
                     online = null;
                 }
             }
+        }
+    }
+
+    // Reader cleanup, watchdog and shutdown can all close the same HTTP body. The body
+    // also owns the connection's client. Never hold the stream monitor while releasing it.
+    private static final class StreamBody extends FilterInputStream {
+        private final AtomicBoolean closed = new AtomicBoolean();
+
+        StreamBody(InputStream body) {
+            super(body);
+        }
+
+        @Override public void close() throws IOException {
+            if (closed.compareAndSet(false, true)) super.close();
         }
     }
 
@@ -212,7 +228,7 @@ public final class MessengerStream implements AutoCloseable {
     private static void closeBody(InputStream body) {
         try {
             body.close();
-        } catch (IOException failure) {
+        } catch (IOException | RuntimeException failure) {
             LOG.debug("Closing messenger stream failed", failure);
         }
     }
