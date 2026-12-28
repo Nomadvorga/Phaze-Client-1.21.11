@@ -3,11 +3,15 @@
   "package": "vorga.phazeclient.mixins.test",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "HudEffectsBenchmarkMixins$OfflineChat",
     "HudEffectsBenchmarkMixins$Frame",
     "HudEffectsBenchmarkMixins$Batch",
     "HudEffectsBenchmarkMixins$Child",
     "HudEffectsBenchmarkMixins$Commit",
     "HudEffectsBenchmarkMixins$WorldSnapshot",
+    "HudEffectsBenchmarkMixins$Filter",
+    "HudEffectsBenchmarkMixins$Text",
+    "HudEffectsBenchmarkMixins$Geometry",
     "HudEffectsBenchmarkMixins$Layout",
     "HudEffectsBenchmarkMixins$GuiSubmissions"
   ],

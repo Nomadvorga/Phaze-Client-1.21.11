@@ -25,7 +25,7 @@ import java.util.Set;
 
 /** Shared exclusively by the isolated GameTest suite and the optional tester distribution. */
 public record HudWorkload(boolean off, boolean chat, float scale, boolean background, int radius,
-                          int rounding, boolean border, Class<? extends RectHudModule> only) {
+                          int rounding, boolean border, HudSelection selection, String only) {
     public static final long SEED = 47450620261202L;
 
     public static boolean isHud(Module module) {
@@ -50,12 +50,13 @@ public record HudWorkload(boolean off, boolean chat, float scale, boolean backgr
                         && panel.cornerRounding.getValue() == rounding(), "Effects mismatch " + panel.getName());
                 panel.borderThickness.setValue(1);
                 panel.textColor.setColor(0xFFFFFFFF);
-                boolean enabled = !off && (only() == null || only().isInstance(panel));
+                boolean enabled = !off && selection.includes(module.getIdentifier())
+                        && (only == null || only.equals(module.getIdentifier()));
                 panel.setStateSilent(enabled);
                 check(panel.isEnabled() == enabled, "Widget enable mismatch " + panel.getName());
             } else {
                 boolean hud = isHud(module);
-                boolean enabled = !off && only() == null && hud;
+                boolean enabled = !off && only == null && selection == HudSelection.ALL && hud;
                 module.setStateSilent(enabled);
                 check(!hud || enabled == module.isEnabled(), "HUD module state mismatch " + module.getName());
             }
@@ -66,7 +67,10 @@ public record HudWorkload(boolean off, boolean chat, float scale, boolean backgr
         client.getToastManager().clear();
         client.getInactivityFpsLimiter().onInput();
         BatchedHudBuffer.INSTANCE.invalidate();
-        return modules.stream().filter(m -> m instanceof RectHudModule && m.isEnabled()).map(Module::getName).toList();
+        var panels = modules.stream().filter(m -> m instanceof RectHudModule && m.isEnabled()).map(Module::getName).toList();
+        if (only != null) check(panels.size() == 1, "Missing widget " + only);
+        else if (selection == HudSelection.COMPLEX) check(panels.size() == HudSelection.SPECIALIZED.size(), "Incomplete complex HUD group");
+        return panels;
     }
 
     private static void check(boolean value, String message) {

@@ -51,6 +51,7 @@ public final class FpsTestClient implements ClientModInitializer {
     private static IntegratedServer server;
     private boolean suspended;
     private boolean enteredFullscreen;
+    private Boolean savedPauseOnLostFocus;
     private long stableSince;
     private CompletableFuture<Void> prepared;
     private long deadline, settle;
@@ -99,6 +100,12 @@ public final class FpsTestClient implements ClientModInitializer {
                 }
                 server = local;
                 stage = Stage.SETTLING;
+                // The unattended development run can lose focus as the display mode changes.
+                // Real samples still require focus and restart after a pause.
+                if (SMOKE) {
+                    savedPauseOnLostFocus = client.options.pauseOnLostFocus;
+                    client.options.pauseOnLostFocus = false;
+                }
                 // Window applies this request on swap. Leave the persisted fullscreen option alone.
                 if (!client.getWindow().isFullscreen()) {
                     enteredFullscreen = true;
@@ -137,6 +144,7 @@ public final class FpsTestClient implements ClientModInitializer {
             }
             if (stage == Stage.SETTLING) {
                 if (client.currentScreen != null) {
+                    LOG.info("FPS setup interrupted by {} (focused={})", client.currentScreen.getClass().getName(), client.isWindowFocused());
                     finish(client, "Тест отменён", false);
                     return;
                 }
@@ -181,7 +189,8 @@ public final class FpsTestClient implements ClientModInitializer {
             if (SAMPLE.active()) return;
             var stats = SAMPLE.finish();
             int drawn = BenchmarkPanels.laidOut();
-            if (!scene.off() && (drawn == 0 || !BatchedHudBuffer.INSTANCE.hasContent()))
+            if (!scene.off() && (drawn == 0 || !BatchedHudBuffer.INSTANCE.hasContent()
+                    || scene.breakdown() && scene.chat() && drawn != panels))
                 throw new IllegalStateException("Missing HUD presentation");
             report.add(scene, enabled, panels, drawn, stats);
             LOG.info("Scene {}/{} complete, {} frames, {} fps, {}/{} panels", index + 1, scenes.size(),
@@ -240,7 +249,7 @@ public final class FpsTestClient implements ClientModInitializer {
         enabled = (int) Main.getInstance().getModuleProvider().getModules().stream()
                 .filter(m -> HudWorkload.isHud(m) && m.isEnabled()).count();
         client.getWindow().setTitle("Phaze FPS Test  " + (index + 1) + "/" + scenes.size() + "  ·  "
-                + scene.mode() + "  ·  " + scene.effect().name + "  " + scene.size() + "  ·  Esc — отмена");
+                + scene.mode() + "  ·  " + scene.label() + "  " + scene.size() + "  ·  Esc — отмена");
         long now = System.nanoTime();
         deadline = now + 90_000_000_000L;
         SAMPLE.begin(now, WARMUP * 1_000_000L, MEASURE * 1_000_000L);
@@ -277,6 +286,7 @@ public final class FpsTestClient implements ClientModInitializer {
     }
 
     private void restore(MinecraftClient client, boolean closing) {
+        if (savedPauseOnLostFocus != null) client.options.pauseOnLostFocus = savedPauseOnLostFocus;
         if (enteredFullscreen && client.getWindow().isFullscreen()) {
             client.getWindow().toggleFullscreen();
             LOG.info("Restoring windowed mode");

@@ -31,7 +31,9 @@ final class FrameSample {
     boolean active() { return active; }
     void stop() { active = false; }
 
-    record Stats(int frames, double seconds, double fps, double meanMs, double p99Ms, double low) {}
+    record Stats(int frames, double seconds, double fps, double meanMs, double medianMs, double p99Ms, double low) {
+        boolean capped() { return SampleQuality.suspectedFrameCap(frames, fps, medianMs); }
+    }
 
     Stats finish() {
         if (active || frames == 0 || last - start < duration) throw new IllegalStateException("Invalid sample window");
@@ -41,6 +43,7 @@ final class FrameSample {
         long total = 0;
         for (int i = frames - slow; i < frames; i++) total += times[i];
         return new Stats(frames, seconds, frames / seconds, 1000 * seconds / frames,
+                (times[(frames - 1) / 2] + times[frames / 2]) / 2e6,
                 times[frames - frames / 100 - 1] / 1e6, slow * 1e9 / total);
     }
 }

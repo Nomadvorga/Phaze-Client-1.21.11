@@ -5,6 +5,8 @@ import net.minecraft.client.MinecraftClient;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.core.Main;
 import vorga.phazeclient.fps.HudWorkload;
+import vorga.phazeclient.fps.HudSelection;
+import vorga.phazeclient.fps.SampleQuality;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkData.Report;
 import vorga.phazeclient.testsupport.HudEffectsBenchmarkProbe;
 import vorga.phazeclient.testsupport.HudFrameExercise;
@@ -25,7 +27,10 @@ final class HudEngineScenes {
     private static final List<String> EFFECTS = List.of("text", "background", "blur", "rounded", "both");
     private static final Map<String, Float> SCALES = Map.of("05", .5f, "1", 1f, "3", 3f);
     private record Scene(String effect, float scale, boolean chat, int radius, int rounding,
-                         Class<? extends RectHudModule> only) {
+                         Class<? extends RectHudModule> only, HudSelection selection) {
+        Scene(String effect, float scale, boolean chat, int radius, int rounding, Class<? extends RectHudModule> only) {
+            this(effect, scale, chat, radius, rounding, only, HudSelection.ALL);
+        }
         Scene(String effect, float scale, boolean chat, int radius, int rounding) {
             this(effect, scale, chat, radius, rounding, null);
         }
@@ -40,7 +45,7 @@ final class HudEngineScenes {
 
     static boolean includesWidgetScan(String raw) {
         for (String token : raw.split(",", -1)) {
-            if (token.equals("widgets") || token.startsWith("widget-")) return true;
+            if (token.equals("breakdown") || token.equals("widgets") || token.startsWith("widget-")) return true;
         }
         return false;
     }
@@ -48,7 +53,9 @@ final class HudEngineScenes {
     static List<String> parse(String raw) {
         var names = new ArrayList<String>();
         for (String token : raw.split(",", -1)) {
-            if (token.equals("widgets")) {
+            if (token.equals("breakdown")) {
+                names.addAll(HudSelection.breakdown());
+            } else if (token.equals("widgets")) {
                 // Chat makes event-only panels visible. Nametag belongs to the 3D world pass.
                 int count = 0;
                 for (Module module : Main.getInstance().getModuleProvider().getModules()) {
@@ -100,6 +107,12 @@ final class HudEngineScenes {
         if (SINGLE.contains(name)) return new Scene("both", name.equals("large") ? 3 : 1,
                 name.equals("chat"), name.equals("small") ? 2 : 12, 5);
         boolean chat = name.startsWith("chat-");
+        String group = chat ? name.substring(5) : name;
+        if (group.matches("(simple|complex)-(text|both)")) {
+            boolean effects = group.endsWith("both");
+            return new Scene(effects ? "both" : "text", 1, chat, effects ? 12 : 0, effects ? 5 : 0, null,
+                    group.startsWith("simple") ? HudSelection.SIMPLE : HudSelection.COMPLEX);
+        }
         String[] parts = (chat ? name.substring(5) : name).split("_x", -1);
         check(parts.length == 2 && EFFECTS.contains(parts[0]) && SCALES.containsKey(parts[1]), "Unknown engine scene " + name);
         String effect = parts[0];
@@ -118,6 +131,7 @@ final class HudEngineScenes {
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("profileFilename", "engine-" + scene);
             result.put("effect", spec.effect());
+            result.put("selection", spec.selection().name());
             result.put("hudScale", spec.scale());
             result.put("chat", chat);
             if (scene.equals("open") || scene.equals("open-off")) result.put("chatSwitchIntervalMs", 250);
@@ -154,6 +168,8 @@ final class HudEngineScenes {
             boolean blur = ((Number) detail.get("hudBlurWorldSnapshots")).longValue() > 0;
             boolean required = spec.only() != null
                     ? widgets.size() == 1 && missing.isEmpty() && ((Number) detail.get("observedWidgetCount")).intValue() == 1
+                    : spec.selection() != HudSelection.ALL
+                    ? !widgets.isEmpty() && (chat ? missing.isEmpty() : widgets.stream().anyMatch(name -> !missing.contains(name)))
                     : off || (!chat || missing.equals(List.of(NametagHud.getInstance().getName())))
                     && List.of(PaperDoll.getInstance(), InventoryHud.getInstance(), FpsHud.getInstance(), KeystrokesHud.getInstance())
                     .stream().allMatch(panel -> widgets.contains(panel.getName()) && !missing.contains(panel.getName()));
@@ -163,11 +179,14 @@ final class HudEngineScenes {
                 default -> true;
             };
             boolean valid = (spec.radius() > 0) == blur && required && fresh && exercised;
-            result.put("validForComparison", valid);
+            boolean capped = SampleQuality.suspectedFrameCap((int) result.get("sampleCount"),
+                    (double) result.get("fps"), (double) result.get("medianFrameMs"));
+            result.put("validForComparison", valid && !capped);
             String status = "complete";
             if (!exercised) status = "exercise_failed";
             else if (!fresh) status = "stale_fps_label";
             else if (!valid) status = "missing_required_panels";
+            else if (capped) status = "suspected_frame_cap";
             result.put("status", status);
             report.flush();
             System.out.printf(Locale.ROOT, "HUD engine %s %.2f fps, %.3f ms p99, %s/%d panels, %.2f compositions/s, %.2f inputs/s, %.2f Kawase frames/s, absent %s%n",
@@ -181,7 +200,8 @@ final class HudEngineScenes {
 
     private static List<String> configure(MinecraftClient client, Scene scene) {
         return new HudWorkload(scene.off(), scene.chat(), scene.scale(), scene.background(), scene.radius(),
-                scene.rounding(), scene.border(), scene.only()).configure(client);
+                scene.rounding(), scene.border(), scene.selection(), scene.only() == null ? null :
+                Main.getInstance().getModuleProvider().get(scene.only()).getIdentifier()).configure(client);
     }
 
     private static void window(ClientGameTestContext context, HudEffectsBenchmarkProbe probe, String scene, long requested) {

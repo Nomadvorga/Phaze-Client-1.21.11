@@ -44,7 +44,9 @@ public final class HudEffectsBenchmarkProbe {
     private long blurSnapshots;
     private long kawaseRuns, kawaseFrames, lastKawaseFrame = -1;
     private long guiSubmissions;
-    private static final String[] CPU_SECTIONS = {"beginFrame", "renderFrame", "renderHudInternal", "batchBlit", "blurSnapshot", "guiRender"};
+    private static final String[] CPU_SECTIONS = {"beginFrame", "renderFrame", "renderHudInternal", "batchBlit", "blurSnapshot", "guiRender",
+            "worldInput", "kawaseFilter", "textLayout", "panelVertices", "captureGui"};
+    private HudGpuTimers gpu;
     private final long[] cpuStarted = new long[CPU_SECTIONS.length];
     private final long[] cpuElapsed = new long[CPU_SECTIONS.length];
     private final long[] cpuCalls = new long[CPU_SECTIONS.length];
@@ -87,11 +89,16 @@ public final class HudEffectsBenchmarkProbe {
         }
         this.exercise = exercise;
         if (diagnostics && fpsOnly) fpsCheck = new FpsCheck();
+        if (diagnostics && Boolean.getBoolean("phaze.hudEffectsBench.gpuTimers")) gpu = new HudGpuTimers(CPU_SECTIONS.length);
         active = this;
     }
 
-    public void stop() { if (active == this) active = null; }
-    public static void stopAll() { active = null; }
+    public void stop() {
+        if (active != this) return;
+        active = null;
+        if (gpu != null) gpu.close();
+    }
+    public static void stopAll() { if (active != null) active.stop(); }
     public HudEffectsBenchmarkData.Frames frames() { return frames; }
     public boolean finished() { return failure != null || frames.done(); }
     public void verify() {
@@ -124,6 +131,7 @@ public final class HudEffectsBenchmarkProbe {
             }
         if (recordingDiagnostics()) {
             probe.diagnosticFrames++;
+            if (probe.gpu != null) probe.gpu.poll();
             // Motion and transitions use large radii. A new source alone does not prove the filter ran.
             if (probe.exercise != null) probe.exercise.observed(client, now, probe.presentedBatch,
                     probe.presentedBlur && probe.lastKawaseFrame == probe.diagnosticFrames - 1,
@@ -147,7 +155,10 @@ public final class HudEffectsBenchmarkProbe {
     public static void beginCpuSection(int section) {
         if (!recordingDiagnostics()) return;
         HudEffectsBenchmarkProbe p = active;
-        if (p.cpuDepth[section]++ == 0) p.cpuStarted[section] = System.nanoTime();
+        if (p.cpuDepth[section]++ == 0) {
+            if (p.gpu != null && (section == 1 || section == 3 || section == 6 || section == 7 || section == 10)) p.gpu.begin(section);
+            p.cpuStarted[section] = System.nanoTime();
+        }
     }
 
     public static void endCpuSection(int section) {
@@ -156,6 +167,7 @@ public final class HudEffectsBenchmarkProbe {
         if (--p.cpuDepth[section] == 0) {
             p.cpuElapsed[section] += System.nanoTime() - p.cpuStarted[section];
             p.cpuCalls[section]++;
+            if (p.gpu != null) p.gpu.end(section);
             if (section == 1 && p.fpsCheck != null) p.fpsCheck.observe(p.presentedBatch);
         }
     }
@@ -350,6 +362,7 @@ public final class HudEffectsBenchmarkProbe {
             cpu.add(timing);
         }
         result.put("cpuWallTime", cpu);
+        if (gpu != null) gpu.report(result, CPU_SECTIONS);
         result.put("cpuTimingScope", "Nested CPU wall times during separate diagnostics only; includes scheduling/driver waits, not GPU execution time");
         result.put("scope", "Distinct committed compositions at client frame end. Blur counts new input revisions in those compositions. Excludes monitor scanout.");
         return result;

@@ -61,14 +61,18 @@ final class BenchmarkReport {
                 .append("Без HUD выключены модули Phaze. Ванильный интерфейс остаётся. Без фона остаются текст, предметы, карта и модель. ")
                 .append("У фона обводка 1, радиус блюра 12, скругление 5 в соответствующих строках. ")
                 .append("Панели показывают число панелей с рассчитанными границами в последнем кадре из числа включённых. Часть виджетов зависит от событий.\n\n")
+                .append("В разбивке учитываются только панели 2D. Сложные HUD — ")
+                .append(String.join(", ", HudSelection.SPECIALIZED.stream().map(HudSelection.Widget::label).toList()))
+                .append(". Остальные панели с текстом и простыми значками входят в группу простых. В чате видны предпросмотры, включая таймеры Cooldowns. ")
+                .append("Каждый одиночный замер включает общие затраты движка. Складывать их нельзя.\n\n")
                 .append("Потеря = среднее двух замеров без HUD вокруг группы минус FPS сцены. Отрицательная потеря означает прирост. ")
                 .append("Δ кадра = время кадра со сценой минус среднее время двух контрольных замеров. ")
-                .append("1% low вычислен по среднему времени медленнейшего 1% кадров. P99 — 99-й процентиль времени кадра.\n");
+                .append("Звёздочка (*) отмечает возможный лимит 20 FPS. Если она стоит у сцены или соседнего контроля, разница пропущена. 1% low вычислен по среднему времени медленнейшего 1% кадров. P99 — 99-й процентиль времени кадра.\n");
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);
             Scene scene = row.scene;
             var s = row.stats;
-            if (i == 0 || scene.chat() != rows.get(i - 1).scene.chat()) {
+            if (i == 0 || !scene.mode().equals(rows.get(i - 1).scene.mode())) {
                 out.append("\n## ").append(scene.mode()).append("\n\n")
                         .append("| № | Нагрузка | Размер | Модули | Панели | FPS | Потеря FPS | Потеря % | Кадр, мс | Δ кадра, мс | P99, мс | 1% low | Кадры | Время, с |\n")
                         .append("|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
@@ -78,7 +82,8 @@ final class BenchmarkReport {
                 int l = i - 1, r = i + 1;
                 while (l >= 0 && !rows.get(l).scene.off()) l--;
                 while (r < rows.size() && !rows.get(r).scene.off()) r++;
-                if (l >= 0 && r < rows.size() && rows.get(l).scene.chat() == scene.chat() && rows.get(r).scene.chat() == scene.chat()) {
+                if (l >= 0 && r < rows.size() && rows.get(l).scene.chat() == scene.chat() && rows.get(r).scene.chat() == scene.chat()
+                        && !s.capped() && !rows.get(l).stats.capped() && !rows.get(r).stats.capped()) {
                     var before = rows.get(l).stats;
                     var after = rows.get(r).stats;
                     double fps = (before.fps() + after.fps()) / 2;
@@ -87,7 +92,7 @@ final class BenchmarkReport {
                 }
             }
             out.append(format("| %d | %s | %s | %d | %d/%d | %.1f | %s | %.3f | %s | %.3f | %.1f | %d | %.2f |\n",
-                    i + 1, scene.effect().name, scene.size(), row.enabled, row.laidOut, row.panels,
+                    i + 1, scene.label() + (s.capped() ? " *" : ""), scene.size(), row.enabled, row.laidOut, row.panels,
                     s.fps(), delta, s.meanMs(), extra, s.p99Ms(), s.low(), s.frames(), s.seconds()));
         }
         return out.toString();

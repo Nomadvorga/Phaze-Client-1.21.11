@@ -18,6 +18,15 @@ import vorga.phazeclient.testsupport.HudEffectsBenchmarkProbe;
 public final class HudEffectsBenchmarkMixins {
     private HudEffectsBenchmarkMixins() {}
 
+    /** Keep background reconnect loops out of this isolated, offline singleplayer fixture. */
+    @Mixin(value = vorga.phazeclient.base.util.MessengerService.class, remap = false)
+    public abstract static class OfflineChat {
+        @Inject(method = "start()V", at = @At("HEAD"), cancellable = true)
+        private void phaze$skipReconnect(CallbackInfo ci) {
+            if (Boolean.getBoolean("phaze.hudEffectsBench.enabled") && "".equals(System.getProperty("phaze.rules.api"))) ci.cancel();
+        }
+    }
+
     @Mixin(MinecraftClient.class)
     public abstract static class Frame {
         @Inject(method = "render(Z)V", at = @At("TAIL"))
@@ -48,11 +57,17 @@ public final class HudEffectsBenchmarkMixins {
         @Inject(method = "render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V", at = @At("HEAD"))
         private void phaze$benchmarkGuiSubmission(CallbackInfo ci) {
             HudEffectsBenchmarkProbe.beginCpuSection(5);
-            if (HudCapture.isActive()) HudEffectsBenchmarkProbe.guiSubmission();
+            if (HudCapture.isActive()) {
+                HudEffectsBenchmarkProbe.beginCpuSection(10);
+                HudEffectsBenchmarkProbe.guiSubmission();
+            }
         }
 
         @Inject(method = "render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V", at = @At("RETURN"))
-        private void phaze$benchmarkGuiEnd(CallbackInfo ci) { HudEffectsBenchmarkProbe.endCpuSection(5); }
+        private void phaze$benchmarkGuiEnd(CallbackInfo ci) {
+            HudEffectsBenchmarkProbe.endCpuSection(10);
+            HudEffectsBenchmarkProbe.endCpuSection(5);
+        }
     }
 
     @Mixin(value = HudBuffer.class, remap = false)
@@ -96,10 +111,38 @@ public final class HudEffectsBenchmarkMixins {
         @Inject(method = "captureBaseFrameForBlur(Z)V", at = @At("RETURN"))
         private void phaze$benchmarkBlurEnd(CallbackInfo ci) { HudEffectsBenchmarkProbe.endCpuSection(4); }
 
+        @Inject(method = "captureHudInput", at = @At("HEAD"))
+        private void phaze$benchmarkInputStart(CallbackInfo ci) { HudEffectsBenchmarkProbe.beginCpuSection(6); }
+
         @Inject(method = "captureHudInput", at = @At("RETURN"))
         private void phaze$benchmarkWorldSnapshot(CallbackInfo ci) {
+            HudEffectsBenchmarkProbe.endCpuSection(6);
             HudEffectsBenchmarkProbe.blurSnapshot();
         }
+    }
+
+    @Mixin(targets = "vorga.phazeclient.api.system.shape.implement.HudKawasePasses", remap = false)
+    public abstract static class Filter {
+        @Inject(method = "run", at = @At("HEAD"))
+        private void phaze$start(CallbackInfo ci) { HudEffectsBenchmarkProbe.beginCpuSection(7); }
+        @Inject(method = "run", at = @At("RETURN"))
+        private void phaze$end(CallbackInfo ci) { HudEffectsBenchmarkProbe.endCpuSection(7); }
+    }
+
+    @Mixin(value = vorga.phazeclient.implement.hud.HudLabel.class, remap = false)
+    public abstract static class Text {
+        @Inject(method = "layout", at = @At("HEAD"))
+        private void phaze$start(CallbackInfoReturnable<?> ci) { HudEffectsBenchmarkProbe.beginCpuSection(8); }
+        @Inject(method = "layout", at = @At("RETURN"))
+        private void phaze$end(CallbackInfoReturnable<?> ci) { HudEffectsBenchmarkProbe.endCpuSection(8); }
+    }
+
+    @Mixin(targets = "vorga.phazeclient.api.system.hud.HudBlurBackground$State", remap = false)
+    public abstract static class Geometry {
+        @Inject(method = "setupVertices", at = @At("HEAD"))
+        private void phaze$start(CallbackInfo ci) { HudEffectsBenchmarkProbe.beginCpuSection(9); }
+        @Inject(method = "setupVertices", at = @At("RETURN"))
+        private void phaze$end(CallbackInfo ci) { HudEffectsBenchmarkProbe.endCpuSection(9); }
     }
 
     @Mixin(value = CustomHudRenderer.class, remap = false)
