@@ -40,7 +40,7 @@ public abstract class PackScreenMixin extends Screen {
         boolean enabled = this.phaze$isPackSearchEnabled();
         this.searchBox.setVisible(enabled);
         if (enabled) {
-            this.searchBox.setPlaceholder(Text.literal(Lang.translate("Search packs...")));
+            this.searchBox.setPlaceholder(Text.literal(Lang.t("setting.search_packs")));
         }
     }
 

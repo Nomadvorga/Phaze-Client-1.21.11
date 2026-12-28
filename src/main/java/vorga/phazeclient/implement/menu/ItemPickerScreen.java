@@ -46,7 +46,7 @@ public final class ItemPickerScreen extends Screen implements QuickImports {
     private float panelHeight;
 
     public ItemPickerScreen(Screen parent, ItemPickerSetting targetSetting) {
-        super(Text.of(Lang.translate("Choose Highlight Item")));
+        super(Text.of(Lang.t("setting.choose_highlight_item")));
         this.parent = parent;
         this.targetSetting = targetSetting;
     }
@@ -89,10 +89,10 @@ public final class ItemPickerScreen extends Screen implements QuickImports {
         float textX = panelX + PANEL_PADDING - 7.0F;
         int headerTitleColor = MenuStyle.mix(MenuStyle.TEXT_PRIMARY, 0xFFFFFFFF, 0.55F);
         int headerSubtitleColor = MenuStyle.mix(MenuStyle.TEXT_MUTED, 0xFFFFFFFF, 0.40F);
-        titleFont.drawString(textPose, Lang.translate("Choose Highlight Item"), textX, panelY + 11.0F, headerTitleColor);
+        titleFont.drawString(textPose, Lang.t("setting.choose_highlight_item"), textX, panelY + 11.0F, headerTitleColor);
         subtitleFont.drawString(
                 textPose,
-                Lang.translate("Click any inventory item to add it to Item Highlighter"),
+                Lang.t("setting.description.item_highlighter.picker"),
                 textX,
                 panelY + 25.0F,
                 headerSubtitleColor
@@ -108,8 +108,8 @@ public final class ItemPickerScreen extends Screen implements QuickImports {
 
         if (inventory == null) {
             FontRenderer emptyFont = GuiFonts.getSize(12, INTER_BOLD);
-            String line1 = Lang.translate("Join a world to choose an item");
-            String line2 = Lang.translate("Click outside or press Esc to go back");
+            String line1 = Lang.t("setting.join_a_world_to_choose_an_item");
+            String line2 = Lang.t("setting.click_outside_or_press_esc_to_go_back");
             emptyFont.drawString(textPose, line1, panelX + (panelWidth - emptyFont.getStringWidth(line1)) / 2.0F, panelY + panelHeight / 2.0F - 10.0F, MenuStyle.TEXT_PRIMARY);
             subtitleFont.drawString(textPose, line2, panelX + (panelWidth - subtitleFont.getStringWidth(line2)) / 2.0F, panelY + panelHeight / 2.0F + 4.0F, MenuStyle.TEXT_MUTED);
             return;
@@ -132,13 +132,13 @@ public final class ItemPickerScreen extends Screen implements QuickImports {
             footerTitle = hoveredSlot.stack.getName().getString();
             footerSubtitle = hoveredSlot.stack.getCount() > 1
                     ? hoveredSlot.stack.getCount() + "x"
-                    : Lang.translate("Click to choose item");
+                    : Lang.t("setting.click_to_choose_item");
         } else if (targetSetting.hasSelection()) {
-            footerTitle = Lang.translate("Current selection");
+            footerTitle = Lang.t("setting.current_selection");
             footerSubtitle = targetSetting.getRowTitle();
         } else {
-            footerTitle = Lang.translate("Open inventory picker");
-            footerSubtitle = Lang.translate("Selected items are highlighted immediately");
+            footerTitle = Lang.t("setting.open_inventory_picker");
+            footerSubtitle = Lang.t("setting.selected_items_are_highlighted_immediately");
         }
 
         titleFont = GuiFonts.getSize(12, INTER_BOLD);

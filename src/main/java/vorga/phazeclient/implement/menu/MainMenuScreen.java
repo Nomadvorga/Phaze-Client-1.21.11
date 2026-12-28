@@ -48,7 +48,6 @@ public class MainMenuScreen extends TitleScreen {
     private static final String FOOTER_LEFT_TEXT = "Phaze Client " + net.minecraft.SharedConstants.getGameVersion().name()
             + " (v" + FabricLoader.getInstance().getModContainer("phaze")
             .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("unknown") + ")";
-    private static final String FOOTER_RIGHT_TEXT = "Not affiliated with Mojang or Microsoft. Do not distribute!";
     private static final float TOOLTIP_PADDING = 8.0F;
     private static final float TOOLTIP_LINE_GAP = 7.0F;
     private static final float TOOLTIP_TITLE_SIZE = 9.6F;
@@ -117,13 +116,13 @@ public class MainMenuScreen extends TitleScreen {
         }
 
         // Install all supported actions first. One layout controls both pre-render clicks and rendering.
-        singleplayerButton = new MainMenuButtonWidget(Text.literal(Lang.translate("Singleplayer")), ICON_SINGLE,
+        singleplayerButton = new MainMenuButtonWidget(Text.literal(Lang.t("setting.singleplayer")), ICON_SINGLE,
                 b -> this.client.setScreen(new SelectWorldScreen(this)));
         addDrawableChild(singleplayerButton);
-        multiplayerButton = new MainMenuButtonWidget(Text.literal(Lang.translate("Multiplayer")), ICON_MULTI,
+        multiplayerButton = new MainMenuButtonWidget(Text.literal(Lang.t("setting.multiplayer")), ICON_MULTI,
                 b -> this.client.setScreen(new MultiplayerScreen(this)));
         addDrawableChild(multiplayerButton);
-        quitButton = new MainMenuButtonWidget(Text.literal(Lang.translate("Quit")), ICON_LOGOUT, true,
+        quitButton = new MainMenuButtonWidget(Text.literal(Lang.t("setting.quit")), ICON_LOGOUT, true,
                 b -> this.client.scheduleStop());
         addDrawableChild(quitButton);
 
@@ -270,13 +269,13 @@ public class MainMenuScreen extends TitleScreen {
         }
         lastMenuLocale = activeLocale;
         if (singleplayerButton != null) {
-            singleplayerButton.setMessage(Text.literal(Lang.translate("Singleplayer")));
+            singleplayerButton.setMessage(Text.literal(Lang.t("setting.singleplayer")));
         }
         if (multiplayerButton != null) {
-            multiplayerButton.setMessage(Text.literal(Lang.translate("Multiplayer")));
+            multiplayerButton.setMessage(Text.literal(Lang.t("setting.multiplayer")));
         }
         if (quitButton != null) {
-            quitButton.setMessage(Text.literal(Lang.translate("Quit")));
+            quitButton.setMessage(Text.literal(Lang.t("setting.quit")));
         }
     }
 
@@ -510,19 +509,19 @@ public class MainMenuScreen extends TitleScreen {
     }
 
     private void renderModMenuTooltip(DrawContext context) {
-        renderExternalIntegrationTooltip(context, modMenuButton, Lang.translate("Fabric Mod Menu"));
+        renderExternalIntegrationTooltip(context, modMenuButton, Lang.t("setting.fabric_mod_menu"));
     }
 
     private void renderSettingsTooltip(DrawContext context) {
-        renderTwoLineTooltip(context, settingsButton, Lang.translate("Minecraft Settings"), ICON_CUBE, 9.0F * phaze$menuScale(), Lang.translate("Minecraft"));
+        renderTwoLineTooltip(context, settingsButton, Lang.t("setting.minecraft_settings"), ICON_CUBE, 9.0F * phaze$menuScale(), Lang.t("ui.minecraft"));
     }
 
     private void renderRealmsTooltip(DrawContext context) {
-        renderTwoLineTooltip(context, realmsButton, Lang.translate("Minecraft Realms"), ICON_CUBE, 9.0F * phaze$menuScale(), Lang.translate("Minecraft"));
+        renderTwoLineTooltip(context, realmsButton, Lang.t("setting.minecraft_realms"), ICON_CUBE, 9.0F * phaze$menuScale(), Lang.t("ui.minecraft"));
     }
 
     private void renderFlashbackTooltip(DrawContext context) {
-        renderExternalIntegrationTooltip(context, flashbackButton, Lang.translate("Flashback Mod"));
+        renderExternalIntegrationTooltip(context, flashbackButton, Lang.t("setting.flashback_mod"));
     }
 
     private void renderReplayModTooltip(DrawContext context) {
@@ -534,7 +533,7 @@ public class MainMenuScreen extends TitleScreen {
     }
 
     private void renderExternalIntegrationTooltip(DrawContext context, MainMenuButtonWidget button, String title) {
-        renderTwoLineTooltip(context, button, title, ICON_EXTERNAL, (12.5F / (1.3F * 1.15F)) * phaze$menuScale(), Lang.translate("External"));
+        renderTwoLineTooltip(context, button, title, ICON_EXTERNAL, (12.5F / (1.3F * 1.15F)) * phaze$menuScale(), Lang.t("setting.external"));
     }
 
     private void renderThemeSelectorTooltip(DrawContext context) {
@@ -542,7 +541,7 @@ public class MainMenuScreen extends TitleScreen {
             return;
         }
         float scale = phaze$menuScale();
-        String title = Lang.translate("Theme Selector");
+        String title = Lang.t("setting.theme_selector");
         float textSize = TOOLTIP_TITLE_SIZE * scale;
         float h = themeSelectorButton.getHeight();
         float pad = (h - capHeight(textSize)) / 2.0F;
@@ -646,7 +645,7 @@ public class MainMenuScreen extends TitleScreen {
                 0.0F
         );
 
-        String rightFooterText = Lang.translate(FOOTER_RIGHT_TEXT);
+        String rightFooterText = Lang.t("setting.description.menu.disclaimer");
         MsdfRenderer.renderText(
                 MsdfFonts.medium(),
                 rightFooterText,

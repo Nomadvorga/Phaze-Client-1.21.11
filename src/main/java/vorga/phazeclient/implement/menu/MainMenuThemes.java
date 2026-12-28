@@ -322,7 +322,7 @@ final class MainMenuThemes {
         renderThemeModalPanel(context, layout.panelX, layout.panelY, layout.panelW, layout.panelH, menuRadius(10.0F), 0xFF11161F, 0xFF212838, modalAlpha);
 
         float titleTextSize = THEME_TITLE_TEXT_SIZE * layout.scale;
-        String title = Lang.translate("Select Theme");
+        String title = Lang.t("setting.select_theme");
         MsdfRenderer.renderText(
                 MsdfFonts.bold(),
                 title,
@@ -356,7 +356,7 @@ final class MainMenuThemes {
         renderThemeSelectorSearchText(context, layout, modalAlpha);
 
         float sectionTextSize = THEME_SECTION_TEXT_SIZE * layout.scale;
-        String sectionLabel = Lang.translate("Themes") + " (" + visiblePresets.size() + ")";
+        String sectionLabel = Lang.t("setting.themes") + " (" + visiblePresets.size() + ")";
         MsdfRenderer.renderText(
                 MsdfFonts.bold(),
                 sectionLabel,
@@ -368,7 +368,7 @@ final class MainMenuThemes {
                 0.0F
         );
         float importHintSize = THEME_HINT_TEXT_SIZE * layout.scale;
-        String importHint = Lang.translate("Drop .zip or use Phaze/Panoramas");
+        String importHint = Lang.t("setting.drop_zip_or_use_phaze_panoramas");
         MsdfRenderer.renderText(
                 MsdfFonts.medium(),
                 importHint,
@@ -386,7 +386,7 @@ final class MainMenuThemes {
         if (resetHovered) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
         themeSelectorResetHoverAnim = animateThemeUiValue(themeSelectorResetHoverAnim, resetHovered ? 1.0F : 0.0F);
         float footerTextSize = THEME_FOOTER_TEXT_SIZE * layout.scale;
-        String activeText = Lang.translate("Active") + ": " + MenuUiSettings.getInstance().getSelectedPanoramaPreset().displayName();
+        String activeText = Lang.t("setting.active") + ": " + MenuUiSettings.getInstance().getSelectedPanoramaPreset().displayName();
         MsdfRenderer.renderText(
                 MsdfFonts.medium(),
                 activeText,
@@ -410,7 +410,7 @@ final class MainMenuThemes {
         );
         MsdfRenderer.renderText(
                 MsdfFonts.medium(),
-                Lang.translate("Reset to default"),
+                Lang.t("setting.reset_to_default"),
                 footerTextSize,
                 scaleColorAlpha(lerpArgb(0xFFCBD4E6, 0xFFFFFFFF, themeSelectorResetHoverAnim), modalAlpha),
                 GuiMatrix.mat4(context.getMatrices()),
@@ -444,7 +444,7 @@ final class MainMenuThemes {
         renderThemeModalPanel(context, layout.panelX, layout.panelY, layout.panelW, layout.panelH, menuRadius(10.0F), 0xFF121720, 0xFF222A39, modalAlpha);
 
         float titleSize = THEME_TITLE_TEXT_SIZE * layout.scale;
-        String title = Lang.translate("Settings");
+        String title = Lang.t("setting.settings");
         MsdfRenderer.renderText(
                 MsdfFonts.bold(),
                 title,
@@ -477,8 +477,8 @@ final class MainMenuThemes {
         renderThemeSettingsSlider(
                 context,
                 layout,
-                Lang.translate("Rotating Panorama Speed"),
-                Lang.translate("Default") + ": 10%",
+                Lang.t("setting.rotating_panorama_speed"),
+                Lang.t("setting.default") + ": 10%",
                 Math.round(MenuUiSettings.getInstance().getPanoramaSpeed()) + "%",
                 layout.panoramaTrackX,
                 layout.panoramaTrackY,
@@ -492,8 +492,8 @@ final class MainMenuThemes {
                 modalAlpha
         );
 
-        renderThemeSettingsSlider(context, layout, Lang.translate("GUI Scale"),
-                Lang.translate("Scales the entire Phaze GUI"),
+        renderThemeSettingsSlider(context, layout, Lang.t("control.themes.gui_scale.name"),
+                Lang.t("control.themes.gui_scale.description"),
                 String.format(java.util.Locale.ROOT, "%.1fx", MenuUiSettings.getInstance().getGuiScale()),
                 layout.scaleTrackX, layout.scaleTrackY, layout.trackWidth, layout.trackHeight,
                 guiScaleSliderVisualProgress, mouseX, mouseY,
@@ -503,8 +503,8 @@ final class MainMenuThemes {
         renderThemeSettingsSlider(
                 context,
                 layout,
-                Lang.translate("Menu FPS Limit"),
-                Lang.translate("Applies to Main Menu, Mod Menu, Sodium and other screens"),
+                Lang.t("setting.menu_fps_limit"),
+                Lang.t("setting.description.menu.fps_limit"),
                 MenuUiSettings.getInstance().getGuiFpsLimit() + " FPS",
                 layout.fpsTrackX,
                 layout.fpsTrackY,
@@ -628,7 +628,7 @@ final class MainMenuThemes {
     }
 
     private void renderThemeSelectorSearchText(DrawContext context, ThemeSelectorLayout layout, float alpha) {
-        String displayText = themeSelectorSearchQuery.isEmpty() && !themeSelectorSearchFocused ? Lang.translate("Search...") : themeSelectorSearchQuery;
+        String displayText = themeSelectorSearchQuery.isEmpty() && !themeSelectorSearchFocused ? Lang.t("setting.search_placeholder") : themeSelectorSearchQuery;
         float textSize = 8.7F * layout.scale;
         int textColor = scaleColorAlpha(themeSelectorSearchQuery.isEmpty() && !themeSelectorSearchFocused ? 0xFF9099AD : 0xFFE6ECFA, alpha);
         float pad = (layout.searchH - capHeight(textSize)) / 2.0F;

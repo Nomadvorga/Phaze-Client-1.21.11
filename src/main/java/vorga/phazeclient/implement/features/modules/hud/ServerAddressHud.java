@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
+import java.util.Locale;
+
 import net.minecraft.client.gl.RenderPipelines;
 
 import net.minecraft.client.MinecraftClient;
@@ -92,7 +94,7 @@ public final class ServerAddressHud extends RectHudModule implements ConnectionS
     }
 
     private boolean isNumericAddress(String address) {
-        String normalized = address.trim().toLowerCase();
+        String normalized = address.trim().toLowerCase(Locale.ROOT);
         return normalized.matches("\\d{1,3}(\\.\\d{1,3}){3}") || normalized.matches("[0-9a-f:]+") && normalized.contains(":");
     }
 

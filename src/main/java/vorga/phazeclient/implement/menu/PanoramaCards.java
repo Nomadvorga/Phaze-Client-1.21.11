@@ -152,7 +152,7 @@ final class PanoramaCards {
             themeSelectorCardScrollTarget = 0.0F;
             themeSelectorCardScrollOffset = 0.0F;
             float textSize = 9.2F * layout.scale;
-            String text = Lang.translate("No panoramas found");
+            String text = Lang.t("setting.no_panoramas_found");
             MsdfRenderer.renderText(
                     MsdfFonts.medium(),
                     text,

@@ -98,6 +98,15 @@ public final class LocalizationCatalogChecks {
         equal(partial.translate("Label"), "Label", "unknown label");
         equal(partial.translate(null), null, "null label");
         equal(partial.get(null), null, "null ID");
+        var labels = new java.util.HashMap<>(Map.of("setting.one", "Same", "setting.two", "Same"));
+        var translations = new java.util.HashMap<>(Map.of("setting.one", "Первое", "setting.two", "Второе"));
+        var ambiguous = new LocalizationManager(labels, translations);
+        labels.clear();
+        translations.clear();
+        ambiguous.setActive(Lang.RU);
+        equal(ambiguous.translate("Same"), "Same", "legacy lookup cannot choose between conflicting labels");
+        equal(ambiguous.get("setting.two"), "Второе", "explicit context survives a legacy collision");
+        equal(ambiguous.hasKey("setting.one"), true, "catalog snapshot owns its keys");
         Lang.setActive("unknown");
         equal(Lang.getActive(), Lang.EN, "unknown locale");
         equal(Lang.t("setting.general"), "General", "switch back to English");

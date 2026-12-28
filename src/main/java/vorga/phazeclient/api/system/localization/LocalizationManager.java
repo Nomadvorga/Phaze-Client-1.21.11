@@ -23,20 +23,25 @@ public final class LocalizationManager {
 
     private final Map<String, String> english;
     private final Map<String, String> russian;
-    private final Map<String, String> russianByLabel = new HashMap<>();
+    private final Map<String, String> russianByLabel;
     private volatile String active = ENGLISH;
 
     LocalizationManager(Map<String, String> english, Map<String, String> russian) {
-        this.english = english;
-        this.russian = russian;
+        this.english = Map.copyOf(english);
+        this.russian = Map.copyOf(russian);
+        Map<String, String> labels = new HashMap<>();
         // Existing modules pass English labels to Lang.translate. Index them once, outside rendering.
-        english.forEach((key, label) -> {
+        this.english.forEach((key, label) -> {
             if (!key.startsWith("setting.")) return;
-            String translation = russian.get(key);
-            if (translation != null && russianByLabel.putIfAbsent(label, translation) != null) {
-                LOG.warn("Duplicate English setting label '{}' at {}", label, key);
+            String translation = this.russian.getOrDefault(key, label);
+            String previous = labels.putIfAbsent(label, translation);
+            if (previous != null && !previous.equals(translation)) {
+                // An ambiguous legacy label has no context. Never let map iteration choose its meaning.
+                labels.put(label, label);
+                LOG.warn("Ambiguous English setting label '{}' at {}", label, key);
             }
         });
+        russianByLabel = Map.copyOf(labels);
     }
 
     public static LocalizationManager getInstance() {
@@ -57,12 +62,12 @@ public final class LocalizationManager {
 
     /** The default catalog is the schema. Registration is independent of the active locale. */
     public boolean hasKey(String key) {
-        return english.containsKey(key);
+        return key != null && english.containsKey(key);
     }
 
     /** Shared option keys must match the exact token, including case and punctuation. */
     public boolean matchesEnglish(String key, String token) {
-        return token != null && token.equals(english.get(key));
+        return key != null && token != null && token.equals(english.get(key));
     }
 
     /** Resolve an explicit resource ID, falling back to the authored label if the catalog is incomplete. */

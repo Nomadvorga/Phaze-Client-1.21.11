@@ -115,7 +115,7 @@ public final class TotemCounterHud extends RectHudModule implements HudContent, 
     private void resetWithFeedback() {
         clearCounters();
         var player = MinecraftClient.getInstance().player;
-        if (player != null) player.sendMessage(Text.literal(Lang.translate("Totem counters reset")), false);
+        if (player != null) player.sendMessage(Text.literal(Lang.t("setting.totem_counters_reset")), false);
     }
 
     public void clearCounters() {

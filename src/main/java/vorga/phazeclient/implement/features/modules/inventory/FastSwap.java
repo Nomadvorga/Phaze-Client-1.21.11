@@ -118,7 +118,7 @@ public final class FastSwap extends Module {
     }
     @Override
     public String getDescription() {
-        return Lang.translate("Quickly selects matching hotbar items on hotkey press");
+        return Lang.t("setting.description.fast_swap");
     }
     @Override
     public String getIcon() {

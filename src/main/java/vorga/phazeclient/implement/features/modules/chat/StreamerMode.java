@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.features.modules.chat;
 
+import java.util.Locale;
+
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
@@ -85,7 +87,7 @@ public final class StreamerMode extends Module {
         if (text == null || text.length() < 2 || text.charAt(0) != '/') {
             return text;
         }
-        String lower = text.toLowerCase();
+        String lower = text.toLowerCase(Locale.ROOT);
         for (String cmd : PASSWORD_COMMANDS) {
             if (!lower.startsWith(cmd)) {
                 continue;

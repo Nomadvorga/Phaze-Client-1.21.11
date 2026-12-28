@@ -425,15 +425,15 @@ public final class MinimapHud extends RectHudModule implements HudContent {
             String center = StreamerMode.getInstance().isHideCoordinatesEnabled() ? "Map" : String.format(Locale.ROOT,
                     "X %.0f   Z %.0f", current.x(), current.z());
             context.drawCenteredTextWithShadow(textRenderer, center + "   " + pixels + "×", width / 2, size + 10, color);
-            context.drawCenteredTextWithShadow(textRenderer, Lang.translate("Drag to pan   ·   Scroll to zoom   ·   Right click to center"), width / 2, size + 22, color);
+            context.drawCenteredTextWithShadow(textRenderer, Lang.t("setting.description.minimap.controls"), width / 2, size + 22, color);
             if (dragging) {
                 double x = current.x() + (mx - grabX) / pixels, z = current.z() + (my - grabY) / pixels;
-                tooltip(context, mouseX, mouseY, grabbed, x, z, Lang.translate(canDrop(mx, my) ? "Release to move" : "Release to cancel"));
+                tooltip(context, mouseX, mouseY, grabbed, x, z, canDrop(mx, my) ? Lang.t("setting.release_to_move") : Lang.t("setting.release_to_cancel"));
             } else if (!panning) {
                 var hit = pins.hit(mx, my);
                 if (hit != null) {
-                    String hint = Lang.translate(hit.pinned ? "Off map" : "Drag to move");
-                    if (!StreamerMode.getInstance().isHideCoordinatesEnabled()) hint += "  ·  " + Lang.translate("Right click to edit");
+                    String hint = hit.pinned ? Lang.t("setting.off_map") : Lang.t("setting.drag_to_move");
+                    if (!StreamerMode.getInstance().isHideCoordinatesEnabled()) hint += "  ·  " + Lang.t("setting.right_click_to_edit");
                     tooltip(context, mouseX, mouseY, hit.point, hit.point.x(), hit.point.z(), hint);
                 }
             }

@@ -90,7 +90,7 @@ final class ThemeLayout {
         l.cardsViewportY = l.cardsY;
         l.cardsViewportH = Math.max(1.0F, l.footerY - gap - l.cardsY);
 
-        String resetText = Lang.translate("Reset to default");
+        String resetText = Lang.t("setting.reset_to_default");
         l.resetTextX = textXForInkRight(MsdfFonts.medium(), resetText, footerTextSize, l.contentRight);
         float resetIconSize = THEME_RESET_ICON_SIZE * scale;
         float resetInkW = iconInkWidth(ICON_RESET, resetIconSize);

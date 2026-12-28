@@ -46,7 +46,7 @@ public final class TrapTimer extends RectHudModule implements ConnectionScoped {
     }
     @Override
     public String getDescription() {
-        return Lang.translate("Shows a draggable text timer for the FunTime trapka / dragon trapka cooldown");
+        return Lang.t("setting.description.trap_timer");
     }
     @Override
     public String getIcon() {
@@ -71,8 +71,8 @@ public final class TrapTimer extends RectHudModule implements ConnectionScoped {
         if (needle == null || needle.isEmpty()) {
             return;
         }
-        String itemName = stack.getName().getString().toLowerCase();
-        if (!itemName.contains(needle.toLowerCase())) {
+        String itemName = stack.getName().getString().toLowerCase(Locale.ROOT);
+        if (!itemName.contains(needle.toLowerCase(Locale.ROOT))) {
             return;
         }
         startTimer(stack.getName().copy());

@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.features.modules.integration;
 
+import java.util.Locale;
+
 import vorga.phazeclient.implement.menu.MenuPalettes;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.projectile.thrown.SnowballEntity;
@@ -204,44 +206,44 @@ public final class FTHelper extends Module {
                 && item != Items.SNOWBALL) {
             return HighlightType.NONE;
         }
-        String itemName = mainHand.getName().getString().toLowerCase();
+        String itemName = mainHand.getName().getString().toLowerCase(Locale.ROOT);
         if (trapkaEnabled.isValue() && item == Items.NETHERITE_SCRAP) {
             if (drakonTrapkaEnabled.isValue()
-                    && itemName.contains(drakonTrapkaName.getText().toLowerCase())) {
+                    && itemName.contains(drakonTrapkaName.getText().toLowerCase(Locale.ROOT))) {
                 return HighlightType.TRAPKA_DRAGON;
             }
-            if (itemName.contains(trapkaName.getText().toLowerCase())) {
+            if (itemName.contains(trapkaName.getText().toLowerCase(Locale.ROOT))) {
                 return HighlightType.TRAPKA;
             }
         }
         if (dezorientationEnabled.isValue()
                 && item == Items.ENDER_EYE
-                && itemName.contains(dezorientationName.getText().toLowerCase())) {
+                && itemName.contains(dezorientationName.getText().toLowerCase(Locale.ROOT))) {
             return HighlightType.CIRCLE_10;
         }
         if (yavnayaPylEnabled.isValue()
                 && item == Items.SUGAR
-                && itemName.contains(yavnayaPylName.getText().toLowerCase())) {
+                && itemName.contains(yavnayaPylName.getText().toLowerCase(Locale.ROOT))) {
             return HighlightType.CIRCLE_10;
         }
         if (ognennyiSmerchEnabled.isValue()
                 && item == Items.FIRE_CHARGE
-                && itemName.contains(ognennyiSmerchName.getText().toLowerCase())) {
+                && itemName.contains(ognennyiSmerchName.getText().toLowerCase(Locale.ROOT))) {
             return HighlightType.CIRCLE_10;
         }
         if (plastEnabled.isValue()
                 && item == Items.DRIED_KELP
-                && itemName.contains(plastName.getText().toLowerCase())) {
+                && itemName.contains(plastName.getText().toLowerCase(Locale.ROOT))) {
             return HighlightType.PLAST;
         }
         if (bozhestvennayaAuraEnabled.isValue()
                 && item == Items.PHANTOM_MEMBRANE
-                && itemName.contains(bozhestvennayaAuraName.getText().toLowerCase())) {
+                && itemName.contains(bozhestvennayaAuraName.getText().toLowerCase(Locale.ROOT))) {
             return HighlightType.BOZHESTVENNAYA_AURA;
         }
         if (snezhokZamorozkaEnabled.isValue()
                 && item == Items.SNOWBALL
-                && itemName.contains(snezhokZamorozkaName.getText().toLowerCase())) {
+                && itemName.contains(snezhokZamorozkaName.getText().toLowerCase(Locale.ROOT))) {
             return HighlightType.SNEZHOK_PREDICTION;
         }
         return HighlightType.NONE;
@@ -284,8 +286,8 @@ public final class FTHelper extends Module {
         if (needle == null || needle.isEmpty()) {
             return;
         }
-        String name = snowball.getName().getString().toLowerCase();
-        if (!name.contains(needle.toLowerCase())) {
+        String name = snowball.getName().getString().toLowerCase(Locale.ROOT);
+        if (!name.contains(needle.toLowerCase(Locale.ROOT))) {
             return;
         }
         tracked.add(new TrackedSnowball(snowball));

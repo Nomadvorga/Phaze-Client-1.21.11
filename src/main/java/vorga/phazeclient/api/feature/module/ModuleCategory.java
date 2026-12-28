@@ -1,5 +1,9 @@
 package vorga.phazeclient.api.feature.module;
+
 import lombok.Getter;
+
+import java.util.Locale;
+
 @Getter
 public enum ModuleCategory {
     OTHER("category.other"),
@@ -18,6 +22,6 @@ public enum ModuleCategory {
         return getLocalizedName();
     }
     public String getIdentifier() {
-        return this.name().toLowerCase();
+        return this.name().toLowerCase(Locale.ROOT);
     }
 }

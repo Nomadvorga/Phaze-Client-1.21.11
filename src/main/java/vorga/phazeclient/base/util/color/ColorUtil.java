@@ -1,4 +1,6 @@
 package vorga.phazeclient.base.util.color;
+
+import java.util.Locale;
 import it.unimi.dsi.fastutil.chars.Char2IntArrayMap;
 import lombok.Getter;
 import lombok.experimental.UtilityClass;
@@ -349,7 +351,7 @@ public class ColorUtil {
         return luminance < 0.5;
     }
     public int[] getBadgeColors(String role) {
-        return switch (role.toUpperCase()) {
+        return switch (role.toUpperCase(Locale.ROOT)) {
             case "YOUTUBE" -> new int[]{
                 parseColor("#de0000"),
                     parseColor("#ffffff")
