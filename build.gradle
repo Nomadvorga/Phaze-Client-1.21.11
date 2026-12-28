@@ -178,122 +178,56 @@ tasks.register('generateSkinLayersFixtures') {
 }
 tasks.named('processTestResources') { dependsOn 'generateSkinLayersFixtures' }
 
+// Pick exact entry points from parsed JSON. Keep the source manifest independent of the selected run.
 tasks.named('processTestResources') {
-    def worldRenderBenchOnly = project.hasProperty('worldRenderBenchOnly')
-    def hudEffectsBenchOnly = project.hasProperty('hudEffectsBenchOnly')
-    def blurOnly = project.hasProperty('hudBlurOnly')
-    def textureFilterOnly = project.hasProperty('textureFilterOnly')
-    def hudEditorOnly = project.hasProperty('hudEditorOnly')
-    def hudEditorCallbacks = project.hasProperty('hudEditorCallbacks')
-    if (hudEditorCallbacks && !hudEditorOnly) throw new GradleException('Use -PhudEditorCallbacks with -PhudEditorOnly')
-    inputs.property 'hudEditorCallbacks', hudEditorCallbacks
-    def hudScaleOnly = project.hasProperty('hudScaleOnly')
-    inputs.property 'hudScaleOnly', hudScaleOnly
-    def bossBarOnly = project.hasProperty('bossBarOnly')
-    def guiBenchOnly = project.hasProperty('guiBenchOnly')
-    def guiBenchWorld = project.hasProperty('guiBenchWorld')
-    def paperDollOnly = project.hasProperty('paperDollOnly')
-    def fullLogsOnly = project.hasProperty('fullLogsOnly')
-    def discordRpcOnly = project.hasProperty('discordRpcOnly')
-    def hotbarSelectionOnly = project.hasProperty('hotbarSelectionOnly')
-    def colorCorrectionOnly = project.hasProperty('colorCorrectionOnly')
-    def startupCacheOnly = project.hasProperty('startupCacheOnly')
-    def nativeGuiStreamOnly = project.hasProperty('nativeGuiStreamOnly')
-    def roundedOutlineOnly = project.hasProperty('roundedOutlineOnly')
-    def guiVisualOnly = project.hasProperty('guiVisualOnly')
-    def crowdOnly = project.hasProperty('crowdOnly')
-    inputs.property 'crowdOnly', crowdOnly
-    def cosmeticsPreviewOnly = project.hasProperty('cosmeticsPreviewOnly')
-    def panoramaOnly = project.hasProperty('panoramaOnly')
-    def updateNoticeOnly = project.hasProperty('updateNoticeOnly') || panoramaOnly
-    inputs.property 'panoramaOnly', panoramaOnly
-    def diamondArmorOnly = project.hasProperty('diamondArmorOnly')
-    def skinLayersOnly = project.hasProperty('skinLayersOnly')
-    inputs.property 'skinLayersOnly', skinLayersOnly
-    inputs.property 'skinLayersRuntime', project.hasProperty('skinLayersRuntime')
-    inputs.property 'diamondArmorOnly', diamondArmorOnly
-    inputs.property 'cosmeticsPreviewOnly', cosmeticsPreviewOnly
-    inputs.property 'updateNoticeOnly', updateNoticeOnly
-    inputs.property 'worldRenderBenchOnly', worldRenderBenchOnly
-    inputs.property 'hudEffectsBenchOnly', hudEffectsBenchOnly
-    inputs.property 'guiVisualOnly', guiVisualOnly
-    inputs.property 'roundedOutlineOnly', roundedOutlineOnly
-    inputs.property 'nativeGuiStreamOnly', nativeGuiStreamOnly
-    inputs.property 'startupCacheOnly', startupCacheOnly
-    inputs.property 'colorCorrectionOnly', colorCorrectionOnly
-    inputs.property 'hotbarSelectionOnly', hotbarSelectionOnly
-    inputs.property 'discordRpcOnly', discordRpcOnly
-    inputs.property 'discordRpcFixtureVersion', 1
-    inputs.property 'fullLogsOnly', fullLogsOnly
-    inputs.property 'guiBenchWorld', guiBenchWorld
-    inputs.property 'paperDollOnly', paperDollOnly
-    inputs.property 'hudBlurOnly', blurOnly
-    inputs.property 'textureFilterOnly', textureFilterOnly
-    inputs.property 'hudEditorOnly', hudEditorOnly
-    inputs.property 'bossBarOnly', bossBarOnly
-    inputs.property 'guiBenchOnly', guiBenchOnly
-    if (worldRenderBenchOnly) {
-        filesMatching('fabric.mod.json') {
-            filter { String line ->
-                if (line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-world-render-benchmark-test.mixins.json"]'
-                if (line.contains('"vorga.')) {
-                    return line.contains('WorldRenderBenchmarkClientTest') ? line.replaceFirst(/,\s*$/, '') : null
-                }
-                return line
-            }
+    def callbacks = project.hasProperty('hudEditorCallbacks')
+    def modes = [
+        worldRenderBenchOnly: ['WorldRenderBenchmark'], hudEffectsBenchOnly: ['HudEffectsBenchmark'],
+        hudBlurOnly: ['HudCachedReplay', 'RenderSafety', 'HudBlur'],
+        textureFilterOnly: ['TextureFiltering', 'LoadingOverlay', 'RenderSafety'],
+        hudEditorOnly: ['HudEditor', 'HudCachedReplay', 'RenderSafety'],
+        hudScaleOnly: ['HudScale'], bossBarOnly: ['BossBar'],
+        guiBenchOnly: [project.hasProperty('guiBenchWorld') ? 'GuiWorldBenchmark' : 'GuiRenderBenchmark'],
+        paperDollOnly: ['PaperDoll'], fullLogsOnly: ['FullLogging'], discordRpcOnly: ['DiscordRpc'],
+        hotbarSelectionOnly: ['HotbarSelection', 'ModuleRenderParity'],
+        colorCorrectionOnly: ['ColorCorrection', 'SettingsRowHeight'],
+        startupCacheOnly: ['StartupCache', 'PanoramaTexture', 'TextureFiltering', 'LoadingOverlay'],
+        nativeGuiStreamOnly: ['NativeGuiStream'], roundedOutlineOnly: ['RoundedOutline'],
+        guiVisualOnly: ['NativeGuiStream', 'MessengerViewport', 'Cursor'], crowdOnly: ['CosmeticsCrowd'],
+        cosmeticsPreviewOnly: ['CosmeticsPreviewCache'], panoramaOnly: ['PanoramaTexture'],
+        updateNoticeOnly: ['MainMenuUpdateNotice'], diamondArmorOnly: ['DiamondArmor'],
+        skinLayersOnly: [project.hasProperty('skinLayersRuntime') ? 'SkinLayersRuntime' : 'SkinLayersReference']
+    ]
+    def enabled = modes.keySet().findAll { project.hasProperty(it) }
+    if (enabled.size() > 1) throw new GradleException('Conflicting client test modes: ' + enabled.join(', '))
+    def mode = enabled ? enabled.first() : null
+    [hudEditorCallbacks: 'hudEditorOnly', guiBenchWorld: 'guiBenchOnly', skinLayersRuntime: 'skinLayersOnly'].each { flag, parent ->
+        if (project.hasProperty(flag) && mode != parent) throw new GradleException("Use -P${flag} with -P${parent}")
+    }
+    def manifest = new groovy.json.JsonSlurper().parse(file('src/test/resources/fabric.mod.json'), 'UTF-8')
+    def candidates = manifest.entrypoints['fabric-client-gametest']
+    def selected = mode == null ? candidates.findAll {
+        !it.endsWith('BenchmarkClientTest') && !it.endsWith('SkinLayersReferenceClientTest') && !it.endsWith('SkinLayersRuntimeClientTest')
+    } : modes[mode].collect { name ->
+        def entries = candidates.findAll { it.endsWith('.' + name + 'ClientTest') }
+        if (entries.size() != 1) throw new GradleException('Expected a single client test for ' + name)
+        entries.first()
+    }
+    if (!selected || selected.toSet().size() != selected.size()) throw new GradleException('Invalid Fabric test entry points')
+    manifest.entrypoints['fabric-client-gametest'] = selected
+    def custom = [worldRenderBenchOnly: 'world-render-benchmark-test', hudEffectsBenchOnly: 'hud-effects-benchmark',
+                  skinLayersOnly: 'skin-layers-test', cosmeticsPreviewOnly: 'cosmetics-preview-test']
+    def keep = ['hudBlurOnly','textureFilterOnly','hudEditorOnly','hudScaleOnly','bossBarOnly','guiBenchOnly','paperDollOnly','fullLogsOnly']
+    if (mode && custom.containsKey(mode)) manifest.mixins = ['phaze-' + custom[mode] + '.mixins.json']
+    else if (mode && !keep.contains(mode)) manifest.mixins = []
+    if (callbacks) manifest.mixins.add('phaze-hud-callback-test.mixins.json')
+    def json = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(manifest))
+    inputs.property 'clientTestManifest', json
+    doLast {
+        for (name in manifest.mixins) {
+            if (!new File(destinationDir, name).isFile()) throw new GradleException('Missing test mixin config: ' + name)
         }
-    } else if (hudEffectsBenchOnly) {
-        filesMatching('fabric.mod.json') {
-            filter { String line ->
-                if (line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-hud-effects-benchmark.mixins.json"]'
-                if (line.contains('"vorga.')) {
-                    return line.contains('HudEffectsBenchmarkClientTest') ? line.replaceFirst(/,\s*$/, '') : null
-                }
-                return line
-            }
-        }
-    } else if (hudScaleOnly || crowdOnly || blurOnly || textureFilterOnly || hudEditorOnly || bossBarOnly || guiBenchOnly || paperDollOnly || fullLogsOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || updateNoticeOnly || diamondArmorOnly || skinLayersOnly) {
-        def selected = skinLayersOnly ? [project.hasProperty('skinLayersRuntime') ? 'SkinLayersRuntimeClientTest' : 'SkinLayersReferenceClientTest']
-                : diamondArmorOnly ? ['DiamondArmorClientTest']
-                : crowdOnly ? ['CosmeticsCrowdClientTest']
-                : cosmeticsPreviewOnly ? ['CosmeticsPreviewCacheClientTest']
-                : panoramaOnly ? ['PanoramaTextureClientTest']
-                : updateNoticeOnly ? ['MainMenuUpdateNoticeClientTest']
-                : guiVisualOnly ? ['NativeGuiStreamClientTest', 'MessengerViewportClientTest', 'CursorClientTest']
-                : roundedOutlineOnly ? ['RoundedOutlineClientTest']
-                : nativeGuiStreamOnly ? ['NativeGuiStreamClientTest']
-                : startupCacheOnly ? ['StartupCacheClientTest', 'PanoramaTextureClientTest', 'TextureFilteringClientTest', 'LoadingOverlayClientTest']
-                : colorCorrectionOnly ? ['ColorCorrectionClientTest', 'SettingsRowHeightClientTest']
-                : hotbarSelectionOnly ? ['HotbarSelectionClientTest', 'ModuleRenderParityClientTest']
-                : discordRpcOnly ? ['DiscordRpcClientTest']
-                : fullLogsOnly ? ['FullLoggingClientTest']
-                : guiBenchOnly ? [guiBenchWorld ? 'GuiWorldBenchmarkClientTest' : 'GuiRenderBenchmarkClientTest']
-                : paperDollOnly ? ['PaperDollClientTest']
-                : hudScaleOnly ? ['HudScaleClientTest']
-                : hudEditorOnly
-                ? ['HudEditorClientTest', 'HudCachedReplayClientTest', 'RenderSafetyClientTest']
-                : bossBarOnly ? ['BossBarClientTest']
-                : textureFilterOnly ? ['TextureFilteringClientTest', 'LoadingOverlayClientTest', 'RenderSafetyClientTest']
-                : ['HudCachedReplayClientTest', 'RenderSafetyClientTest', 'HudBlurClientTest']
-        filesMatching('fabric.mod.json') {
-            filter { String line ->
-                if (hudEditorCallbacks && line.trim().startsWith('"mixins"')) {
-                    return line.replace('"phaze-hud-editor-test.mixins.json"', '"phaze-hud-editor-test.mixins.json", "phaze-hud-callback-test.mixins.json"')
-                }
-                if (skinLayersOnly && line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-skin-layers-test.mixins.json"]'
-                if (cosmeticsPreviewOnly && line.trim().startsWith('"mixins"')) return '  "mixins": ["phaze-cosmetics-preview-test.mixins.json"]'
-                if ((crowdOnly || discordRpcOnly || hotbarSelectionOnly || colorCorrectionOnly || startupCacheOnly || nativeGuiStreamOnly || roundedOutlineOnly || guiVisualOnly || cosmeticsPreviewOnly || updateNoticeOnly || diamondArmorOnly || skinLayersOnly) && line.trim().startsWith('"mixins"')) return '  "mixins": []'
-                if (line.contains('"vorga.')) {
-                    if (!selected.any { line.contains(it) }) return null
-                    if (line.contains(selected.last())) return line.replaceFirst(/,\s*$/, '')
-                }
-                return line
-            }
-        }
-    } else {
-        filesMatching('fabric.mod.json') {
-            filter { String line -> line.contains('BenchmarkClientTest') || line.contains('SkinLayersReferenceClientTest') || line.contains('SkinLayersRuntimeClientTest') ? null : line }
-        }
+        new File(destinationDir, 'fabric.mod.json').setText(json + '\n', 'UTF-8')
     }
 }
 
@@ -343,6 +277,7 @@ tasks.register('verifyMixinTargets', JavaExec) {
     dependsOn 'portVerificationClasses', 'classes'
     classpath = sourceSets.portVerification.runtimeClasspath
     if (project.hasProperty('portOptionalClasspath')) {
+        systemProperty 'phaze.port.requireOptional', 'true'
         classpath += fileTree(dir: project.property('portOptionalClasspath'), include: ['*.jar'])
     }
     mainClass = 'vorga.phazeclient.test.MixinTargetChecks'
@@ -465,7 +400,7 @@ loom {
             runDir 'build/hud-effects-bench-client-test'
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=phaze_preview_tests'
-            vmArg '-Dphaze.rules.api=http://127.0.0.1:1'
+            vmArg '-Dphaze.rules.api='
             vmArg '-Dphaze.hudEffectsBench.enabled=true'
             if (project.hasProperty('hudEffectsDisableNetworkSync')) {
                 vmArg '-Dfabric.client.gametest.disableNetworkSynchronizer=true'
@@ -476,8 +411,12 @@ loom {
              hudEffectsOrderSeed: 'orderSeed', hudEffectsWarmupSeconds: 'warmupSeconds',
              hudEffectsSampleSeconds: 'sampleSeconds', hudEffectsDiagnosticSeconds: 'diagnosticSeconds',
              hudEffectsMaxFrames: 'maxFrames', hudEffectsWidgetsOff: 'widgetsOff',
-             hudEngineScenes: 'engineScenes'].each { property, suffix ->
-                if (project.hasProperty(property)) vmArg "-Dphaze.hudEffectsBench.${suffix}=${project.property(property)}"
+             hudEffectsGpuTimers: 'gpuTimers', hudEngineScenes: 'engineScenes'].each { property, suffix ->
+                if (project.hasProperty(property)) {
+                    def value = project.property(property)
+                    if (suffix in ['outputDir', 'profilesDir', 'manifest']) value = project.file(value).absolutePath
+                    vmArg "-Dphaze.hudEffectsBench.${suffix}=${value}"
+                }
             }
         }
         startupCacheSmoke {
@@ -662,8 +601,12 @@ if (fpsTest) {
         doFirst { previous.addAll(reports.files) }
         doLast {
             def written = reports.files - previous
-            if (written.size() != 1 || !written.first().getText('UTF-8').contains('Тест завершён · 38/38')) {
-                throw new GradleException('FPS test did not write one complete 38-scene report')
+            if (written.size() != 1) throw new GradleException('Expected exactly one new FPS report')
+            def report = written.first().getText('UTF-8')
+            def status = report =~ /(?m)^Тест завершён · ([1-9][0-9]*)\/([1-9][0-9]*) · /
+            def rows = report.readLines().count { it ==~ /\| [0-9]+ \| .*/ }
+            if (!status.find() || status.group(1) != status.group(2) || status.group(2).toInteger() != rows) {
+                throw new GradleException('Incomplete FPS report or inconsistent scene count')
             }
         }
     }
@@ -767,6 +710,13 @@ tasks.register('verifyReleaseArtifact') {
                     entry.name == 'phaze-fps-test.mixins.json' || entry.name == 'vorga/phazeclient/implement/hud/BenchmarkPanels.class' }) {
                 throw new GradleException('FPS tester classes or mixins leaked into the regular client')
             }
+            def unexpected = archive.stream().filter { entry ->
+                def name = entry.name
+                name.startsWith('vorga/phazeclient/mixins/test/') || name.startsWith('vorga/phazeclient/testsupport/') ||
+                        name.startsWith('vorga/phazeclient/test/') || name.endsWith('ClientTest.class') ||
+                        name.startsWith('phaze-') && name.endsWith('.mixins.json') && !mixinFiles.contains(name)
+            }.findFirst()
+            if (unexpected.isPresent()) throw new GradleException('Unexpected test code or mixin configuration in client: ' + unexpected.get().name)
             if (metadata.entrypoints != entrypoints || metadata.accessWidener != 'phaze.accesswidener'
                     || metadata.mixins != mixinFiles) {
                 throw new GradleException('Unexpected Fabric entry points, access widener or mixin configuration in release.')

@@ -15,6 +15,37 @@ import java.util.*;
 
 public final class MixinTargetChecks {
     private static final String MIXIN = "Lorg/spongepowered/asm/mixin/";
+    private static final String MODIFY_ARG = MIXIN + "injection/ModifyArg;";
+    private static final String OPERATION_PACKAGE = "Lcom/llamalad7/mixinextras/injector/wrapoperation/";
+    private static final String WRAP_OPERATION = OPERATION_PACKAGE + "WrapOperation;";
+    // Sodium and Iris are on the pinned compile classpath. Only these plugin-guarded
+    // pairs may be missing from a plain build. A port with optional JARs checks all five.
+    private static final Map<String, String> OPTIONAL_TARGETS = Map.of(
+            "exordium/ExordiumBufferInstanceMixin", "dev/tr7zw/exordium/components/BufferInstance",
+            "exordium/ExordiumHudBufferMixin", "dev/tr7zw/exordium/components/HudBuffer",
+            "exordium/ExordiumBufferedComponentMixin", "dev/tr7zw/exordium/render/BufferedComponent",
+            "exordium/ExordiumDelayedRenderCallManagerMixin", "dev/tr7zw/exordium/util/DelayedRenderCallManager",
+            "sodiumextra/SodiumExtraFrameCounterMixin", "me/flashyreese/mods/sodiumextra/client/FrameCounter");
+
+    // Expected calls inside the slice BEFORE applying ordinal. An inserted invocation can
+    // silently shift a valid ordinal to a different operation. Porters must inspect new sites.
+    private static final Map<String, Integer> REPEATED_CALLS = Map.ofEntries(
+            Map.entry("VanillaOverlayMixin.phaze$rememberSidebarEdge:renderScoreboardSidebar", 2),
+            Map.entry("VanillaOverlayMixin.phaze$hideOwnNickInSidebar:renderScoreboardSidebar", 3),
+            Map.entry("HotbarHudMixin.phaze$slideSelection:renderHotbar", 5),
+            Map.entry("BossBarHudMixin.phaze$tintProgress:renderBossBar", 2),
+            Map.entry("PlayerEntityRendererMixin.phaze$decoratePlayerNametagText:renderLabelIfPresent", 2),
+            Map.entry("PlayerListHudMixin.phaze$fadeTabFill:render", 4),
+            Map.entry("PlayerListHudMixin.phaze$fadeTabOrderedText:render", 2),
+            Map.entry("PlayerListHudMixin.phaze$fadeTabGuiTexture:renderHearts", 6),
+            Map.entry("EquipmentRendererMixin.phaze$applyOverlayToEquipment:render", 3),
+            Map.entry("HeldItemRendererMixin.phaze$suppressShieldUsing:renderFirstPersonItem", 2),
+            Map.entry("HeldItemRendererMixin.phaze$suppressShieldUsingSecond:renderFirstPersonItem", 2),
+            Map.entry("HeldItemRendererMixin.phaze$oldDefaultPose:renderFirstPersonItem", 5),
+            Map.entry("LabelCommandRendererMixin.phaze$nametagShadow:render", 2),
+            Map.entry("LabelCommandRendererMixin.phaze$nametagBackground:render", 2),
+            Map.entry("LabelCommandRendererMixin.phaze$drawUserBadge:render", 2));
+    private static final Set<String> AUDITED_CALLS = new HashSet<>();
     private static final Map<String, ClassNode> CLASSES = new HashMap<>();
     private static final Map<String, String> CLASS_NAMES = new HashMap<>();
     private static final Map<String, String> MEMBER_NAMES = new HashMap<>();
@@ -40,9 +71,10 @@ public final class MixinTargetChecks {
             for (var entry : config.getAsJsonArray(section)) {
                 String name = root + entry.getAsString().replace('.', '/');
                 check(registered.add(name), name, "registered only once");
-                audit(name);
+                audit(name, OPTIONAL_TARGETS.get(name.substring(root.length())));
             }
         }
+        for (String site : REPEATED_CALLS.keySet()) check(AUDITED_CALLS.contains(site), site, "stale call count");
         auditConsumedMixins(root, registered);
         auditAccessWidener();
         Path report = Path.of("build/reports/port/mixin-targets.txt");
@@ -137,7 +169,7 @@ public final class MixinTargetChecks {
         }
     }
 
-    private static void audit(String name) throws Exception {
+    private static void audit(String name, String optional) throws Exception {
         ClassNode mixin = read(name);
         if (mixin == null) { ERRORS.add("Missing registered mixin " + name); return; }
         AnnotationNode definition = annotation(mixin.visibleAnnotations, mixin.invisibleAnnotations, MIXIN + "Mixin;");
@@ -145,13 +177,15 @@ public final class MixinTargetChecks {
         List<String> targets = new ArrayList<>();
         for (Object value : list(value(definition, "value"))) targets.add(((Type) value).getInternalName());
         for (Object value : list(value(definition, "targets"))) targets.add(value.toString().replace('.', '/'));
+        check(!targets.isEmpty(), name, "at least one @Mixin target");
+        if (optional != null) check(targets.equals(List.of(optional)), name, "expected optional target " + optional);
         Map<String, Integer> optionalMatches = new LinkedHashMap<>();
         for (String targetName : targets) {
             ClassNode target = read(targetName);
             if (target == null) {
-                if (targetName.startsWith("net/minecraft/") || targetName.startsWith("com/mojang/")
-                        || targetName.startsWith("vorga/phazeclient/")) ERRORS.add(name + ": absent required target " + targetName);
-                else SKIPPED.add(name + ": optional target not on verification classpath: " + targetName);
+                if (targetName.equals(optional) && !Boolean.getBoolean("phaze.port.requireOptional")) {
+                    SKIPPED.add(name + ": optional target not on verification classpath: " + targetName);
+                } else ERRORS.add(name + ": absent required target " + targetName);
                 continue;
             }
             for (FieldNode field : mixin.fields) {
@@ -172,6 +206,10 @@ public final class MixinTargetChecks {
                         boolean optionalAcrossTargets = targets.size() > 1
                                 && annotation.desc.equals(MIXIN + "injection/Inject;")
                                 && Integer.valueOf(0).equals(value(annotation, "require"));
+                        if (checksCall(annotation)) {
+                            check(!list(value(annotation, "method")).isEmpty() && !list(value(annotation, "at")).isEmpty(),
+                                    name, method.name + " requires an audited method and @At selector");
+                        }
                         for (Object selector : list(value(annotation, "method"))) {
                             List<MethodNode> selected = methods(target, selector.toString());
                             if (optionalAcrossTargets) {
@@ -186,7 +224,7 @@ public final class MixinTargetChecks {
                                         method.name + " callback arguments for " + selector);
                             }
                             for (Object atValue : list(value(annotation, "at"))) {
-                                if (atValue instanceof AnnotationNode at) injectionPoint(name, method.name, selected, annotation, at);
+                                if (atValue instanceof AnnotationNode at) injectionPoint(name, method, selected, annotation, at);
                             }
                         }
                     }
@@ -257,10 +295,59 @@ public final class MixinTargetChecks {
         check(!methods(target, member + descriptor).isEmpty(), name, "@Invoker " + member + descriptor);
     }
 
-    private static void injectionPoint(String name, String hook, List<MethodNode> methods,
+    private static boolean checksCall(AnnotationNode injector) {
+        return injector.desc.equals(MODIFY_ARG) || injector.desc.equals(WRAP_OPERATION);
+    }
+
+    private static boolean callMatches(MethodNode handler, MethodNode host, MethodInsnNode call, AnnotationNode injector) {
+        if ((host.access & Opcodes.ACC_STATIC) != 0 && (handler.access & Opcodes.ACC_STATIC) == 0) return false;
+        Type[] args = Type.getArgumentTypes(call.desc);
+        Type[] params = Type.getArgumentTypes(handler.desc);
+        Type result = Type.getReturnType(handler.desc);
+        // MixinExtras strips trailing @Local and other sugar before checking the underlying injector.
+        int arity = params.length;
+        while (arity > 0 && hasSugar(handler, arity - 1)) arity--;
+        for (int i = 0; i < arity; i++) if (hasSugar(handler, i)) return false;
+        if (injector.desc.equals(MODIFY_ARG)) {
+            int index = value(injector, "index") instanceof Integer n ? n : -1;
+            if (index == -1) {
+                // The type alone must select exactly one argument if no index was supplied.
+                for (int i = 0; i < args.length; i++) if (args[i].equals(result)) {
+                    if (index != -1) return false;
+                    index = i;
+                }
+            }
+            if (index < 0 || index >= args.length || !args[index].equals(result)) return false;
+            return arity == 1 ? params[0].equals(result) : Arrays.equals(args, Arrays.copyOf(params, arity));
+        }
+        if (!result.equals(Type.getReturnType(call.desc))) return false;
+        List<Type> expected = new ArrayList<>();
+        if (call.getOpcode() != Opcodes.INVOKESTATIC) expected.add(Type.getObjectType(call.owner));
+        Collections.addAll(expected, args);
+        expected.add(Type.getType(OPERATION_PACKAGE + "Operation;"));
+        // Any additional arguments capture the beginning of the enclosing method's argument list.
+        if (arity < expected.size()) return false;
+        Collections.addAll(expected, Type.getArgumentTypes(host.desc));
+        if (arity > expected.size()) return false;
+        for (int i = 0; i < arity; i++) {
+            if (params[i].equals(expected.get(i))) continue;
+            // ChatHud's inaccessible Backend is deliberately received as @Coerce Object.
+            if (i == 0 && call.getOpcode() != Opcodes.INVOKESTATIC && params[i].equals(Type.getType(Object.class))
+                    && hasParameterAnnotation(handler, i, MIXIN + "injection/Coerce;")) continue;
+            return false;
+        }
+        return true;
+    }
+
+    private static void injectionPoint(String name, MethodNode handler, List<MethodNode> methods,
                                        AnnotationNode injector, AnnotationNode at) {
         if (methods.isEmpty()) return;
+        String hook = handler.name;
         String kind = Objects.toString(value(at, "value"), "");
+        if (checksCall(injector)) {
+            check(kind.equals("INVOKE"), name, hook + " unsupported call selector " + kind);
+            check(methods.size() == 1, name, hook + " ambiguous host, use a method descriptor");
+        }
         if (!kind.startsWith("INVOKE") && !Set.of("FIELD", "NEW", "CONSTANT").contains(kind)) return;
         String id = Objects.toString(value(at, "slice"), "");
         AnnotationNode slice = null;
@@ -284,7 +371,20 @@ public final class MixinTargetChecks {
                 check(valid, name, hook + " invalid @Slice in " + method.name + method.desc + " [" + start + ", " + end + "]");
                 if (!valid) continue;
             }
-            matches += positions(method, at, start, end).size();
+            var candidates = candidates(method, at, start, end);
+            var positions = select(candidates, ordinal(at));
+            matches += positions.size();
+            if (checksCall(injector)) {
+                String site = name.substring(name.lastIndexOf('/') + 1) + "." + hook + ":" + method.name;
+                AUDITED_CALLS.add(site);
+                int expected = REPEATED_CALLS.getOrDefault(site, 1);
+                check(candidates.size() == expected, name, hook + " in " + method.name + method.desc
+                        + " matched " + candidates.size() + " invocation(s) before ordinal, expected " + expected);
+                for (int position : positions) {
+                    check(method.instructions.get(position) instanceof MethodInsnNode call && callMatches(handler, method, call, injector),
+                            name, hook + handler.desc + " incompatible with " + value(at, "target") + " in " + method.name + method.desc);
+                }
+            }
         }
         // require/allow constrain the whole injector, never a single alternative in a set.
         boolean single = list(value(injector, "method")).size() == 1 && list(value(injector, "at")).size() == 1;
@@ -301,15 +401,14 @@ public final class MixinTargetChecks {
 
     private static int boundary(AnnotationNode slice, String key, MethodNode method, int fallback) {
         if (!(value(slice, key) instanceof AnnotationNode at)) return fallback;
-        var matches = positions(method, at, 0, method.instructions.size() - 1);
+        var matches = select(candidates(method, at, 0, method.instructions.size() - 1), ordinal(at));
         // Current slices use unique anchors or an explicit ordinal. Flag ambiguous ports.
         return matches.size() == 1 ? matches.getFirst() : -1;
     }
 
-    private static List<Integer> positions(MethodNode method, AnnotationNode at, int first, int last) {
+    private static List<Integer> candidates(MethodNode method, AnnotationNode at, int first, int last) {
         String selector = Objects.toString(value(at, "target"), "");
         String kind = Objects.toString(value(at, "value"), "");
-        int ordinal = ordinal(at);
         int opcode = value(at, "opcode") instanceof Integer number ? number : -1;
         Integer constant = null;
         if (kind.equals("CONSTANT")) {
@@ -332,6 +431,10 @@ public final class MixinTargetChecks {
             };
             if (match) found.add(i);
         }
+        return found;
+    }
+
+    private static List<Integer> select(List<Integer> found, int ordinal) {
         if (ordinal < 0) return found;
         return ordinal < found.size() ? List.of(found.get(ordinal)) : List.of();
     }
