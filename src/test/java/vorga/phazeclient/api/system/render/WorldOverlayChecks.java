@@ -358,8 +358,46 @@ public final class WorldOverlayChecks {
         } finally { WorldOverlayRenderer.clear(); }
     }
 
+    // A font may cache the writer for an atlas and emit multiple glyphs without another getBuffer.
+    private static void reusedLabelWriter(float radius) throws Exception {
+        var adapter = Class.forName("vorga.phazeclient.api.system.nametag.NametagBatchRenderer$Background")
+                .getDeclaredConstructor(BufferBuilder.class, int.class, float.class, float.class);
+        adapter.setAccessible(true);
+        var layer = net.minecraft.client.render.RenderLayers.textSeeThrough(net.minecraft.util.Identifier.ofVanilla("font/test"));
+        var format = radius == 0 ? VertexFormats.POSITION_COLOR : VertexFormats.POSITION_TEXTURE_COLOR;
+        try (BufferAllocator allocator = new BufferAllocator(512)) {
+            var target = new BufferBuilder(allocator, VertexFormat.DrawMode.QUADS, format);
+            var provider = (net.minecraft.client.render.VertexConsumerProvider) adapter.newInstance(target, 0x40000000, radius, 1f);
+            var cached = provider.getBuffer(layer);
+            for (int i = 0; i < 12; ++i) {
+                cached.vertex(i, 1, 2);
+                cached.color(0x80804020);
+                cached.texture(.25f, .75f);
+                cached.light(48, 64);
+            }
+            try (var plate = target.end()) {
+                check(plate.getDrawParameters().vertexCount() == 4, "one plate even when glyphs reuse the background writer");
+            }
+            var writer = (BufferBuilder) WorldOverlayRenderer.LABELS.getBuffer(layer);
+            try (var glyphs = writer.end()) {
+                check(glyphs.getDrawParameters().vertexCount() == 8, "two glyphs preserved after the plate");
+                var data = glyphs.getBuffer().order(ByteOrder.nativeOrder());
+                int stride = glyphs.getDrawParameters().format().getVertexSize();
+                for (int i = 0; i < 8; ++i) {
+                    int offset = i * stride;
+                    color(data, i, stride, 128, 64, 32, 128);
+                    check(data.getFloat(offset) == i + 4 && data.getFloat(offset + 16) == .25f
+                            && data.getFloat(offset + 20) == .75f && data.getShort(offset + 24) == 48
+                            && data.getShort(offset + 26) == 64, "glyph position, UV and light survive writer reuse");
+                }
+            }
+        } finally { WorldOverlayRenderer.clear(); }
+    }
+
     private static void batchOrder() throws Exception {
         exactBackground();
+        reusedLabelWriter(0);
+        reusedLabelWriter(8);
         ClassNode pipeline = read(PIPELINE);
         MethodNode flush = pipeline.methods.stream().filter(method -> method.name.equals("flush") && method.desc.equals("()V")).findFirst().orElseThrow();
         List<String> passes = new ArrayList<>();

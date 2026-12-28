@@ -183,6 +183,8 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
     }
 
     private static void checkLabels(ClientGameTestContext context, Path report, String id, boolean shader) {
+        boolean shadow = context.computeOnClient(client ->
+                vorga.phazeclient.implement.features.modules.hud.NametagHud.getInstance().nametagTextShadow.isValue());
         try {
             for (String mode : List.of("badge", "badge-plain", "badge-blur", "accessory", "wall",
                     "code", "code-plain", "code-blur")) {
@@ -192,6 +194,8 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                     WorldRenderBenchmarkProbe.depthWrites = 0;
                     WorldRenderBenchmarkProbe.depthFixture = mode.equals("accessory") ? 1 : mode.equals("wall") ? -1 : 0;
                     var nametag = vorga.phazeclient.implement.features.modules.hud.NametagHud.getInstance();
+                    // Exercise cached font writers with and without a second quad for glyph shadows.
+                    nametag.nametagTextShadow.setValue(!WorldRenderBenchmarkProbe.codeBadgeFixture);
                     nametag.background.setValue(!mode.equals("badge") && !mode.equals("code"));
                     nametag.backgroundBlurRadius.setValue(mode.endsWith("-blur") ? 32 : 0);
                 });
@@ -205,6 +209,7 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
             LabelImageAssertions.verify(report, id, shader);
         } finally {
             context.runOnClient(client -> {
+                vorga.phazeclient.implement.features.modules.hud.NametagHud.getInstance().nametagTextShadow.setValue(shadow);
                 WorldRenderBenchmarkProbe.badgeFixture = WorldRenderBenchmarkProbe.codeBadgeFixture = false;
                 WorldRenderBenchmarkProbe.depthFixture = 0;
             });

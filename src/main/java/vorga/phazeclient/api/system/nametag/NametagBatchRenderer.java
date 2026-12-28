@@ -80,15 +80,17 @@ public final class NametagBatchRenderer {
     }
 
     /**
-     * 1.21.11 Drawer.draw emits its nontransparent background rectangle first, then requests
-     * a buffer for each glyph and decoration. Reuse its transformed XYZ (including fractional
-     * advances and depth bias). Scope this adapter to one draw, including nested text calls.
+     * Drawer.draw starts with one background quad. A font renderer may keep the same atlas
+     * writer for glyphs and decorations. Limit capture by vertex count, not buffer requests,
+     * and keep the native fractional bounds and depth bias. Each draw owns a fresh adapter.
      */
     private static final class Background implements VertexConsumerProvider, VertexConsumer {
         private final BufferBuilder target;
         private final int tint;
         private final float radius, fade;
-        private boolean claimed;
+        private RenderLayer firstLayer;
+        private int remaining = 4;
+        private VertexConsumer glyphs;
 
         Background(BufferBuilder target, int tint, float radius, float fade) {
             this.target = target;
@@ -98,25 +100,45 @@ public final class NametagBatchRenderer {
         }
 
         @Override public VertexConsumer getBuffer(RenderLayer layer) {
-            if (claimed) return WorldOverlayRenderer.LABELS.getBuffer(layer);
-            claimed = true;
+            if (firstLayer != null) return WorldOverlayRenderer.LABELS.getBuffer(layer);
+            firstLayer = layer;
             return this;
         }
 
         @Override public VertexConsumer vertex(float x, float y, float z) {
+            if (remaining == 0) {
+                // Switch at the fifth position, after all attributes of the fourth vertex.
+                if (glyphs == null) glyphs = WorldOverlayRenderer.LABELS.getBuffer(firstLayer);
+                return glyphs.vertex(x, y, z);
+            }
+            remaining--;
             if (radius > 0) target.vertex(x, y, z).texture(radius, fade).color(tint);
             else target.vertex(x, y, z).color(tint);
             return this;
         }
 
         // The blur material replaces the font atlas, vertex tint and lightmap on this quad only.
-        @Override public VertexConsumer texture(float u, float v) { return this; }
-        @Override public VertexConsumer color(int color) { return this; }
-        @Override public VertexConsumer color(int r, int g, int b, int a) { return this; }
-        @Override public VertexConsumer overlay(int u, int v) { return this; }
-        @Override public VertexConsumer light(int u, int v) { return this; }
-        @Override public VertexConsumer normal(float x, float y, float z) { return this; }
-        @Override public VertexConsumer lineWidth(float width) { return this; }
+        @Override public VertexConsumer texture(float u, float v) {
+            return glyphs == null ? this : glyphs.texture(u, v);
+        }
+        @Override public VertexConsumer color(int color) {
+            return glyphs == null ? this : glyphs.color(color);
+        }
+        @Override public VertexConsumer color(int r, int g, int b, int a) {
+            return glyphs == null ? this : glyphs.color(r, g, b, a);
+        }
+        @Override public VertexConsumer overlay(int u, int v) {
+            return glyphs == null ? this : glyphs.overlay(u, v);
+        }
+        @Override public VertexConsumer light(int u, int v) {
+            return glyphs == null ? this : glyphs.light(u, v);
+        }
+        @Override public VertexConsumer normal(float x, float y, float z) {
+            return glyphs == null ? this : glyphs.normal(x, y, z);
+        }
+        @Override public VertexConsumer lineWidth(float width) {
+            return glyphs == null ? this : glyphs.lineWidth(width);
+        }
     }
 
     /** The overlay owns and closes built. Both depth variants use the same pre-label snapshot. */
