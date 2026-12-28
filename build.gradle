@@ -26,9 +26,9 @@ tasks.named('remapJar') {
 
 repositories {
     mavenCentral()
-    maven { url 'https://jitpack.io' }
+    maven { url = 'https://jitpack.io' }
     maven {
-        url 'https://api.modrinth.com/maven'
+        url = 'https://api.modrinth.com/maven'
         content {
             includeGroup 'maven.modrinth'
         }
@@ -84,6 +84,7 @@ dependencies {
 
 def startupFingerprintDir = layout.buildDirectory.dir('generated/startup-resources')
 tasks.register('generateStartupFingerprint') {
+    def sourceRoot = layout.projectDirectory.asFile.toPath()
     def sources = files(fileTree('src/main/java'), fileTree('src/main/resources') {
         exclude 'assets/phazeclient/shaders/core/post/post.rar'
     }, 'build.gradle', 'gradle.properties')
@@ -91,10 +92,12 @@ tasks.register('generateStartupFingerprint') {
     outputs.file(startupFingerprintDir.map { it.file('phaze/startup-fingerprint.txt') })
     doLast {
         def digest = java.security.MessageDigest.getInstance('SHA-256')
-        sources.files.findAll { it.isFile() }.sort { a, b ->
-            project.relativePath(a).replace('\\', '/') <=> project.relativePath(b).replace('\\', '/')
-        }.each { source ->
-            digest.update(project.relativePath(source).replace('\\', '/').getBytes('UTF-8'))
+        def paths = sources.files.findAll { it.isFile() }.collect {
+            sourceRoot.relativize(it.toPath()).toString().replace('\\', '/')
+        }.sort()
+        paths.each { relative ->
+            def source = sourceRoot.resolve(relative).toFile()
+            digest.update(relative.getBytes('UTF-8'))
             digest.update((byte) 0)
             source.withInputStream { input ->
                 byte[] buffer = new byte[65536]
@@ -124,15 +127,13 @@ processResources {
             file.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data)), 'UTF-8')
         }
     }
-    inputs.property "version", project.version
-    inputs.property "minecraft_version", project.minecraft_version
-    inputs.property "loader_version", project.loader_version
-    filteringCharset "UTF-8"
+    def metadata = [version: project.version, minecraft_version: project.minecraft_version,
+                    loader_version: project.loader_version]
+    inputs.properties(metadata)
+    filteringCharset = "UTF-8"
 
     filesMatching("fabric.mod.json") {
-        expand "version": project.version,
-               "minecraft_version": project.minecraft_version,
-               "loader_version": project.loader_version
+        expand(metadata)
     }
 }
 
@@ -684,8 +685,9 @@ tasks.withType(Jar).configureEach {
 }
 
 jar {
+    def licenseSuffix = project.base.archivesName.get()
     from("LICENSE") {
-        rename { "${it}_${project.base.archivesName.get()}" }
+        rename { "${it}_${licenseSuffix}" }
     }
     from('THIRD_PARTY_LICENSES.md')
     filesMatching('META-INF/maven/**/pom.properties') {
@@ -701,7 +703,7 @@ jar {
         configurations.runtimeClasspath.findAll { it.name.startsWith('jna-') }.collect { it.isDirectory() ? it : zipTree(it) }
     }
     exclude excludedJnaPlatforms.collect { "com/sun/jna/${it}/**" }
-    duplicatesStrategy(DuplicatesStrategy.EXCLUDE)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
 tasks.register('verifyReleaseCosmetics', Exec) {
@@ -715,6 +717,8 @@ tasks.register('verifyReleaseCosmetics', Exec) {
 }
 
 tasks.register('verifyReleaseArtifact') {
+    def expectedVersion = project.version.toString()
+    def expectedMinecraft = "~${project.minecraft_version}"
     group = 'verification'
     description = 'Checks the actual remapped release JAR, signed catalog and unchanged bundled natives.'
     dependsOn tasks.named('remapJar'), tasks.named('verifySignedModuleManifest'), tasks.named('verifyReleaseCosmetics')
@@ -736,8 +740,8 @@ tasks.register('verifyReleaseArtifact') {
             def sourceUrl = 'https://github.com/Nomadvorga/Phaze-Client-1.21.11'
             if (metadata.environment != 'client' || metadata.depends.java != '>=21'
                     || metadata.contact.sources != sourceUrl || metadata.contact.issues != "${sourceUrl}/issues"
-                    || metadata.version != project.version.toString()
-                    || metadata.depends.minecraft != "~${project.minecraft_version}") {
+                    || metadata.version != expectedVersion
+                    || metadata.depends.minecraft != expectedMinecraft) {
                 throw new GradleException('Release metadata is incomplete or does not match this port.')
             }
             def entrypoints = [preLaunch: ['vorga.phazeclient.api.system.logging.FullLogBootstrap'],
@@ -790,7 +794,7 @@ tasks.register('verifyReleaseArtifact') {
                 }
             }
             def manifest = new groovy.json.JsonSlurper().parse(readEntry('phaze/module-manifest.json'))
-            if (manifest.clientVersion != project.version.toString() || manifest.modules.size() != 108
+            if (manifest.clientVersion != expectedVersion || manifest.modules.size() != 108
                     || !manifest.modules.any { it.id == 'direction_hud' && it.category == 'HUD' }
                     || manifest.modules.any { it.id == 'shiny_pots' }) {
                 throw new GradleException('Release must contain the 108-module catalog for client 1.31 with Direction and without Shiny Pots.')
@@ -885,6 +889,33 @@ tasks.register('soakMessenger', JavaExec) {
     doFirst { sandbox.mkdirs() }
 }
 
+// Both tasks operate on an optional sibling project. A normal build never starts a server or reads Git history.
+def registerMessengerIntegration = { String taskName, boolean legacy ->
+    tasks.register(taskName, JavaExec) {
+        group = 'verification'
+        description = legacy ? 'Check the pinned v1.3 messenger and the current client against local SQLite' :
+                'Run two current clients against the local phaze-rules-admin checkout and in-memory SQLite'
+        dependsOn 'testClasses'
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = 'vorga.phazeclient.base.util.MessengerServerIntegration'
+        def serverRoot = file(providers.gradleProperty('phazeServerDir').getOrElse('../phaze-rules-admin'))
+        args file('scripts/messenger-server.mjs').absolutePath, serverRoot.absolutePath
+        if (legacy) args projectDir.absolutePath
+        def sandbox = layout.buildDirectory.dir("regression/$taskName").get().asFile
+        workingDir sandbox
+        systemProperty 'user.home', sandbox.absolutePath
+        environment 'APPDATA', sandbox.absolutePath
+        doFirst {
+            if (!new File(serverRoot, 'scripts/test-support.mjs').isFile()) {
+                throw new GradleException('Use -PphazeServerDir=<local phaze-rules-admin checkout> with Node dependencies installed')
+            }
+            sandbox.mkdirs()
+        }
+    }
+}
+registerMessengerIntegration('verifyMessengerServer', false)
+registerMessengerIntegration('verifyMessengerV13', true)
+
 // Use the same discovery rules for check, Fabric and the tables in architecture.md.
 def inventoryFile = layout.buildDirectory.file('reports/architecture/inventory.json')
 tasks.register('architectureInventory') {
@@ -911,6 +942,12 @@ tasks.register('verifyDocumentationGenerator', Exec) {
     group = 'verification'
     commandLine 'node', '--test', 'scripts/architecture.test.mjs'
 }
+tasks.register('verifyClientScenarios', Exec) {
+    group = 'verification'
+    description = 'Check desktop scenario selection and game log validation without starting Minecraft'
+    commandLine 'node', '--test', 'scripts/client-scenarios.test.mjs'
+}
+tasks.named('check') { dependsOn 'verifyClientScenarios' }
 tasks.named('verifyArchitectureDocs') {
     mustRunAfter 'updateArchitectureDocs'
     dependsOn 'verifyDocumentationGenerator'
