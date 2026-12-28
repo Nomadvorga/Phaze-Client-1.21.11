@@ -132,7 +132,7 @@ final class ProfileStorage {
 
     String[] listConfigNames() {
         File[] files = configsDir.listFiles((dir, name) -> name.endsWith(".Phaze")
-                || name.endsWith(".Phaze.bak") || name.endsWith(".Phaze.tmp"));
+                || name.endsWith(".Phaze.bak") || name.endsWith(".Phaze.tmp") || name.endsWith(".Phaze.bak.tmp"));
 
         Set<String> uniqueNames = new LinkedHashSet<>();
         uniqueNames.add("default");
@@ -170,7 +170,7 @@ final class ProfileStorage {
     static boolean publishSnapshot(Path path, JsonObject snapshot, boolean recovered) {
         // Recheck on the writer as the files may have been replaced since the last load.
         ProfileFiles files = ProfileFiles.read(path);
-        if (files.protectedFile() || (files.missing() && !Files.notExists(JsonFiles.temporary(path)))) return false;
+        if (files.protectedFile() || (files.missing() && !ProfileFiles.vacant(path))) return false;
         JsonObject existing = recovered ? null : files.primary().document();
         JsonObject markerSource = existing != null ? existing : files.backup().document();
         if (isImported(markerSource)) snapshot.addProperty("imported", true);
@@ -198,18 +198,37 @@ final class ProfileStorage {
         }
 
         boolean undoPublication() {
-            if (switching() && !saveActiveName(marker, oldName)) LOG.error("Could not restore active profile metadata");
+            // Keep the last committed marker as backup. Rotating here would back up the discarded target.
+            if (switching() && !writeActiveName(marker, oldName, false)) LOG.error("Could not restore active profile metadata");
             if (creating != null) deleteFiles(target.toPath());
             return false;
         }
     }
 
-    static boolean deleteFiles(Path target) {
+    boolean deleteProfile(Path target, String activeName) {
+        if (!deleteFiles(target)) return false;
+        if (backupRefersTo(target)) refreshBackup(activeName);
+        return true;
+    }
+
+    private boolean backupRefersTo(Path file) {
+        String name = readActiveName(backup(marker));
+        return name != null && getConfigFile(name).toPath().equals(file);
+    }
+
+    private void refreshBackup(String name) {
+        if (!writeActiveName(backup(marker), name, false)) {
+            LOG.warn("Could not refresh active config metadata backup for {}", name);
+        }
+    }
+
+    private static boolean deleteFiles(Path target) {
         try {
-            Path staged = JsonFiles.temporary(target);
-            if (Files.isRegularFile(staged)) Files.deleteIfExists(staged);
-            Files.deleteIfExists(backup(target));
-            Files.deleteIfExists(target);
+            var files = ProfileFiles.generations(target);
+            for (Path file : files) {
+                if (!Files.notExists(file) && !Files.isRegularFile(file)) throw new IOException("Not a profile file: " + file);
+            }
+            for (Path file : files.reversed()) Files.deleteIfExists(file);
             return true;
         } catch (IOException ex) {
             LOG.error("Could not delete {}", target, ex);
@@ -217,7 +236,7 @@ final class ProfileStorage {
         }
     }
 
-    static boolean moveProfile(Path from, Path to, Path marker, String newName) {
+    boolean moveProfile(Path from, Path to, boolean active, String newName) {
         List<Path> sources = ProfileFiles.generations(from);
         List<Path> targets = ProfileFiles.generations(to);
         List<Integer> moved = new java.util.ArrayList<>();
@@ -230,12 +249,8 @@ final class ProfileStorage {
                 moved.add(i);
             }
             if (moved.isEmpty()) return false;
-            if (marker != null) {
-                if (!saveActiveName(marker, newName)) throw new IOException("Could not update active config metadata");
-                if (!writeActiveName(backup(marker), newName, false)) {
-                    LOG.warn("Could not refresh active config metadata backup after rename to {}", newName);
-                }
-            }
+            if (active && !saveActiveName(newName)) throw new IOException("Could not update active config metadata");
+            if (active || backupRefersTo(from)) refreshBackup(newName);
             return true;
         } catch (IOException ex) {
             for (int index : moved.reversed()) undoMove(targets.get(index), sources.get(index), ex);

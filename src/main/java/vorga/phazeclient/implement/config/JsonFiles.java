@@ -86,8 +86,8 @@ public final class JsonFiles {
         }
     }
 
-    /** Validate the profile envelope before it can be selected as a rotation source. */
-    private static boolean hasProfileStructure(JsonObject document) {
+    /** Imports and rotation sources must be readable on the next start, even for unregistered modules. */
+    static boolean hasProfileStructure(JsonObject document) {
         if (!document.has("modules") || !document.get("modules").isJsonObject()) return false;
         var modules = document.getAsJsonObject("modules");
         for (var entry : modules.entrySet()) {

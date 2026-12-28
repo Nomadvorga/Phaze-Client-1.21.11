@@ -83,6 +83,11 @@ public final class ConfigPersistenceChecks {
             shutdownBarrier(root.resolve("shutdown"));
             failureRetry(root.resolve("retry"));
             backupRecovery(root.resolve("backup"));
+            markerRollback(root.resolve("marker-rollback"));
+            markerAfterProfileChanges(root.resolve("marker-changes"));
+            stagedBackup(root.resolve("staged-backup"));
+            portableEnvelope(root.resolve("portable-envelope"));
+            portableSize(root.resolve("portable-size"));
             interruptedSave(root.resolve("interrupted"));
             invalidProfileEnvelope(root.resolve("invalid-envelope"));
             newerProfileVersion(root.resolve("newer"));
@@ -1214,6 +1219,133 @@ public final class ConfigPersistenceChecks {
         check(reopened.getCurrentConfigName().equals("first"), "active-config metadata recovers from its atomic-write backup");
     }
 
+    private static void markerRollback(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        var disk = new ArrayDeque<Runnable>();
+        var ui = new ArrayDeque<Runnable>();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module), disk::add,
+                vorga.phazeclient.core.Main.menuPreferences(), ui::add);
+        manager.enableAutoSave();
+        manager.setCurrentConfigName("original");
+        manager.saveCurrentConfig();
+        var creating = manager.createNewConfigAsync();
+        disk.removeFirst().run(); // choose free name
+        ui.removeFirst().run();   // queue the copy
+        fixture.text.setText("edited during creation");
+        manager.markDirty();
+        for (int i = 0; i < 5 && !disk.isEmpty(); i++) {
+            disk.removeFirst().run();
+            ui.removeFirst().run();
+        }
+        check(creating.isDone() && creating.join() == null && !manager.configExists("new-config1"),
+                "stale creation rolls back the copy");
+        manager.saveCurrentConfig();
+        Files.writeString(root.resolve("Phaze/files/current_config.json"), "{damaged");
+        fixture.text.setText("after restart");
+        var restarted = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        restarted.loadCurrentConfig();
+        restarted.saveOnShutdown();
+        check("original".equals(restarted.getCurrentConfigName()) && fixture.text.getText().equals("edited during creation")
+                        && !restarted.configExists("new-config1"),
+                "marker recovery never selects or recreates a rolled-back copy");
+    }
+
+    private static void markerAfterProfileChanges(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        manager.setCurrentConfigName("first");
+        manager.saveCurrentConfig();
+        check("new-config1".equals(manager.createNewConfig()), "second card activates");
+        Path marker = root.resolve("Phaze/files/current_config.json");
+        Path backup = JsonFiles.backup(marker);
+        check(manager.renameConfig("first", "renamed") && "renamed".equals(read(backup).get("current_config").getAsString()),
+                "an inactive rename updates an existing backup reference to the same card");
+        manager.deleteConfig("renamed");
+        Files.writeString(marker, "{damaged");
+        var reopened = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        reopened.loadCurrentConfig();
+        check("new-config1".equals(reopened.getCurrentConfigName()), "deleting an inactive backup target keeps a usable marker");
+        reopened.deleteConfig("new-config1");
+        Files.writeString(marker, "{damaged");
+        var restarted = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        restarted.loadCurrentConfig();
+        restarted.saveOnShutdown();
+        check("default".equals(restarted.getCurrentConfigName()) && !restarted.configExists("new-config1"),
+                "deleting the active card cannot resurrect it after a marker failure");
+    }
+
+    private static void stagedBackup(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        manager.saveCurrentConfig();
+        Path path = manager.getConfigFile("new-config1").toPath();
+        Path stage = JsonFiles.temporary(JsonFiles.backup(path));
+        String profile = Files.readString(manager.getConfigFile("default").toPath());
+        Files.writeString(stage, profile);
+        check(List.of(manager.getConfigList()).contains("new-config1") && manager.metadata("new-config1").exists()
+                        && "new-config2".equals(manager.createNewConfig()),
+                "a lone staged backup reserves its name and appears in the catalog");
+        manager.saveConfig("new-config1");
+        check(Files.notExists(path) && Files.readString(stage).equals(profile), "a direct save cannot mask a lone staged backup");
+        Path renamed = manager.getConfigFile("restored").toPath();
+        Path renamedStage = JsonFiles.temporary(JsonFiles.backup(renamed));
+        check(manager.renameConfig("new-config1", "restored") && Files.notExists(stage) && Files.isRegularFile(renamedStage),
+                "rename transfers the staged backup even in the absence of other generations");
+        fixture.text.setText("changed");
+        check(manager.loadConfig("restored") && fixture.text.getText().equals("hello /world") && Files.notExists(renamedStage)
+                        && Files.readString(renamed).equals(profile), "only a complete lone staged backup is restored");
+        check(manager.loadConfig("new-config2"), "switch to another card before deletion");
+        Files.writeString(renamedStage, "{unfinished");
+        manager.deleteConfig("restored");
+        check(Files.notExists(renamedStage) && Files.notExists(renamed) && !manager.configExists("restored"),
+                "deletion clears all generations including a stale backup stage");
+    }
+
+    private static void portableEnvelope(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        manager.saveCurrentConfig();
+        Path active = manager.getConfigFile("default").toPath();
+        String saved = Files.readString(active);
+        JsonObject incoming = read(active);
+        var unknown = new JsonObject();
+        incoming.getAsJsonObject("modules").add("from_another_version", unknown);
+        unknown.addProperty("settings", "wrong type");
+        check(manager.importFromString(encode(incoming), "invalid") == null && !manager.configExists("invalid")
+                        && "default".equals(manager.getCurrentConfigName()) && Files.readString(active).equals(saved)
+                        && Files.notExists(JsonFiles.backup(active)),
+                "an imported unknown module must pass the same envelope checks as the next startup");
+        unknown.add("settings", new JsonObject());
+        check("portable".equals(manager.importFromString(encode(incoming), "portable")),
+                "a well-formed unknown module is still accepted for compatibility");
+    }
+
+    private static void portableSize(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        manager.saveCurrentConfig();
+        Path active = manager.getConfigFile("default").toPath();
+        Path marker = root.resolve("Phaze/files/current_config.json");
+        String saved = Files.readString(active);
+        String selection = Files.readString(marker);
+        // Use trailing whitespace to exercise the exact byte boundary without creating a huge JSON object.
+        int limit = 8 * 1024 * 1024;
+        byte[] document = new byte[limit + 1];
+        byte[] header = "{\"modules\":{}}".getBytes(StandardCharsets.UTF_8);
+        System.arraycopy(header, 0, document, 0, header.length);
+        java.util.Arrays.fill(document, header.length, document.length, (byte) ' ');
+        check(ProfileTransfer.decode(encode(document, limit)) != null, "the import byte limit is inclusive");
+        String oversized = encode(document, limit + 1);
+        check(manager.importFromString(oversized, "oversized") == null && !manager.configExists("oversized")
+                        && "default".equals(manager.getCurrentConfigName()) && Files.readString(active).equals(saved)
+                        && Files.readString(marker).equals(selection) && Files.notExists(JsonFiles.backup(active))
+                        && ProfileFiles.vacant(manager.getConfigFile("oversized").toPath()),
+                "over-limit import cannot create any files, rotate the outgoing profile or change the marker");
+        JsonObject incoming = read(active);
+        incoming.addProperty("padding", "x".repeat(limit));
+        check(ProfileTransfer.encode(incoming) == null, "export cannot produce a share larger than the import limit");
+    }
+
     private static void interruptedSave(Path root) throws Exception {
         Fixture fixture = new Fixture();
         ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
@@ -1539,9 +1671,14 @@ public final class ConfigPersistenceChecks {
     }
 
     private static String encode(JsonObject document) throws Exception {
+        byte[] json = document.toString().getBytes(StandardCharsets.UTF_8);
+        return encode(json, json.length);
+    }
+
+    private static String encode(byte[] json, int length) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (GZIPOutputStream gzip = new GZIPOutputStream(out)) {
-            gzip.write(document.toString().getBytes(StandardCharsets.UTF_8));
+            gzip.write(json, 0, length);
         }
         return "PHAZE1:" + Base64.getEncoder().encodeToString(out.toByteArray());
     }

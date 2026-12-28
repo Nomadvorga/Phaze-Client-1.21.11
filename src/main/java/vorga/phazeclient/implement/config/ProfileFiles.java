@@ -13,35 +13,36 @@ import static vorga.phazeclient.implement.config.JsonFiles.Status.UNSUPPORTED;
 /** Read both generations before a load or a rotation. A newer format is not file corruption. */
 record ProfileFiles(JsonFiles.Read primary, JsonFiles.Read backup) {
     static boolean vacant(Path path) {
-        return Files.notExists(path) && Files.notExists(JsonFiles.backup(path))
-                && Files.notExists(JsonFiles.temporary(path));
+        for (Path generation : generations(path)) if (!Files.notExists(generation)) return false;
+        return true;
     }
 
     static List<Path> generations(Path path) {
-        return List.of(path, JsonFiles.backup(path), JsonFiles.temporary(path));
+        Path backup = JsonFiles.backup(path);
+        return List.of(path, backup, JsonFiles.temporary(path), JsonFiles.temporary(backup));
     }
 
     static Path displaySource(Path path) {
-        if (!Files.notExists(path)) return path;
-        Path backup = JsonFiles.backup(path);
-        return Files.notExists(backup) ? JsonFiles.temporary(path) : backup;
+        for (Path generation : generations(path)) if (!Files.notExists(generation)) return generation;
+        return path;
     }
 
     static ProfileFiles read(Path path) {
         return new ProfileFiles(JsonFiles.inspectProfile(path), JsonFiles.inspectProfile(JsonFiles.backup(path)));
     }
 
-    /** Only a first save can leave the staging file as the sole generation. A committed copy always wins. */
+    /** Prefer committed files. A lone backup stage can also survive a failed non-atomic move. */
     static ProfileFiles forLoad(Path path) {
         ProfileFiles files = read(path);
         if (!files.missing()) return files;
         Path staged = JsonFiles.temporary(path);
+        if (Files.notExists(staged)) staged = JsonFiles.temporary(JsonFiles.backup(path));
         JsonFiles.Read first = JsonFiles.inspectProfile(staged);
         if (first.document() != null) {
             try {
                 // Do not truncate the only complete copy on the next save, or replace a concurrent creation.
                 Files.move(staged, path);
-                LoggerFactory.getLogger(ProfileFiles.class).warn("Recovered interrupted first save of {}", path);
+                LoggerFactory.getLogger(ProfileFiles.class).warn("Recovered {} from {}", path, staged);
             } catch (IOException failure) {
                 LoggerFactory.getLogger(ProfileFiles.class).warn("Could not restore {}", staged, failure);
                 first = new JsonFiles.Read(JsonFiles.Status.IO_ERROR, null);

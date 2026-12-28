@@ -668,7 +668,8 @@ public final class ConfigManager {
             }
             return switched.thenCompose(ok -> {
                 if (!ok) return completedFuture(false);
-                return actions.io(() -> ProfileStorage.deleteFiles(file.toPath())).thenApply(deleted -> {
+                String activeName = currentConfigName;
+                return actions.io(() -> storage.deleteProfile(file.toPath(), activeName)).thenApply(deleted -> {
                     invalidateConfigList();
                     if (!deleted) return false;
                     metadata.invalidate(file.toPath());
@@ -710,12 +711,12 @@ public final class ConfigManager {
         File file = getConfigFile(oldName);
         Path from = file.toPath();
         Path to = getConfigFile(newName).toPath();
-        Path marker = file.equals(active) ? storage.marker() : null;
+        boolean renamingActive = file.equals(active);
         return operation(background, false, () -> actions.io(() -> storage.nameAvailable(newName, active)
-                && ProfileStorage.moveProfile(from, to, marker, newName)).thenApply(moved -> {
+                && storage.moveProfile(from, to, renamingActive, newName)).thenApply(moved -> {
             invalidateConfigList();
             if (!moved) return false;
-            if (marker != null) select(newName);
+            if (renamingActive) select(newName);
             if (oldName.equals(failedProfile)) failedProfile = newName;
             if (oldName.equals(unsupportedProfile)) unsupportedProfile = newName;
             if (oldName.equals(recoveryProfile)) recoveryProfile = newName;
