@@ -39,7 +39,7 @@ public final class MessengerStream implements AutoCloseable {
     private final Consumer<Boolean> connected;
     private final BiConsumer<String, String> events;
     private volatile long lastActivity;
-    private volatile boolean online;
+    private volatile MessengerSession.Login online;
 
     public MessengerStream(MessengerSession session, Consumer<String> status,
                            Consumer<Boolean> connected, BiConsumer<String, String> events) {
@@ -50,7 +50,7 @@ public final class MessengerStream implements AutoCloseable {
     }
 
     public boolean isConnected() {
-        return online;
+        return session.current(online);
     }
 
     public synchronized void start() {
@@ -59,7 +59,7 @@ public final class MessengerStream implements AutoCloseable {
         streamIo.execute(() -> {
             long backoff = 5_000L;
             boolean resync = false;
-            while (!Thread.currentThread().isInterrupted()) {
+            while (!streamIo.isShutdown() && !Thread.currentThread().isInterrupted()) {
                 try {
                     listenStream(resync);
                     backoff = 5_000L;
@@ -67,9 +67,11 @@ public final class MessengerStream implements AutoCloseable {
                     Thread.currentThread().interrupt();
                     return;
                 } catch (IOException | RuntimeException throwable) {
+                    if (streamIo.isShutdown()) return;
                     status.accept("Messenger reconnecting");
                     LOG.debug("Messenger SSE ended", throwable);
                 }
+                if (streamIo.isShutdown()) return;
                 resync = true;
                 try {
                     Thread.sleep(backoff + (long) (Math.random() * 1_000L));
@@ -83,37 +85,47 @@ public final class MessengerStream implements AutoCloseable {
     }
 
     private void listenStream(boolean resync) throws IOException, InterruptedException {
-        HttpResponse<InputStream> response = session.openStream();
+        if (!session.ensure()) throw new IOException("No chat session");
+        MessengerSession.Login login = session.generation();
+        HttpResponse<InputStream> response = session.openStream(login);
         try (InputStream body = response.body()) {
             if (response.statusCode() != 200) throw new IOException("SSE " + response.statusCode());
             lastActivity = System.nanoTime();
-            activeStreamBody.set(body);
+            synchronized (this) {
+                if (streamIo.isShutdown() || !session.current(login)) return;
+                activeStreamBody.set(body);
+            }
             ScheduledFuture<?> watchdog = streamWatchdog.scheduleWithFixedDelay(() -> {
                 long idle = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - lastActivity);
-                if (idle > SSE_STALL_TIMEOUT_MS && activeStreamBody.compareAndSet(body, null)) {
-                    LOG.debug("Closing idle messenger SSE after {} ms", idle);
+                // A read may still be blocked when an HTTP request expires this login.
+                if ((!session.current(login) || idle > SSE_STALL_TIMEOUT_MS) && activeStreamBody.compareAndSet(body, null)) {
+                    LOG.debug("Closing expired or idle messenger SSE after {} ms", idle);
                     closeBody(body);
                 }
             }, 15L, 15L, TimeUnit.SECONDS);
             try {
+                synchronized (this) {
+                    if (streamIo.isShutdown() || !session.current(login)) return;
+                    online = login;
+                }
                 status.accept("Online");
-                online = true;
                 connected.accept(resync);
-                readEvents(new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8)));
+                readEvents(new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8)), login);
             } finally {
                 watchdog.cancel(false);
             }
         } finally {
             activeStreamBody.set(null);
-            online = false;
+            online = null;
         }
     }
 
-    private void readEvents(BufferedReader reader) throws IOException {
+    private void readEvents(BufferedReader reader, MessengerSession.Login login) throws IOException {
         String event = null;
         StringBuilder data = null;
         String line;
-        while ((line = reader.readLine()) != null) {
+        while (!streamIo.isShutdown() && session.current(login) && (line = reader.readLine()) != null) {
+            if (streamIo.isShutdown() || !session.current(login)) return;
             lastActivity = System.nanoTime();
             if (line.isEmpty()) {
                 if (event != null && data != null) events.accept(event, data.toString());
@@ -143,6 +155,6 @@ public final class MessengerStream implements AutoCloseable {
         InputStream body = activeStreamBody.getAndSet(null);
         if (body != null) closeBody(body);
         streamWatchdog.shutdownNow();
-        online = false;
+        online = null;
     }
 }

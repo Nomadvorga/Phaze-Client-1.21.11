@@ -91,7 +91,12 @@ public final class MessengerPayloads {
         List<Message> parsed = new ArrayList<>(array.size());
         for (JsonElement element : array) {
             JsonObject message = element.getAsJsonObject();
-            if (message.has("id")) parsed.add(messageOf(message));
+            JsonElement id = message.get("id");
+            // Gson also coerces a one-element array to a number. A cursor must be scalar.
+            if (id == null || !id.isJsonPrimitive() || id.getAsBigDecimal().longValueExact() <= 0L) {
+                throw new IllegalArgumentException("Invalid messenger history message id");
+            }
+            parsed.add(messageOf(message));
         }
         return parsed;
     }

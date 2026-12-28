@@ -11,6 +11,7 @@ import vorga.phazeclient.base.util.MessengerService.Conversation;
 import vorga.phazeclient.base.util.MessengerService.Group;
 import vorga.phazeclient.base.util.MessengerService.Message;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
+import vorga.phazeclient.implement.messenger.MessengerSession.Login;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -68,7 +69,7 @@ public final class MessengerSync {
     public enum Bootstrap { COMPLETE, RETRY, FALLBACK }
 
     public Bootstrap bootstrap() {
-        long generation = session.generation();
+        Login generation = session.generation();
         try (ChatRoster.Refresh snapshot = roster.beginRefresh(true);
              MessageStore.Refresh refresh = messages.beginRefresh()) {
             HttpResult result = session.request("GET", "/api/chat/bootstrap?history=none", null);
@@ -195,13 +196,13 @@ public final class MessengerSync {
         }
     }
 
-    private boolean current(long generation) {
+    private boolean current(Login generation) {
         return !requests.isClosed() && !Thread.currentThread().isInterrupted() && session.current(generation);
     }
 
     // Preserve the single SSE journal and partially collected pages across changes of focus.
     // A failed chat cannot erase a good history or block the remaining conversations.
-    private boolean loadPages(Map<String, History> pending, MessageStore.Refresh refresh, long generation,
+    private boolean loadPages(Map<String, History> pending, MessageStore.Refresh refresh, Login generation,
                               Set<String> activeIds) {
         Set<String> failed = new HashSet<>();
         while (!pending.isEmpty()) {
@@ -256,9 +257,12 @@ public final class MessengerSync {
             JsonArray page = JsonParser.parseString(body).getAsJsonObject().getAsJsonArray("messages");
             List<Message> parsed = messageList(page);
             for (Message message : parsed) loaded.putIfAbsent(message.id(), message);
-            if (parsed.size() < HISTORY_PAGE_SIZE || loaded.size() >= HISTORY_LIMIT) return false;
+            if (parsed.isEmpty()) return false;
             long nextBefore = loaded.firstKey();
-            if (nextBefore <= 0L || (before > 0L && nextBefore >= before)) return false;
+            if (before > 0L && nextBefore >= before) {
+                throw new IllegalArgumentException("Messenger history cursor did not advance");
+            }
+            if (parsed.size() < HISTORY_PAGE_SIZE || loaded.size() >= HISTORY_LIMIT) return false;
             before = nextBefore;
             return true;
         }

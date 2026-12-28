@@ -14,12 +14,13 @@ import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.security.GeneralSecurityException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import static vorga.phazeclient.base.util.MessengerService.MESSAGE_BLOCKED;
 
 /** Owns authentication for the HTTP worker and event stream. No network work on UI accessors. */
-public final class MessengerSession {
+public final class MessengerSession implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger("PhazeMessenger");
     private static final int READ_TIMEOUT_MS = 15_000;
     private static final int SESSION_TIMEOUT_MS = 10_000;
@@ -35,15 +36,24 @@ public final class MessengerSession {
     private final Transport transport;
     private final Consumer<String> status;
     private final Consumer<ChatUser> onLogin;
-    private volatile String token;
-    private volatile long generation;
+    // Token text can be reused. Each successful login publishes a distinct identity.
+    static final class Login {
+        private final String token;
 
-    long generation() {
-        return generation;
+        private Login(String token) {
+            this.token = token;
+        }
     }
 
-    boolean current(long expected) {
-        return active() && generation == expected;
+    private final AtomicReference<Login> login = new AtomicReference<>();
+    private volatile boolean closed;
+
+    Login generation() {
+        return login.get();
+    }
+
+    boolean current(Login expected) {
+        return expected != null && !closed && login.get() == expected;
     }
 
     public MessengerSession(Transport transport, Consumer<String> status, Consumer<ChatUser> onLogin) {
@@ -53,32 +63,35 @@ public final class MessengerSession {
     }
 
     public boolean active() {
-        return token != null;
+        return !closed && login.get() != null;
+    }
+
+    // ensure() holds the session monitor during network I/O. Shutdown must never wait for it.
+    @Override
+    public void close() {
+        closed = true;
+        login.set(null);
     }
 
     public HttpResult request(String method, String path, String body) {
-        String current = token;
-        if (current == null) return new HttpResult(401, "{}");
-        HttpResult result = transport.send(method, path, body, current, READ_TIMEOUT_MS, null);
-        if (result.status() == 401) expire(current);
+        Login expected = generation();
+        if (closed || expected == null) return new HttpResult(401, "{}");
+        HttpResult result = transport.send(method, path, body, expected.token, READ_TIMEOUT_MS, null);
+        if (closed) return new HttpResult(599, "{}");
+        if (result.status() == 401) login.compareAndSet(expected, null);
+        else if ("GET".equals(method) && !current(expected)) return new HttpResult(599, "{}");
         return result;
     }
 
-    HttpResponse<InputStream> openStream() throws IOException, InterruptedException {
-        if (!ensure()) throw new IOException("No chat session");
-        String current = token;
-        if (current == null) throw new IOException("Session expired");
-        HttpResponse<InputStream> response = transport.openStream(current);
-        if (response.statusCode() == 401) expire(current);
+    HttpResponse<InputStream> openStream(Login expected) throws IOException, InterruptedException {
+        if (!current(expected)) throw new IOException("Session expired");
+        HttpResponse<InputStream> response = transport.openStream(expected.token);
+        if (response.statusCode() == 401) login.compareAndSet(expected, null);
         return response;
     }
 
-    private synchronized void expire(String failedToken) {
-        // A late 401 for an earlier session must not invalidate a subsequent login.
-        if (failedToken.equals(token)) token = null;
-    }
-
     public synchronized boolean ensure() {
+        if (closed) return false;
         if (active()) return true;
         try {
             String base = RemoteRulesService.getInstance().getApiBase();
@@ -91,6 +104,7 @@ public final class MessengerSession {
             ChatIdentity identity = ChatIdentity.get();
             String lastFailure = "Session unavailable";
             for (int attempt = 0; attempt < SESSION_ATTEMPTS; attempt++) {
+                if (closed || Thread.currentThread().isInterrupted()) return false;
                 HttpClient.Version protocol = attempt == 1
                         ? HttpClient.Version.HTTP_2 : HttpClient.Version.HTTP_1_1;
                 JsonObject body = new JsonObject();
@@ -99,6 +113,7 @@ public final class MessengerSession {
                 if (identity != null) {
                     HttpResult challenge = transport.send("POST", "/api/chat/challenge", "{}", null,
                             SESSION_TIMEOUT_MS, protocol);
+                    if (closed) return false;
                     if (challenge.status() == 200) {
                         String value = JsonParser.parseString(challenge.body()).getAsJsonObject()
                                 .get("challenge").getAsString();
@@ -119,16 +134,21 @@ public final class MessengerSession {
                         continue;
                     }
                 }
+                if (closed) return false;
                 HttpResult result = transport.send("POST", "/api/chat/session", body.toString(), null,
                         SESSION_TIMEOUT_MS, protocol);
+                if (closed) return false;
                 if (result.status() == 201) {
                     JsonObject root = JsonParser.parseString(result.body()).getAsJsonObject();
                     String nextToken = root.get("token").getAsString();
                     if (nextToken.isBlank()) throw new IllegalStateException("Empty messenger token");
                     JsonObject user = root.getAsJsonObject("user");
                     onLogin.accept(new ChatUser(user.get("id").getAsString(), usernameOf(user)));
-                    generation++;
-                    token = nextToken;
+                    login.set(new Login(nextToken));
+                    if (closed) {
+                        login.set(null);
+                        return false;
+                    }
                     status.accept("Online");
                     return true;
                 }

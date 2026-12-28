@@ -6,9 +6,10 @@ import vorga.phazeclient.implement.menu.MenuStyle;
 
 import java.util.Set;
 
-/** Maps API status and moderation codes to localised notices. */
+/** Owns per-view, short-lived notices and maps service statuses to localised messages. */
 final class MessengerFeedback {
-    private MessengerFeedback() {}
+    private ActionMessage actionMessage;
+    private ActionMessage inputNotice;
 
     static final long MESSAGE_VISIBLE_MS = 5_000L;
     private static final Set<String> NON_ERROR_STATUSES = Set.of(
@@ -18,6 +19,33 @@ final class MessengerFeedback {
     static final int NOTICE_COLOR = 0xFFE8C468;
 
     record ActionMessage(String text, int color, long shownAt) {}
+
+    void clearAction() { actionMessage = null; }
+    void clearInput() { inputNotice = null; }
+    ActionMessage activeAction() { return visible(actionMessage); }
+    ActionMessage activeInputNotice() { return visible(inputNotice); }
+
+    private static ActionMessage visible(ActionMessage notice) {
+        return notice != null && System.currentTimeMillis() - notice.shownAt() < MESSAGE_VISIBLE_MS ? notice : null;
+    }
+
+    void showFriendResult(boolean success, String status) {
+        long now = System.currentTimeMillis();
+        actionMessage = success ? friendRequestNotice(status, now) : friendRequestFailure(status, now);
+    }
+
+    void showActionError(String text) {
+        actionMessage = new ActionMessage(text, ERROR_COLOR, System.currentTimeMillis());
+    }
+
+    void showInputNotice(String text) {
+        inputNotice = new ActionMessage(text, ERROR_COLOR, System.currentTimeMillis());
+    }
+
+    void showActionResult(boolean success, String status) {
+        if (success) actionMessage = null;
+        else showActionError(actionErrorFor(status));
+    }
 
     static String pointErrorFor(String status) {
         if (status != null && status.contains("slow_down")) return Lang.t("messenger.error_slowdown");

@@ -4,11 +4,15 @@ import com.google.gson.JsonParser;
 import vorga.phazeclient.implement.messenger.ChatRoster;
 import vorga.phazeclient.implement.messenger.MessengerSession;
 import vorga.phazeclient.implement.messenger.MessengerSession.HttpResult;
+import vorga.phazeclient.implement.messenger.MessengerStream;
 import vorga.phazeclient.implement.messenger.ReadReceipts;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.lang.reflect.Proxy;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +22,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -39,6 +44,11 @@ public final class MessengerConsistencyChecks {
         readRecovery();
         staleTeammates();
         stoppedActions();
+        stopDuringLogin();
+        stopDuringStream();
+        delayedLoginResponse(401);
+        delayedLoginResponse(200);
+        renewedStream();
         directConversationOwnership();
         privacyWrites();
         groupFailures();
@@ -49,7 +59,10 @@ public final class MessengerConsistencyChecks {
         pagePriority();
         retryHistory(false);
         retryHistory(true);
+        malformedHistory();
         friendOrder();
+        outgoingFriendRequests();
+        incomingFriendRequests();
         System.out.println("Messenger consistency checks passed");
     }
 
@@ -127,6 +140,122 @@ public final class MessengerConsistencyChecks {
         service.blockUser("bob");
         service.stop();
         require(failures.get() == 4, "invalid or stopped actions release each pending UI exactly once");
+    }
+
+    private static void stopDuringLogin() throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        CountDownLatch entered = new CountDownLatch(1);
+        CompletableFuture<HttpResult> login = new CompletableFuture<>();
+        CompletableFuture<Boolean> running = new CompletableFuture<>();
+        AtomicInteger cancelled = new AtomicInteger(), sends = new AtomicInteger();
+        api.login = () -> {
+            entered.countDown();
+            return login.join(); // Simulate a transport returning a result despite interruption.
+        };
+        api.globalPost = () -> {
+            sends.incrementAndGet();
+            return FAILURE;
+        };
+        try {
+            service.sendGlobal("running", running::complete);
+            await(entered);
+            service.sendGlobal("queued", ok -> { if (!ok) cancelled.incrementAndGet(); });
+            service.unblockUser("bob", ok -> { if (!ok) cancelled.incrementAndGet(); });
+            get(CompletableFuture.runAsync(service::stop));
+            service.stop();
+            require(cancelled.get() == 2, "shutdown completes each queued action once while login is blocked");
+            login.complete(Api.LOGIN);
+            require(!get(running) && sends.get() == 0, "a late login cannot start a send");
+            service.start();
+            service.handleEvent("presence", "{\"userId\":\"bob\",\"online\":true}");
+            require(service.getCurrentUser() == null && !service.isUserOnline("bob") && !service.isConnected()
+                    && "Offline".equals(service.getStatus()), "shutdown is terminal even after delayed login and SSE");
+        } finally {
+            login.complete(FAILURE);
+            service.stop();
+        }
+    }
+
+    private static void stopDuringStream() throws Exception {
+        Api api = new Api();
+        CompletableFuture<Thread> reader = new CompletableFuture<>();
+        CompletableFuture<Void> resume = new CompletableFuture<>();
+        AtomicInteger events = new AtomicInteger();
+        String frame = "event: presence\ndata: {}\n\n";
+        api.stream = new ByteArrayInputStream(frame.repeat(2).getBytes(StandardCharsets.UTF_8));
+        MessengerSession session = new MessengerSession(api, ignored -> {}, ignored -> {});
+        MessengerStream stream = new MessengerStream(session, ignored -> {}, ignored -> {}, (event, data) -> {
+            events.incrementAndGet();
+            reader.complete(Thread.currentThread());
+            resume.join();
+            Thread.interrupted(); // A listener can consume the interrupt raised by close().
+        });
+        try {
+            stream.start();
+            Thread worker = get(reader);
+            stream.close();
+            resume.complete(null);
+            worker.join(2_000L);
+            require(!worker.isAlive() && !stream.isConnected() && events.get() == 1,
+                    "close discards buffered events and prevents reconnect after a consumed interrupt");
+        } finally {
+            resume.complete(null);
+            stream.close();
+            session.close();
+        }
+    }
+
+    private static void delayedLoginResponse(int status) throws Exception {
+        Api api = new Api();
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        api.friends = (path, body) -> {
+            entered.countDown();
+            await(release);
+            return new HttpResult(status, "{}");
+        };
+        api.globalPost = () -> new HttpResult(401, "{}");
+        try (MessengerSession session = new MessengerSession(api, ignored -> {}, ignored -> {})) {
+            require(session.ensure(), "establish original login");
+            CompletableFuture<HttpResult> late = CompletableFuture.supplyAsync(
+                    () -> session.request("GET", "/api/chat/friends/requests", null));
+            await(entered);
+            require(session.request("POST", "/api/chat/global/messages", "{}").status() == 401
+                            && !session.active() && session.ensure(), "renew with identical token text");
+            release.countDown();
+            require(get(late).status() == (status == 401 ? 401 : 599) && session.active(),
+                    "a late response cannot publish stale data or expire the renewed login");
+        } finally {
+            release.countDown();
+        }
+    }
+
+    private static void renewedStream() throws Exception {
+        Api api = new Api();
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1), closed = new CountDownLatch(1);
+        AtomicInteger events = new AtomicInteger();
+        String frame = "event: presence\ndata: {}\n\n";
+        api.stream = new ByteArrayInputStream(frame.repeat(2).getBytes(StandardCharsets.UTF_8)) {
+            @Override public void close() { closed.countDown(); }
+        };
+        api.globalPost = () -> new HttpResult(401, "{}");
+        try (MessengerSession session = new MessengerSession(api, ignored -> {}, ignored -> {});
+             MessengerStream stream = new MessengerStream(session, ignored -> {}, ignored -> {}, (event, data) -> {
+                 events.incrementAndGet();
+                 entered.countDown();
+                 await(release);
+             })) {
+            stream.start();
+            await(entered);
+            require(stream.isConnected(), "the original stream is live");
+            session.request("POST", "/api/chat/global/messages", "{}");
+            require(session.ensure() && !stream.isConnected(), "the old stream cannot represent a new login");
+            release.countDown();
+            await(closed);
+            require(events.get() == 1 && session.active(), "buffered events are discarded after login changes");
+        } finally {
+            release.countDown();
+        }
     }
 
     private static void readRecovery() throws Exception {
@@ -303,6 +432,142 @@ public final class MessengerConsistencyChecks {
         }
     }
 
+    private static void outgoingFriendRequests() throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        AtomicInteger posts = new AtomicInteger(), logins = new AtomicInteger();
+        List<String> calls = new ArrayList<>();
+        api.login = () -> {
+            logins.incrementAndGet();
+            return Api.LOGIN;
+        };
+        api.friends = (route, body) -> {
+            calls.add(route);
+            return switch (route) {
+                case "GET /api/chat/users/lookup?username=B%2Bb" -> new HttpResult(200, "{\"user\":{\"id\":\"bob\"}}");
+                case "POST /api/chat/friends/requests" -> {
+                    require("bob".equals(JsonParser.parseString(body).getAsJsonObject().get("targetUserId").getAsString()),
+                            "send uses the resolved user id");
+                    int attempt = posts.incrementAndGet();
+                    if (attempt == 1) {
+                        entered.countDown();
+                        await(release);
+                        yield new HttpResult(401, "{}");
+                    }
+                    if (attempt == 3) yield FAILURE;
+                    yield new HttpResult(201, "{\"status\":\"pending\"}");
+                }
+                case "GET /api/chat/friends/requests" -> new HttpResult(200, """
+                        {"requests":[],"outgoing":[{"id":7,"status":"pending","createdAt":1,
+                         "requester":{"id":"me","username":"Me"},"target":{"id":"bob","username":"B+b"}}]}
+                        """);
+                case "POST /api/chat/friends/cancel" -> "{\"requestId\":7}".equals(body) ? OK : FAILURE;
+                default -> throw new AssertionError(route);
+            };
+        };
+        try {
+            CompletableFuture<Boolean> self = new CompletableFuture<>();
+            service.sendFriendRequest("me", self::complete);
+            require(!get(self) && MessengerService.FRIEND_REQUEST_SELF.equals(service.getStatus()) && calls.isEmpty(),
+                    "cannot send a request to the current user");
+            CompletableFuture<Boolean> sent = new CompletableFuture<>(), duplicate = new CompletableFuture<>();
+            service.sendFriendRequest("bob", sent::complete);
+            await(entered);
+            service.sendFriendRequest("bob", duplicate::complete);
+            require(Boolean.FALSE.equals(duplicate.getNow(null)), "an in-flight duplicate fails immediately");
+            release.countDown();
+            require(get(sent) && posts.get() == 2 && logins.get() == 2 && service.hasSentFriendRequest("bob"),
+                    "an expired session is renewed once before retrying the send");
+            CompletableFuture<Boolean> lookup = new CompletableFuture<>();
+            service.addFriendByUsername("  B+b  ", lookup::complete);
+            require(get(lookup) && service.getOutgoingRequests().getFirst().id() == 7 && calls.equals(List.of(
+                    "POST /api/chat/friends/requests", "POST /api/chat/friends/requests",
+                    "GET /api/chat/users/lookup?username=B%2Bb", "GET /api/chat/friends/requests")),
+                    "lookup refreshes the pending request without resending it");
+            CompletableFuture<Boolean> cancelled = new CompletableFuture<>();
+            service.cancelFriendRequest(7L, cancelled::complete);
+            require(get(cancelled) && !service.hasSentFriendRequest("bob") && service.getOutgoingRequests().isEmpty(),
+                    "cancellation clears both the local send and the server row");
+            CompletableFuture<Boolean> retryable = new CompletableFuture<>(), again = new CompletableFuture<>();
+            service.sendFriendRequest("bob", success -> {
+                retryable.complete(!success && !service.hasSentFriendRequest("bob"));
+                service.sendFriendRequest("bob", again::complete);
+            });
+            require(get(retryable) && get(again) && posts.get() == 4,
+                    "a cancelled request can be sent again and a failed send unlocks retries before completion");
+            service.handleEvent("friend", """
+                    {"action":"added","user":{"id":"bob","username":"B+b"},"online":true}
+                    """);
+            require(service.isFriend("bob") && !service.hasSentFriendRequest("bob"),
+                    "the friend event also clears a send that has no outgoing row yet");
+        } finally {
+            release.countDown();
+            service.stop();
+        }
+    }
+
+    private static void incomingFriendRequests() throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        AtomicInteger reads = new AtomicInteger(), accepts = new AtomicInteger(), declines = new AtomicInteger();
+        api.friends = (route, body) -> switch (route) {
+            case "GET /api/chat/friends/requests" -> {
+                reads.incrementAndGet();
+                entered.countDown();
+                await(release);
+                yield new HttpResult(200, "{\"requests\":[],\"outgoing\":[]}");
+            }
+            case "POST /api/chat/friends/accept" -> {
+                accepts.incrementAndGet();
+                yield "{\"requestId\":8}".equals(body) ? new HttpResult(200, """
+                        {"friend":{"id":"bob","username":"B+b","online":true}}
+                        """) : FAILURE;
+            }
+            case "POST /api/chat/friends/decline" ->
+                    "{\"requestId\":9}".equals(body) && declines.incrementAndGet() == 2 ? OK : FAILURE;
+            default -> throw new AssertionError(route);
+        };
+        String push = """
+                {"request":{"id":8,"status":"pending","createdAt":1,
+                 "requester":{"id":"bob","username":"B+b"},"target":{"id":"me","username":"Me"}}}
+                """;
+        try {
+            List<MessengerService.Notice> notices = new ArrayList<>();
+            service.setNoticeListener(notices::add);
+            service.refreshRequestsAsync();
+            await(entered);
+            service.refreshRequestsAsync();
+            service.handleEvent("friend_request", push);
+            require(notices.size() == 1 && notices.getFirst().kind() == MessengerService.NoticeKind.FRIEND_REQUEST
+                    && service.getRequests().size() == 1, "a pushed request is visible during refresh");
+            release.countDown();
+            drain(service);
+            require(reads.get() == 1 && service.getRequests().getFirst().id() == 8,
+                    "concurrent refreshes coalesce and the older response keeps the incoming event");
+            CompletableFuture<Boolean> accepted = new CompletableFuture<>();
+            service.sendFriendRequest("bob", accepted::complete);
+            require(get(accepted) && accepts.get() == 1 && service.getRequests().isEmpty()
+                    && service.isFriend("bob") && service.isUserOnline("bob"),
+                    "a reciprocal request accepts the existing invitation and publishes presence before completion");
+            service.handleEvent("friend_request", """
+                    {"request":{"id":9,"status":"pending","createdAt":2,
+                     "requester":{"id":"alice","username":"Alice"},"target":{"id":"me","username":"Me"}}}
+                    """);
+            CompletableFuture<Boolean> failed = new CompletableFuture<>(), declined = new CompletableFuture<>();
+            service.declineFriendRequest(9L, failed::complete);
+            require(!get(failed) && service.getRequests().getFirst().id() == 9,
+                    "a failed decline keeps the invitation available for retry");
+            service.declineFriendRequest(9L, declined::complete);
+            require(get(declined) && service.getRequests().isEmpty() && declines.get() == 2,
+                    "only a successful decline removes the invitation");
+        } finally {
+            release.countDown();
+            service.stop();
+        }
+    }
+
     private static void friendOrder() {
         ChatRoster roster = new ChatRoster();
         var alice = new MessengerService.Friend("alice", "Alice", 1);
@@ -355,8 +620,12 @@ public final class MessengerConsistencyChecks {
     }
 
     private static HttpResult firstPage() {
+        return fullPage(21);
+    }
+
+    private static HttpResult fullPage(int first) {
         List<String> data = new ArrayList<>();
-        for (int i = 21; i <= 40; i++) {
+        for (int i = first; i < first + 20; i++) {
             data.add("""
                     {"id":%d,"sequence":%d,"senderId":"bob","senderUsername":"Bob","text":"initial","createdAt":1}
                     """.formatted(i, i));
@@ -441,6 +710,45 @@ public final class MessengerConsistencyChecks {
         }
     }
 
+    private static void malformedHistory() throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        try {
+            drain(service);
+            api.snapshot = () -> new HttpResult(200, """
+                    {"friends":[],"requests":[],"blocked":[],"blockedBy":[],"conversations":[],"groups":[],
+                     "groupInvites":[],"historyIds":[]}
+                    """);
+            require(service.bootstrap(), "seed a valid history before a broken refresh");
+            var saved = service.getGlobalMessages();
+            api.history = path -> firstPage();
+            require(!service.bootstrap() && service.getGlobalMessages().equals(saved),
+                    "a repeated full page cannot replace history with a partial result");
+            api.history = path -> path.contains("before=") ? new HttpResult(200, """
+                    {"messages":[{"id":21,"senderId":"bob","senderUsername":"Bob","text":"duplicate","createdAt":1}]}
+                    """) : firstPage();
+            require(!service.bootstrap() && service.getGlobalMessages().equals(saved),
+                    "a short page repeating the cursor is not a valid end of history");
+            api.history = path -> path.contains("before=") ? new HttpResult(200, "{\"messages\":[{}]}") : firstPage();
+            require(!service.bootstrap() && service.getGlobalMessages().equals(saved),
+                    "an item without an id cannot truncate a previously valid history");
+            for (String id : List.of("[1]", "null", "0", "1.5", "9223372036854775808")) {
+                api.history = path -> path.contains("before=") ? new HttpResult(200, """
+                        {"messages":[{"id":%s,"senderId":"bob","senderUsername":"Bob","text":"invalid","createdAt":1}]}
+                        """.formatted(id)) : firstPage();
+                require(!service.bootstrap() && service.getGlobalMessages().equals(saved),
+                        "an invalid message id must preserve the previous history: " + id);
+            }
+            api.history = path -> path.endsWith("before=21") ? fullPage(2)
+                    : path.endsWith("before=2") ? new HttpResult(200, "{\"messages\":[]}") : firstPage();
+            require(service.bootstrap() && service.getGlobalMessages().size() == 39
+                            && service.getGlobalMessages().getFirst().id() == 2L,
+                    "overlapping pages are deduplicated when the cursor advances");
+        } finally {
+            service.stop();
+        }
+    }
+
     private static void partialSnapshots() {
         ChatRoster roster = new ChatRoster();
         var friend = new MessengerService.Friend("bob", "Bob", 1);
@@ -471,10 +779,16 @@ public final class MessengerConsistencyChecks {
     }
 
     private static final class Api implements MessengerSession.Transport {
+        static final HttpResult LOGIN = new HttpResult(201, """
+                {"token":"t","user":{"id":"me","username":"Me"}}
+                """);
+        Supplier<HttpResult> login = () -> LOGIN;
+        InputStream stream;
         final AtomicInteger teamReads = new AtomicInteger();
         Supplier<HttpResult> teammates;
         volatile Supplier<HttpResult> globalPost = () -> new HttpResult(422, "{}");
         Function<String, HttpResult> history;
+        BiFunction<String, String, HttpResult> friends;
         Supplier<HttpResult> snapshot = () -> SHARING;
         HttpResult direct = new HttpResult(201, "{\"conversationId\":\"" + CHAT + "\"}");
         final Queue<Supplier<HttpResult>> privacy = new ConcurrentLinkedQueue<>();
@@ -482,6 +796,9 @@ public final class MessengerConsistencyChecks {
         final AtomicInteger creates = new AtomicInteger(), groupReads = new AtomicInteger(), snapshotReads = new AtomicInteger();
 
         @Override public HttpResult send(String method, String path, String body, String token, int timeoutMs, HttpClient.Version version) {
+            if (friends != null && (path.startsWith("/api/chat/friends/") || path.startsWith("/api/chat/users/lookup?"))) {
+                return friends.apply(method + " " + path, body);
+            }
             if (path.endsWith("/read")) {
                 reads.add(body);
                 return reads.size() == 1 ? FAILURE : OK;
@@ -492,9 +809,7 @@ public final class MessengerConsistencyChecks {
                     """);
             return switch (method + " " + path) {
                 case "POST /api/chat/challenge" -> new HttpResult(404, "{}");
-                case "POST /api/chat/session" -> new HttpResult(201, """
-                        {"token":"t","user":{"id":"me","username":"Me"}}
-                        """);
+                case "POST /api/chat/session" -> login.get();
                 case "POST /api/chat/global/messages" -> globalPost.get();
                 case "POST /api/chat/conversations" -> direct;
                 case "GET /api/chat/conversations" -> new HttpResult(200, """
@@ -524,8 +839,15 @@ public final class MessengerConsistencyChecks {
             };
         }
 
+        @SuppressWarnings("unchecked")
         @Override public HttpResponse<InputStream> openStream(String token) {
-            throw new AssertionError("unexpected live connection");
+            if (stream == null) throw new AssertionError("unexpected live connection");
+            return (HttpResponse<InputStream>) Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[]{HttpResponse.class}, (proxy, method, args) -> switch (method.getName()) {
+                        case "statusCode" -> 200;
+                        case "body" -> stream;
+                        default -> throw new AssertionError(method);
+                    });
         }
     }
 

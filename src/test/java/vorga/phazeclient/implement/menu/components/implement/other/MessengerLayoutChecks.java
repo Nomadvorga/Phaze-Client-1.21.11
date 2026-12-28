@@ -1,6 +1,8 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
+import org.lwjgl.glfw.GLFW;
 import vorga.phazeclient.base.util.MessengerService;
+import vorga.phazeclient.implement.menu.components.implement.other.MessengerForms.Form;
 import vorga.phazeclient.implement.messenger.ChatRoster;
 
 import java.lang.reflect.Field;
@@ -22,6 +24,8 @@ public final class MessengerLayoutChecks {
                 rows.add(new MessengerService.Friend("friend" + index, "Friend" + index, index));
             }
             publishFriends(roster, rows);
+            keyboard();
+            formsAndActions(service, roster);
             friendViewport(view, roster, rows);
             groupViewport();
             settingsViewport(view);
@@ -30,6 +34,183 @@ public final class MessengerLayoutChecks {
             service.stop();
         }
         System.out.println("Messenger layout checks passed: " + checks);
+    }
+
+    private static void formsAndActions(MessengerService service, ChatRoster roster) {
+        var owner = new MessengerService.ChatUser("owner", "Alex");
+        var admin = new MessengerService.ChatUser("admin", "Sam");
+        var user = new MessengerService.ChatUser("friend0", "Friend0");
+        var members = List.of(new MessengerService.GroupMember(owner.id(), owner.username(), "owner"),
+                new MessengerService.GroupMember(admin.id(), admin.username(), "admin"),
+                new MessengerService.GroupMember("admin2", "Lee", "admin"),
+                new MessengerService.GroupMember(user.id(), user.username(), "member"));
+        var group = new MessengerService.Group("team", "Team", owner.id(), members, "", "", 0, 0);
+        var originalGroups = roster.groups();
+        var originalInvites = roster.invites();
+        var actions = new MessengerActions(() -> "Online");
+        var messages = new MessengerFeedback();
+        var forms = new MessengerForms(service, actions, messages, (id, status) -> {
+            throw new AssertionError("invalid form submitted");
+        }, () -> { throw new AssertionError("stale callback closed a new form"); });
+        try {
+            try (var snapshot = roster.beginRefresh(false)) {
+                snapshot.groups(List.of(group), originalInvites);
+                snapshot.commit();
+            }
+            navigation(service, roster, group);
+            forms.open(Form.CREATE_GROUP, null);
+            forms.name().setValue("  ");
+            forms.submit();
+            check(!forms.canSubmit() && !forms.pending(), "blank name cannot submit or lock the form");
+            forms.name().setValue("Team");
+            for (int i = 0; i < 20; i++) forms.toggle("friend" + i);
+            check(forms.count() == 19 && !forms.picked("friend19") && forms.canSubmit(), "group reserves one slot for its creator");
+            forms.toggle("friend1");
+            forms.toggle("friend19");
+            check(forms.picked("friend19") && !forms.picked("friend1"), "can replace a selection at the limit");
+            var old = actions.form.<String>begin((id, status) -> { throw new AssertionError("old form response delivered"); });
+            forms.toggle("friend19");
+            check(forms.picked("friend19") && !forms.canSubmit(), "submitted draft is frozen");
+            forms.open(Form.INVITE, group);
+            old.accept("stale");
+            actions.drain();
+            check(forms.count() == 0 && !forms.pending() && !forms.canSubmit() && !forms.name().focused(),
+                    "new invitation does not inherit draft or response from another form");
+            check(forms.friends().size() == 7 && forms.friends().stream().noneMatch(f -> f.id().equals(user.id())),
+                    "current members are filtered out of the invite list");
+            forms.toggle("friend2");
+            check(forms.canSubmit(), "invitation enabled after picking a new friend");
+            forms.open(Form.RENAME, group);
+            check(forms.name().focused() && forms.name().value().equals("Team") && forms.canSubmit(),
+                    "renaming a group loads its own draft");
+            try (var snapshot = roster.beginRefresh(false)) {
+                snapshot.groups(List.of(), originalInvites);
+                snapshot.commit();
+            }
+            forms.submit();
+            check(!forms.canSubmit() && !forms.pending(), "no request for a group removed during editing");
+            forms.close();
+            check(!forms.active() && forms.name().value().isEmpty() && !forms.name().focused(), "closing clears draft and focus");
+
+            var details = new MessengerDetails(service, actions, messages, id -> {}, () -> {}, next -> forms.open(next, group));
+            var ownerButtons = details.group(group, owner);
+            check(buttonKeys(ownerButtons).equals(List.of("group:invite", "group:rename", "group:leave", "group:delete")),
+                    "owner action order matches button hitboxes");
+            check(buttonKeys(details.group(group, admin)).equals(List.of("group:invite", "group:rename", "group:leave")),
+                    "administrators can rename but cannot delete a group");
+            check(buttonKeys(details.group(group, user)).equals(List.of("group:invite", "group:leave")),
+                    "ordinary group members get no management buttons");
+            ownerButtons.get(1).action().run();
+            check(forms.kind() == Form.RENAME, "rename opens the group form");
+            var moderation = details.profile(user.id(), false, group, owner);
+            check(buttonKeys(moderation).containsAll(List.of("details:admin", "details:owner", "details:kick")),
+                    "owner can manage a group member");
+            check(buttonKeys(details.profile(user.id(), false, group, admin)).contains("details:kick")
+                    && !buttonKeys(details.profile("admin2", false, group, admin)).contains("details:kick")
+                    && !buttonKeys(details.profile(owner.id(), false, group, admin)).contains("details:kick"),
+                    "administrators can remove ordinary members only");
+            moderation.stream().filter(b -> b.key().equals("details:kick")).findFirst().orElseThrow().action().run();
+            long now = System.currentTimeMillis();
+            check(actions.armed("details:kick", group.id(), user.id(), now)
+                    && !actions.armed("details:kick", group.id(), admin.id(), now) && !actions.profile.pending(),
+                    "confirmation belongs to the specific member and first click sends nothing");
+            forms.close();
+            check(!actions.armed("details:kick", group.id(), user.id(), now), "closing a form disarms destructive actions");
+            messages.showActionError("one");
+            messages.showInputNotice("two");
+            messages.showActionResult(true, "Online");
+            check(messages.activeAction() == null && messages.activeInputNotice().text().equals("two"),
+                    "profile feedback cannot clear an unrelated composer notice");
+        } finally {
+            try (var snapshot = roster.beginRefresh(false)) {
+                snapshot.groups(originalGroups, originalInvites);
+                snapshot.commit();
+            }
+        }
+    }
+
+    private static List<String> buttonKeys(List<MessengerDetails.DetailButton> buttons) {
+        return buttons.stream().map(MessengerDetails.DetailButton::key).toList();
+    }
+
+    private static void navigation(MessengerService service, ChatRoster roster, MessengerService.Group group) {
+        var chat = new MessengerService.Conversation("dm", "friend1", "Friend1", "", 0, 0);
+        var original = roster.conversations();
+        try {
+            try (var snapshot = roster.beginRefresh(false)) {
+                snapshot.conversations(List.of(chat));
+                snapshot.commit();
+            }
+            var actions = new MessengerActions(() -> "Online");
+            var selection = new MessengerSelection(service, actions, () -> {});
+            selection.selectGroup(group.id());
+            selection.selectProfile("friend0", "Friend0");
+            check(group.id().equals(selection.openId()) && selection.profile().id().equals("friend0"),
+                    "inspecting a profile does not redirect messages out of a group");
+            var old = actions.navigation.<String>begin((id, status) -> { throw new AssertionError("old navigation applied"); });
+            selection.selectDirect(chat.id(), chat.participantId(), chat.username());
+            old.accept("stale");
+            actions.drain();
+            check(selection.group() == null && chat.id().equals(selection.openId()) && selection.selected(chat.participantId()),
+                    "switching to a direct thread detaches stale navigation and clears group selection");
+            selection.selectProfile("friend2", "Friend2");
+            check(selection.profile().id().equals("friend2") && selection.direct().equals(chat),
+                    "explicit sidebar profile overrides the current participant independently");
+            selection.clearProfile();
+            check(!selection.hasProfile() && selection.profile().id().equals(chat.participantId()),
+                    "closing the profile restores the direct participant");
+            var editor = new MessageComposer();
+            var menu = new MessengerMentions(selection::collectMentions, service::isSelf);
+            editor.replaceSelection("@");
+            check(menu.update(editor, selection.openId()) && menu.size() == 1 && menu.get(0).id().equals(chat.participantId()),
+                    "direct chat mentions only its participant");
+            selection.selectGroup(group.id());
+            check(menu.update(editor, selection.openId()) && menu.size() == group.members().size(),
+                    "group mentions never include unrelated friends");
+            selection.close();
+            check(selection.openId() == null && selection.profile() == null && !selection.groupMissing(),
+                    "closing detaches conversation and profile");
+        } finally {
+            try (var snapshot = roster.beginRefresh(false)) {
+                snapshot.conversations(original);
+                snapshot.commit();
+            }
+        }
+    }
+
+    private static void keyboard() {
+        var editor = new MessageComposer();
+        var mentions = new MessengerMentions(menu -> {
+            menu.offer("a", "Anna");
+            menu.offer("b", "Alex");
+        }, id -> false);
+        var sent = new ArrayList<String>();
+        var clipboard = new StringBuilder();
+        var input = new MessengerInput(editor, mentions, () -> sent.add(editor.text()), clipboard::toString,
+                text -> clipboard.replace(0, clipboard.length(), text));
+        input.charTyped('@');
+        check(mentions.update(editor, "chat"), "typed mention opens menu");
+        input.keyPressed(GLFW.GLFW_KEY_UP, 0);
+        input.keyPressed(GLFW.GLFW_KEY_KP_ENTER, 0);
+        check(sent.isEmpty() && editor.text().equals("@Alex "), "mention consumes keypad enter before send");
+        input.keyPressed(GLFW.GLFW_KEY_ENTER, 0);
+        check(sent.equals(List.of("@Alex ")), "enter submits after mention is applied");
+        check(!input.keyPressed(GLFW.GLFW_KEY_V, 0), "typing V is not a paste");
+        input.charTyped(0x1F600);
+        input.keyPressed(GLFW.GLFW_KEY_LEFT, GLFW.GLFW_MOD_SHIFT);
+        input.keyPressed(GLFW.GLFW_KEY_X, GLFW.GLFW_MOD_CONTROL);
+        check(clipboard.toString().equals(Character.toString(0x1F600)) && editor.text().equals("@Alex "),
+                "shift and cut preserve whole non-BMP characters");
+        input.keyPressed(GLFW.GLFW_KEY_A, GLFW.GLFW_MOD_CONTROL);
+        input.keyPressed(GLFW.GLFW_KEY_V, GLFW.GLFW_MOD_CONTROL);
+        check(editor.text().equals(clipboard.toString()), "paste replaces selection");
+        clipboard.setLength(0);
+        input.keyPressed(GLFW.GLFW_KEY_A, GLFW.GLFW_MOD_CONTROL);
+        editor.beginSend();
+        input.keyPressed(GLFW.GLFW_KEY_X, GLFW.GLFW_MOD_CONTROL);
+        input.keyPressed(GLFW.GLFW_KEY_V, GLFW.GLFW_MOD_CONTROL);
+        check(!input.charTyped('x') && clipboard.isEmpty() && editor.text().equals(Character.toString(0x1F600)),
+                "pending send protects draft and clipboard");
     }
 
     private static void publishFriends(ChatRoster roster, List<MessengerService.Friend> rows) {
