@@ -191,6 +191,7 @@ tasks.named('processTestResources') {
         paperDollOnly: ['PaperDoll'], fullLogsOnly: ['FullLogging'], discordRpcOnly: ['DiscordRpc'],
         hotbarSelectionOnly: ['HotbarSelection', 'ModuleRenderParity'],
         colorCorrectionOnly: ['ColorCorrection', 'SettingsRowHeight'],
+        menuLifecycleOnly: ['PanoramaTexture', 'MenuTopTab', 'MessengerViewport', 'Cursor'],
         startupCacheOnly: ['StartupCache', 'PanoramaTexture', 'TextureFiltering', 'LoadingOverlay'],
         nativeGuiStreamOnly: ['NativeGuiStream'], roundedOutlineOnly: ['RoundedOutline'],
         guiVisualOnly: ['NativeGuiStream', 'MessengerViewport', 'Cursor'], crowdOnly: ['CosmeticsCrowd'],
