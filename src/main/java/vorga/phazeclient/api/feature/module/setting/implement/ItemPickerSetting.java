@@ -122,12 +122,17 @@ public class ItemPickerSetting extends Setting {
         return itemId == null ? "" : itemId;
     }
 
+    /** An unnamed item uses its ID for display only. */
+    public String getSerializedDisplayName() {
+        return displayName;
+    }
+
     public String getRowTitle() {
         if (pickerEnabled && hasSelection() && displayName != null && !displayName.isBlank()) {
             return displayName;
         }
         if (rowLabel != null && !rowLabel.isBlank()) {
-            return vorga.phazeclient.base.util.Lang.translate(rowLabel);
+            return rowLabel.equals(getRawName()) ? getName() : vorga.phazeclient.base.util.Lang.translate(rowLabel);
         }
         if (hasSelection()) {
             return getDisplayName();
@@ -308,6 +313,10 @@ public class ItemPickerSetting extends Setting {
     private void applySelection(boolean active, String itemId, String displayName, String matchName, boolean partialMatch, boolean notify) {
         String safeItemId = itemId == null ? "" : itemId;
         String safeDisplayName = displayName == null ? "" : displayName;
+        // Older profiles stored the display fallback (the item ID) for unnamed built-in rows.
+        if (!pickerEnabled && defaultDisplayName.isEmpty() && defaultItemId.equals(safeItemId) && safeItemId.equals(safeDisplayName)) {
+            safeDisplayName = defaultDisplayName;
+        }
         String safeMatchName = matchName == null ? "" : matchName;
 
         boolean changed = this.active != active

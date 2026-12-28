@@ -46,7 +46,7 @@ final class ConfigSnapshot {
         }
         if (document.has("blurRadius")) {
             float radius = ConfigScalars.finite(document.get("blurRadius"));
-            changes.add(() -> Theme.getInstance().blurRadius.setValue(radius));
+            changes.add(() -> Theme.getInstance().blurRadius.restoreValue(radius));
         }
         changes.add(prepareMenu(document, menu));
         changes.addAll(states);
@@ -56,13 +56,16 @@ final class ConfigSnapshot {
     private static Runnable prepareMenu(JsonObject data, MenuPreferences menu) {
         double speed = data.has("menuPanoramaSpeed") ? ConfigScalars.finiteDouble(data.get("menuPanoramaSpeed")) : MenuPreferences.DEFAULT_PANORAMA_SPEED;
         int fps = integer(data, "menuGuiFpsLimit", MenuPreferences.DEFAULT_GUI_FPS_LIMIT);
-        float scale = data.has("menuGuiScale") ? ConfigScalars.finite(data.get("menuGuiScale")) : MenuPreferences.DEFAULT_GUI_SCALE;
+        Float scale = data.has("menuGuiScale") ? ConfigScalars.finite(data.get("menuGuiScale")) : null;
         String preset = data.has("menuPanoramaPreset") ? ConfigScalars.text(data.get("menuPanoramaPreset")) : MenuPreferences.DEFAULT_PANORAMA_PRESET_ID;
         boolean customMenu = flag(data, "customMainMenuEnabled", MenuPreferences.DEFAULT_CUSTOM_MAIN_MENU_ENABLED);
         int version = integer(data, "menuPanoramaSpeedScaleVersion", 1);
         return () -> {
-            if (version >= MenuPreferences.PANORAMA_SPEED_SCALE_VERSION) menu.applyConfig(speed, fps, scale, preset, customMenu);
-            else if (version == 2) menu.applyLegacyScaleV2Config(speed, fps, preset, customMenu);
+            if (version >= MenuPreferences.PANORAMA_SPEED_SCALE_VERSION) {
+                // The module has already been restored. A missing duplicate must not erase its value.
+                float saved = scale != null ? scale : Theme.getInstance().guiScale.getSerializedValue();
+                menu.applyConfig(speed, fps, saved, preset, customMenu);
+            } else if (version == 2) menu.applyLegacyScaleV2Config(speed, fps, preset, customMenu);
             else menu.applyLegacyScaleV1Config(speed, fps, preset, customMenu);
         };
     }

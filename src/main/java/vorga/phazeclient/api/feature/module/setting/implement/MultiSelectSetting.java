@@ -1,17 +1,16 @@
 package vorga.phazeclient.api.feature.module.setting.implement;
 
 import lombok.Getter;
-import lombok.Setter;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
 
 @Getter
-@Setter
 public class MultiSelectSetting extends Setting {
-    private List<String> list, selected = List.of();
+    private List<String> list = List.of();
+    private List<String> selected = List.of();
+    private List<String> serializedSelection = List.of();
     private List<String> defaultSelected;
 
     public MultiSelectSetting(String configId, String description) {
@@ -23,21 +22,55 @@ public class MultiSelectSetting extends Setting {
     }
 
     public MultiSelectSetting value(String... settings) {
-        list = Arrays.asList(settings);
+        setList(List.of(settings));
         return this;
+    }
+
+    public void setList(List<String> values) {
+        List<String> choices = List.copyOf(values);
+        if (getModuleContext() != null && !list.equals(choices)) {
+            throw new IllegalStateException("Choices already registered: " + getConfigId());
+        }
+        for (String option : choices) {
+            if (option.isEmpty() || option.contains(",")) {
+                throw new IllegalArgumentException("Unencodable option in " + getConfigId() + ": " + option);
+            }
+        }
+        list = choices;
+        if (defaultSelected != null) defaultSelected = known(defaultSelected);
+        update(serializedSelection, known(serializedSelection));
     }
 
     public MultiSelectSetting selected(String... settings) {
-        List<String> values = List.of(settings);
-        if (defaultSelected == null) defaultSelected = values;
-        setSelected(values);
+        setSelected(List.of(settings));
+        captureDefault();
         return this;
     }
 
+    public void setDefaultSelected(List<String> values) {
+        defaultSelected = values == null ? null : known(values);
+    }
+
+    private List<String> known(List<String> values) {
+        return values.stream().filter(list::contains).distinct().toList();
+    }
+
     public void setSelected(List<String> values) {
-        List<String> next = values == null ? List.of() : List.copyOf(values);
-        if (next.equals(selected)) return;
-        selected = next;
+        List<String> next = values == null ? List.of() : known(values);
+        update(next, next);
+    }
+
+    /** Keep options from other versions on disk without enabling features unknown to this client. */
+    public void restoreSelection(List<String> values) {
+        List<String> stored = values.stream().filter(value -> !value.isEmpty()).toList();
+        captureDefault();
+        update(stored, known(stored));
+    }
+
+    private void update(List<String> stored, List<String> effective) {
+        if (stored.equals(serializedSelection) && effective.equals(selected)) return;
+        serializedSelection = stored;
+        selected = effective;
         notifyChange();
     }
 
@@ -57,7 +90,7 @@ public class MultiSelectSetting extends Setting {
 
     @Override
     protected List<String> fixedChoices() {
-        return list == null ? List.of() : list;
+        return list;
     }
 
     public List<String> getListLocalized() {
@@ -70,8 +103,8 @@ public class MultiSelectSetting extends Setting {
 
     @Override
     public boolean isModified() {
-        return defaultSelected != null && (selected.size() != defaultSelected.size()
-                || !selected.containsAll(defaultSelected) || !defaultSelected.containsAll(selected));
+        return defaultSelected != null && (serializedSelection.size() != defaultSelected.size()
+                || !serializedSelection.containsAll(defaultSelected) || !defaultSelected.containsAll(serializedSelection));
     }
 
     @Override

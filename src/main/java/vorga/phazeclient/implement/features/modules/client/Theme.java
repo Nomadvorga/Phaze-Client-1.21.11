@@ -29,7 +29,6 @@ public final class Theme extends Module {
     private ColorPalette currentPalette = new ThemeColorPalette(MenuPalettes.BLUE);
     private boolean guiScaleAdjustmentActive;
     private boolean syncingGuiScale;
-    private float pendingGuiScale = MenuUiSettings.DEFAULT_GUI_SCALE;
 
     public final SelectSetting menuTheme = new SelectSetting("Theme", "Menu & HUD theme preset")
             .value(MenuPalettes.presetNames())
@@ -40,10 +39,10 @@ public final class Theme extends Module {
             .setValue(16);
 
     public final ValueSetting guiScale = new ValueSetting("GUI Scale", "Scale the entire Phaze GUI")
-            .range(0.90F, MenuUiSettings.MAX_GUI_SCALE)
+            .range(MenuUiSettings.MIN_GUI_SCALE, MenuUiSettings.MAX_GUI_SCALE)
             .step(0.1F)
             .setValue(MenuUiSettings.DEFAULT_GUI_SCALE)
-            .onChange(this::applyGuiScale);
+            .onChange(ignored -> applyGuiScale());
 
 
     public final SelectSetting language = new SelectSetting("Language", "UI language for menu strings")
@@ -164,36 +163,26 @@ public final class Theme extends Module {
     public void syncGuiScale(float value) {
         syncingGuiScale = true;
         try {
-            guiScale.setValue(value);
-            pendingGuiScale = guiScale.getValue();
+            guiScale.restoreValue(value);
         } finally {
             syncingGuiScale = false;
         }
     }
 
-    private void applyGuiScale(float value) {
-        if (syncingGuiScale) return;
-        float clamped = Math.max(0.90F, Math.min(MenuUiSettings.MAX_GUI_SCALE, value));
-        if (Float.compare(value, clamped) != 0) {
-            guiScale.setValue(clamped);
-            return;
-        }
-        pendingGuiScale = clamped;
-        if (guiScaleAdjustmentActive) {
-            return;
-        }
-        MenuUiSettings.getInstance().setGuiScale(clamped);
+    private void applyGuiScale() {
+        if (syncingGuiScale || guiScaleAdjustmentActive) return;
+        // The setting already notifies the profile listener. Echoing a menu edit loses the original value.
+        MenuUiSettings.getInstance().restoreGuiScale(guiScale.getSerializedValue());
     }
 
     public void beginGuiScaleAdjustment() {
         guiScaleAdjustmentActive = true;
-        pendingGuiScale = guiScale.getValue();
     }
 
     public void endGuiScaleAdjustment() {
         if (!guiScaleAdjustmentActive) return;
         guiScaleAdjustmentActive = false;
-        applyGuiScale(pendingGuiScale);
+        applyGuiScale();
     }
 
     @Override

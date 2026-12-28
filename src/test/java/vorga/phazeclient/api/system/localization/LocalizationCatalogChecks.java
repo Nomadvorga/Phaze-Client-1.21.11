@@ -166,20 +166,25 @@ public final class LocalizationCatalogChecks {
         equal(hand.getSelectedLocalized(), "Правая", "unavailable single option shows localized default");
         equal(hand.getSerializedSelection(), "Unavailable", "unavailable profile value stays intact");
         var multi = new MultiSelectSetting("Options", "").value("Left", "Right", "RIGHT", "right!");
-        multi.selected("Right", "Future", "Left");
+        multi.selected("Left");
         var dynamic = new SelectSetting("Files", "").dynamicValues(() -> List.of("Blue"), "Blue");
         var order = new SelectSetting("Порядок паков", "").value("Первый", "Последний").selected("Первый");
         order.setOptionLocalizationKey("Первый", "control.pack_display_hud.pack_order.option.first");
         new SettingRepository("example") {}.setup(multi, dynamic, order);
         equal(multi.getListLocalized(), List.of("Слева", "Справа", "RIGHT", "right!"), "exact shared keys only");
-        equal(multi.getSelectedLocalized(), List.of("Справа", "Future", "Слева"), "selected order and unknown options");
-        equal(multi.getSelected(), List.of("Right", "Future", "Left"), "raw multi-selection unchanged");
+        var fromProfile = List.of("Right", "Future", "Left");
+        multi.restoreSelection(fromProfile);
+        equal(multi.getSelectedLocalized(), List.of("Справа", "Слева"), "only available options are displayed in profile order");
+        equal(multi.getSelected(), List.of("Right", "Left"), "unknown options stay inactive");
+        equal(multi.getSerializedSelection(), fromProfile, "unknown option retains its position in the profile");
         equal(dynamic.getSelectedLocalized(), "Blue", "dynamic resource names remain literal");
         equal(order.getSelectedLocalized(), "Первый", "explicit option in Russian");
         Lang.setActive(Lang.EN);
         equal(order.getSelectedLocalized(), "First", "explicit option follows locale changes");
         equal(order.getSerializedSelection(), "Первый", "legacy Cyrillic token preserved");
         equal(hand.getListLocalized(), List.of("Left", "Right"), "list follows locale changes");
+        equal(multi.getSelectedLocalized(), List.of("Right", "Left"), "effective selection follows locale changes");
+        equal(multi.getSerializedSelection(), fromProfile, "switching languages keeps the original selection");
         try {
             order.setOptionLocalizationKey("Первый", "control.invalid");
             throw new AssertionError("Registered option accepted a different translation key");

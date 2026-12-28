@@ -278,10 +278,10 @@ public final class ConfigManager {
         config.add("modules", modules);
         Theme theme = Theme.getInstance();
         config.addProperty("theme", theme.menuTheme.getSerializedSelection());
-        config.addProperty("blurRadius", theme.blurRadius.getValue());
+        config.addProperty("blurRadius", theme.blurRadius.getSerializedValue());
         config.addProperty("menuPanoramaSpeed", menu.getPanoramaSpeed());
         config.addProperty("menuGuiFpsLimit", menu.getGuiFpsLimit());
-        config.addProperty("menuGuiScale", menu.getGuiScale());
+        config.addProperty("menuGuiScale", theme.guiScale.getSerializedValue());
         config.addProperty("menuPanoramaPreset", menu.getSelectedPanoramaPresetId());
         config.addProperty("customMainMenuEnabled", menu.isCustomMainMenuEnabled());
         config.addProperty("menuPanoramaSpeedScaleVersion", MenuPreferences.PANORAMA_SPEED_SCALE_VERSION);

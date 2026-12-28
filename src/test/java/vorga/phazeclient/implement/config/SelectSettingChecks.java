@@ -6,10 +6,12 @@ import net.fabricmc.loader.api.FabricLoader;
 import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.MultiSelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.hud.FpsHud;
 import vorga.phazeclient.implement.features.modules.world.WeatherChanger;
+import vorga.phazeclient.implement.menu.MenuUiSettings;
 
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -29,10 +31,13 @@ public final class SelectSettingChecks {
         gameDir.set(loader, directory);
         try {
             staticChoices();
+            multipleChoices();
             legacyNames();
             dynamicChoices();
             weather();
             themeRoundTrip(directory);
+            guiScaleRoundTrip(directory);
+            checks += SettingRoundTripCases.run();
         } finally {
             gameDir.set(loader, previous);
         }
@@ -60,6 +65,54 @@ public final class SelectSettingChecks {
         choice.setSelected("Another Blue");
         choice.setSelected(null);
         check(choice.isSelected("Default") && !choice.isModified(), "direct selection cannot install undeclared names");
+        expectRegistered(() -> choice.value("Foreign"));
+        expectRegistered(() -> choice.dynamicValues(() -> List.of("Foreign"), "Foreign"));
+        check(choice.isSelected("Default") && !choice.hasDynamicValues(), "registered tokens stay bound to their labels");
+    }
+
+    private static void expectRegistered(Runnable action) {
+        try {
+            action.run();
+            throw new AssertionError("changed choices after registration");
+        } catch (IllegalStateException expected) {
+            check(expected.getMessage().contains("registered"), "registration error is explicit");
+        }
+    }
+
+    private static void multipleChoices() {
+        Module module = new Module("multiple", ModuleCategory.OTHER);
+        String[] options = {"A", "B"};
+        MultiSelectSetting choice = new MultiSelectSetting("Options", "").value(options).selected("B");
+        module.setup(choice);
+        options[0] = "Foreign";
+        String mixed = "Foreign,B,Будущее,A,Foreign";
+        for (SettingSerializer format : SettingSerializer.values()) {
+            Runnable apply = format.prepareFlat(module, value("Options", mixed));
+            check(choice.getSelected().equals(List.of("B")), "prepare does not mutate multiple choices");
+            apply.run();
+            JsonObject copy = SettingSerializer.writeFlat(module);
+            check(choice.getSelected().equals(List.of("B", "A")) && !choice.isSelected("Foreign"), "only known options run");
+            check(copy.get("Options").getAsString().equals(mixed), "foreign options keep original order and spelling");
+            choice.reset();
+            SettingSerializer.CURRENT.preparePaste(module, copy).run();
+            check(SettingSerializer.writeFlat(module).equals(copy), "clipboard retains unavailable options");
+            choice.setSelected(List.of("B", "Foreign", "B"));
+            check(!choice.isModified() && choice.getSelected().equals(List.of("B"))
+                    && SettingSerializer.writeFlat(module).get("Options").getAsString().equals("B"), "edit discards foreign tokens");
+            format.prepare(module, value("Options", "Future,B")).run();
+            check(choice.isModified() && choice.getSelected().equals(List.of("B")), "hidden foreign names can be reset");
+            format.prepare(module, value("Options", "Future")).run();
+            check(choice.getSelected().isEmpty() && SettingSerializer.writeFlat(module).get("Options").getAsString().equals("Future"),
+                    "unknown-only list never activates defaults");
+            choice.reset();
+            check(!choice.isModified() && choice.getSelected().equals(List.of("B")), "reset removes all unavailable options");
+        }
+        expectRegistered(() -> choice.value("Foreign"));
+        List<String> defaults = new ArrayList<>(List.of("A"));
+        choice.setDefaultSelected(defaults);
+        defaults.clear();
+        choice.reset();
+        check(choice.getSelected().equals(List.of("A")), "defaults are independent of supplied lists");
     }
 
     private static void legacyNames() {
@@ -159,6 +212,7 @@ public final class SelectSettingChecks {
     private static void themeRoundTrip(Path directory) throws Exception {
         Theme theme = Theme.getInstance();
         String before = theme.menuTheme.getSerializedSelection();
+        float previousBlur = theme.blurRadius.getSerializedValue();
         try {
             ConfigManager manager = new ConfigManager(directory.toFile(), () -> List.of(theme));
             for (int version : List.of(1, 2)) {
@@ -166,19 +220,90 @@ public final class SelectSettingChecks {
                 Path file = manager.getConfigFile(name).toPath();
                 JsonObject data = value("theme", "Lunar Blue");
                 data.addProperty("settingsVersion", version);
+                float radius = version == 1 ? -12.5f : 42.25f;
+                data.addProperty("blurRadius", radius);
                 data.add("modules", new JsonObject());
                 Files.writeString(file, data.toString());
                 check(manager.loadConfig(name) && theme.menuTheme.isSelected("Blue"), "safe runtime theme v" + version);
+                check(theme.blurRadius.getValue() == (version == 1 ? 0f : 32f) && Float.isFinite(theme.getMenuBlurRadius()),
+                        "runtime blur remains within the slider range v" + version);
                 manager.saveCurrentConfig();
                 JsonObject saved = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
                 String expected = version == 1 ? "Blue" : "Lunar Blue";
                 check(saved.get("theme").getAsString().equals(expected) && saved.getAsJsonObject("modules")
                         .getAsJsonObject(theme.getName()).getAsJsonObject("settings").get("Theme").getAsString().equals(expected),
                         "top-level and module theme agree after disk save v" + version);
+                check(saved.get("blurRadius").getAsFloat() == radius && saved.getAsJsonObject("modules")
+                        .getAsJsonObject(theme.getName()).getAsJsonObject("settings").get("Blur Radius").getAsFloat() == radius,
+                        "both blur fields preserve the foreign number v" + version);
+                theme.blurRadius.reset();
+                manager.loadCurrentConfig();
+                check(theme.blurRadius.getSerializedValue() == radius, "saved blur survives a second load v" + version);
+                theme.blurRadius.setValue(theme.blurRadius.getValue());
+                manager.saveCurrentConfig();
+                check(JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("blurRadius").getAsFloat()
+                        == theme.blurRadius.getValue(), "explicit boundary selection replaces the saved value v" + version);
             }
         } finally {
             theme.menuTheme.restoreSelection(before);
+            theme.blurRadius.restoreValue(previousBlur);
         }
+    }
+
+    private static void guiScaleRoundTrip(Path directory) throws Exception {
+        Theme theme = Theme.getInstance();
+        MenuUiSettings menu = MenuUiSettings.getInstance();
+        JsonObject previous = SettingSerializer.writeFlat(theme);
+        try {
+            ConfigManager manager = new ConfigManager(directory.toFile(), () -> List.of(theme));
+            for (float raw : List.of(2.75f, .45f)) {
+                String name = raw > 1 ? "large-scale" : "small-scale";
+                Path file = manager.getConfigFile(name).toPath();
+                JsonObject data = new JsonObject();
+                SettingSerializer.markCurrent(data);
+                data.addProperty("menuPanoramaSpeedScaleVersion", MenuPreferences.PANORAMA_SPEED_SCALE_VERSION);
+                JsonObject modules = new JsonObject();
+                data.add("modules", modules);
+                if (raw > 1) {
+                    data.addProperty("menuGuiScale", raw);
+                } else {
+                    JsonObject settings = new JsonObject();
+                    settings.addProperty("GUI Scale", raw);
+                    JsonObject module = new JsonObject();
+                    module.add("settings", settings);
+                    modules.add(theme.getName(), module);
+                }
+                Files.writeString(file, data.toString());
+                float effective = raw > 1 ? MenuUiSettings.MAX_GUI_SCALE : MenuUiSettings.MIN_GUI_SCALE;
+                check(manager.loadConfig(name) && theme.guiScale.getValue() == effective && menu.getGuiScale() == effective,
+                        "menu and slider use the same bounded scale for " + raw);
+                manager.saveCurrentConfig();
+                checkScale(file, theme, raw);
+                manager.loadCurrentConfig();
+                check(theme.guiScale.getSerializedValue() == raw && menu.getGuiScale() == effective,
+                        "synchronizing both scale copies retains " + raw);
+                theme.guiScale.setValue(effective);
+                manager.saveCurrentConfig();
+                checkScale(file, theme, effective);
+            }
+            theme.beginGuiScaleAdjustment();
+            theme.guiScale.setValue(1.2f);
+            check(menu.getGuiScale() == MenuUiSettings.MIN_GUI_SCALE, "drag defers live menu scale");
+            theme.endGuiScaleAdjustment();
+            check(menu.getGuiScale() == 1.2f, "slider release commits the scale");
+            theme.guiScale.reset();
+            check(menu.getGuiScale() == MenuPreferences.DEFAULT_GUI_SCALE && !theme.guiScale.isModified(), "scale reset");
+        } finally {
+            theme.endGuiScaleAdjustment();
+            SettingSerializer.CURRENT.prepareFlat(theme, previous).run();
+        }
+    }
+
+    private static void checkScale(Path file, Theme theme, float expected) throws Exception {
+        JsonObject saved = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        check(saved.get("menuGuiScale").getAsFloat() == expected && saved.getAsJsonObject("modules")
+                .getAsJsonObject(theme.getName()).getAsJsonObject("settings").get("GUI Scale").getAsFloat() == expected,
+                "both saved scale fields agree on " + expected);
     }
 
     private static JsonObject value(String key, String name) {

@@ -82,7 +82,7 @@ public class PackDisplayHud extends RectHudModule {
 
     private PackDisplayHud() {
         super("pack_display_hud", "Pack Display", 20, 140, 1);
-        cornerRounding.setValue(4);
+        cornerRounding.setDefaultValue(4f).reset();
         removeSetting(textColor);
         // Preserve the original Cyrillic keys and selected values in saved profiles.
         String prefix = "control.pack_display_hud.";

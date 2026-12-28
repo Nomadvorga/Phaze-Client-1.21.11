@@ -84,6 +84,12 @@ public final class MenuUiSettings implements MenuPreferences {
         ConfigManager.getInstance().markDirty();
     }
 
+    /** Preserve wider profile ranges while keeping menu layout on its local tenth-step grid. */
+    public void restoreGuiScale(float stored) {
+        guiScale = quantizeGuiScale(stored);
+        Theme.getInstance().syncGuiScale(stored < MIN_GUI_SCALE || stored > MAX_GUI_SCALE ? stored : guiScale);
+    }
+
     public void setSelectedPanoramaPreset(PanoramaDescriptor preset) {
         long request = beginPanoramaSelection();
         if (preset != null && preset.isCustom()) completePanoramaSelection(request, preset);
@@ -106,8 +112,7 @@ public final class MenuUiSettings implements MenuPreferences {
         restorePanorama(presetId);
         setPanoramaSpeedInternal(panoramaSpeed, false);
         setGuiFpsLimitInternal(guiFpsLimit, false);
-        this.guiScale = quantizeGuiScale(guiScale);
-        Theme.getInstance().syncGuiScale(this.guiScale);
+        restoreGuiScale(guiScale);
         setCustomMainMenuEnabledInternal(customMainMenuEnabled, false);
     }
 

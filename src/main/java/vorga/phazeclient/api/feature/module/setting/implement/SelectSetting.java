@@ -28,6 +28,7 @@ public class SelectSetting extends Setting {
     }
 
     public SelectSetting value(String... values) {
+        checkUnregistered();
         if (values.length == 0) throw new IllegalArgumentException("Empty choices for " + getConfigId());
         list = List.of(values);
         dynamicValues = null;
@@ -38,10 +39,15 @@ public class SelectSetting extends Setting {
 
     /** The supplier can temporarily be empty, e.g. while a resource pack is reloading. */
     public SelectSetting dynamicValues(Supplier<List<String>> values, String fallback) {
+        checkUnregistered();
         dynamicValues = Objects.requireNonNull(values);
         list = List.of(fallback);
         defaultSelected = selected = serializedSelection = fallback;
         return this;
+    }
+
+    private void checkUnregistered() {
+        if (getModuleContext() != null) throw new IllegalStateException("Choices already registered: " + getConfigId());
     }
 
     public List<String> getList() {
@@ -70,6 +76,10 @@ public class SelectSetting extends Setting {
     }
 
     public SelectSetting selected(String string) {
+        if (getModuleContext() != null) {
+            setSelected(string);
+            return this;
+        }
         selected = serializedSelection = resolve(string, getList());
         captureDefault();
         return this;
@@ -78,6 +88,12 @@ public class SelectSetting extends Setting {
     @Override
     public void captureDefault() {
         if (defaultSelected == null) defaultSelected = selected;
+    }
+
+    /** Subclasses may override the initial choice of an inherited control during construction. */
+    public void setDefaultSelected(String name) {
+        if (!getList().contains(name)) throw new IllegalArgumentException("Unknown default for " + getConfigId() + ": " + name);
+        defaultSelected = name;
     }
 
     public boolean isSelected(String name) {

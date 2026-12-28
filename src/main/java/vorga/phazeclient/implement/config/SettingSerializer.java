@@ -114,15 +114,14 @@ public enum SettingSerializer {
         }
         switch (setting) {
             case BooleanSetting flag -> target.addProperty(key, flag.isValue());
-            case ValueSetting slider -> target.addProperty(key, slider.getValue());
+            case ValueSetting slider -> target.addProperty(key, slider.getSerializedValue());
             case TextSetting text -> target.addProperty(key, text.getText());
             case BindSetting bind -> target.addProperty(key, bind.getKey());
             case ColorSetting color -> target.addProperty(key, color.getColor());
             case SelectSetting choice -> target.addProperty(key, choice.getSerializedSelection());
-            case MultiSelectSetting choices -> target.addProperty(key, choices.getSelected() == null
-                    ? "" : String.join(",", choices.getSelected()));
+            case MultiSelectSetting choices -> target.addProperty(key, String.join(",", choices.getSerializedSelection()));
             case ItemPickerSetting picker -> {
-                if (picker.isCustomPicker() && !picker.isActive()) {
+                if (picker.isCustomPicker() && !picker.isActive() && !picker.isModified()) {
                     target.addProperty(key, false);
                     return;
                 }
@@ -131,7 +130,7 @@ public enum SettingSerializer {
                 item.addProperty("enabled", picker.isEnabled());
                 item.addProperty("highlightColor", picker.getHighlightColor());
                 item.addProperty("itemId", picker.getItemId());
-                item.addProperty("displayName", picker.getDisplayName());
+                item.addProperty("displayName", picker.getSerializedDisplayName());
                 item.addProperty("matchName", picker.getMatchName());
                 target.add(key, item);
             }
@@ -204,7 +203,7 @@ public enum SettingSerializer {
             }
             case ValueSetting slider -> {
                 float number = finite(value);
-                changes.add(() -> slider.setValue(number));
+                changes.add(() -> slider.restoreValue(number));
             }
             case TextSetting text -> {
                 String raw = ConfigScalars.text(value);
@@ -228,9 +227,8 @@ public enum SettingSerializer {
                 changes.add(() -> choice.restoreSelection(selected));
             }
             case MultiSelectSetting choices -> {
-                List<String> selected = new ArrayList<>(Arrays.asList(text(value).split(",")));
-                selected.removeIf(s -> s.isEmpty() || !choices.getList().contains(s));
-                changes.add(() -> choices.setSelected(selected));
+                List<String> selected = Arrays.asList(text(value).split(","));
+                changes.add(() -> choices.restoreSelection(selected));
             }
             case ItemPickerSetting picker -> changes.add(preparePicker(picker, value));
             case MultiColorSetting palette -> {

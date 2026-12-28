@@ -25,9 +25,11 @@ public final class AudioSubtitlesHud extends RectHudModule implements HudContent
         removeSetting(bracketColor);
         textShadow.setDefaultValue(false);
         textShadow.reset();
-        backgroundPreset.setSelected("Custom Color");
-        customBackgroundColor.setColor(0xFF000000);
-        backgroundOpacity.setValue(80);
+        backgroundPreset.setDefaultSelected("Custom Color");
+        backgroundPreset.reset();
+        customBackgroundColor.setDefaultColor(0xFF000000);
+        customBackgroundColor.reset();
+        backgroundOpacity.setDefaultValue(80f).reset();
     }
     @Override public String getIcon() { return "audio_subtitles_hud.png"; }
     @Override public String getDescription() { return "Positions and colors Minecraft sound captions. Turn on subtitles in Sound Settings to see them in game."; }
