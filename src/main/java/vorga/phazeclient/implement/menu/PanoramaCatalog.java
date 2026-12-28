@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipException;
 
@@ -37,6 +38,20 @@ final class PanoramaCatalog {
             return revision.equals(Revision.read(path));
         }
 
+        /** A ZIP can be replaced while an open stream still reads its previous contents. */
+        <T extends AutoCloseable> T readIfUnchanged(Callable<T> decode) throws Exception {
+            if (!unchanged()) return null;
+            T value = decode.call();
+            if (value == null) return null;
+            boolean current = false;
+            try {
+                current = unchanged();
+                return current ? value : null;
+            } finally {
+                if (!current) value.close();
+            }
+        }
+
         long stamp() {
             // The cache key need not be used as proof that a file shown for deletion is still the same.
             long stamp = revision.size * 31 + revision.modified.to(TimeUnit.NANOSECONDS);
@@ -51,7 +66,11 @@ final class PanoramaCatalog {
     }
 
     List<Entry> scan() throws IOException {
-        Path directory = Files.createDirectories(MenuPanoramaRegistry.getPanoramasDirectory());
+        return scan(MenuPanoramaRegistry.getPanoramasDirectory());
+    }
+
+    List<Entry> scan(Path directory) throws IOException {
+        Files.createDirectories(directory);
         List<Path> archives;
         try (var files = Files.list(directory)) {
             archives = files.filter(path -> path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip"))

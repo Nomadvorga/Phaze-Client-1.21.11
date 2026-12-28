@@ -7,10 +7,12 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayDeque;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** Serialize disk work. Next decode starts after the previous upload, so even a paused client owns
  * at most one pending set of native pixels. Only the client thread consumes successfully read data. */
@@ -19,10 +21,19 @@ final class PanoramaJobs implements AutoCloseable {
     private static final int CAPACITY = 24;
     private final ArrayDeque<Job<?, ?>> queue = new ArrayDeque<>();
     private final ArrayDeque<Job<?, ?>> priority = new ArrayDeque<>();
+    private final Supplier<? extends Executor> clientExecutor;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().daemon().name("Phaze Panorama Decoder").factory());
     private Job<?, ?> current;
     private boolean stopped;
+
+    PanoramaJobs() {
+        this(MinecraftClient::getInstance);
+    }
+
+    PanoramaJobs(Supplier<? extends Executor> clientExecutor) {
+        this.clientExecutor = clientExecutor;
+    }
 
     /** Queue pressure is retryable. A failed decode of an accepted job has different semantics. */
     record Submission<R>(boolean accepted, CompletableFuture<R> completion) {}
@@ -41,7 +52,7 @@ final class PanoramaJobs implements AutoCloseable {
 
     synchronized <T, R> Submission<R> submit(Callable<T> read, Function<T, R> install,
                                              Consumer<T> release, boolean urgent, R fallback) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Executor client = clientExecutor.get();
         if (stopped || client == null || queue.size() + priority.size() >= (urgent ? CAPACITY : CAPACITY - 2)) {
             return new Submission<>(false, CompletableFuture.completedFuture(fallback));
         }
@@ -58,29 +69,36 @@ final class PanoramaJobs implements AutoCloseable {
         }
     }
 
-    @Override public synchronized void close() {
-        stopped = true;
-        worker.shutdownNow();
-        for (var job : priority) job.cancel();
-        priority.clear();
-        for (var job : queue) job.cancel();
-        queue.clear();
-        if (current != null) {
-            current.cancel();
-            current = null;
+    @Override public void close() {
+        ArrayDeque<Job<?, ?>> cancelled;
+        synchronized (this) {
+            if (stopped) return;
+            stopped = true;
+            cancelled = new ArrayDeque<>(priority);
+            cancelled.addAll(queue);
+            priority.clear();
+            queue.clear();
+            // Once publication starts, only its finally block may release the borrowed pixels.
+            if (current != null && !current.publishing) {
+                cancelled.addLast(current);
+                current = null;
+            }
         }
+        worker.shutdownNow();
+        cancelled.forEach(Job::cancel);
     }
 
     private final class Job<T, R> {
-        private final MinecraftClient client;
+        private final Executor client;
         private final Callable<T> read;
         private final Function<T, R> install;
         private final R fallback;
         private final Consumer<T> release;
         private final CompletableFuture<R> done = new CompletableFuture<>();
         private T pending;
+        private boolean publishing;
 
-        Job(MinecraftClient client, Callable<T> read, Function<T, R> install, Consumer<T> release, R fallback) {
+        Job(Executor client, Callable<T> read, Function<T, R> install, Consumer<T> release, R fallback) {
             this.client = client;
             this.read = read;
             this.install = install;
@@ -100,50 +118,55 @@ final class PanoramaJobs implements AutoCloseable {
         }
 
         private void scheduleUpload(T value) {
+            boolean cancelled;
             synchronized (PanoramaJobs.this) {
-                pending = value;
-                if (stopped) {
-                    discard();
-                    return;
-                }
-                try {
-                    client.execute(this::publish);
-                } catch (RuntimeException failure) {
-                    LOG.warn("Cannot schedule panorama upload", failure);
-                    finish(fallback);
-                }
+                cancelled = current != this;
+                if (!cancelled) pending = value;
+            }
+            if (cancelled) {
+                discard(value);
+                return;
+            }
+            try {
+                client.execute(() -> publish(true));
+            } catch (RuntimeException failure) {
+                LOG.warn("Cannot schedule panorama upload", failure);
+                publish(false);
             }
         }
 
-        private void publish() {
+        private void publish(boolean upload) {
+            T value;
             synchronized (PanoramaJobs.this) {
-                if (stopped || current != this) return;
-                R result = fallback;
-                try {
-                    if (pending != null) result = install.apply(pending);
-                } catch (RuntimeException failure) {
-                    LOG.warn("Cannot upload local panorama", failure);
-                } finally {
-                    finish(result);
+                if (current != this || publishing) return;
+                publishing = true;
+                value = pending;
+                pending = null;
+            }
+            // Registry calls can submit jobs while holding the registry lock. Never call back under ours.
+            R result = fallback;
+            try {
+                if (upload && value != null) result = install.apply(value);
+            } catch (RuntimeException failure) {
+                LOG.warn("Cannot upload local panorama", failure);
+            } finally {
+                discard(value);
+                done.complete(result);
+                synchronized (PanoramaJobs.this) {
+                    current = null;
+                    startNext();
                 }
             }
         }
 
         private void cancel() {
-            discard();
+            T value = pending;
+            pending = null;
+            discard(value);
             done.complete(fallback);
         }
 
-        private void finish(R result) {
-            discard();
-            current = null;
-            done.complete(result);
-            startNext();
-        }
-
-        private void discard() {
-            T value = pending;
-            pending = null;
+        private void discard(T value) {
             if (value != null) {
                 try {
                     release.accept(value);

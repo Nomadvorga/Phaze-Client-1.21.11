@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import vorga.phazeclient.api.system.cache.ClientAssetCache;
 import vorga.phazeclient.mixins.NativeImageGetColorInvoker;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -21,11 +22,38 @@ final class PanoramaPreviews {
 
     private PanoramaPreviews() {}
 
+    @FunctionalInterface
+    interface Decoder<T> {
+        T read() throws IOException;
+    }
+
+    /** A failed close prevents the caller from receiving even a successfully decoded image. */
+    static <T extends AutoCloseable> T readAndClose(Closeable source, Decoder<T> decoder) throws IOException {
+        T image = null;
+        try (source) {
+            image = decoder.read();
+            return image;
+        } catch (IOException | RuntimeException | Error failure) {
+            if (image != null) {
+                try {
+                    image.close();
+                } catch (Exception cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+            }
+            throw failure;
+        }
+    }
+
+    static NativeImage readImage(InputStream input) throws IOException {
+        return readAndClose(input, () -> NativeImage.read(input));
+    }
+
     static NativeImage readArchive(ZipFile zip) throws IOException {
         ZipEntry icon = PanoramaArchive.findEntryIgnoreCase(zip, "icon.png");
         if (icon != null) {
-            try (InputStream input = zip.getInputStream(icon)) {
-                NativeImage image = NativeImage.read(input);
+            try {
+                NativeImage image = readImage(zip.getInputStream(icon));
                 if (image.getWidth() > 1 && image.getHeight() > 1) return prepare(image);
                 image.close();
             } catch (IOException | IllegalArgumentException invalidIcon) {
@@ -34,9 +62,7 @@ final class PanoramaPreviews {
         }
         ZipEntry face = PanoramaArchive.findEntryIgnoreCase(zip, "panorama_0.png");
         if (face == null) throw new IOException("missing panorama_0.png");
-        try (InputStream input = zip.getInputStream(face)) {
-            return prepare(NativeImage.read(input));
-        }
+        return prepare(readImage(zip.getInputStream(face)));
     }
 
     static NativeImage prepare(NativeImage source) {
@@ -65,8 +91,8 @@ final class PanoramaPreviews {
         if (!Files.isRegularFile(cacheFile)) {
             return null;
         }
-        try (InputStream input = Files.newInputStream(cacheFile)) {
-            NativeImage cached = NativeImage.read(input);
+        try {
+            NativeImage cached = readImage(Files.newInputStream(cacheFile));
             if (cached.getWidth() == cached.getHeight() && cached.getWidth() <= PREVIEW_CACHE_SIZE) return cached;
             cached.close();
             deleteCacheFile(cacheFile);

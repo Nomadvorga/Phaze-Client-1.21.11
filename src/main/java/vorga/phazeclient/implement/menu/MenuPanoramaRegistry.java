@@ -506,28 +506,33 @@ public final class MenuPanoramaRegistry {
             });
         }
 
-        private NativeImage readPreview() throws IOException {
-            if (closed || stopped || !archive.unchanged()) return null;
+        private NativeImage readPreview() throws Exception {
+            if (closed || stopped) return null;
             String token = sanitizeTextureToken(displayName) + "_" + Integer.toHexString(id.hashCode());
             Path cacheFile = PanoramaPreviews.previewCacheFile(token, archive.stamp());
-            NativeImage cached = PanoramaPreviews.readCachedPreview(cacheFile);
+            NativeImage cached = archive.readIfUnchanged(() -> PanoramaPreviews.readCachedPreview(cacheFile));
             if (cached != null) return cached;
-            NativeImage preview = null;
-            try (ZipFile zip = new ZipFile(archive.path().toFile())) {
-                preview = PanoramaPreviews.readArchive(zip);
-                PanoramaPreviews.writeCachedPreview(cacheFile, preview, token);
-                return preview;
-            } catch (IOException | RuntimeException | Error failure) {
-                if (preview != null) preview.close();
+            NativeImage decoded = archive.readIfUnchanged(this::decodePreview);
+            if (decoded == null) return null;
+            try {
+                PanoramaPreviews.writeCachedPreview(cacheFile, decoded, token);
+                return decoded;
+            } catch (RuntimeException | Error failure) {
+                decoded.close();
                 throw failure;
             }
+        }
+
+        private NativeImage decodePreview() throws IOException {
+            ZipFile zip = new ZipFile(archive.path().toFile());
+            return PanoramaPreviews.readAndClose(zip, () -> PanoramaPreviews.readArchive(zip));
         }
 
         private void ensureFaceTexturesLoaded(MinecraftClient client) {
             if (closed || stopped || faceLoadAttempted || client == null || client.getTextureManager() == null) return;
             com.mojang.blaze3d.systems.RenderSystem.assertOnRenderThread();
-            var request = JOBS.submit(() -> closed || stopped || !archive.unchanged() ? null
-                    : PanoramaFaces.decode(archive.path()), images -> {
+            var request = JOBS.submit(() -> closed || stopped ? null
+                    : archive.readIfUnchanged(() -> PanoramaFaces.decode(archive.path())), images -> {
                 if (closed || stopped) return;
                 PhazeCubeMapTexture texture = new PhazeCubeMapTexture(cubeMapBase, images);
                 try {
@@ -601,11 +606,8 @@ public final class MenuPanoramaRegistry {
                     NativeImage image = PanoramaPreviews.readCachedPreview(cacheFile);
                     if (image == null) {
                         HttpURLConnection connection = openDownload(previewUri);
-                        try (InputStream input = connection.getInputStream()) {
-                            image = PanoramaPreviews.prepare(NativeImage.read(input));
-                        } finally {
-                            connection.disconnect();
-                        }
+                        image = PanoramaPreviews.prepare(PanoramaPreviews.readAndClose(connection::disconnect,
+                                () -> PanoramaPreviews.readImage(connection.getInputStream())));
                         PanoramaPreviews.writeCachedPreview(cacheFile, image, sanitizeTextureToken(id));
                     }
                     installPreview(client, image);

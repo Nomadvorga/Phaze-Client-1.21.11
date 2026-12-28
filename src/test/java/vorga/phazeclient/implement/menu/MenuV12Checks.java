@@ -12,12 +12,15 @@ import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 import vorga.phazeclient.api.feature.module.setting.BraceCompletion;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
+import vorga.phazeclient.implement.menu.MenuScreen.TopTab;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public final class MenuV12Checks {
@@ -32,12 +35,129 @@ public final class MenuV12Checks {
         modalAndSelectContracts();
         startupAndSettingsContracts();
         moduleViewportBounds();
+        menuViewport();
+        menuNavigation();
+        menuInputLifecycle();
         panoramaGridBounds();
         accountSwitcherLifecycle();
         visibleWindowOrder();
         textFocusAndCompletion();
         clipboardContracts();
         System.out.println("Menu v1.2 checks passed: " + checks);
+    }
+
+    private static void menuViewport() {
+        MenuViewport desktop = MenuViewport.measure(1920, 1080, 4, 1F);
+        check(desktop.equals(new MenuViewport(462, 300, 2, .5F, 960, 540)),
+                "window UI scale affects only the conversion from overlay units");
+        for (float zoom : new float[]{.9F, 1F, 1.5F}) {
+            for (int[] size : new int[][]{{0, 0}, {640, 360}, {811, 543}, {1920, 1080}}) {
+                MenuViewport view = MenuViewport.measure(size[0], size[1], 2, zoom);
+                check(view.scaleFactor() > 0 && view.scaleFactor() <= 2
+                                && view.viewportWidth() >= view.width() * zoom
+                                && view.viewportHeight() >= view.height() * zoom,
+                        "scaled menu fits both axes even when the window is minimized");
+                float pivot = 123.5F;
+                float pointer = pivot + (51 - pivot) * zoom;
+                check(Math.abs(MenuViewport.menuCoordinate(pointer, pivot, zoom) - 51) < .001F,
+                        "input inverts zoom around the displaced menu center");
+            }
+        }
+        check(MenuViewport.fitPopup(-100, 30, 100, 400, 1.5) == 34
+                        && MenuViewport.fitPopup(500, 30, 100, 400, 1.5) == 270,
+                "popup edges round inward around an off-center pivot");
+    }
+
+    private static void menuNavigation() throws Exception {
+        ClassNode screen = readClass(MENU + "MenuScreen");
+        check(callIndex(method(screen, "activeTopTab"), MENU + "MenuNavigation", "active") >= 0
+                        && callIndex(method(screen, "requestTopTab"), MENU + "MenuNavigation", "request") >= 0,
+                "the screen delegates both tab selection and requests to the same navigation policy");
+        check(callIndex(method(screen, "isConfigsViewOpen"), COMPONENTS + "other/ConfigsViewComponent", "isActive") >= 0,
+                "a fading config view no longer owns the selected tab");
+
+        Map<TopTab, List<String>> expected = Map.of(
+                TopTab.CONFIGS, List.of("-detail", "-COSMETICS", "-CHAT", "+CONFIGS"),
+                TopTab.COSMETICS, List.of("-detail", "-CONFIGS", "-CHAT", "+COSMETICS"),
+                TopTab.CHAT, List.of("-detail", "-CONFIGS", "-COSMETICS", "+CHAT"),
+                TopTab.SETTINGS, List.of("-CONFIGS", "-COSMETICS", "-CHAT", "+SETTINGS"),
+                TopTab.MODS, List.of("-detail", "-CONFIGS", "-COSMETICS", "-CHAT", "all"));
+        for (TopTab from : TopTab.values()) {
+            for (TopTab to : TopTab.values()) {
+                TabViews views = new TabViews();
+                if (from != TopTab.MODS) views.visible.add(from);
+                views.navigation.request(to);
+                check(views.events.equals(from == to ? List.of() : expected.get(to))
+                                && views.navigation.active() == to,
+                        "ordered tab transition with no work on reselection: " + from + " -> " + to);
+                check(views.detailChecks == (from == TopTab.MODS && to == TopTab.MODS ? 1 : 0),
+                        "only Mods reselection may trigger a locked-detail check: " + from + " -> " + to);
+                check(views.navigation.moduleGridActive() == (to == TopTab.MODS),
+                        "search is available only on the visible grid: " + from + " -> " + to);
+            }
+        }
+
+        TabViews views = new TabViews();
+        views.moduleOpen = true;
+        check(!views.navigation.moduleGridActive(), "a module detail hides search despite the selected Mods tab");
+        views.navigation.request(TopTab.MODS);
+        check(!views.moduleOpen && views.navigation.moduleGridActive() && views.events.equals(expected.get(TopTab.MODS)),
+                "clicking Mods inside a regular module returns to all modules");
+        views.visible.addAll(List.of(TopTab.SETTINGS, TopTab.CHAT, TopTab.COSMETICS, TopTab.CONFIGS));
+        for (TopTab top : List.of(TopTab.CONFIGS, TopTab.COSMETICS, TopTab.CHAT, TopTab.SETTINGS)) {
+            check(views.navigation.active() == top, "external view changes respect tab priority: " + top);
+            views.visible.remove(top);
+        }
+        check(views.navigation.active() == TopTab.MODS, "closing settings outside the tab bar restores Mods");
+        for (TopTab panel : List.of(TopTab.CONFIGS, TopTab.COSMETICS, TopTab.CHAT)) {
+            views.navigation.request(panel);
+            views.events.clear();
+            views.navigation.open(panel);
+            check(views.events.equals(expected.get(panel)), "direct open refreshes the existing view: " + panel);
+        }
+    }
+
+    private static void menuInputLifecycle() throws Exception {
+        ClassNode menu = readClass(MENU + "MenuScreen");
+        MethodNode removed = method(menu, "removed");
+        check(callIndex(removed, menu.name, "closeMessengerView") >= 0
+                        && callIndex(removed, COMPONENTS + "other/WaypointEditorModal", "close") >= 0,
+                "screen replacement detaches the selected conversation and waypoint callbacks");
+        check(callIndex(removed, menu.name, "releaseTextFocus") >= 0
+                        && callIndex(method(menu, "openModuleDetail"), menu.name, "releaseTextFocus") >= 0
+                        && menu.methods.stream().anyMatch(m -> m.name.startsWith("lambda$panel$")
+                        && callIndex(m, menu.name, "releaseTextFocus") >= 0),
+                "hidden search and inline rename lose focus on removal, detail and panel navigation");
+        check(callIndex(method(menu, "keyPressed"), MENU + "MenuNavigation", "moduleGridActive") >= 0,
+                "Ctrl+F cannot focus the hidden module search");
+        check(callIndex(method(menu, "tick"), "net/minecraft/client/MinecraftClient", "isWindowFocused") >= 0,
+                "losing window focus stops menu dragging even before a mouse release");
+        check(callIndex(method(menu, "mouseScrolled"), COMPONENTS + "other/ConfigsViewComponent", "isActive") >= 0,
+                "outgoing config animation cannot swallow scrolls on the newly selected tab");
+    }
+
+    private static final class TabViews {
+        final Set<TopTab> visible = EnumSet.noneOf(TopTab.class);
+        final List<String> events = new ArrayList<>();
+        boolean moduleOpen;
+        int detailChecks;
+        final MenuNavigation navigation = new MenuNavigation(
+                panel(TopTab.CONFIGS), panel(TopTab.COSMETICS), panel(TopTab.CHAT),
+                new MenuNavigation.Details(() -> visible.contains(TopTab.SETTINGS),
+                        () -> { detailChecks++; return moduleOpen || visible.contains(TopTab.SETTINGS); },
+                        () -> show(TopTab.SETTINGS),
+                        () -> { events.add("-detail"); moduleOpen = false; visible.remove(TopTab.SETTINGS); }),
+                () -> events.add("all"));
+
+        private MenuNavigation.Panel panel(TopTab tab) {
+            return new MenuNavigation.Panel(() -> visible.contains(tab), () -> show(tab),
+                    () -> { events.add("-" + tab); visible.remove(tab); });
+        }
+
+        private void show(TopTab tab) {
+            events.add("+" + tab);
+            visible.add(tab);
+        }
     }
 
     private static void panoramaGridBounds() {
@@ -149,16 +269,17 @@ public final class MenuV12Checks {
 
     private static void modalAndSelectContracts() throws Exception {
         ClassNode menu = readClass(MENU + "MenuScreen");
-        String modal = COMPONENTS + "other/ConfigShareModalComponent";
         for (String event : List.of("mouseClicked", "mouseReleased", "mouseDragged", "mouseScrolled",
                 "keyPressed", "keyReleased", "charTyped")) {
             MethodNode handler = method(menu, event);
-            int guard = callIndex(handler, modal, "shouldRender");
-            check(guard >= 0, "visible modal owns input through fade-out: " + event);
-            for (String lowerLayer : List.of(WINDOWS + "WindowManager", COMPONENTS + "other/ModuleDetailComponent",
-                    COMPONENTS + "other/BackgroundComponent")) {
-                int lowerCall = firstOwnerIndex(handler, lowerLayer);
-                check(lowerCall < 0 || guard < lowerCall, "modal guard precedes lower-layer input: " + event);
+            for (String modal : List.of("ConfigShareModalComponent", "WaypointEditorModal")) {
+                int guard = callIndex(handler, COMPONENTS + "other/" + modal, "shouldRender");
+                check(guard >= 0, modal + " owns input through fade-out: " + event);
+                for (String lowerLayer : List.of(WINDOWS + "WindowManager", COMPONENTS + "other/ModuleDetailComponent",
+                        COMPONENTS + "other/BackgroundComponent")) {
+                    int lowerCall = firstOwnerIndex(handler, lowerLayer);
+                    check(lowerCall < 0 || guard < lowerCall, modal + " precedes lower-layer input: " + event);
+                }
             }
         }
         ClassNode select = readClass(SETTINGS + "select/SelectComponent");

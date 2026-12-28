@@ -31,6 +31,7 @@ import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import static vorga.phazeclient.api.system.animation.Direction.BACKWARDS;
 import static vorga.phazeclient.api.system.animation.Direction.FORWARDS;
@@ -38,12 +39,6 @@ import static vorga.phazeclient.api.system.animation.Direction.FORWARDS;
 @Setter
 @Getter
 public class MenuScreen extends Screen implements QuickImports {
-    private static final double PREFERRED_OVERLAY_SCALE = 2.0D;
-    private static final int DEFAULT_WIDTH = 462;
-    private static final int DEFAULT_HEIGHT = 300;
-    private static final int MIN_WIDTH = 382;
-    private static final int MIN_HEIGHT = 248;
-    private static final int SCREEN_MARGIN = 24;
     private static final float CATEGORY_START_X = MenuLayout.SIDEBAR_WIDTH + MenuLayout.CONTENT_INSET;
     private static final float CONTENT_EDGE_GAP = MenuLayout.CONTENT_INSET - 1.0F;
     private static final float SEARCH_WIDTH = 82.0F;
@@ -78,12 +73,21 @@ public class MenuScreen extends Screen implements QuickImports {
     public ModuleCategory category = ModuleCategory.ALL;
     public int x, y, width, height;
 
+    @Getter(lombok.AccessLevel.NONE)
+    private final MenuNavigation navigation = new MenuNavigation(
+            panel(configsView, this::isConfigsViewOpen, configsView::open, this::closeConfigsView),
+            panel(cosmeticsView, this::isCosmeticsViewOpen, cosmeticsView::open, this::closeCosmeticsView),
+            panel(messengerView, this::isMessengerViewOpen, messengerView::open, this::closeMessengerView),
+            new MenuNavigation.Details(() -> moduleDetailComponent.getModule() == Theme.getInstance(),
+                    moduleDetailComponent::isOpen, () -> openModuleDetail(Theme.getInstance()), this::closeModuleDetail),
+            () -> setCategory(ModuleCategory.ALL));
+
     private boolean menuDragging = false;
     @Getter(lombok.AccessLevel.NONE)
     private final MenuDrag drag = new MenuDrag();
     private int customX = -1;
     private int customY = -1;
-    private double overlayScaleFactor = PREFERRED_OVERLAY_SCALE;
+    private double overlayScaleFactor = MenuViewport.PREFERRED_OVERLAY_SCALE;
     private float overlayRenderScale = 1.0F;
     private int overlayViewportWidth = -1;
     private int overlayViewportHeight = -1;
@@ -129,8 +133,8 @@ public class MenuScreen extends Screen implements QuickImports {
     @Override
     public void tick() {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (menuDragging && client != null && client.getWindow() != null
-                && GLFW.glfwGetMouseButton(client.getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) != GLFW.GLFW_PRESS) {
+        if (menuDragging && (client == null || !client.isWindowFocused() || client.getWindow() == null
+                || GLFW.glfwGetMouseButton(client.getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) != GLFW.GLFW_PRESS)) {
             menuDragging = false;
         }
         close();
@@ -305,6 +309,7 @@ public class MenuScreen extends Screen implements QuickImports {
         closeCosmeticsView();
         closeMessengerView();
         waypointEditor.close();
+        searchComponent.setText("");
         category = ModuleCategory.ALL;
         Theme.getInstance().applyMenuTheme();
 
@@ -322,6 +327,7 @@ public class MenuScreen extends Screen implements QuickImports {
         if (module == null || module.isServerLocked()) {
             return;
         }
+        releaseTextFocus();
         closeCosmeticsView();
         closeConfigsView();
         closeMessengerView();
@@ -400,12 +406,24 @@ public class MenuScreen extends Screen implements QuickImports {
         return categoryContainerComponent.isCategoryTabHover(mouseX, mouseY);
     }
 
+    private void releaseTextFocus() {
+        SearchComponent.typing = false;
+        searchComponent.mouseReleased(AbstractComponent.INACTIVE_MOUSE, AbstractComponent.INACTIVE_MOUSE, GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        if (backgroundComponent.isEditingConfigName()) {
+            backgroundComponent.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0);
+        }
+    }
+
+    private MenuNavigation.Panel panel(AbstractComponent view, BooleanSupplier active, Runnable open, Runnable close) {
+        return new MenuNavigation.Panel(active, () -> {
+            releaseTextFocus();
+            view.position(x, y).size(width, height);
+            open.run();
+        }, close);
+    }
+
     public void openConfigsView() {
-        closeModuleDetail();
-        closeCosmeticsView();
-        closeMessengerView();
-        configsView.position(x, y).size(width, height);
-        configsView.open();
+        navigation.open(TopTab.CONFIGS);
     }
 
     public void closeConfigsView() {
@@ -417,11 +435,7 @@ public class MenuScreen extends Screen implements QuickImports {
     }
 
     public void openCosmeticsView() {
-        closeModuleDetail();
-        closeConfigsView();
-        closeMessengerView();
-        cosmeticsView.position(x, y).size(width, height);
-        cosmeticsView.open();
+        navigation.open(TopTab.COSMETICS);
     }
 
     public void closeCosmeticsView() {
@@ -433,11 +447,7 @@ public class MenuScreen extends Screen implements QuickImports {
     }
 
     public void openMessengerView() {
-        closeModuleDetail();
-        closeConfigsView();
-        closeCosmeticsView();
-        messengerView.position(x, y).size(width, height);
-        messengerView.open();
+        navigation.open(TopTab.CHAT);
     }
 
     public void closeMessengerView() {
@@ -449,32 +459,11 @@ public class MenuScreen extends Screen implements QuickImports {
     }
 
     public TopTab activeTopTab() {
-        if (configsView.isActive()) return TopTab.CONFIGS;
-        if (cosmeticsView.isOpen()) return TopTab.COSMETICS;
-        if (messengerView.isOpen()) return TopTab.CHAT;
-        return moduleDetailComponent.getModule() == Theme.getInstance() ? TopTab.SETTINGS : TopTab.MODS;
+        return navigation.active();
     }
 
     public void requestTopTab(TopTab tab) {
-        if (tab == activeTopTab() && !(tab == TopTab.MODS && moduleDetailComponent.isOpen())) return;
-        switch (tab) {
-            case SETTINGS -> {
-                closeConfigsView();
-                closeCosmeticsView();
-                closeMessengerView();
-                openModuleDetail(Theme.getInstance());
-            }
-            case COSMETICS -> openCosmeticsView();
-            case CONFIGS -> openConfigsView();
-            case CHAT -> openMessengerView();
-            case MODS -> {
-                closeModuleDetail();
-                closeConfigsView();
-                closeCosmeticsView();
-                closeMessengerView();
-                setCategory(ModuleCategory.ALL);
-            }
-        }
+        navigation.request(tab);
     }
 
     public enum TopTab { MODS, SETTINGS, COSMETICS, CONFIGS, CHAT }
@@ -511,6 +500,7 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
+        if (waypointEditor.shouldRender() && !waypointEditor.isOpen()) return true;
         if (!clickInsideWindow) {
             windowManager.closeAll();
         }
@@ -594,12 +584,10 @@ public class MenuScreen extends Screen implements QuickImports {
         if (configShareModal.shouldRender()) {
             return true;
         }
-        if (waypointEditor.isOpen()) {
-            if (windowManager.isMouseOverAnyWindow(overlayMouseX, overlayMouseY)) {
-                windowManager.mouseReleased(overlayMouseX, overlayMouseY, button);
-            } else {
-                waypointEditor.mouseReleased(overlayMouseX, overlayMouseY, button);
-            }
+        if (waypointEditor.shouldRender()) {
+            // A color picker can still own a drag when the pointer leaves its bounds.
+            windowManager.mouseReleased(overlayMouseX, overlayMouseY, button);
+            if (waypointEditor.isOpen()) waypointEditor.mouseReleased(overlayMouseX, overlayMouseY, button);
             return true;
         }
         if (moduleDetailComponent.isOpen()) {
@@ -642,8 +630,8 @@ public class MenuScreen extends Screen implements QuickImports {
         if (configShareModal.shouldRender()) {
             return true;
         }
-        if (waypointEditor.isOpen()) {
-            if (!windowManager.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY)) {
+        if (waypointEditor.shouldRender()) {
+            if (waypointEditor.isOpen() && !windowManager.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY)) {
                 waypointEditor.mouseDragged(overlayMouseX, overlayMouseY, button, overlayDeltaX, overlayDeltaY);
             }
             return true;
@@ -698,8 +686,8 @@ public class MenuScreen extends Screen implements QuickImports {
         if (configShareModal.shouldRender()) {
             return true;
         }
-        if (waypointEditor.isOpen()) {
-            windowManager.mouseScrolled(overlayMouseX, overlayMouseY, vertical);
+        if (waypointEditor.shouldRender()) {
+            if (waypointEditor.isOpen()) windowManager.mouseScrolled(overlayMouseX, overlayMouseY, vertical);
             return true;
         }
         if (moduleDetailComponent.isOpen()) {
@@ -712,7 +700,7 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
-        if (configsView.isOpen()) {
+        if (configsView.isActive()) {
             configsView.position(x, y).size(width, height);
             configsView.mouseScrolled(overlayMouseX, overlayMouseY, vertical);
             return true;
@@ -744,7 +732,8 @@ public class MenuScreen extends Screen implements QuickImports {
             if (configShareModal.isOpen()) configShareModal.keyPressed(keyCode, scanCode, modifiers);
             return true;
         }
-        if (waypointEditor.isOpen() && waypointEditor.keyPressed(keyCode, scanCode, modifiers)) {
+        if (waypointEditor.shouldRender()) {
+            if (waypointEditor.isOpen()) waypointEditor.keyPressed(keyCode, scanCode, modifiers);
             return true;
         }
         if (messengerView.isOpen() && messengerView.keyPressed(keyCode, scanCode, modifiers)) {
@@ -774,7 +763,9 @@ public class MenuScreen extends Screen implements QuickImports {
             return true;
         }
 
-        if (keyCode == GLFW.GLFW_KEY_F && input.hasCtrlOrCmd() && !SearchComponent.typing) {
+        if (keyCode == GLFW.GLFW_KEY_F && input.hasCtrlOrCmd() && !SearchComponent.typing
+                && !backgroundComponent.isEditingConfigName() && !windowManager.hasVisibleWindows()
+                && navigation.moduleGridActive()) {
             SearchComponent.typing = true;
             searchComponent.setText("");
             searchComponent.setCursorPosition(0);
@@ -817,7 +808,7 @@ public class MenuScreen extends Screen implements QuickImports {
         int keyCode = input.key();
         int scanCode = input.scancode();
         int modifiers = input.modifiers();
-        if (configShareModal.shouldRender()) {
+        if (configShareModal.shouldRender() || waypointEditor.shouldRender()) {
             return true;
         }
         if (backgroundComponent.keyReleased(keyCode, scanCode, modifiers)) {
@@ -844,7 +835,8 @@ public class MenuScreen extends Screen implements QuickImports {
             if (configShareModal.isOpen()) configShareModal.charTyped(chr, modifiers);
             return true;
         }
-        if (waypointEditor.isOpen() && waypointEditor.charTyped(chr, modifiers)) {
+        if (waypointEditor.shouldRender()) {
+            if (waypointEditor.isOpen()) waypointEditor.charTyped(chr, modifiers);
             return true;
         }
         if (messengerView.isOpen() && messengerView.charTyped(chr, modifiers)) {
@@ -875,6 +867,9 @@ public class MenuScreen extends Screen implements QuickImports {
     @Override
     public void removed() {
         if (configShareModal.isOpen()) configShareModal.close();
+        waypointEditor.close();
+        if (isMessengerViewOpen()) closeMessengerView();
+        releaseTextFocus();
         menuDragging = false;
         drag.resetGuides();
         closeCosmeticsView();
@@ -902,29 +897,22 @@ public class MenuScreen extends Screen implements QuickImports {
     private void updateOverlayMetrics() {
         Window currentWindow = MinecraftClient.getInstance().getWindow();
         if (currentWindow == null) {
-            overlayScaleFactor = PREFERRED_OVERLAY_SCALE;
+            overlayScaleFactor = MenuViewport.PREFERRED_OVERLAY_SCALE;
             overlayRenderScale = 1.0F;
-            overlayViewportWidth = DEFAULT_WIDTH;
-            overlayViewportHeight = DEFAULT_HEIGHT;
+            overlayViewportWidth = MenuViewport.DEFAULT_WIDTH;
+            overlayViewportHeight = MenuViewport.DEFAULT_HEIGHT;
             return;
         }
 
-        int framebufferWidth = Math.max(1, currentWindow.getFramebufferWidth());
-        int framebufferHeight = Math.max(1, currentWindow.getFramebufferHeight());
-
-        double maxScaleByWidth = framebufferWidth / (double) (MIN_WIDTH + SCREEN_MARGIN);
-        double maxScaleByHeight = framebufferHeight / (double) (MIN_HEIGHT + SCREEN_MARGIN);
-        double safePreferredScale = Math.min(PREFERRED_OVERLAY_SCALE, Math.min(maxScaleByWidth, maxScaleByHeight));
-
-        width = Math.min(DEFAULT_WIDTH, Math.max(MIN_WIDTH, (int) (framebufferWidth / safePreferredScale) - SCREEN_MARGIN));
-        height = Math.min(DEFAULT_HEIGHT, Math.max(MIN_HEIGHT, (int) (framebufferHeight / safePreferredScale) - SCREEN_MARGIN));
         float zoom = MenuUiSettings.getInstance().getGuiScale();
-        overlayScaleFactor = Math.min(safePreferredScale, Math.min(
-                framebufferWidth / (width * (double) zoom + 2),
-                framebufferHeight / (height * (double) zoom + 2)));
-        overlayRenderScale = (float) (overlayScaleFactor / currentWindow.getScaleFactor());
-        overlayViewportWidth = Math.max(1, (int) Math.floor(framebufferWidth / overlayScaleFactor));
-        overlayViewportHeight = Math.max(1, (int) Math.floor(framebufferHeight / overlayScaleFactor));
+        MenuViewport viewport = MenuViewport.measure(currentWindow.getFramebufferWidth(),
+                currentWindow.getFramebufferHeight(), currentWindow.getScaleFactor(), zoom);
+        width = viewport.width();
+        height = viewport.height();
+        overlayScaleFactor = viewport.scaleFactor();
+        overlayRenderScale = viewport.renderScale();
+        overlayViewportWidth = viewport.viewportWidth();
+        overlayViewportHeight = viewport.viewportHeight();
         if (customX != -1 && customY != -1) {
             x = customX = MenuDrag.fit(customX, width, overlayViewportWidth, zoom);
             y = customY = MenuDrag.fit(customY, height, overlayViewportHeight, zoom);
@@ -937,27 +925,22 @@ public class MenuScreen extends Screen implements QuickImports {
 
     public int getOverlayViewportWidth() {
         Window currentWindow = MinecraftClient.getInstance().getWindow();
-        return overlayViewportWidth > 0 ? overlayViewportWidth : currentWindow != null ? currentWindow.getScaledWidth() : DEFAULT_WIDTH;
+        return overlayViewportWidth > 0 ? overlayViewportWidth : currentWindow != null ? currentWindow.getScaledWidth() : MenuViewport.DEFAULT_WIDTH;
     }
 
     public int getOverlayViewportHeight() {
         Window currentWindow = MinecraftClient.getInstance().getWindow();
-        return overlayViewportHeight > 0 ? overlayViewportHeight : currentWindow != null ? currentWindow.getScaledHeight() : DEFAULT_HEIGHT;
+        return overlayViewportHeight > 0 ? overlayViewportHeight : currentWindow != null ? currentWindow.getScaledHeight() : MenuViewport.DEFAULT_HEIGHT;
     }
 
     public int clampOverlayX(double value, float elementWidth) {
-        return fitPopup(value, elementWidth, x + width / 2.0, getOverlayViewportWidth());
+        return MenuViewport.fitPopup(value, elementWidth, x + width / 2.0, getOverlayViewportWidth(),
+                MenuUiSettings.getInstance().getGuiScale());
     }
 
     public int clampOverlayY(double value, float elementHeight) {
-        return fitPopup(value, elementHeight, y + height / 2.0, getOverlayViewportHeight());
-    }
-
-    private static int fitPopup(double value, float size, double pivot, int viewport) {
-        double zoom = MenuUiSettings.getInstance().getGuiScale();
-        double min = Math.ceil(pivot - pivot / zoom);
-        double max = Math.floor(pivot + (viewport - pivot) / zoom - size);
-        return (int) Math.max(min, Math.min(value, max));
+        return MenuViewport.fitPopup(value, elementHeight, y + height / 2.0, getOverlayViewportHeight(),
+                MenuUiSettings.getInstance().getGuiScale());
     }
 
     public float toOverlayCoordinate(double value) {
@@ -965,15 +948,11 @@ public class MenuScreen extends Screen implements QuickImports {
     }
 
     private double toMenuCoordinateX(double value) {
-        float overlay = toOverlayCoordinate(value);
-        return x + width / 2.0F + (overlay - (x + width / 2.0F))
-                / MenuUiSettings.getInstance().getGuiScale();
+        return MenuViewport.menuCoordinate(toOverlayCoordinate(value), x + width / 2.0F, MenuUiSettings.getInstance().getGuiScale());
     }
 
     private double toMenuCoordinateY(double value) {
-        float overlay = toOverlayCoordinate(value);
-        return y + height / 2.0F + (overlay - (y + height / 2.0F))
-                / MenuUiSettings.getInstance().getGuiScale();
+        return MenuViewport.menuCoordinate(toOverlayCoordinate(value), y + height / 2.0F, MenuUiSettings.getInstance().getGuiScale());
     }
 
     private boolean shouldStartMenuDrag(double mx, double my, int button, boolean insideMenu) {
