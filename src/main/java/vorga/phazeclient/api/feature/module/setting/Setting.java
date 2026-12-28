@@ -43,6 +43,23 @@ public class Setting {
         this.moduleContext = moduleContext;
     }
 
+    /** Assign stable resource IDs for visible text without changing the profile ID or fallback label. */
+    public final void setLocalizationKeys(String nameKey, String descriptionKey) {
+        if (moduleContext != null) {
+            throw new IllegalStateException("Cannot change localization keys after registration: " + moduleContext + "/" + configId);
+        }
+        if (nameKey == null || nameKey.isBlank()) throw new IllegalArgumentException("Empty setting name translation ID");
+        presentation.setLocalizationKeys(nameKey, descriptionKey);
+    }
+
+    public final String getNameTranslationKey() {
+        return presentation.nameTranslationKey;
+    }
+
+    public final String getDescriptionTranslationKey() {
+        return presentation.descriptionTranslationKey;
+    }
+
     public boolean isVisible() {
         return presentation.isVisible();
     }

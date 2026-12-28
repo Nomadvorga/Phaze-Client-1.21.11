@@ -52,12 +52,17 @@ public final class LocalizationManager {
     }
 
     public String get(String key) {
-        if (key == null) return null;
+        return getOrDefault(key, key);
+    }
+
+    /** Resolve an explicit resource ID, falling back to the authored label if the catalog is incomplete. */
+    public String getOrDefault(String key, String fallback) {
+        if (key == null) return fallback;
         if (RUSSIAN.equals(active)) {
             String value = russian.get(key);
             if (value != null) return value;
         }
-        return english.getOrDefault(key, key);
+        return english.getOrDefault(key, fallback);
     }
 
     /** Compatibility with English text from existing settings. New callers can use get with a stable ID. */

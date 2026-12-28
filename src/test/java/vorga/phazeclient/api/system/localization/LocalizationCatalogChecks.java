@@ -2,6 +2,7 @@ package vorga.phazeclient.api.system.localization;
 
 import com.google.gson.stream.JsonReader;
 import vorga.phazeclient.base.util.Lang;
+import vorga.phazeclient.api.feature.module.setting.Setting;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -24,6 +25,7 @@ public final class LocalizationCatalogChecks {
             verifyCatalogs();
             verifyLegacyLabels();
             verifyFallback();
+            verifySettingPresentationKeys();
             reject("{\"id\":\"one\",\"id\":\"two\"}");
             reject("{\"id\":123}");
             reject("{\"id\":null}");
@@ -78,9 +80,14 @@ public final class LocalizationCatalogChecks {
     }
 
     private static void verifyFallback() {
-        LocalizationManager partial = new LocalizationManager(Map.of("title", "Title"), Map.of());
+        LocalizationManager partial = new LocalizationManager(
+                Map.of("title", "Title", "setting.command", "Command", "control.example.command.name", "Command"),
+                Map.of("setting.command", "Команда", "control.example.command.name", "Текст команды"));
         partial.setActive(Lang.RU);
         equal(partial.get("title"), "Title", "missing Russian entry");
+        equal(partial.getOrDefault("title", "Local title"), "Title", "prefer catalog English to fallback text");
+        equal(partial.get("control.example.command.name"), "Текст команды", "context-specific label");
+        equal(partial.translate("Command"), "Команда", "contextual keys cannot alter legacy translations");
         equal(partial.get("missing"), "missing", "unknown ID");
         equal(partial.translate("Label"), "Label", "unknown label");
         equal(partial.translate(null), null, "null label");
@@ -88,6 +95,35 @@ public final class LocalizationCatalogChecks {
         Lang.setActive("unknown");
         equal(Lang.getActive(), Lang.EN, "unknown locale");
         equal(Lang.t("setting.general"), "General", "switch back to English");
+    }
+
+    private static void verifySettingPresentationKeys() {
+        Setting enabled = new Setting("command_enabled", "Command", "Send a command after respawn");
+        Setting command = new Setting("command_text", "Command", "Command text");
+        enabled.setLocalizationKeys("control.auto_respawn.command_enabled.name", "control.auto_respawn.command_enabled.description");
+        command.setLocalizationKeys("control.auto_respawn.command_text.name", "control.auto_respawn.command_text.description");
+        equal(enabled.getConfigId(), "command_enabled", "explicit display IDs preserve config key");
+        equal(command.getConfigId(), "command_text", "second display ID preserves config key");
+        equal(command.getRawName(), "Command", "legacy lookup retains original label");
+        command.setModuleContext("auto_respawn");
+        try {
+            command.setLocalizationKeys("control.other.name", null);
+            throw new AssertionError("Registered control accepted replacement keys");
+        } catch (IllegalStateException expected) {
+            equal(command.getNameTranslationKey(), "control.auto_respawn.command_text.name", "preserve registered key");
+        }
+        Lang.setActive(Lang.RU);
+        equal(enabled.getName(), "Отправлять команду", "same English label uses first contextual key");
+        equal(command.getName(), "Текст команды", "same English label uses second contextual key");
+        equal(enabled.getDescription(), "Отправлять заданную команду после возрождения", "contextual description key");
+        Lang.setActive(Lang.EN);
+        equal(enabled.getName(), "Run Command", "English contextual key");
+        equal(command.getName(), "Command Text", "English contextual text label");
+        Setting missing = new Setting("missing", "Fallback", "Fallback description");
+        missing.setLocalizationKeys("control.missing.name", "control.missing.description");
+        Lang.setActive(Lang.RU);
+        equal(missing.getName(), "Fallback", "missing explicit setting key falls back to label");
+        equal(missing.getDescription(), "Fallback description", "missing explicit description key falls back");
     }
 
     private static void reject(String json) throws IOException {

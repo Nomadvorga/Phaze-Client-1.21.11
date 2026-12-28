@@ -48,6 +48,12 @@ public class ChunkBorders extends Module {
 
     private ChunkBorders() {
         super("chunk_borders", "Toggle Chunk Borders", ModuleCategory.OTHER);
+        gridThickness.setLocalizationKeys("control.chunk_borders.grid_thickness.name",
+                "control.chunk_borders.grid_thickness.description");
+        innerThickness.setLocalizationKeys("control.chunk_borders.inner_thickness.name",
+                "control.chunk_borders.inner_thickness.description");
+        outerThickness.setLocalizationKeys("control.chunk_borders.outer_thickness.name",
+                "control.chunk_borders.outer_thickness.description");
         innerColor.setFullWidth(true);
         outerColor.setFullWidth(true);
         setup(

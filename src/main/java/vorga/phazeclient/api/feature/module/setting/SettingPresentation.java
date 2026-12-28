@@ -8,6 +8,8 @@ import java.util.function.Supplier;
 final class SettingPresentation {
     final String label;
     final String description;
+    String nameTranslationKey;
+    String descriptionTranslationKey;
     Supplier<Boolean> visible;
     boolean fullWidth;
 
@@ -16,16 +18,24 @@ final class SettingPresentation {
         this.description = description;
     }
 
+    void setLocalizationKeys(String nameKey, String descriptionKey) {
+        nameTranslationKey = nameKey;
+        descriptionTranslationKey = descriptionKey == null || descriptionKey.isBlank() ? null : descriptionKey;
+    }
+
     boolean isVisible() {
         return visible == null || visible.get();
     }
 
     String localizedName() {
-        return LocalizationManager.getInstance().translate(label);
+        LocalizationManager manager = LocalizationManager.getInstance();
+        return nameTranslationKey == null ? manager.translate(label) : manager.getOrDefault(nameTranslationKey, label);
     }
 
     String localizedDescription() {
         if (description == null || description.isEmpty()) return "";
-        return LocalizationManager.getInstance().translate(description);
+        LocalizationManager manager = LocalizationManager.getInstance();
+        return descriptionTranslationKey == null ? manager.translate(description)
+                : manager.getOrDefault(descriptionTranslationKey, description);
     }
 }

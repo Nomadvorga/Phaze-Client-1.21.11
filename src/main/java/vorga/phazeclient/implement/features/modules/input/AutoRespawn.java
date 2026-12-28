@@ -27,6 +27,10 @@ public final class AutoRespawn extends Module implements ConnectionScoped {
 
     private AutoRespawn() {
         super("auto_respawn", "Auto Respawn", ModuleCategory.UTILITIES);
+        commandToggle.setLocalizationKeys("control.auto_respawn.command_enabled.name",
+                "control.auto_respawn.command_enabled.description");
+        commandText.setLocalizationKeys("control.auto_respawn.command_text.name",
+                "control.auto_respawn.command_text.description");
         commandToggle.setFullWidth(true);
         commandText.setFullWidth(true);
         setup(generalSection, commandToggle, commandText);
