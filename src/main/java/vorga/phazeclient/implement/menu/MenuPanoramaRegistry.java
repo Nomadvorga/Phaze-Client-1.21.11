@@ -8,12 +8,14 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.TextureManager;
 import net.minecraft.util.Identifier;
+import vorga.phazeclient.api.system.cache.StartupCache;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.HttpURLConnection;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -393,6 +395,7 @@ public final class MenuPanoramaRegistry {
         private final String id;
         private final String displayName;
         private final PanoramaCatalog.Entry archive;
+        private final String textureToken;
         private final Identifier cubeMapBase;
         private final Identifier previewTextureId;
 
@@ -413,7 +416,8 @@ public final class MenuPanoramaRegistry {
             this.id = archive.id();
             String archiveName = archive.path().getFileName().toString();
             this.displayName = stripZipExtension(archiveName);
-            String textureToken = sanitizeTextureToken(displayName) + "_" + Integer.toHexString(archiveName.toLowerCase(Locale.ROOT).hashCode());
+            // Punctuation and Unicode names can share both a sanitized stem and a String hash.
+            this.textureToken = StartupCache.hash(id.getBytes(StandardCharsets.UTF_8));
             this.cubeMapBase = Identifier.of("phaze", "dynamic/panoramas/" + textureToken + "/panorama");
             this.previewTextureId = Identifier.of("phaze", "dynamic/panoramas/" + textureToken + "/preview");
         }
@@ -515,14 +519,13 @@ public final class MenuPanoramaRegistry {
 
         private NativeImage readPreview() throws Exception {
             if (closed || stopped) return null;
-            String token = sanitizeTextureToken(displayName) + "_" + Integer.toHexString(id.hashCode());
-            Path cacheFile = PanoramaPreviews.previewCacheFile(token, archive.stamp());
+            Path cacheFile = PanoramaPreviews.previewCacheFile(textureToken, archive.stamp());
             NativeImage cached = archive.readIfUnchanged(() -> PanoramaPreviews.readCachedPreview(cacheFile));
             if (cached != null) return cached;
             NativeImage decoded = archive.readIfUnchanged(this::decodePreview);
             if (decoded == null) return null;
             try {
-                PanoramaPreviews.writeCachedPreview(cacheFile, decoded, token);
+                PanoramaPreviews.writeCachedPreview(cacheFile, decoded, textureToken);
                 return decoded;
             } catch (RuntimeException | Error failure) {
                 decoded.close();

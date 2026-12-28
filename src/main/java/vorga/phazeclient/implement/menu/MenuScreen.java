@@ -766,10 +766,7 @@ public class MenuScreen extends Screen implements QuickImports {
         if (keyCode == GLFW.GLFW_KEY_F && input.hasCtrlOrCmd() && !SearchComponent.typing
                 && !backgroundComponent.isEditingConfigName() && !windowManager.hasVisibleWindows()
                 && navigation.moduleGridActive()) {
-            SearchComponent.typing = true;
-            searchComponent.setText("");
-            searchComponent.setCursorPosition(0);
-            searchComponent.setPreviousCategory(category != ModuleCategory.SEARCH ? category : ModuleCategory.ALL);
+            searchComponent.beginSearch();
             return true;
         }
 

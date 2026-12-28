@@ -10,6 +10,7 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
+import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.BraceCompletion;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
 import vorga.phazeclient.implement.menu.MenuScreen.TopTab;
@@ -38,6 +39,7 @@ public final class MenuV12Checks {
         menuViewport();
         menuNavigation();
         menuInputLifecycle();
+        searchCategoryLifecycle();
         panoramaGridBounds();
         accountSwitcherLifecycle();
         visibleWindowOrder();
@@ -134,6 +136,69 @@ public final class MenuV12Checks {
                 "losing window focus stops menu dragging even before a mouse release");
         check(callIndex(method(menu, "mouseScrolled"), COMPONENTS + "other/ConfigsViewComponent", "isActive") >= 0,
                 "outgoing config animation cannot swallow scrolls on the newly selected tab");
+    }
+
+    private static void searchCategoryLifecycle() throws Exception {
+        OfflineClasses loader = new OfflineClasses();
+        ClassNode menu = readClass(MENU + "MenuScreen");
+        ClassNode search = readClass(COMPONENTS + "other/SearchComponent");
+        MethodNode keyboard = method(menu, "keyPressed");
+        // Keep the real screen category and search handlers without constructing the Minecraft UI.
+        menu.superName = "java/lang/Object";
+        menu.interfaces.clear();
+        menu.fields.removeIf(f -> !Set.of("INSTANCE", "category").contains(f.name));
+        menu.methods.removeIf(m -> !Set.of("getCategory", "setCategory").contains(m.name));
+        menu.methods.add(constructor());
+        Class<?> screen = loader.define(menu);
+        Object instance = screen.getConstructor().newInstance();
+        set(screen, null, "INSTANCE", instance);
+        Field category = screen.getField("category");
+
+        String parent = search.superName;
+        search.superName = InputBase.class.getName().replace('.', '/');
+        search.interfaces.clear();
+        Set<String> retained = Set.of("mouseClicked", "keyPressed", "handleTextModification", "beginSearch",
+                "restoreCategoryIfEmpty", "setText", "getText", "clearSelection", "hasSelection",
+                "selStart", "selEnd", "deleteSelectedText", "getPreviousCategory", "setPreviousCategory");
+        search.methods.removeIf(m -> !retained.contains(m.name));
+        for (MethodNode method : search.methods) {
+            for (MethodInsnNode call : calls(method)) {
+                if (call.owner.equals(parent)) call.owner = search.superName;
+                if (call.owner.equals(search.name) && call.name.equals("copySelection")) {
+                    method.instructions.set(call, new InsnNode(Opcodes.POP));
+                }
+            }
+        }
+        search.methods.add(constructor(search.superName));
+        Class<?> type = loader.define(search);
+        Object field = type.getConstructor().newInstance();
+        Method key = type.getMethod("keyPressed", int.class, int.class, int.class);
+        Method text = type.getMethod("setText", String.class);
+        type.getMethod("setPreviousCategory", ModuleCategory.class).invoke(field, ModuleCategory.UTILITIES);
+        for (String action : List.of("click", "Ctrl+F", "Ctrl+X", "Backspace")) {
+            category.set(instance, ModuleCategory.SEARCH);
+            text.invoke(field, "abc");
+            set(type, null, "typing", true);
+            if (action.equals("click") || action.equals("Ctrl+F")) {
+                key.invoke(field, 257, 0, 0);
+                check(category.get(instance) == ModuleCategory.SEARCH && !(boolean) type.getField("typing").get(null),
+                        "Enter keeps nonempty search results after focus leaves");
+                if (action.equals("click")) {
+                    type.getMethod("mouseClicked", double.class, double.class, int.class).invoke(field, 5, 5, 0);
+                } else {
+                    check(callIndex(keyboard, search.name, "beginSearch") >= 0, "Ctrl+F starts a fresh search");
+                    type.getMethod("beginSearch").invoke(field);
+                }
+            } else {
+                key.invoke(field, 65, 0, 10);
+                if (action.equals("Ctrl+X")) key.invoke(field, 88, 0, 10);
+                else key.invoke(field, 259, 0, 0);
+            }
+            check(type.getMethod("getText").invoke(field).equals("") && (boolean) type.getField("typing").get(null)
+                            && category.get(instance) == ModuleCategory.UTILITIES
+                            && type.getMethod("getPreviousCategory").invoke(field) == ModuleCategory.UTILITIES,
+                    action + " clears the query and restores the original grid while keeping search focused");
+        }
     }
 
     private static final class TabViews {
@@ -476,6 +541,7 @@ public final class MenuV12Checks {
     }
 
     public static class InputBase {
+        public float x, y, width = 82, height = 14;
         public boolean keyPressed(int key, int scan, int modifiers) { return false; }
         public boolean charTyped(int character, int modifiers) { return false; }
     }

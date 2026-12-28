@@ -28,6 +28,7 @@ public final class PanoramaResourceChecks {
     public static void main(String[] args) throws Exception {
         previewOwnership();
         changeDuringDecode();
+        distinctTextureIds();
         downloadCollision();
         transientResourceFailures();
         boundedRetries();
@@ -104,6 +105,35 @@ public final class PanoramaResourceChecks {
             }
         } finally {
             Files.deleteIfExists(archive);
+            Files.deleteIfExists(dir);
+        }
+    }
+
+    private static void distinctTextureIds() throws Exception {
+        var dir = Files.createTempDirectory("phaze-panorama-ids-");
+        var left = dir.resolve("!~.zip");
+        var right = dir.resolve("#@.zip");
+        try {
+            writeArchive(left);
+            writeArchive(right);
+            var entries = new PanoramaCatalog().scan(dir);
+            check(entries.size() == 2 && entries.getFirst().id().hashCode() == entries.getLast().id().hashCode(),
+                    "two archive names collapse to the same sanitized stem and Java hash");
+            var type = Class.forName(MenuPanoramaRegistry.class.getName() + "$CustomPanoramaDescriptor");
+            var constructor = type.getDeclaredConstructor(PanoramaCatalog.Entry.class);
+            constructor.setAccessible(true);
+            var first = constructor.newInstance(entries.getFirst());
+            var second = constructor.newInstance(entries.getLast());
+            var restored = constructor.newInstance(new PanoramaCatalog().scan(dir).getFirst());
+            for (String name : List.of("cubeMapBase", "previewTextureId")) {
+                var field = type.getDeclaredField(name);
+                field.setAccessible(true);
+                check(!field.get(first).equals(field.get(second)), "distinct ZIPs must not share " + name);
+                check(field.get(first).equals(field.get(restored)), "rescanning preserves " + name);
+            }
+        } finally {
+            Files.deleteIfExists(left);
+            Files.deleteIfExists(right);
             Files.deleteIfExists(dir);
         }
     }

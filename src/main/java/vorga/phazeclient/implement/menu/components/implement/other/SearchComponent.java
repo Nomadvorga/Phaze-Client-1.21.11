@@ -78,6 +78,21 @@ public class SearchComponent extends AbstractComponent {
         this.cursorPosition = TextInput.boundary(text, position);
     }
 
+    public void beginSearch() {
+        typing = true;
+        dragging = false;
+        setText("");
+        xOffset = 0;
+        restoreCategoryIfEmpty();
+        previousCategory = MenuScreen.INSTANCE.getCategory();
+    }
+
+    private void restoreCategoryIfEmpty() {
+        if (text.isEmpty() && MenuScreen.INSTANCE.getCategory() == ModuleCategory.SEARCH) {
+            MenuScreen.INSTANCE.setCategory(previousCategory);
+        }
+    }
+
     private boolean hasSelection() {
         return selectionStart != -1 && selectionEnd != -1 && selectionStart != selectionEnd;
     }
@@ -263,41 +278,22 @@ public class SearchComponent extends AbstractComponent {
                 cursorPosition = text.length();
             } else {
 
-                boolean wasTyping = typing;
-                typing = true;
                 lastClickTime = currentTime;
 
-                if (wasTyping && animatedWidth > EXPANDED_WIDTH - 5) {
+                if (typing && animatedWidth > EXPANDED_WIDTH - 5) {
                     cursorPosition = getCursorIndexAt(mouseX);
                 } else {
-                    text = "";
-                    cursorPosition = 0;
-                    xOffset = 0;
+                    beginSearch();
                 }
 
                 dragging = true;
                 selectionStart = cursorPosition;
                 selectionEnd = cursorPosition;
-
-                MenuScreen menuScreen = MenuScreen.INSTANCE;
-                if (menuScreen.getCategory() != ModuleCategory.SEARCH) {
-                    previousCategory = menuScreen.getCategory();
-                }
-                if (!text.isEmpty()) {
-                    menuScreen.setCategory(ModuleCategory.SEARCH);
-                }
             }
-        } else {
-            if (typing) {
-                typing = false;
-                clearSelection();
-                if (text.isEmpty()) {
-                    MenuScreen menuScreen = MenuScreen.INSTANCE;
-                    if (menuScreen.getCategory() == ModuleCategory.SEARCH) {
-                        menuScreen.setCategory(previousCategory);
-                    }
-                }
-            }
+        } else if (typing) {
+            typing = false;
+            clearSelection();
+            restoreCategoryIfEmpty();
         }
         return hovered && button == 0;
     }
@@ -351,15 +347,13 @@ public class SearchComponent extends AbstractComponent {
             if (new net.minecraft.client.input.KeyInput(keyCode, scanCode, modifiers).hasCtrlOrCmd()) {
                 switch (keyCode) {
                     case GLFW.GLFW_KEY_A -> { selectionStart = 0; selectionEnd = text.length(); cursorPosition = text.length(); }
-                    case GLFW.GLFW_KEY_C -> {
+                    case GLFW.GLFW_KEY_C, GLFW.GLFW_KEY_X -> {
                         if (hasSelection()) {
-                            GLFW.glfwSetClipboardString(window().getHandle(), text.substring(selStart(), selEnd()));
-                        }
-                    }
-                    case GLFW.GLFW_KEY_X -> {
-                        if (hasSelection()) {
-                            GLFW.glfwSetClipboardString(window().getHandle(), text.substring(selStart(), selEnd()));
-                            deleteSelectedText();
+                            copySelection();
+                            if (keyCode == GLFW.GLFW_KEY_X) {
+                                deleteSelectedText();
+                                restoreCategoryIfEmpty();
+                            }
                         }
                     }
                 }
@@ -372,6 +366,10 @@ public class SearchComponent extends AbstractComponent {
             }
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    private void copySelection() {
+        GLFW.glfwSetClipboardString(window().getHandle(), text.substring(selStart(), selEnd()));
     }
 
     public void pasteText(String textToPaste) {
@@ -405,22 +403,11 @@ public class SearchComponent extends AbstractComponent {
                 cursorPosition = start;
             }
 
-            if (text.isEmpty()) {
-                MenuScreen menuScreen = MenuScreen.INSTANCE;
-                if (menuScreen.getCategory() == ModuleCategory.SEARCH) {
-                    menuScreen.setCategory(previousCategory);
-                }
-            }
         } else if (keyCode == GLFW.GLFW_KEY_ENTER) {
             typing = false;
             clearSelection();
-            if (text.isEmpty()) {
-                MenuScreen menuScreen = MenuScreen.INSTANCE;
-                if (menuScreen.getCategory() == ModuleCategory.SEARCH) {
-                    menuScreen.setCategory(previousCategory);
-                }
-            }
         }
+        restoreCategoryIfEmpty();
     }
 
     private void moveCursor(int keyCode, int modifiers) {
