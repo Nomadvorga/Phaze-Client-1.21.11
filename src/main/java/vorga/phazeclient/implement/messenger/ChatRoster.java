@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -78,6 +79,10 @@ public final class ChatRoster implements AutoCloseable {
     private volatile State visible = new State();
     // A successful send may return only the status. The next complete outgoing list supplies the IDs.
     private final Set<String> unlistedOutgoing = new HashSet<>();
+    // A late push after a removal must not restore a resolved request or an old membership.
+    private final LinkedHashSet<Long> resolvedRequests = new LinkedHashSet<>();
+    private final LinkedHashSet<Long> resolvedInvites = new LinkedHashSet<>();
+    private final LinkedHashSet<String> removedGroups = new LinkedHashSet<>();
     private Refresh active;
     private boolean closed;
 
@@ -86,11 +91,20 @@ public final class ChatRoster implements AutoCloseable {
         closed = true;
         active = null;
         unlistedOutgoing.clear();
+        resolvedRequests.clear();
+        resolvedInvites.clear();
+        removedGroups.clear();
         visible = new State();
     }
 
     public List<Conversation> conversations() { return visible.conversations; }
     public List<Group> groups() { return visible.groups; }
+    public Group group(String id) {
+        if (id == null) return null;
+        for (Group group : visible.groups) if (group.id().equals(id)) return group;
+        return null;
+    }
+
     public List<GroupInvite> invites() { return visible.invites; }
     public List<Friend> friends() { return visible.friends; }
     public List<FriendRequest> incoming() { return visible.incoming; }
@@ -177,6 +191,7 @@ public final class ChatRoster implements AutoCloseable {
                 if (active != this) throw new IllegalStateException("Roster refresh is closed");
                 changes.forEach(change -> change.accept(next));
                 if (receivedOutgoing) unlistedOutgoing.clear();
+                if (!removedGroups.isEmpty()) next.groups.forEach(group -> removedGroups.remove(group.id()));
                 visible = next;
                 active = null;
                 changes.clear();
@@ -238,22 +253,38 @@ public final class ChatRoster implements AutoCloseable {
         apply(state -> state.blocked = without(state.blocked, friend -> friend.id().equals(user)));
     }
 
-    public void addRequest(FriendRequest request) {
-        apply(state -> state.incoming = first(state.incoming, request, item -> item.id() == request.id()));
+    private static <T> void remember(LinkedHashSet<T> recent, T id) {
+        recent.add(id);
+        if (recent.size() > 128) recent.removeFirst();
     }
 
-    public void removeRequest(long id) {
+    public synchronized boolean addRequest(FriendRequest request) {
+        if (closed || resolvedRequests.contains(request.id())) return false;
+        boolean fresh = visible.incoming.stream().noneMatch(row -> row.id() == request.id());
+        // Even a duplicate must survive an older HTTP response that omitted the row.
+        apply(state -> state.incoming = first(state.incoming, request, item -> item.id() == request.id()));
+        return fresh;
+    }
+
+    public synchronized void removeRequest(long id) {
+        if (closed) return;
+        remember(resolvedRequests, id);
         apply(state -> {
             state.incoming = without(state.incoming, request -> request.id() == id);
             state.outgoing = without(state.outgoing, request -> request.id() == id);
         });
     }
 
-    public void addInvite(GroupInvite invite) {
+    public synchronized boolean addInvite(GroupInvite invite) {
+        if (closed || resolvedInvites.contains(invite.id())) return false;
+        boolean fresh = visible.invites.stream().noneMatch(row -> row.id() == invite.id());
         apply(state -> state.invites = first(state.invites, invite, item -> item.id() == invite.id()));
+        return fresh;
     }
 
-    public void removeInvite(long id) {
+    public synchronized void removeInvite(long id) {
+        if (closed) return;
+        remember(resolvedInvites, id);
         apply(state -> state.invites = without(state.invites, invite -> invite.id() == id));
     }
 
@@ -261,7 +292,8 @@ public final class ChatRoster implements AutoCloseable {
         members.forEach((id, info) -> state.setPresence(id, info.merge(state.presence.get(id))));
     }
 
-    public void upsertGroup(Group group, Map<String, MemberPresence> members) {
+    public synchronized void upsertGroup(Group group, Map<String, MemberPresence> members) {
+        removedGroups.remove(group.id());
         apply(state -> {
             applyMembers(state, members);
             List<Group> next = new ArrayList<>(state.groups);
@@ -278,7 +310,13 @@ public final class ChatRoster implements AutoCloseable {
         });
     }
 
-    public void removeGroup(String chat) {
+    synchronized boolean removedGroup(String chat) {
+        return removedGroups.contains(chat);
+    }
+
+    public synchronized void removeGroup(String chat) {
+        if (closed) return;
+        remember(removedGroups, chat);
         apply(state -> {
             state.groups = without(state.groups, group -> group.id().equals(chat));
             state.lastIds.remove(chat);

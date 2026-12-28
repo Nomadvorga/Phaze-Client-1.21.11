@@ -6,11 +6,13 @@ import com.sun.net.httpserver.HttpServer;
 import vorga.phazeclient.implement.messenger.MessengerSession;
 import vorga.phazeclient.implement.messenger.MessengerStream;
 import vorga.phazeclient.implement.messenger.model.Conversation;
+import vorga.phazeclient.implement.messenger.model.NoticeKind;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -30,6 +32,18 @@ import java.util.zip.GZIPOutputStream;
 public final class MessengerLifecycleChecks {
     private static final String GLOBAL = Conversation.GLOBAL_CONVERSATION_ID;
     private static final String TEAM = "abcdef0123456789abcdef0123456789";
+    private static final String SNAPSHOT = "GET /api/chat/bootstrap?history=none";
+    private static final String REQUEST = """
+            event: friend_request
+            data: {"request":{"id":8,"status":"pending","createdAt":1,"requester":{"id":"guest","username":"Guest"},
+            data: "target":{"id":"local","username":"Local"}}}
+
+            """;
+    private static final String INVITE = """
+            event: group_invite
+            data: {"invite":{"id":9,"groupId":"other","groupName":"Test","inviter":{"id":"guest","username":"Guest"}}}
+
+            """;
     private static final String LOGIN = """
             {"token":"fixture","user":{"id":"local","username":"Local"}}
             """;
@@ -57,6 +71,13 @@ public final class MessengerLifecycleChecks {
             headerTimeout(server);
             streamHeaders(server);
             streamLimits(server);
+            stopDuringLogin(server);
+            blockedSubscription(server);
+            fallbackOrder(server);
+            eventReplay(server);
+            obsoleteSnapshot(server);
+            obsoleteNotification(server);
+            queuedReconnects(server);
             latePosts(server);
             idleTimeout(server);
             for (int i = 1; i <= cycles; i++) {
@@ -174,6 +195,267 @@ public final class MessengerLifecycleChecks {
                 stream.close();
                 live.awaitDisconnect();
             }
+        }
+        server.verify();
+    }
+
+    private static void stopDuringLogin(Server server) throws Exception {
+        MessengerService service = server.service(5_000, FAST);
+        BlockingQueue<Boolean> results = new LinkedBlockingQueue<>();
+        server.holdLogin = true;
+        try {
+            service.start();
+            try (Exchange login = server.next("POST /api/chat/session")) {
+                login.begin("application/json", "{");
+                service.sendGlobal("waiting", results::add);
+                service.sendGlobal("queued", results::add);
+                stop(service);
+                login.awaitDisconnect();
+                require(List.copyOf(results).equals(List.of(false, false)), "login stop lost or repeated a completion");
+            }
+        } finally {
+            server.holdLogin = false;
+            service.stop();
+        }
+        server.verify();
+    }
+
+    private static void blockedSubscription(Server server) throws Exception {
+        MessengerService service = server.service(12_000, FAST);
+        int loads = server.bootstraps.get();
+        int batches = server.refreshes.get();
+        try {
+            service.start();
+            try (Exchange stalled = server.next("GET /api/chat/events")) {
+                until(() -> server.refreshes.get() > batches, "blocked subscription prevented the HTTP fallback");
+                require(!service.isConnected() && service.isFriend("buddy") && server.bootstraps.get() == loads + 1,
+                        "fallback failed or published an SSE connection before headers");
+                stalled.begin("text/event-stream", ": ready\n\n");
+                until(() -> service.isConnected() && server.refreshes.get() >= batches + 2, "no resync after fallback");
+                require(server.bootstraps.get() == loads + 2, "a late subscription repeated the snapshot");
+                stop(service);
+                stalled.awaitDisconnect();
+            }
+        } finally {
+            service.stop();
+        }
+        server.verify();
+    }
+
+    private static void fallbackOrder(Server server) throws Exception {
+        MessengerService service = server.service(5_000, FAST);
+        int batches = server.refreshes.get();
+        server.holdBootstrap = true;
+        try {
+            service.start();
+            try (Exchange live = server.next("GET /api/chat/events")) {
+                live.begin("text/event-stream", ": ready\n\n");
+                for (int pass = 0; pass < 2; pass++) {
+                    try (Exchange bootstrap = server.next(SNAPSHOT)) {
+                        bootstrap.reply(404, "{}");
+                    }
+                    // A malformed first part must not abandon the rest of the pass.
+                    server.read("friends", pass == 0 ? "{" : "{\"friends\":[{\"id\":\"buddy\",\"username\":\"Buddy\"}]}");
+                    server.read("friends/requests", "{\"requests\":[]}");
+                    server.read("friends/blocked", "{\"blocked\":[]}");
+                    server.read("conversations", "{\"conversations\":[]}");
+                    server.read("groups", "{\"groups\":[],\"invites\":[]}");
+                    server.read("global/messages?limit=20", "{\"messages\":[]}");
+                }
+                until(() -> service.isConnected() && service.isFriend("buddy") && server.refreshes.get() >= batches + 2,
+                        "ordered fallback did not recover within the same subscription");
+                require(server.refreshes.get() == batches + 2, "request avatars loaded twice during fallback");
+                stop(service);
+                live.awaitDisconnect();
+            }
+        } finally {
+            server.holdBootstrap = false;
+            service.stop();
+        }
+        server.verify();
+    }
+
+    private static void eventReplay(Server server) throws Exception {
+        BlockingQueue<NoticeKind> notices = new LinkedBlockingQueue<>();
+        BlockingQueue<List<String>> batches = new LinkedBlockingQueue<>();
+        MessengerPlatform platform = new MessengerPlatform(server.http(5_000),
+                () -> new MessengerSession.Account("fixture", "Local", null), names -> {
+                    List<String> batch = new ArrayList<>();
+                    names.forEach(batch::add);
+                    batches.add(batch);
+                    if (batch.equals(List.of("Guest"))) throw new IllegalStateException("avatar cache unavailable");
+                }, () -> 17);
+        MessengerService service = new MessengerService(platform, FAST);
+        service.setNoticeListener(notice -> notices.add(notice.kind()));
+        int loads = server.bootstraps.get();
+        server.holdBootstrap = true;
+        try {
+            service.start();
+            try (Exchange live = server.next("GET /api/chat/events")) {
+                require(server.bootstraps.get() == loads && service.getOnlineCount() == 17, "platform or subscription order");
+                live.begin("text/event-stream", ": ready\n\n");
+                try (Exchange snapshot = server.next(SNAPSHOT)) {
+                    live.write("event: message\ndata: {\n\n" + (REQUEST + INVITE + message(42)).repeat(2) + PING);
+                    until(() -> !service.getActivePings().isEmpty(), "events were blocked by the pending snapshot");
+                    require(!service.isConnected() && service.getRequests().size() == 1
+                            && service.getGroupInvites().size() == 1 && service.getGlobalMessages().size() == 1,
+                            "duplicates reached the roster or history before the snapshot");
+                    snapshot.reply(200, BOOTSTRAP);
+                }
+                until(() -> service.isConnected() && batches.size() >= 2, "snapshot did not finish");
+                require(service.getRequests().size() == 1 && service.getGroupInvites().size() == 1
+                                && service.getGlobalMessages().size() == 1 && service.isFriend("buddy"),
+                        "late snapshot overwrote concurrent events");
+                require(batches.size() == 2 && batches.remove().equals(List.of("Guest"))
+                                && batches.remove().equals(List.of("Local", "Buddy", "Guest")),
+                        "duplicate avatar loads or missing snapshot names");
+                live.write("""
+                        event: friend_request
+                        data: {"removedId":8}
+
+                        event: group_invite
+                        data: {"removedId":9}
+
+                        event: message_delete
+                        data: {"conversationId":"%s","messageId":42}
+
+                        event: group
+                        data: {"action":"removed","groupId":"%s"}
+
+                        """.formatted(GLOBAL, TEAM) + REQUEST + INVITE + message(42)
+                        + message(43).replace(GLOBAL, TEAM) + message(44));
+                until(() -> service.getGlobalMessages().stream().anyMatch(row -> row.id() == 44), "stream stopped on replay");
+                require(service.getRequests().isEmpty() && service.getGroupInvites().isEmpty()
+                                && service.getGlobalMessages().size() == 1 && service.getMessages(TEAM).isEmpty()
+                                && service.getGroup(TEAM) == null && batches.isEmpty(), "removed data revived by a late frame");
+                until(() -> notices.size() >= 4, "missing notice after replay");
+                require(List.copyOf(notices).equals(List.of(NoticeKind.FRIEND_REQUEST, NoticeKind.GROUP_INVITE,
+                        NoticeKind.MENTION, NoticeKind.MENTION)), "snapshot replay or duplicate SSE repeated side effects");
+                stop(service);
+                live.awaitDisconnect();
+            }
+        } finally {
+            server.holdBootstrap = false;
+            service.stop();
+        }
+        server.verify();
+    }
+
+    private static void obsoleteSnapshot(Server server) throws Exception {
+        MessengerService service = server.service(5_000, FAST);
+        int loads = server.bootstraps.get();
+        int batches = server.refreshes.get();
+        server.holdBootstrap = true;
+        try {
+            service.start();
+            try (Exchange initial = server.next("GET /api/chat/events")) {
+                initial.begin("text/event-stream", ": ready\n\n");
+                try (Exchange snapshot = server.next(SNAPSHOT)) {
+                    initial.close();
+                    try (Exchange expired = server.next("GET /api/chat/events")) {
+                        expired.reply(401, "{}");
+                    }
+                    try (Exchange renewed = server.next("GET /api/chat/events")) {
+                        server.holdBootstrap = false;
+                        service.reportBlocked("renewed");
+                        snapshot.reply(200, BOOTSTRAP);
+                        snapshot.close();
+                        CompletableFuture<Boolean> sent = new CompletableFuture<>();
+                        service.sendGlobal("barrier", sent::complete);
+                        try (Exchange barrier = server.next("POST /api/chat/global/messages")) {
+                            require(server.bootstraps.get() == loads + 1 && server.refreshes.get() == batches
+                                            && service.getGroups().isEmpty() && service.getFriends().isEmpty()
+                                            && !service.isSharingServer() && "renewed".equals(service.getStatus()),
+                                    "obsolete bootstrap published, preloaded avatars or retried on the new login");
+                            barrier.reply(201, ACK);
+                        }
+                        require(sent.get(5, TimeUnit.SECONDS), "new login cannot send");
+                        renewed.begin("text/event-stream", ": ready\n\n");
+                        until(() -> service.isConnected() && server.refreshes.get() > batches, "no current snapshot");
+                        require(server.bootstraps.get() == loads + 2 && service.getGroup(TEAM) != null, "extra bootstrap");
+                        stop(service);
+                        renewed.awaitDisconnect();
+                    }
+                }
+            }
+        } finally {
+            server.holdBootstrap = false;
+            service.stop();
+        }
+        server.verify();
+    }
+
+    private static void obsoleteNotification(Server server) throws Exception {
+        CompletableFuture<Void> blocked = new CompletableFuture<>(), release = new CompletableFuture<>();
+        AtomicInteger notices = new AtomicInteger();
+        MessengerService service = new MessengerService(server.http(5_000),
+                () -> new MessengerSession.Account("fixture", "Local", null), names -> {
+                    if (names.equals(List.of("Guest"))) {
+                        blocked.complete(null);
+                        release.join();
+                    } else server.refreshes.incrementAndGet();
+                }, FAST);
+        service.setNoticeListener(notice -> notices.incrementAndGet());
+        try {
+            service.start();
+            try (Exchange first = server.connect(service)) {
+                first.write(REQUEST + message(3));
+                blocked.get(5, TimeUnit.SECONDS);
+                CompletableFuture<Boolean> denied = new CompletableFuture<>();
+                service.sendGlobal("expire", denied::complete);
+                try (Exchange post = server.next("POST /api/chat/global/messages")) {
+                    post.reply(401, "{}");
+                }
+                require(!denied.get(5, TimeUnit.SECONDS), "slow avatar callback blocked login expiry");
+                service.refreshTeammatesAsync();
+                until(() -> service.getTeammates().contains("buddy"), "new login blocked by avatar callback");
+                release.complete(null);
+                first.awaitDisconnect();
+            }
+            try (Exchange live = server.connect(service)) {
+                live.write(message(4) + PING);
+                until(() -> !service.getActivePings().isEmpty(), "replacement stream not delivering");
+                require(notices.get() == 1 && service.getRequests().isEmpty(), "notice crossed login while loading avatars");
+                stop(service);
+                live.awaitDisconnect();
+            }
+        } finally {
+            release.complete(null);
+            service.stop();
+        }
+        server.verify();
+    }
+
+    private static void queuedReconnects(Server server) throws Exception {
+        MessengerService service = server.service(5_000, FAST);
+        try {
+            service.start();
+            try (Exchange first = server.connect(service)) {
+                int loads = server.bootstraps.get();
+                int batches = server.refreshes.get();
+                CompletableFuture<Boolean> sent = new CompletableFuture<>();
+                service.sendGlobal("held", sent::complete);
+                try (Exchange pending = server.next("POST /api/chat/global/messages")) {
+                    first.close();
+                    try (Exchange obsolete = server.next("GET /api/chat/events")) {
+                        obsolete.begin("text/event-stream", PING);
+                        until(() -> !service.getActivePings().isEmpty(), "missing intervening subscription");
+                    }
+                    try (Exchange live = server.next("GET /api/chat/events")) {
+                        live.begin("text/event-stream", message(41));
+                        until(() -> !service.getGlobalMessages().isEmpty(), "latest subscription not active");
+                        pending.reply(201, ACK);
+                        pending.close();
+                        require(sent.get(5, TimeUnit.SECONDS), "blocked send failed");
+                        until(() -> server.refreshes.get() > batches, "latest snapshot not loaded");
+                        require(server.bootstraps.get() == loads + 1, "superseded subscription queued a second snapshot");
+                        stop(service);
+                        live.awaitDisconnect();
+                    }
+                }
+            }
+        } finally {
+            service.stop();
         }
         server.verify();
     }
@@ -372,6 +654,8 @@ public final class MessengerLifecycleChecks {
         private final AtomicInteger bootstraps = new AtomicInteger();
         private final AtomicInteger refreshes = new AtomicInteger();
         private final AtomicInteger active = new AtomicInteger();
+        private volatile boolean holdLogin;
+        private volatile boolean holdBootstrap;
 
         Server() throws IOException {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -405,23 +689,27 @@ public final class MessengerLifecycleChecks {
                     require(authorization == null && login.size() == 2 && "fixture".equals(login.get("clientId").getAsString())
                             && "Local".equals(login.get("username").getAsString()), "unexpected login data");
                     logins.incrementAndGet();
-                    exchange.reply(201, LOGIN);
+                    if (holdLogin) hold(exchange);
+                    else exchange.reply(201, LOGIN);
                     return;
                 }
                 require("Bearer fixture".equals(authorization), "missing fixture authorization");
                 switch (path) {
-                    case "GET /api/chat/bootstrap?history=none" -> {
+                    case SNAPSHOT -> {
                         bootstraps.incrementAndGet();
-                        exchange.reply(200, BOOTSTRAP);
+                        if (holdBootstrap) hold(exchange);
+                        else exchange.reply(200, BOOTSTRAP);
                     }
+                    case "GET /api/chat/friends", "GET /api/chat/friends/requests", "GET /api/chat/friends/blocked",
+                            "GET /api/chat/conversations", "GET /api/chat/groups", "GET /api/chat/global/messages?limit=20"
+                            -> hold(exchange);
                     case "GET /api/chat/teammates" -> exchange.reply(200, "{\"usernames\":[\"Buddy\"]}");
                     case "GET /api/chat/events", "POST /api/chat/global/messages", "POST /api/chat/me/privacy",
                             "POST /api/chat/friends/requests", "POST /api/chat/groups/" + TEAM + "/leave",
                             "POST /api/chat/friends/remove" -> {
                         if (path.startsWith("GET")) require("text/event-stream".equals(request.getRequestHeaders()
                                 .getFirst("Accept")), "missing SSE header");
-                        pending.add(exchange);
-                        require(exchange.done.await(15, TimeUnit.SECONDS), "server exchange was never released");
+                        hold(exchange);
                     }
                     default -> throw new AssertionError("unexpected request " + path);
                 }
@@ -430,6 +718,17 @@ public final class MessengerLifecycleChecks {
             } finally {
                 active.decrementAndGet();
             }
+        }
+
+        void read(String route, String body) throws Exception {
+            try (Exchange request = next("GET /api/chat/" + route)) {
+                request.reply(200, body);
+            }
+        }
+
+        private void hold(Exchange exchange) throws InterruptedException {
+            pending.add(exchange);
+            require(exchange.done.await(15, TimeUnit.SECONDS), "server exchange was never released");
         }
 
         Exchange next(String expected) throws Exception {

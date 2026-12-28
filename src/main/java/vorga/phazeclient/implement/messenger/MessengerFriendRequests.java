@@ -9,8 +9,6 @@ import vorga.phazeclient.implement.messenger.MessengerSession.Post;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -33,20 +31,20 @@ public final class MessengerFriendRequests {
     private final ChatRoster roster;
     private final Predicate<String> self;
     private final Consumer<String> status;
-    private final Consumer<List<String>> preload;
+    private final MessengerAvatars avatars;
     private final AtomicBoolean refreshing = new AtomicBoolean();
     private final Set<String> sending = ConcurrentHashMap.newKeySet();
 
-    public MessengerFriendRequests(MessengerSession session, MessengerRequests requests, MessengerSync sync,
-                                   ChatRoster roster, Predicate<String> self, Consumer<String> status,
-                                   Consumer<List<String>> preload) {
+    MessengerFriendRequests(MessengerSession session, MessengerRequests requests, MessengerSync sync,
+                            ChatRoster roster, Predicate<String> self, Consumer<String> status,
+                            MessengerAvatars avatars) {
         this.session = session;
         this.requests = requests;
         this.sync = sync;
         this.roster = roster;
         this.self = self;
         this.status = status;
-        this.preload = preload;
+        this.avatars = avatars;
     }
 
     public boolean isFriend(String userId) {
@@ -68,10 +66,7 @@ public final class MessengerFriendRequests {
 
     public boolean refresh() {
         if (!sync.refreshRequests()) return false;
-        List<String> names = new ArrayList<>();
-        roster.incoming().forEach(request -> names.add(request.requesterUsername()));
-        roster.outgoing().forEach(request -> names.add(request.targetUsername()));
-        preload.accept(names);
+        avatars.requests();
         return true;
     }
 
@@ -199,7 +194,67 @@ public final class MessengerFriendRequests {
         });
     }
 
-    /** Apply the event first, then let the facade notify the listener about a new incoming request. */
+    public void blockUser(String userId) {
+        if (userId == null || userId.isBlank()) return;
+        requests.post(() -> {
+            if (!session.ensure()) return;
+            JsonObject body = new JsonObject();
+            body.addProperty("targetUserId", userId);
+            Post post = session.post("/api/chat/friends/block", body.toString());
+            if (post.result().status() != 200) {
+                post.reportFailure("Block failed");
+                return;
+            }
+            if (post.apply(() -> {
+                status.accept("User blocked");
+                roster.removeFriend(userId);
+            })) sync.refreshBlocked();
+        });
+    }
+
+    public void unblockUser(String userId, Consumer<Boolean> completion) {
+        if (userId == null || userId.isBlank()) {
+            complete(completion, false);
+            return;
+        }
+        requests.submit("Unblock failed", completion, () -> {
+            JsonObject body = new JsonObject();
+            body.addProperty("targetUserId", userId);
+            Post post = session.post("/api/chat/friends/unblock", body.toString());
+            if (post.result().status() != 200) {
+                post.reportFailure("Unblock failed");
+                return false;
+            }
+            post.apply(() -> {
+                status.accept("User unblocked");
+                roster.unblock(userId);
+            });
+            return true;
+        });
+    }
+
+    public void removeFriend(String userId, Consumer<Boolean> completion) {
+        if (userId == null || userId.isBlank()) {
+            complete(completion, false);
+            return;
+        }
+        requests.submit("Remove friend failed", completion, () -> {
+            JsonObject body = new JsonObject();
+            body.addProperty("targetUserId", userId);
+            Post post = session.post("/api/chat/friends/remove", body.toString());
+            if (post.result().status() != 200) {
+                post.reportFailure("Remove friend failed");
+                return false;
+            }
+            if (post.apply(() -> {
+                status.accept("Friend removed");
+                roster.removeFriend(userId);
+            })) MessengerSync.refreshPart("conversations", sync::refreshConversations);
+            return true;
+        });
+    }
+
+    /** Return only new requests for notification after the roster change is published. */
     public FriendRequest onRequestEvent(JsonObject event) {
         if (event.has("removedId")) {
             long id = event.get("removedId").getAsLong();
@@ -208,7 +263,7 @@ public final class MessengerFriendRequests {
             roster.removeRequest(id);
             // The event can beat both the send acknowledgement and the first list containing its ID.
             // Decide on the HTTP worker, after the current send has recorded its target.
-            if (!known) requests.post(() -> {
+            if (!known) requests.postCurrent(() -> {
                 if (roster.hasUnlistedOutgoing() && session.ensure()) refresh();
             });
             return null;
@@ -216,12 +271,10 @@ public final class MessengerFriendRequests {
         FriendRequest pushed = event.has("request") && event.get("request").isJsonObject()
                 ? requestOf(event.getAsJsonObject("request")) : null;
         if (pushed == null) {
-            requests.post(this::refresh);
+            requests.postCurrent(this::refresh);
             return null;
         }
-        roster.addRequest(pushed);
-        preload.accept(List.of(pushed.requesterUsername()));
-        return pushed;
+        return roster.addRequest(pushed) ? pushed : null;
     }
 
     public void friendAdded(Friend friend, boolean online) {

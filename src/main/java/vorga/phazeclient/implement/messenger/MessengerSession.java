@@ -66,6 +66,15 @@ public final class MessengerSession implements AutoCloseable {
         return expected != null && !closed && login == expected;
     }
 
+    // Recheck at the point of publication, after decoding a response or an SSE frame.
+    boolean publish(Login expected, Runnable mutation) {
+        synchronized (publication) {
+            if (!current(expected)) return false;
+            mutation.run();
+            return true;
+        }
+    }
+
     public MessengerSession(Transport transport, Supplier<Account> accountProvider,
                             Consumer<String> status, Consumer<ChatUser> onLogin) {
         this.accountProvider = accountProvider;
@@ -128,11 +137,7 @@ public final class MessengerSession implements AutoCloseable {
         }
 
         public boolean apply(Runnable mutation) {
-            synchronized (publication) {
-                if (!isCurrent()) return false;
-                mutation.run();
-                return true;
-            }
+            return publish(owner, mutation);
         }
     }
 
@@ -143,7 +148,14 @@ public final class MessengerSession implements AutoCloseable {
 
     public HttpResult request(String method, String path, String body) {
         if ("POST".equals(method)) return post(path, body).result();
-        Login expected = generation();
+        return read(generation(), method, path, body);
+    }
+
+    HttpResult get(Login expected, String path) {
+        return read(expected, "GET", path, null);
+    }
+
+    private HttpResult read(Login expected, String method, String path, String body) {
         HttpResult result = send(expected, method, path, body);
         if (closed) return new HttpResult(599, "{}");
         if (result.status() == 401) expire(expected, false);
@@ -208,12 +220,13 @@ public final class MessengerSession implements AutoCloseable {
                     String nextToken = root.get("token").getAsString();
                     if (nextToken.isBlank()) throw new IllegalStateException("Empty messenger token");
                     JsonObject user = root.getAsJsonObject("user");
-                    onLogin.accept(new ChatUser(user.get("id").getAsString(), usernameOf(user)));
+                    ChatUser identity = new ChatUser(user.get("id").getAsString(), usernameOf(user));
                     synchronized (publication) {
                         if (closed) return false;
+                        onLogin.accept(identity);
                         login = new Login(nextToken);
+                        status.accept("Online");
                     }
-                    status.accept("Online");
                     return true;
                 }
                 lastFailure = parseError(result.body(), "Session unavailable");

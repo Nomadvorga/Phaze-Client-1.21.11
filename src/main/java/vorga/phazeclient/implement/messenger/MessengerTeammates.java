@@ -44,24 +44,26 @@ public final class MessengerTeammates {
         synchronized (this) {
             if (requested != generation) return;
         }
-        Set<String> result = null;
         try {
             if (!session.ensure()) return;
-            HttpResult response = session.request("GET", "/api/chat/teammates", null);
+            MessengerSession.Login login = session.generation();
+            HttpResult response = session.get(login, "/api/chat/teammates");
             if (response.status() != 200) return;
             Set<String> next = new HashSet<>();
             for (JsonElement element : JsonParser.parseString(response.body()).getAsJsonObject().getAsJsonArray("usernames")) {
                 next.add(element.getAsString().toLowerCase(Locale.ROOT));
             }
-            result = Set.copyOf(next);
+            Set<String> result = Set.copyOf(next);
+            session.publish(login, () -> {
+                synchronized (this) {
+                    if (requested == generation) names = result;
+                }
+            });
         } catch (RuntimeException malformed) {
             LOG.debug("Teammates response could not be parsed", malformed);
         } finally {
             synchronized (this) {
-                if (requested == generation) {
-                    if (result != null) names = result;
-                    inFlight = false;
-                }
+                if (requested == generation) inFlight = false;
             }
         }
     }

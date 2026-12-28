@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -23,6 +24,10 @@ public final class MessageStore implements AutoCloseable {
     private static final int MAX_SHARED_POINTS = 300;
     private final Map<String, List<Message>> messages = new HashMap<>();
     private final Set<String> loaded = new HashSet<>();
+    // SSE can repeat the original frame after a delete (even before the HTTP echo).
+    // Keep only a bounded window, independent of the number of conversations.
+    private record Deleted(String chat, long id) {}
+    private final LinkedHashSet<Deleted> deleted = new LinkedHashSet<>();
     private List<SharedPoint> points;
     private volatile int version;
     private Refresh active;
@@ -33,6 +38,7 @@ public final class MessageStore implements AutoCloseable {
         closed = true;
         active = null;
         loaded.clear();
+        deleted.clear();
         messages.clear();
         points = null;
         version++;
@@ -69,7 +75,7 @@ public final class MessageStore implements AutoCloseable {
     /** The HTTP acknowledgement and SSE echo can arrive in either order. Only the first is fresh. */
     public synchronized boolean append(String conversationId, Message message) {
         List<Message> current = get(conversationId);
-        if (closed) return false;
+        if (closed || isDeleted(conversationId, message.id())) return false;
         int index = current.size();
         while (index > 0 && current.get(index - 1).id() > message.id()) index--;
         if (index > 0 && current.get(index - 1).id() == message.id()) return false;
@@ -81,11 +87,18 @@ public final class MessageStore implements AutoCloseable {
         return true;
     }
 
+    synchronized boolean isDeleted(String conversationId, long id) {
+        return !deleted.isEmpty() && deleted.contains(new Deleted(conversationId, id));
+    }
+
     public synchronized void edit(String conversationId, Message message) {
-        change(conversationId, message.id(), message);
+        if (!closed && !isDeleted(conversationId, message.id())) change(conversationId, message.id(), message);
     }
 
     public synchronized void delete(String conversationId, long messageId) {
+        if (closed) return;
+        deleted.add(new Deleted(conversationId, messageId));
+        if (deleted.size() > HISTORY_LIMIT) deleted.removeFirst();
         change(conversationId, messageId, null);
     }
 
@@ -151,7 +164,9 @@ public final class MessageStore implements AutoCloseable {
                 if (closed || active != this || removed.contains(conversationId)) return;
                 // The API paginates with before=<id>, including global history without a sequence.
                 Map<Long, Message> merged = new TreeMap<>();
-                for (Message message : history) merged.put(message.id(), message);
+                for (Message message : history) {
+                    if (!isDeleted(conversationId, message.id())) merged.put(message.id(), message);
+                }
                 changes.getOrDefault(conversationId, Map.of()).forEach((id, change) -> {
                     if (change.value() == null) merged.remove(id);
                     else if (change.inserted() || merged.containsKey(id)) merged.put(id, change.value());

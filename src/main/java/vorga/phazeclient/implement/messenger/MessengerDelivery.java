@@ -121,7 +121,7 @@ public final class MessengerDelivery implements AutoCloseable {
     private boolean append(String chat, Message message, int unread, Post source) {
         boolean known;
         synchronized (messages) {
-            if (closed || !messages.append(chat, message)) return false;
+            if (closed || roster.removedGroup(chat) || !messages.append(chat, message)) return false;
             known = GLOBAL_CONVERSATION_ID.equals(chat) || roster.message(chat, message, unread);
         }
         if (!known) refreshUnknown.accept(chat, source);
@@ -141,7 +141,7 @@ public final class MessengerDelivery implements AutoCloseable {
     /** Edits and deletes from both transports must advance the history and preview together. */
     private void change(String chat, long id, Message edited) {
         synchronized (messages) {
-            if (closed) return;
+            if (closed || roster.removedGroup(chat) || (edited != null && messages.isDeleted(chat, id))) return;
             List<Message> before = messages.get(chat);
             if (edited == null) {
                 // The stream may have echoed and deleted our message before the POST returns its ID.

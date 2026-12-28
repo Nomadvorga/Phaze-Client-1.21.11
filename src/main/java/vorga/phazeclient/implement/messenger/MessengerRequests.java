@@ -55,6 +55,14 @@ public final class MessengerRequests implements AutoCloseable {
         }
     }
 
+    /** A follow-up queued by an event belongs to the login that observed it. */
+    void postCurrent(Runnable task) {
+        MessengerSession.Login source = session.generation();
+        post(() -> {
+            if (session.current(source)) task.run();
+        });
+    }
+
     public ScheduledFuture<?> schedule(Runnable task, long delay, TimeUnit unit) {
         try {
             return io.schedule(task, delay, unit);

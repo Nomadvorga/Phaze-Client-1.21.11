@@ -52,10 +52,35 @@ public final class MessengerStream implements AutoCloseable {
     private boolean started;
     private final MessengerSession session;
     private final Consumer<String> status;
-    private final Consumer<Boolean> connected;
-    private final BiConsumer<String, String> events;
+    private final BiConsumer<Subscription, Boolean> connected;
+    private final EventHandler events;
     private volatile long lastActivity;
-    private volatile MessengerSession.Login online;
+    private volatile Subscription online;
+
+    @FunctionalInterface
+    interface EventHandler {
+        void accept(Subscription source, String event, String data);
+    }
+
+    // Two consecutive connections can share a login. Invalidate buffered/decoded frames
+    // when either the connection or its login ends, including idle watchdog cancellation.
+    final class Subscription {
+        private final MessengerSession.Login login;
+
+        private Subscription(MessengerSession.Login login) {
+            this.login = login;
+        }
+
+        boolean current() {
+            return online == this && session.current(login);
+        }
+
+        boolean publish(Runnable mutation) {
+            synchronized (MessengerStream.this) {
+                return online == this && session.publish(login, mutation);
+            }
+        }
+    }
 
     public MessengerStream(MessengerSession session, Consumer<String> status,
                            Consumer<Boolean> connected, BiConsumer<String, String> events) {
@@ -64,6 +89,12 @@ public final class MessengerStream implements AutoCloseable {
 
     public MessengerStream(MessengerSession session, Consumer<String> status,
                            Consumer<Boolean> connected, BiConsumer<String, String> events, Timing timing) {
+        this(session, status, (source, retry) -> connected.accept(retry),
+                (source, name, data) -> events.accept(name, data), timing);
+    }
+
+    MessengerStream(MessengerSession session, Consumer<String> status,
+                    BiConsumer<Subscription, Boolean> connected, EventHandler events, Timing timing) {
         this.timing = timing;
         this.session = session;
         this.status = status;
@@ -72,7 +103,8 @@ public final class MessengerStream implements AutoCloseable {
     }
 
     public boolean isConnected() {
-        return session.current(online);
+        Subscription source = online;
+        return source != null && source.current();
     }
 
     public synchronized void start() {
@@ -133,13 +165,14 @@ public final class MessengerStream implements AutoCloseable {
             // Some intermediaries still compress SSE. Reading the gzip header can block, so the
             // watchdog and close() must already own the raw body before decoding starts.
             try (Reader reader = new InputStreamReader(gzip ? streamingGzip(body) : body, StandardCharsets.UTF_8)) {
+                Subscription source = new Subscription(login);
                 synchronized (this) {
                     if (activeStreamBody != body || !session.current(login)) return;
-                    online = login;
+                    online = source;
                 }
                 status.accept("Online");
-                connected.accept(resync);
-                readEvents(reader, login);
+                connected.accept(source, resync);
+                readEvents(reader, source);
             } finally {
                 watchdog.cancel(false);
                 synchronized (this) {
@@ -184,14 +217,14 @@ public final class MessengerStream implements AutoCloseable {
         closeBody(body);
     }
 
-    private void readEvents(Reader reader, MessengerSession.Login login) throws IOException {
+    private void readEvents(Reader reader, Subscription source) throws IOException {
         // readLine() would allocate an unbounded string before we could inspect its length.
         char[] buffer = new char[8192];
         StringBuilder line = new StringBuilder();
         String event = null;
         StringBuilder data = null;
         boolean afterCR = false;
-        while (online == login && session.current(login)) {
+        while (source.current()) {
             int count = reader.read(buffer);
             if (count < 0) return; // Discard a partial frame, including one without the final blank line.
             for (int i = 0; i < count; i++) {
@@ -204,10 +237,10 @@ public final class MessengerStream implements AutoCloseable {
                     line.append(ch);
                     continue;
                 }
-                if (online != login || !session.current(login)) return;
+                if (!source.current()) return;
                 lastActivity = System.nanoTime();
                 if (line.isEmpty()) {
-                    if (event != null && data != null) events.accept(event, data.toString());
+                    if (event != null && data != null) events.accept(source, event, data.toString());
                     event = null;
                     data = null;
                 } else if (line.indexOf("event:") == 0) {

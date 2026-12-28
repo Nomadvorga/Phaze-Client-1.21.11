@@ -33,6 +33,7 @@ public final class ChatWorld {
     private static volatile Point lastDeath;
     private static boolean wasDead;
     private static long ticks;
+    private static String teammateWorld;
     private static String cachedHost;
     private static String cachedKey;
     private static String cachedRealmHost;
@@ -94,7 +95,7 @@ public final class ChatWorld {
 
     public static String nameableHost() {
         String host = ServerUtil.currentEndpoint().worldAddress();
-        return host != null && host.length() <= 253 && MessengerService.HOST.matcher(host).matches() ? host : null;
+        return host != null && host.length() <= 253 && MessengerPayloads.HOST.matcher(host).matches() ? host : null;
     }
 
     public static String dimension() {
@@ -144,10 +145,10 @@ public final class ChatWorld {
         object.addProperty("x", point.x());
         object.addProperty("y", point.y());
         object.addProperty("z", point.z());
-        if (server != null && MessengerService.HOST.matcher(server).matches() && point.serverKey().equals(keyOf(server))) {
+        if (server != null && MessengerPayloads.HOST.matcher(server).matches() && point.serverKey().equals(keyOf(server))) {
             object.addProperty("server", server);
         }
-        if (AnarchyDetector.isValidLabel(point.realm())) object.addProperty("realm", point.realm());
+        if (MessengerWorldKeys.isValidLabel(point.realm())) object.addProperty("realm", point.realm());
         if (color >= 0) object.addProperty("color", color & 0xFFFFFF);
         if (display >= 0) object.addProperty("display", display & 15);
         return object;
@@ -169,10 +170,13 @@ public final class ChatWorld {
                 && !(client.currentScreen instanceof vorga.phazeclient.implement.menu.MenuScreen)) {
             service.selectConversation(null);
         }
-        boolean onServer = client.world != null && serverKey() != null;
-        if (!onServer || !MessengerPrefs.get().highlightTeammates()) {
-            if (!service.getTeammates().isEmpty()) service.clearTeammates();
-        } else if (ticks % TEAMMATE_REFRESH_TICKS == 1L) {
+        String world = client.world != null && MessengerPrefs.get().highlightTeammates() ? worldKey() : null;
+        if (!Objects.equals(teammateWorld, world)) {
+            // An empty visible list can still have a request in flight for the previous realm.
+            teammateWorld = world;
+            service.clearTeammates();
+        }
+        if (world != null && ticks % TEAMMATE_REFRESH_TICKS == 1L) {
             service.refreshTeammatesAsync();
         }
 

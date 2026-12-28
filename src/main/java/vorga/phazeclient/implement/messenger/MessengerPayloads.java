@@ -238,6 +238,22 @@ public final class MessengerPayloads {
                 last == null ? 0L : last.get("createdAt").getAsLong(), withPreview ? intOf(row, "unreadCount") : 0);
     }
 
+    static Ping pingOf(JsonObject root) {
+        String userId = root.get("userId").getAsString();
+        boolean admin = ChatUser.isAdmin(userId);
+        long lifetime = admin && root.has("durationSec")
+                ? Math.max(5, Math.min(600, root.get("durationSec").getAsInt())) * 1_000L : 10_000L;
+        String label = admin && root.has("label") && !root.get("label").isJsonNull()
+                ? root.get("label").getAsString().replaceAll("[\\p{Cntrl}\u00A7]", "").strip() : null;
+        if (label != null && label.codePointCount(0, label.length()) > 48) {
+            label = label.substring(0, label.offsetByCodePoints(0, 48));
+        }
+        return new Ping(userId, usernameOf(root), label,
+                root.get("serverKey").getAsString(), root.get("dimension").getAsString(),
+                root.get("x").getAsInt(), root.get("y").getAsInt(), root.get("z").getAsInt(),
+                System.currentTimeMillis() + lifetime);
+    }
+
     public static GroupInvite inviteOf(JsonObject row) {
         JsonObject inviter = row.getAsJsonObject("inviter");
         return new GroupInvite(row.get("id").getAsLong(), row.get("groupId").getAsString(),

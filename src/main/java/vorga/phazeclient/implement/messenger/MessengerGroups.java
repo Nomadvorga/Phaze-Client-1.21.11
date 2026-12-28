@@ -28,6 +28,14 @@ public final class MessengerGroups {
         this.removed = removed;
     }
 
+    void removeLocally(String groupId) {
+        removed.accept(groupId);
+    }
+
+    void refreshInvites() {
+        requests.postCurrent(sync::refreshGroups);
+    }
+
     public void createGroup(String name, Collection<String> inviteIds, Consumer<String> completion) {
         requests.submit("Group failed", completion, null, () -> {
             JsonObject body = new JsonObject();
@@ -117,7 +125,7 @@ public final class MessengerGroups {
                 return false;
             }
             post.apply(() -> {
-                if ("leave".equals(action) || "delete".equals(action)) removed.accept(groupId);
+                if ("leave".equals(action) || "delete".equals(action)) removeLocally(groupId);
                 status.accept("Online");
             });
             return true;

@@ -12,19 +12,11 @@ import vorga.phazeclient.base.util.ServerUtil;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class AnarchyDetector {
     private static final int SCAN_TICKS = 10;
     public static final Pattern LABEL = MessengerWorldKeys.LABEL;
-    private static final Pattern FUNTIME = Pattern.compile("Анархия\\s*[-–—#№:]?\\s*(\\d{1,4})",
-            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
-    private static final Pattern HOLYWORLD = Pattern.compile(
-            "(\\p{L}{3,16})\\s*(\\(\\s*\\d{1,2}(?:\\.\\d{1,2}){0,2}\\s*\\))?\\s*#\\s*(\\d{1,4})",
-            Pattern.UNICODE_CHARACTER_CLASS);
-
-    private enum Network { FUNTIME, HOLYWORLD }
 
     private static volatile String current;
     private static ClientWorld world;
@@ -44,7 +36,7 @@ public final class AnarchyDetector {
             ticks = 0;
         }
         if (world == null || ticks++ % SCAN_TICKS != 0) return;
-        Network network = networkOf(ServerUtil.getCurrentServerHost());
+        MessengerRealm network = MessengerRealm.forHost(ServerUtil.getCurrentServerHost());
         if (network == null) {
             current = null;
             return;
@@ -53,24 +45,7 @@ public final class AnarchyDetector {
         if (found != null) current = found;
     }
 
-    private static Network networkOf(String host) {
-        if (host == null || host.isEmpty()) return null;
-        for (String segment : host.split("\\.")) {
-            switch (segment) {
-                case "funtime" -> {
-                    return Network.FUNTIME;
-                }
-                case "holyworld", "hollyworld" -> {
-                    return Network.HOLYWORLD;
-                }
-                default -> {
-                }
-            }
-        }
-        return null;
-    }
-
-    private static String scan(Scoreboard scoreboard, Network network) {
+    private static String scan(Scoreboard scoreboard, MessengerRealm network) {
         ScoreboardObjective objective = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
         if (objective == null) return null;
         List<ScoreboardEntry> entries = new ArrayList<>();
@@ -84,22 +59,10 @@ public final class AnarchyDetector {
         for (ScoreboardEntry entry : entries) {
             Team team = scoreboard.getScoreHolderTeam(entry.owner());
             String line = Formatting.strip(Team.decorateName(team, entry.name()).getString());
-            String label = parse(line, network);
+            String label = network.parse(line);
             if (label != null) return label;
         }
-        return network == Network.FUNTIME ? parse(Formatting.strip(objective.getDisplayName().getString()), network) : null;
-    }
-
-    private static String parse(String line, Network network) {
-        if (line == null || line.isEmpty()) return null;
-        if (network == Network.FUNTIME) {
-            Matcher matcher = FUNTIME.matcher(line);
-            return matcher.find() ? valid("Анархия " + Integer.parseInt(matcher.group(1))) : null;
-        }
-        Matcher matcher = HOLYWORLD.matcher(line);
-        if (!matcher.find()) return null;
-        String version = matcher.group(2) == null ? "" : matcher.group(2).replaceAll("\\s+", "");
-        return valid(matcher.group(1) + version + " #" + Integer.parseInt(matcher.group(3)));
+        return network == MessengerRealm.FUNTIME ? network.parse(Formatting.strip(objective.getDisplayName().getString())) : null;
     }
 
     public static String normalize(String label) {
@@ -107,15 +70,11 @@ public final class AnarchyDetector {
     }
 
     public static String parseFunTime(String line) {
-        return parse(line, Network.FUNTIME);
+        return MessengerRealm.FUNTIME.parse(line);
     }
 
     public static String parseHolyWorld(String line) {
-        return parse(line, Network.HOLYWORLD);
-    }
-
-    private static String valid(String label) {
-        return LABEL.matcher(label).matches() ? label : null;
+        return MessengerRealm.HOLYWORLD.parse(line);
     }
 
     public static boolean isValidLabel(String label) {
