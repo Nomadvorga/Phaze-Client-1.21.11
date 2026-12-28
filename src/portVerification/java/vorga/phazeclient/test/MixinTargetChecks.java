@@ -59,8 +59,10 @@ public final class MixinTargetChecks {
     private static final List<String> ERRORS = new ArrayList<>();
     private static final List<String> SKIPPED = new ArrayList<>();
     private static int checked;
+    private static final ArgumentSelectors ARGUMENTS = new ArgumentSelectors();
 
     public static void main(String[] args) throws Exception {
+        ArgumentSelectors.selfTest();
         loadMappings();
         var config = JsonParser.parseString(Files.readString(Path.of("src/main/resources/phaze.mixins.json"))).getAsJsonObject();
         String root = config.get("package").getAsString().replace('.', '/') + "/";
@@ -73,11 +75,12 @@ public final class MixinTargetChecks {
             }
         }
         for (String site : REPEATED_CALLS.keySet()) check(AUDITED_CALLS.contains(site), site, "stale call count");
+        check(ARGUMENTS.count() > 0, "argsOnly", "no method arguments inspected");
         auditConsumedMixins(root, registered);
         auditAccessWidener();
         Path report = Path.of("build/reports/port/mixin-targets.txt");
         Files.createDirectories(report.getParent());
-        String summary = "Checked " + checked + " selectors/members/access wideners; " + ERRORS.size() + " mismatches; " + SKIPPED.size() + " optional classes unavailable";
+        String summary = "Checked " + checked + " selectors/members/access wideners; " + ARGUMENTS.count() + " argument selectors; " + ERRORS.size() + " mismatches; " + SKIPPED.size() + " optional classes unavailable";
         Files.writeString(report, summary + "\n" + String.join("\n", ERRORS) + "\n" + String.join("\n", SKIPPED));
         System.out.println(summary);
         SKIPPED.forEach(System.out::println);
@@ -221,6 +224,7 @@ public final class MixinTargetChecks {
                                                 && ((method.access ^ host.access) & org.objectweb.asm.Opcodes.ACC_STATIC) == 0), name,
                                         method.name + " callback arguments for " + selector);
                             }
+                            for (MethodNode host : selected) ARGUMENTS.audit(name, method, annotation, host, selector.toString(), ERRORS);
                             for (Object atValue : list(value(annotation, "at"))) {
                                 if (atValue instanceof AnnotationNode at) injectionPoint(name, method, selected, annotation, at);
                             }
@@ -495,7 +499,7 @@ public final class MixinTargetChecks {
         }
     }
 
-    private static Object value(AnnotationNode annotation, String key) {
+    static Object value(AnnotationNode annotation, String key) {
         if (annotation.values != null) for (int i = 0; i < annotation.values.size(); i += 2) if (annotation.values.get(i).equals(key)) return annotation.values.get(i + 1);
         return null;
     }

@@ -43,6 +43,11 @@ public final class ArchitectureChecks {
             MESSENGER + "ChatRoster", MESSENGER + "ReadReceipts");
     private static final String DTO = MESSENGER + "model/";
     private static final String MENU = ROOT + "implement/menu/";
+    private static final String LOCALIZATION = ROOT + "api/system/localization/LocalizationManager";
+    private static final String VIEWPORT = MENU + "MenuViewport";
+    private static final Set<String> PROFILE_IO = Set.of(CONFIG + "JsonFiles", CONFIG + "ProfileFiles",
+            CONFIG + "ProfileStorage", CONFIG + "ProfileQueue");
+    private final CallSiteAudit calls = new CallSiteAudit();
     // Only roots that dispatch to multiple feature packages terminate a graph walk.
     private static final Set<String> DISPATCH = Set.of(MENU + "MenuScreen", MENU + "MenuUiSettings",
             ROOT + "core/Main", SERVICE, MODULE, PROVIDER, HUD + "ExordiumAnimationBridge",
@@ -57,6 +62,7 @@ public final class ArchitectureChecks {
 
     public static void main(String[] args) throws Exception {
         verifyIndirectChecks();
+        CallSiteAudit.verifyFixtures();
         Path root = Path.of(Main.class.getResource("Main.class").toURI()).getParent().getParent();
         ArchitectureChecks checks = new ArchitectureChecks();
         int count = 0;
@@ -67,7 +73,7 @@ public final class ArchitectureChecks {
             }
         }
         if (checks.modules.isEmpty()) throw new AssertionError("No module packages in " + root);
-        for (var group : List.of(HUD_PLANS, MESSAGE_MODELS, Set.of(SETTINGS + "Setting", CONFIG + "SettingSerializer",
+        for (var group : List.of(HUD_PLANS, MESSAGE_MODELS, PROFILE_IO, Set.of(MODULE, LOCALIZATION, VIEWPORT, SETTINGS + "Setting", CONFIG + "SettingSerializer",
                 SHUTDOWN, RELOAD, PROVIDER, SCOPED, HTTP_TRANSPORT, MESSENGER_HTTP))) {
             for (String name : group) if (!checks.models.containsKey(name)) throw new AssertionError("Missing guarded class: " + name);
         }
@@ -80,6 +86,7 @@ public final class ArchitectureChecks {
         for (String step : List.of(RELOAD, SHUTDOWN)) {
             if (!lifecycle.containsKey(step)) throw new AssertionError("ClientMain is missing " + step);
         }
+        checks.calls.finish();
         checks.verifyGraphs();
         System.out.println("Architecture checks passed for " + count + " classes, " + checks.modules.size()
                 + " module packages and " + checks.models.size() + " guarded top-level classes");
@@ -94,6 +101,7 @@ public final class ArchitectureChecks {
 
     private void visit(Path path) throws IOException {
         ClassReader reader = new ClassReader(Files.readAllBytes(path));
+        calls.visit(reader);
         String owner = reader.getClassName();
         String top = registerOwner(owner);
         // Use a real visitor for method bodies so references inside lambdas are checked as well.
@@ -187,6 +195,12 @@ public final class ArchitectureChecks {
         expectViolation("Unexpected indirect dependency", config, helper, next, ROOT + "implement/menu/Screen");
         String client = "net/minecraft/client/MinecraftClient";
         expectViolation("Unexpected indirect dependency", config, helper, next, client);
+        expectViolation("Unexpected dependency", MODULE, PROVIDER);
+        expectViolation("Unexpected dependency", MODULE, ROOT + "base/QuickImports");
+        expectViolation("Unexpected dependency", MODULE + "$Policy", SERVICE);
+        expectViolation("Unexpected dependency", VIEWPORT, MENU + "MenuScreen");
+        expectViolation("Unexpected dependency", LOCALIZATION, MODULE);
+        expectViolation("Unexpected dependency", CONFIG + "ProfileStorage", CONFIG + "ConfigManager");
         expectViolation("Unexpected dependency", SHUTDOWN, ROOT + "core/Main");
         expectViolation("Unexpected dependency", RELOAD, ROOT + "core/client/ClientMain");
         expectViolation("Unexpected dependency", SCOPED + "$Input", client);
@@ -257,6 +271,7 @@ public final class ArchitectureChecks {
 
     private static boolean guarded(String name) {
         return name.startsWith(SETTINGS) || name.startsWith(CONFIG) || name.startsWith(MESSENGER) || HUD_PLANS.contains(name)
+                || name.equals(MODULE) || name.equals(VIEWPORT) || name.equals(LOCALIZATION)
                 || name.equals(SHUTDOWN) || name.equals(RELOAD) || name.equals(PROVIDER) || name.equals(SCOPED)
                 || name.equals(HTTP_TRANSPORT) || name.equals(MESSENGER_HTTP);
     }
@@ -267,8 +282,14 @@ public final class ArchitectureChecks {
 
     private static boolean allowed(String from, String target, String to) {
         if (target.startsWith("java/lang/") || target.startsWith("java/util/")) return true;
-        if (from.equals(RELOAD) || from.equals(SCOPED)) return false;
-        if (from.equals(PROVIDER)) return target.equals(MODULE) || to.equals(SCOPED) || target.startsWith("org/slf4j/");
+        if (from.equals(RELOAD) || from.equals(SCOPED) || from.equals(VIEWPORT)) return false;
+        if (from.equals(MODULE)) return to.equals(MODULE_API + "ModuleCategory") || to.startsWith(SETTINGS)
+                || target.startsWith(ROOT + "api/system/animation/") || to.equals(LOCALIZATION) || target.equals("org/lwjgl/glfw/GLFW");
+        if (from.equals(LOCALIZATION)) return target.startsWith("java/") || target.startsWith("com/google/gson/")
+                || target.startsWith("org/slf4j/");
+        if (PROFILE_IO.contains(from) && target.startsWith(ROOT)) return to.startsWith(CONFIG)
+                && !to.equals(CONFIG + "ConfigManager") && !to.equals(CONFIG + "ConfigSnapshot");
+        if (from.equals(PROVIDER)) return to.equals(MODULE) || to.equals(SCOPED) || target.startsWith("org/slf4j/");
         if (from.equals(SHUTDOWN)) return target.startsWith("java/") || target.startsWith("org/slf4j/");
         if (from.equals(HTTP_TRANSPORT)) return target.startsWith("java/") || target.startsWith("javax/net/ssl/");
         if (HUD_PLANS.contains(from)) {

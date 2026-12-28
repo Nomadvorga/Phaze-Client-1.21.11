@@ -58,8 +58,7 @@ public abstract class ClientPlayNetworkHandlerMixin {
     @ModifyVariable(
             method = "sendChatMessage(Ljava/lang/String;)V",
             at = @At("HEAD"),
-            argsOnly = true,
-            ordinal = 0
+            argsOnly = true
     )
     private String phaze$lowercaseOutgoing(String content) {
         ChatHelper helper = ChatHelper.getInstance();

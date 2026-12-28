@@ -134,7 +134,9 @@ public abstract class CameraMixin {
         animations.tickSmoothF5(mc.options.getPerspective());
     }
 
-    @ModifyVariable(method = "update", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+    // Pin the overload containing thirdPerson and inverseView in that order.
+    @ModifyVariable(method = "update(Lnet/minecraft/world/World;Lnet/minecraft/entity/Entity;ZZF)V",
+            at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private boolean phaze$forceThirdPersonDuringSlide(boolean thirdPerson) {
         Animations animations = Animations.getInstance();
         if (animations == null || !animations.isSmoothF5Enabled()) {
