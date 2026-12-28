@@ -26,6 +26,40 @@ public final class ClientLifetimeChecks {
         } catch (InternalError expected) {
             if (!"fatal test".equals(expected.getMessage())) throw expected;
         }
-        System.out.println("Early access and independent shutdown checks passed");
+        independentReloads();
+        System.out.println("Early access, independent resource reload and shutdown checks passed");
+    }
+
+    private static void independentReloads() {
+        var order = new StringBuilder();
+        var first = new IllegalStateException("shader");
+        var later = new NoClassDefFoundError("font");
+        try {
+            ReloadSteps.run(
+                    () -> { order.append('a'); throw first; },
+                    () -> order.append('b'),
+                    () -> { order.append('c'); throw first; },
+                    () -> { order.append('d'); throw later; },
+                    () -> order.append('e'));
+            throw new AssertionError("Failed reload reported success");
+        } catch (IllegalStateException expected) {
+            if (expected != first || expected.getSuppressed().length != 1 || expected.getSuppressed()[0] != later
+                    || !order.toString().equals("abcde")) throw new AssertionError("Incomplete cleanup or lost cause", expected);
+        }
+        try {
+            ReloadSteps.run(() -> { throw later; }, () -> order.append('f'));
+            throw new AssertionError("Linkage error swallowed");
+        } catch (NoClassDefFoundError expected) {
+            if (expected != later) throw expected;
+        }
+        var fatal = new InternalError("fatal test");
+        try {
+            ReloadSteps.run(() -> { throw first; }, () -> { throw fatal; }, () -> order.append('!'));
+            throw new AssertionError("Fatal reload failure swallowed");
+        } catch (InternalError expected) {
+            if (expected != fatal) throw expected;
+        }
+        ReloadSteps.run(() -> order.append('g'));
+        if (!order.toString().equals("abcdefg")) throw new AssertionError("Incorrect reload order: " + order);
     }
 }

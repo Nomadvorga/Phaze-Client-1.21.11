@@ -1,5 +1,7 @@
 package vorga.phazeclient.api.feature.module;
 
+import org.slf4j.LoggerFactory;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -14,8 +16,8 @@ import java.util.Set;
 public final class ModuleProvider {
     private final List<Module> modules = new ArrayList<>();
     private final List<Module> view = Collections.unmodifiableList(modules);
-    private final List<ConnectionScoped> scoped = new ArrayList<>();
-    private final List<ConnectionScoped.Input> heldInputs = new ArrayList<>();
+    private final List<Reset> scoped = new ArrayList<>();
+    private final List<Reset> heldInputs = new ArrayList<>();
     private final Set<Class<?>> registeredClasses = new HashSet<>();
     private final Map<Class<?>, Module> byType = new HashMap<>();
     private final Map<String, Module> byId = new HashMap<>();
@@ -29,8 +31,11 @@ public final class ModuleProvider {
             throw new IllegalArgumentException("Duplicate module class: " + module.getClass().getName());
         }
         modules.add(module);
-        if (module instanceof ConnectionScoped state) scoped.add(state);
-        if (module instanceof ConnectionScoped.Input input) heldInputs.add(input);
+        if (module instanceof ConnectionScoped state) {
+            Reset reset = new Reset(state);
+            scoped.add(reset);
+            if (state instanceof ConnectionScoped.Input) heldInputs.add(reset);
+        }
         byId.put(id, module);
         // Preserve the first assignable match for base-class lookups.
         for (Class<?> type = module.getClass(); Module.class.isAssignableFrom(type); type = type.getSuperclass()) {
@@ -39,11 +44,37 @@ public final class ModuleProvider {
     }
 
     public void resetConnectionState() {
-        for (ConnectionScoped state : scoped) state.resetConnectionState();
+        for (Reset reset : scoped) reset.run();
     }
 
     public void releaseInputs() {
-        for (int i = 0; i < heldInputs.size(); i++) heldInputs.get(i).resetConnectionState();
+        for (int i = 0; i < heldInputs.size(); i++) heldInputs.get(i).run();
+    }
+
+    // A failed reset must not abort the Fabric listener or strand another module's held keys.
+    // Loss of focus retries every tick. Report once per failure streak on the client thread.
+    private static final class Reset {
+        private final ConnectionScoped target;
+        private boolean reported;
+
+        Reset(ConnectionScoped target) {
+            this.target = target;
+        }
+
+        void run() {
+            try {
+                target.resetConnectionState();
+                reported = false;
+            } catch (VirtualMachineError | ThreadDeath fatal) {
+                throw fatal;
+            } catch (RuntimeException | Error failure) {
+                if (!reported) {
+                    reported = true;
+                    LoggerFactory.getLogger(ModuleProvider.class).warn("Failed to reset {} ({})",
+                            target.getClass().getName(), failure.getClass().getName());
+                }
+            }
+        }
     }
 
     public List<Module> getModules() {

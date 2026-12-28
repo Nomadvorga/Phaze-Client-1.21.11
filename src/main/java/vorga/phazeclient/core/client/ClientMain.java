@@ -15,6 +15,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
+import vorga.phazeclient.core.ReloadSteps;
 import vorga.phazeclient.core.ShutdownSteps;
 import vorga.phazeclient.implement.cosmetics.CosmeticsRenderer;
 import vorga.phazeclient.implement.menu.MenuScreen;
@@ -71,16 +72,19 @@ public class ClientMain implements ClientModInitializer {
         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
             @Override
             public void reload(ResourceManager manager) {
-                vorga.phazeclient.base.util.ClientItemNames.reload(manager);
-                MotionBlur.getInstance().shader.reload();
-                ColorCorrection.getInstance().shader.reload();
-                MsdfFonts.onResourcesReloaded();
-                UiMsdfIconAtlas.onResourcesReloaded();
-                MenuPanoramaRenderer.onResourcesReloaded();
-                vorga.phazeclient.implement.hud.HudTextDraw.invalidateWidths();
-                vorga.phazeclient.implement.features.modules.hud.PackDisplayHud.getInstance().onResourcesReloaded(MinecraftClient.getInstance());
-                vorga.phazeclient.implement.features.modules.hud.BossBarHud.getInstance().invalidateNameWidths();
-                ClientRenderResources.clear(MinecraftClient.getInstance());
+                // Resolve singletons inside each step so initialization failures are isolated too.
+                ReloadSteps.run(
+                        () -> vorga.phazeclient.base.util.ClientItemNames.reload(manager),
+                        () -> MotionBlur.getInstance().shader.reload(),
+                        () -> ColorCorrection.getInstance().shader.reload(),
+                        MsdfFonts::onResourcesReloaded,
+                        UiMsdfIconAtlas::onResourcesReloaded,
+                        MenuPanoramaRenderer::onResourcesReloaded,
+                        vorga.phazeclient.implement.hud.HudTextDraw::invalidateWidths,
+                        () -> vorga.phazeclient.implement.features.modules.hud.PackDisplayHud.getInstance().onResourcesReloaded(MinecraftClient.getInstance()),
+                        () -> vorga.phazeclient.implement.features.modules.hud.BossBarHud.getInstance().invalidateNameWidths(),
+                        () -> ClientRenderResources.clear(MinecraftClient.getInstance())
+                );
             }
 
             @Override

@@ -18,7 +18,50 @@ public final class ConnectionScopeChecks {
         Held() { super("held"); }
     }
 
+    private static final class UnstableInput extends Session implements ConnectionScoped.Input {
+        Throwable failure;
+        UnstableInput() { super("unstable"); }
+        @Override public void resetConnectionState() {
+            super.resetConnectionState();
+            if (failure instanceof RuntimeException exception) throw exception;
+            if (failure instanceof Error error) throw error;
+        }
+    }
+
+    private static void independentResets() {
+        ModuleProvider modules = new ModuleProvider();
+        UnstableInput first = new UnstableInput();
+        Session session = new Session("session");
+        Held other = new Held();
+        modules.register(first);
+        modules.register(session);
+        modules.register(other);
+        first.failure = new IllegalStateException("expected input reset failure");
+        modules.releaseInputs();
+        modules.releaseInputs();
+        if (first.resets != 2 || other.resets != 2 || session.resets != 0) {
+            throw new AssertionError("A broken input must not strand the remaining inputs");
+        }
+        first.failure = null;
+        modules.releaseInputs();
+        first.failure = new NoClassDefFoundError("expected connection reset failure");
+        modules.resetConnectionState();
+        first.failure = null;
+        modules.resetConnectionState();
+        if (first.resets != 5 || other.resets != 5 || session.resets != 2) {
+            throw new AssertionError("A failed reset must not skip later modules or disable future resets");
+        }
+        first.failure = new InternalError("fatal test");
+        try {
+            modules.resetConnectionState();
+            throw new AssertionError("Fatal reset failure swallowed");
+        } catch (InternalError expected) {
+            if (expected != first.failure || session.resets != 2) throw expected;
+        }
+    }
+
     public static void main(String[] args) {
+        independentResets();
         ModuleProvider modules = new ModuleProvider();
         Session session = new Session("session");
         Held held = new Held();

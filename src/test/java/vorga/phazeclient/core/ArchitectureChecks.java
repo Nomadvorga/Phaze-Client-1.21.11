@@ -20,13 +20,18 @@ import java.util.TreeMap;
 public final class ArchitectureChecks {
     private static final String ROOT = "vorga/phazeclient/";
     private static final String MODULES = ROOT + "implement/features/modules/";
-    private static final String SETTINGS = ROOT + "api/feature/module/setting/";
+    private static final String MODULE_API = ROOT + "api/feature/module/";
+    private static final String SETTINGS = MODULE_API + "setting/";
+    private static final String MODULE = MODULE_API + "Module";
+    private static final String PROVIDER = MODULE_API + "ModuleProvider";
+    private static final String SCOPED = MODULE_API + "ConnectionScoped";
     private static final String CONFIG = ROOT + "implement/config/";
     private static final String MESSENGER = ROOT + "implement/messenger/";
     private static final String SERVICE = ROOT + "base/util/MessengerService";
     private static final String MESSENGER_HTTP = ROOT + "base/util/MessengerHttp";
     private static final String HTTP_TRANSPORT = ROOT + "base/util/PhazeHttpTransport";
     private static final String SHUTDOWN = ROOT + "core/ShutdownSteps";
+    private static final String RELOAD = ROOT + "core/ReloadSteps";
     private static final Set<String> MESSENGER_ADAPTERS = Set.of(MESSENGER + "ChatWorld",
             MESSENGER + "AnarchyDetector", MESSENGER + "MessengerToasts");
     private static final String HUD = ROOT + "api/system/hud/";
@@ -61,8 +66,14 @@ public final class ArchitectureChecks {
         }
         if (checks.modules.isEmpty()) throw new AssertionError("No module packages in " + root);
         for (var group : List.of(HUD_PLANS, MESSAGE_MODELS, Set.of(SETTINGS + "Setting", CONFIG + "SettingSerializer",
-                SHUTDOWN, HTTP_TRANSPORT, MESSENGER_HTTP))) {
+                SHUTDOWN, RELOAD, PROVIDER, SCOPED, HTTP_TRANSPORT, MESSENGER_HTTP))) {
             for (String name : group) if (!checks.models.containsKey(name)) throw new AssertionError("Missing guarded class: " + name);
+        }
+        // The entry point includes its anonymous Fabric listener. The helpers alone can pass in isolation
+        // even when the listener silently reverts to a sequence of unprotected calls.
+        var lifecycle = checks.dependencies.getOrDefault(ROOT + "core/client/ClientMain", Map.of());
+        for (String step : List.of(RELOAD, SHUTDOWN)) {
+            if (!lifecycle.containsKey(step)) throw new AssertionError("ClientMain is missing " + step);
         }
         checks.verifyGraphs();
         System.out.println("Architecture checks passed for " + count + " classes, " + checks.modules.size()
@@ -119,7 +130,7 @@ public final class ArchitectureChecks {
     private static boolean boundary(String name) {
         return name.startsWith(ROOT + "implement/menu/") || name.startsWith(ROOT + "implement/hud/")
                 || name.equals(ROOT + "core/Main") || name.equals(SERVICE) || name.startsWith(MODULES)
-                || name.equals(ROOT + "api/feature/module/Module") || name.equals(ROOT + "api/feature/module/ModuleProvider")
+                || name.equals(MODULE) || name.equals(PROVIDER)
                 || name.equals(HUD + "ExordiumAnimationBridge") || name.equals(ROOT + "api/system/render/WorldOverlayRenderer")
                 || name.equals(SHAPES + "Blur");
     }
@@ -171,6 +182,10 @@ public final class ArchitectureChecks {
         String client = "net/minecraft/client/MinecraftClient";
         expectViolation("Unexpected indirect dependency", config, helper, next, client);
         expectViolation("Unexpected dependency", SHUTDOWN, ROOT + "core/Main");
+        expectViolation("Unexpected dependency", RELOAD, ROOT + "core/client/ClientMain");
+        expectViolation("Unexpected dependency", SCOPED + "$Input", client);
+        expectViolation("Unexpected dependency", PROVIDER, MODULES + "camera/Zoom");
+        expectViolation("Unexpected dependency", PROVIDER + "$Reset", ROOT + "implement/menu/MenuScreen");
         expectViolation("Unexpected dependency", HTTP_TRANSPORT, MESSENGER_HTTP);
 
         String sync = MESSENGER + "MessengerSync", session = MESSENGER + "MessengerSession";
@@ -185,6 +200,8 @@ public final class ArchitectureChecks {
         valid.link(first, next);
         valid.link(next, MODULES + "one/B");
         valid.link(SHUTDOWN, "org/slf4j/LoggerFactory");
+        valid.link(RELOAD, "java/lang/Runnable");
+        valid.link(PROVIDER, MODULE, SCOPED, SCOPED + "$Input", "org/slf4j/Logger");
         valid.link(HTTP_TRANSPORT, "javax/net/ssl/SSLSession");
         valid.link(CONFIG + "ConfigManager", ROOT + "core/Main", client, "net/minecraft/client/util/Window");
         valid.link(SERVICE, sync, MESSENGER_HTTP);
@@ -232,7 +249,8 @@ public final class ArchitectureChecks {
 
     private static boolean guarded(String name) {
         return name.startsWith(SETTINGS) || name.startsWith(CONFIG) || name.startsWith(MESSENGER) || HUD_PLANS.contains(name)
-                || name.equals(SHUTDOWN) || name.equals(HTTP_TRANSPORT) || name.equals(MESSENGER_HTTP);
+                || name.equals(SHUTDOWN) || name.equals(RELOAD) || name.equals(PROVIDER) || name.equals(SCOPED)
+                || name.equals(HTTP_TRANSPORT) || name.equals(MESSENGER_HTTP);
     }
 
     private static boolean messengerWorker(String name) {
@@ -241,6 +259,8 @@ public final class ArchitectureChecks {
 
     private static boolean allowed(String from, String target, String to) {
         if (target.startsWith("java/lang/") || target.startsWith("java/util/")) return true;
+        if (from.equals(RELOAD) || from.equals(SCOPED)) return false;
+        if (from.equals(PROVIDER)) return target.equals(MODULE) || to.equals(SCOPED) || target.startsWith("org/slf4j/");
         if (from.equals(SHUTDOWN)) return target.startsWith("java/") || target.startsWith("org/slf4j/");
         if (from.equals(HTTP_TRANSPORT)) return target.startsWith("java/") || target.startsWith("javax/net/ssl/");
         if (HUD_PLANS.contains(from)) {
