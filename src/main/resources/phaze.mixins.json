@@ -121,6 +121,7 @@
     "GuiRendererCaptureMixin",
     "GameRendererGuiAccessor",
     "RenderLayerSetupAccessor",
+    "RenderPipelineFormatAccessor",
     "RenderSetupTexturesAccessor",
     "RenderTextureSpecAccessor",
     "VertexConsumerProviderImmediateAccessor",

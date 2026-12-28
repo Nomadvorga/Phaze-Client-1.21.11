@@ -24,6 +24,7 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
         context.waitFor(client -> client.getOverlay() == null);
         context.runOnClient(client -> {
             org.spongepowered.asm.mixin.MixinEnvironment.getCurrentEnvironment().audit();
+            RuntimeMixinChecks.verify();
             Main owner = Main.getInstance();
             owner.onInitialize(); // Re-entry must not register new listeners or load a profile twice.
             try {
@@ -128,12 +129,18 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 MenuScreen.INSTANCE.closeCosmeticsView();
                 client.setScreen(null);
-                client.reloadResources();
             });
-            context.waitTicks(5);
-            context.waitFor(client -> client.getOverlay() == null, 1200);
-            context.waitTicks(30);
-            context.runOnClient(PortGpuCaptureChecks::verify);
+            int reloads = Integer.getInteger("phaze.port.reloadCycles", 1);
+            if (reloads < 1 || reloads > 100) throw new IllegalArgumentException("Invalid reload count: " + reloads);
+            for (int i = 0; i < reloads; i++) {
+                var reload = context.computeOnClient(client -> client.reloadResources());
+                context.waitFor(client -> reload.isDone() && client.getOverlay() == null, 1200);
+                reload.join(); // completed above, propagate resource failures instead of passing on a hidden overlay
+                context.waitTicks(30);
+                context.runOnClient(PortGpuCaptureChecks::verify);
+                context.runOnClient(vorga.phazeclient.api.system.render.PortDepthCycles::verify);
+                System.out.println("Verified resource reload " + (i + 1) + "/" + reloads);
+            }
         }
         System.out.println("Phaze 1.21.11 port smoke PASSED (not a visual equivalence or FPS benchmark)");
     }

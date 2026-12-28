@@ -16,6 +16,7 @@ import net.minecraft.client.render.command.OrderedRenderCommandQueueImpl;
 import vorga.phazeclient.implement.features.modules.hud.NametagHud;
 import vorga.phazeclient.base.util.PhazeBadgeUtil;
 import vorga.phazeclient.api.system.nametag.NametagBatchRenderer;
+import vorga.phazeclient.api.system.render.IrisCompat;
 import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
 
 @Mixin(LabelCommandRenderer.class)
@@ -48,6 +49,9 @@ public class LabelCommandRendererMixin {
         VertexConsumerProvider backdropConsumer = null;
         NametagHud module = NametagHud.getInstance();
         boolean custom = module != null && module.isEnabled();
+        boolean badge = text != null && PhazeBadgeUtil.hasBadgePadding(text);
+        // Name plates, text and icons must not cast a second copy into Iris shadow maps.
+        if ((custom || badge) && IrisCompat.isShadowPass()) return;
         boolean through = layerType == TextRenderer.TextLayerType.SEE_THROUGH;
         if (custom) {
             shadow = module.nametagTextShadow.isValue();
@@ -55,7 +59,6 @@ public class LabelCommandRendererMixin {
             backgroundColor = backdrop && module.background.isValue()
                     ? module.getResolvedBackgroundColor(MinecraftClient.getInstance()) : 0;
         }
-        boolean badge = text != null && PhazeBadgeUtil.hasBadgePadding(text);
         // A plain plate and its badge must use the same late ordering as a blurred one.
         if ((custom || badge) && WorldOverlayRenderer.isRecording()) {
             consumers = WorldOverlayRenderer.LABELS;

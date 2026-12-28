@@ -66,6 +66,7 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
         context.getInput().resizeWindow(1920, 1080);
         Map<String, Object> metadata = context.computeOnClient(client -> metadata(buildSha, profileSha, label));
         metadata.put("profile", profile);
+        metadata.put("networkSynchronizerDisabled", System.getProperty("fabric.client.gametest.disableNetworkSynchronizer") != null);
         metadata.put("requestedSeconds", Map.of("warmup", warmup, "sample", sample, "diagnostics", diagnostics));
         metadata.put("primaryCaseCount", matrix ? WorldRenderBenchmarkScenes.matrix().size() : WorldRenderBenchmarkScenes.cases().size()); metadata.put("selectedCases", cases);
         metadata.put("smokeDurations", matrix ? warmup < 2 || sample < 7 || diagnostics < 1 : warmup != 20 || sample != 20 || diagnostics != 5);
@@ -86,6 +87,9 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                 context.runOnClient(client -> {
                     if (!WorldRenderBenchmarkProbe.installed) throw new AssertionError("benchmark-only ClientLoop mixin is not installed");
                 });
+                var shader = context.computeOnClient(client -> shaderState());
+                metadata.put("shader", shader);
+                writeJson(report.resolve("metadata.json"), metadata);
                 for (WorldRenderBenchmarkScenes.Case scene : cases) {
                     Map<String, Object> result = new LinkedHashMap<>();
                     result.put("case", scene); result.put("buildSha", buildSha); result.put("profileSha256", profileSha);
@@ -140,7 +144,7 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                             context.waitTicks(2);
                             context.takeScreenshot(TestScreenshotOptions.of(scene.id() + "-transparent").withDestinationDir(report).disableCounterPrefix());
                             if (scene.entities() == 1 && scene.quality() == WorldRenderBenchmarkScenes.Quality.HIGH) {
-                                checkLabels(context, report, scene.id());
+                                checkLabels(context, report, scene.id(), !"off".equals(shader.get("name")));
                             }
                         }
                         result.put("status", "passed");
@@ -178,7 +182,7 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
         System.out.println("World render benchmark completed: " + completed.size() + " cases; profile SHA-256 " + profileSha);
     }
 
-    private static void checkLabels(ClientGameTestContext context, Path report, String id) {
+    private static void checkLabels(ClientGameTestContext context, Path report, String id, boolean shader) {
         try {
             for (String mode : List.of("badge", "badge-plain", "badge-blur", "accessory", "wall",
                     "code", "code-plain", "code-blur")) {
@@ -198,7 +202,7 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
                         throw new AssertionError("Missing test occluder: " + mode);
                 });
             }
-            LabelImageAssertions.verify(report, id);
+            LabelImageAssertions.verify(report, id, shader);
         } finally {
             context.runOnClient(client -> {
                 WorldRenderBenchmarkProbe.badgeFixture = WorldRenderBenchmarkProbe.codeBadgeFixture = false;
@@ -292,6 +296,37 @@ public final class WorldRenderBenchmarkClientTest implements FabricClientGameTes
         double result = Double.parseDouble(System.getProperty(PREFIX + key, Double.toString(fallback)));
         if (!Double.isFinite(result) || result <= 0 || result > 3600) throw new AssertionError("invalid positive phase seconds: " + key);
         return result;
+    }
+
+    // Query only after the world pipeline has been created. Loading Iris does not imply an active pack.
+    private static Map<String, Object> shaderState() {
+        String expected = System.getProperty(PREFIX + "expectedShader", "");
+        Map<String, Object> state = new LinkedHashMap<>();
+        String name = "off";
+        try {
+            if (FabricLoader.getInstance().isModLoaded("iris")) {
+                var api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+                Object iris = api.getMethod("getInstance").invoke(null);
+                if ((boolean) api.getMethod("isShaderPackInUse").invoke(iris)) {
+                    name = (String) Class.forName("net.irisshaders.iris.Iris").getMethod("getCurrentPackName").invoke(null);
+                    Path folder = FabricLoader.getInstance().getGameDir().resolve("shaderpacks").toAbsolutePath().normalize();
+                    Path pack = folder.resolve(name).normalize();
+                    if (!folder.equals(pack.getParent()) || !Files.isRegularFile(pack))
+                        throw new AssertionError("Benchmark requires a shader pack archive in shaderpacks/: " + name);
+                    state.put("sha256", sha256(Files.readAllBytes(pack)));
+                    var options = new java.util.Properties();
+                    Path settings = pack.resolveSibling(name + ".txt");
+                    if (Files.exists(settings)) try (var stream = Files.newInputStream(settings)) { options.load(stream); }
+                    state.put("optionsSha256", sha256(JSON.toJson(new java.util.TreeMap<>(options)).getBytes(StandardCharsets.UTF_8)));
+                }
+            }
+        } catch (ReflectiveOperationException | IOException failure) {
+            throw new AssertionError("Cannot confirm the real shader pipeline", failure);
+        }
+        if (!expected.isBlank() && !expected.equals(name)) throw new AssertionError("Expected shader " + expected + ", got " + name);
+        state.put("name", name);
+        System.out.println("World benchmark shader: " + state);
+        return state;
     }
 
     private static Map<String, Object> metadata(String buildSha, String profileSha, String label) {

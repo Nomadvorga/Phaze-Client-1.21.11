@@ -14,7 +14,8 @@ public final class SkinAvatarCacheChecks {
         preloadRace(false);
         preloadRace(true);
         uploadFailure();
-        resourceReload();
+        // Exercise native uploads and late callbacks for many independent cache generations.
+        for (int cycle = 0; cycle < 2_048; cycle++) resourceReload();
         System.out.println("Skin avatar cache checks passed");
     }
 

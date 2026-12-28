@@ -330,6 +330,20 @@ tasks.register('verifyHudEffectsBenchmarkData', JavaExec) {
     }
 }
 
+tasks.register('compareWorldRender', JavaExec) {
+    group = 'verification'
+    description = 'Compare paired 3D matrix reports from two builds, with matching controls'
+    dependsOn 'testClasses'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vorga.phazeclient.benchmark.world.WorldRenderComparison'
+    doFirst {
+        for (key in ['worldBaseline', 'worldCandidate']) {
+            if (!project.hasProperty(key)) throw new GradleException("Required: -P${key}=dir1;dir2;dir3")
+            args project.property(key).toString()
+        }
+    }
+}
+
 tasks.register('benchmarkPredictionCpu', JavaExec) {
     group = 'verification'
     description = 'Optional CPU-only prediction comparison; not an in-game FPS/GPU benchmark'
@@ -388,8 +402,11 @@ loom {
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=phaze_preview_tests'
             vmArg '-Dphaze.rules.api=http://127.0.0.1:1'
+            if (project.hasProperty('worldBenchDisableNetworkSync')) {
+                vmArg '-Dfabric.client.gametest.disableNetworkSynchronizer=true'
+            }
             [worldBenchBuildSha: 'buildSha', worldBenchLabel: 'label',
-             worldBenchReportDir: 'reportDir', worldBenchCases: 'cases',
+             worldBenchReportDir: 'reportDir', worldBenchCases: 'cases', worldBenchExpectedShader: 'expectedShader',
              worldBenchWarmupSeconds: 'warmupSeconds', worldBenchSampleSeconds: 'sampleSeconds',
              worldBenchDiagnosticsSeconds: 'diagnosticsSeconds', worldBenchMaxFrames: 'maxFrames'].each { property, suffix ->
                 if (project.hasProperty(property)) vmArg "-Dphaze.worldBench.${suffix}=${project.property(property)}"
@@ -466,6 +483,10 @@ loom {
             runDir 'build/port-smoke-client'
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=phaze_port_smoke'
+            // Inspect final, transformed call sites in this isolated process only.
+            vmArg '-Dmixin.debug.export=true'
+            vmArg '-Dmixin.debug.export.decompile=false'
+            if (project.hasProperty('portReloadCycles')) vmArg "-Dphaze.port.reloadCycles=${project.property('portReloadCycles')}"
             vmArg '-Dphaze.rules.api=http://127.0.0.1:1'
         }
         packPreviewSmoke {

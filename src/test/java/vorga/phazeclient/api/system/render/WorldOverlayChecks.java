@@ -411,6 +411,11 @@ public final class WorldOverlayChecks {
             check(WorldOverlayRenderer.plainLabelBuffer(false) != WorldOverlayRenderer.plainLabelBuffer(true), "plain depth isolation");
             var page = net.minecraft.client.render.RenderLayers.text(net.minecraft.util.Identifier.ofVanilla("test"));
             var badge = WorldOverlayRenderer.LABELS.getBuffer(page);
+            var glyphFormat = (VertexFormat) field(WorldOverlayRenderer.class, "OVERLAY_GLYPH").get(null);
+            check(glyphFormat != VertexFormats.POSITION_COLOR_TEXTURE_LIGHT
+                    && glyphFormat.equals(VertexFormats.POSITION_COLOR_TEXTURE_LIGHT)
+                    && glyphFormat.getVertexSize() == page.getRenderPipeline().getVertexFormat().getVertexSize(),
+                    "late glyphs retain the pipeline stride without using the world glyph singleton");
             check(badge == WorldOverlayRenderer.LABELS.getBuffer(page), "label writer reused");
             check(badge != WorldOverlayRenderer.CONSUMERS.getBuffer(page), "TNT must not inherit label depth");
             List<?> active = (List<?>) field(WorldOverlayRenderer.class, "ACTIVE").get(null);

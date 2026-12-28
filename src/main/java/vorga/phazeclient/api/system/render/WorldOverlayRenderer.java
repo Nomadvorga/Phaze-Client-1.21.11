@@ -27,6 +27,7 @@ import vorga.phazeclient.implement.features.modules.overlay.HitRange;
 import vorga.phazeclient.implement.features.modules.trajectory.PredictionsRenderer;
 import vorga.phazeclient.implement.hitrange.HitRangeCircleRenderer;
 import vorga.phazeclient.mixins.RenderLayerSetupAccessor;
+import vorga.phazeclient.mixins.RenderPipelineFormatAccessor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -129,13 +130,33 @@ public final class WorldOverlayRenderer {
         return buffer(new Key(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR, texture, 1, depth, null, false, false));
     }
 
+    // Iris extends the world glyph format while collecting vertices. These batches are consumed
+    // after world rendering, using the original font pipeline and its unextended stride.
+    private static final VertexFormat OVERLAY_GLYPH = overlayGlyphFormat();
+
+    private static VertexFormat overlayGlyphFormat() {
+        VertexFormat vanilla = VertexFormats.POSITION_COLOR_TEXTURE_LIGHT;
+        var layout = VertexFormat.builder();
+        for (var element : vanilla.getElements()) layout.add(vanilla.getElementName(element), element);
+        VertexFormat copy = layout.build();
+        if (!copy.equals(vanilla)) throw new IllegalStateException("Unexpected glyph layout");
+        return copy;
+    }
+
+    private static VertexFormat deferredFormat(RenderLayer layer) {
+        var pipeline = layer.getRenderPipeline();
+        return pipeline instanceof RenderPipelineFormatAccessor declared
+                ? declared.phaze$getDeclaredFormat() : pipeline.getVertexFormat();
+    }
+
     private static BufferBuilder buffer(Key key) {
         Batch batch = BATCHES.computeIfAbsent(key, ignored -> new Batch());
         batch.lastUsed = frame;
         if (batch.builder == null) {
             batch.activeKey = key;
             ACTIVE.get(key.stage().ordinal()).add(batch);
-            batch.builder = new BufferBuilder(batch.allocator, key.mode, key.format);
+            VertexFormat format = key.format == VertexFormats.POSITION_COLOR_TEXTURE_LIGHT ? OVERLAY_GLYPH : key.format;
+            batch.builder = new BufferBuilder(batch.allocator, key.mode, format);
         }
         return batch.builder;
     }
@@ -152,7 +173,7 @@ public final class WorldOverlayRenderer {
         if (layer.getVertexFormat() == VertexFormats.POSITION_COLOR) {
             return buffer(layer.getDrawMode(), layer.getVertexFormat(), 1, true);
         }
-        BufferBuilder writer = buffer(new Key(layer.getDrawMode(), layer.getVertexFormat(), null, 1, true, layer, false, false));
+        BufferBuilder writer = buffer(new Key(layer.getDrawMode(), deferredFormat(layer), null, 1, true, layer, false, false));
         lastLayer = layer;
         lastWriter = writer;
         return writer;
@@ -162,7 +183,7 @@ public final class WorldOverlayRenderer {
     private static BufferBuilder lastLabelWriter;
     public static final VertexConsumerProvider LABELS = layer -> {
         if (lastLabelLayer == layer && lastLabelWriter != null) return lastLabelWriter;
-        BufferBuilder writer = buffer(new Key(layer.getDrawMode(), layer.getVertexFormat(), LABEL_PAGE,
+        BufferBuilder writer = buffer(new Key(layer.getDrawMode(), deferredFormat(layer), LABEL_PAGE,
                 1, true, layer, false, false));
         lastLabelLayer = layer;
         return lastLabelWriter = writer;
