@@ -33,6 +33,7 @@ public class BindSetting extends Setting {
         if (defaultKey == null) {
             defaultKey = key;
         }
+        if (this.key == key) return this;
         this.key = key;
         notifyChange();
         return this;

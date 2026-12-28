@@ -1,5 +1,8 @@
 package vorga.phazeclient.api.feature.module.setting;
 
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.Setter;
 import vorga.phazeclient.api.system.localization.LocalizationManager;
 
 import java.util.HashMap;
@@ -7,20 +10,25 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
 /** Per-control metadata. The locale and visibility can change while a screen is open. */
-final class SettingPresentation {
+public final class SettingPresentation {
     private static final Pattern SEPARATORS = Pattern.compile("[^a-z0-9]+");
-    final String label;
-    final String description;
-    String nameTranslationKey;
-    String descriptionTranslationKey;
-    private boolean registered;
+    @Getter private final String label;
+    @Getter private final String description;
+    @Getter private String nameTranslationKey;
+    @Getter private String descriptionTranslationKey;
     private Map<String, String> optionKeys = Map.of();
-    Supplier<Boolean> visible;
-    boolean fullWidth;
+    @Getter @Setter(AccessLevel.PACKAGE) private Supplier<Boolean> visible;
+    private boolean fullWidth;
+    @Setter(AccessLevel.PACKAGE) private BooleanSupplier fullWidthWhen;
+    @Setter(AccessLevel.PACKAGE) private UnaryOperator<String> descriptionFilter;
+    @Getter private String caption = "";
+    @Getter private String captionKey;
 
     SettingPresentation(String label, String description) {
         this.label = label;
@@ -41,7 +49,6 @@ final class SettingPresentation {
 
     /** Resolve stable IDs once. Locale changes only select the translated values. */
     String bind(String parent, String configId) {
-        registered = true;
         String id = segment(configId);
         String path = parent + "." + id;
         if (nameTranslationKey != null || id.isEmpty()) return path;
@@ -92,34 +99,43 @@ final class SettingPresentation {
         }
     }
 
-    String optionKey(String value) {
+    public String optionKey(String value) {
         return value == null ? null : optionKeys.get(value);
     }
 
-    String localizedOption(String value) {
+    public String localizedOption(String value) {
         return LocalizationManager.getInstance().getOrDefault(optionKey(value), value);
     }
 
-    String rowCaption(String key, String fallback) {
-        LocalizationManager manager = LocalizationManager.getInstance();
-        if (key != null) return manager.getOrDefault(key, fallback);
-        return label.equals(fallback) ? localizedName() : manager.translate(fallback);
+    void setCaption(String key, String fallback) {
+        captionKey = key;
+        caption = fallback == null ? "" : fallback;
     }
 
-    boolean isVisible() {
+    /** Secondary text (button or item row). User-provided text without a key is literal. */
+    public String localizedCaption() {
+        return LocalizationManager.getInstance().getOrDefault(captionKey, caption);
+    }
+
+    public boolean isVisible() {
         return visible == null || visible.get();
     }
 
-    String localizedName() {
-        LocalizationManager manager = LocalizationManager.getInstance();
-        if (!registered && nameTranslationKey == null) return manager.translate(label);
-        return manager.getOrDefault(nameTranslationKey, label);
+    void setFullWidth(boolean fullWidth) {
+        this.fullWidth = fullWidth;
+        fullWidthWhen = null;
     }
 
-    String localizedDescription() {
-        if (description == null || description.isEmpty()) return "";
-        LocalizationManager manager = LocalizationManager.getInstance();
-        if (!registered && descriptionTranslationKey == null) return manager.translate(description);
-        return manager.getOrDefault(descriptionTranslationKey, description);
+    public boolean isFullWidth() {
+        return fullWidthWhen != null ? fullWidthWhen.getAsBoolean() : fullWidth;
+    }
+
+    public String localizedName() {
+        return LocalizationManager.getInstance().getOrDefault(nameTranslationKey, label);
+    }
+
+    public String localizedDescription() {
+        String hint = LocalizationManager.getInstance().getOrDefault(descriptionTranslationKey, description == null ? "" : description);
+        return descriptionFilter == null ? hint : descriptionFilter.apply(hint);
     }
 }

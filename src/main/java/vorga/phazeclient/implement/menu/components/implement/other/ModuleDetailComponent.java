@@ -202,10 +202,8 @@ public class ModuleDetailComponent extends AbstractComponent {
         Matrix3x2fStack matrices = context.getMatrices();
         String description = module.getDisplayDescription();
         if (description == null || description.isEmpty()) {
-            description = "Custom themes for GUI";
+            description = Lang.t("module.no_description");
         }
-
-        description = Lang.translate(description);
 
         float descX = headerTextX();
         float descY = backButtonY() + DESCRIPTION_TOP_OFFSET;

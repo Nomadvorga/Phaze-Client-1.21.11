@@ -49,7 +49,7 @@ public final class TotemCounterHud extends RectHudModule implements HudContent, 
     public final BindSetting resetKey = new BindSetting("Reset Counters Keybind", "Clear all tracked totem pops in game")
             .setKey(GLFW.GLFW_KEY_UNKNOWN);
     public final ButtonSetting resetCounters = new ButtonSetting("Reset Counters", "Clear totem pops for every player, including Totem Tracker")
-            .setButtonName("Reset").setRunnable(this::resetWithFeedback);
+            .buttonCaption("setting.reset", "Reset").setRunnable(this::resetWithFeedback);
 
     private WeakReference<ClientPlayerEntity> owner = new WeakReference<>(null);
     private final Map<UUID, Integer> pops = new HashMap<>();

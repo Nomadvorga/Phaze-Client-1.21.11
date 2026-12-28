@@ -12,10 +12,27 @@ import java.util.function.Supplier;
 @Accessors(chain = true)
 public class ButtonSetting extends Setting {
     private Runnable runnable;
-    private String buttonName;
 
-    public ButtonSetting(String name, String description) {
-        super(name, description);
+    public ButtonSetting(String configId, String description) {
+        this(configId, configId, description);
+    }
+
+    public ButtonSetting(String configId, String label, String description) {
+        super(configId, label, description);
+        setSaveToConfig(false);
+    }
+
+    public ButtonSetting setButtonName(String label) {
+        return buttonCaption(null, label);
+    }
+
+    public ButtonSetting buttonCaption(String key, String label) {
+        setCaption(key, label);
+        return this;
+    }
+
+    public String getButtonName() {
+        return presentation().getCaption();
     }
 
     public ButtonSetting visible(Supplier<Boolean> visible) {

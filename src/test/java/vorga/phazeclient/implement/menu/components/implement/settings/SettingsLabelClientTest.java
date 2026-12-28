@@ -18,7 +18,7 @@ import vorga.phazeclient.implement.menu.components.implement.other.CheckComponen
 import java.util.List;
 
 public final class SettingsLabelClientTest implements FabricClientGameTest {
-    private static final String LONG_KEY = "Distance in blocks at which the fog reaches full opacity";
+    private static final String LONG_KEY = "control.custom_fog.distance.description";
 
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -38,7 +38,7 @@ public final class SettingsLabelClientTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 near(AbstractSettingComponent.ROW_HEIGHT, 23.5F, "standard setting row height is exactly 23.5 pixels");
                 check(MenuScreen.INSTANCE.getModuleDetailComponent().getModule() == fixture.module, "synthetic detail is open");
-                check(!Lang.translate(LONG_KEY).equals(LONG_KEY), "fixture uses real Russian Lang translation");
+                check(Lang.t(LONG_KEY).equals("Дальность в блоках, при которой туман достигает полной непрозрачности"), "fixture uses real Russian Lang translation");
                 for (AbstractSettingComponent row : rows()) {
                     check(row.label.state().isOverflowing(), "long RU label overflows: " + row.getSetting().getRawName());
                     check(row.height == AbstractSettingComponent.ROW_HEIGHT,
@@ -235,7 +235,7 @@ public final class SettingsLabelClientTest implements FabricClientGameTest {
     }
 
     private static String longTranslatedLabel() {
-        String translated = Lang.translate(LONG_KEY);
+        String translated = Lang.t(LONG_KEY);
         return translated + " / " + translated + " / " + translated;
     }
 

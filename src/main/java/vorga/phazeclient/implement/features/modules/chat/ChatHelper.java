@@ -277,7 +277,7 @@ public final class ChatHelper extends Module {
             content = net.minecraft.text.TextCodecs.CODEC.encodeStart(ops, line).result().map(Object::toString).orElse(content);
         }
         client.keyboard.setClipboard(content);
-        client.inGameHud.setOverlayMessage(Text.literal(Lang.RU.equals(Lang.getActive()) ? "Сообщение скопировано" : "Message copied"), false);
+        client.inGameHud.setOverlayMessage(Text.literal(Lang.t("alert.chat.copied")), false);
         return true;
     }
 

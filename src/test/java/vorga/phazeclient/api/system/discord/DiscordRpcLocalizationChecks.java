@@ -26,38 +26,44 @@ public final class DiscordRpcLocalizationChecks {
     }
 
     private static void labelsAndValues() {
-        Map<String, String> labels = Map.ofEntries(
-                Map.entry("Context", "Контекст"), Map.entry("Details", "Детали"),
-                Map.entry("State", "Состояние"), Map.entry("Server", "Сервер"),
-                Map.entry("Singleplayer", "Одиночная игра"), Map.entry("Menu", "Меню"),
-                Map.entry("General", "Общие"), Map.entry("Privacy", "Приватность"),
-                Map.entry("Show Server Name", "Показывать имя сервера"),
-                Map.entry("Show World Name", "Показывать название мира"),
-                Map.entry("Show Coordinates", "Показывать координаты"),
-                Map.entry("Timestamp", "Время"), Map.entry("Elapsed Time", "Прошедшее время"),
-                Map.entry("Session", "Сессия"), Map.entry("World", "Мир"), Map.entry("Off", "Выкл"));
-        labels.forEach(DiscordRpcLocalizationChecks::translation);
+        translation("setting.context", "Context", "Контекст");
+        translation("setting.details", "Details", "Детали");
+        translation("setting.state", "State", "Состояние");
+        translation("setting.server", "Server", "Сервер");
+        translation("setting.singleplayer", "Singleplayer", "Одиночная игра");
+        translation("setting.menu", "Menu", "Меню");
+        translation("setting.general", "General", "Общие");
+        translation("setting.privacy", "Privacy", "Приватность");
+        translation("setting.show_server_name", "Show Server Name", "Показывать имя сервера");
+        translation("setting.show_world_name", "Show World Name", "Показывать название мира");
+        translation("setting.show_coordinates", "Show Coordinates", "Показывать координаты");
+        translation("setting.timestamp", "Timestamp", "Время");
+        translation("setting.elapsed_time", "Elapsed Time", "Прошедшее время");
+        translation("setting.session", "Session", "Сессия");
+        translation("setting.world", "World", "Мир");
+        translation("setting.off", "Off", "Выкл");
     }
 
     private static void descriptions(Path root) throws IOException {
         String moduleSource = Files.readString(root.resolve(
                 "src/main/java/vorga/phazeclient/implement/features/modules/integration/DiscordRpc.java"));
-        Map<String, String> descriptions = Map.of(
-                "Discord Rich Presence: separate menu, singleplayer and server templates",
+        Map.of(
+                "setting.description.discord_rpc",
                 "Discord Rich Presence: отдельные шаблоны для меню, одиночной игры и сервера",
-                "Choose which Discord status templates to edit.",
+                "control.discord_rpc.context.description",
                 "Выберите шаблоны статуса Discord для редактирования.",
-                "Allow {server} and {server_name} to include server information. When OFF, their values are empty.",
+                "control.discord_rpc.show_server_name.description",
                 "Разрешить {server} и {server_name} отображать сведения о сервере. Если выключено, их значения пусты.",
-                "Allow {world_name} to include your singleplayer save name.",
+                "control.discord_rpc.show_world_name.description",
                 "Разрешить {world_name} отображать название сохранения одиночной игры.",
-                "Allow {x}, {y} and {z} to include your position.",
+                "control.discord_rpc.show_coordinates.description",
                 "Разрешить {x}, {y} и {z} отображать ваши координаты.",
-                "Session: time since the client launched. World: resets when you join a world. Off: no elapsed badge.",
-                "Сессия: время с запуска клиента. Мир: отсчёт сбрасывается при входе в мир. Выкл: не показывать прошедшее время.");
-        descriptions.forEach((english, russian) -> {
-            check(moduleSource.contains("\"" + english + "\""), "current module description: " + english);
-            translation(english, russian);
+                "control.discord_rpc.elapsed_time.description",
+                "Сессия: время с запуска клиента. Мир: отсчёт сбрасывается при входе в мир. Выкл: не показывать прошедшее время.").forEach((key, russian) -> {
+            Lang.setActive(Lang.EN);
+            String english = Lang.t(key);
+            check(moduleSource.contains("\"" + english + "\""), "current module description: " + key);
+            translation(key, english, russian);
         });
 
         List<String> tokens = DiscordPresenceRenderer.TOKENS;
@@ -72,11 +78,11 @@ public final class DiscordRpcLocalizationChecks {
         check(settingSource.contains("\"" + englishPrefix + "\""), "current Tab hint prefix");
         check(settingSource.contains("String.join(\", \", DiscordPresenceRenderer.TOKENS)"), "hint uses advertised tokens");
         check(settingSource.contains("\"" + englishSuffix + "\""), "current Tab hint suffix");
-        translation(englishPrefix + tokenList + englishSuffix,
+        translation("setting.description.discord_rpc.template", englishPrefix + tokenList + englishSuffix,
                 "Tab внутри {} - переменные. Shift+Tab - предыдущая. Доступны: " + tokenList
                         + ". Запасное значение: {ping|--}. Название мира и координаты требуют включения опций в разделе «Приватность».");
         Lang.setActive(Lang.RU);
-        for (String token : tokens) equal(Lang.translate(token), token, "literal token: " + token);
+        for (String token : tokens) equal(Lang.t(token), token, "literal token: " + token);
     }
 
     private static void canonicalStrings() {
@@ -84,19 +90,19 @@ public final class DiscordRpcLocalizationChecks {
         for (String text : List.of("Discord RPC", "Phaze Client", "discord_rpc", "Menu Details", "Menu State",
                 "Singleplayer Details", "Singleplayer State", "Playing on {server}", "In {dimension} as {player}",
                 "In the main menu", "Playing Phaze Client", "Playing Singleplayer", "{ping|--}", "Hide In Menus")) {
-            equal(Lang.translate(text), text, "canonical string remains unchanged: " + text);
+            equal(Lang.t(text), text, "canonical string remains unchanged: " + text);
         }
-        equal(Lang.translate(null), null, "null input");
-        equal(Lang.translate(""), "", "empty input");
+        equal(Lang.t(null), null, "null input");
+        equal(Lang.t(""), "", "empty input");
         Lang.setActive("unsupported-locale");
-        equal(Lang.translate("Context"), "Context", "unsupported locale falls back to English");
+        equal(Lang.t("setting.context"), "Context", "unsupported locale falls back to English");
     }
 
-    private static void translation(String english, String russian) {
+    private static void translation(String key, String english, String russian) {
         Lang.setActive(Lang.EN);
-        equal(Lang.translate(english), english, "English: " + english);
+        equal(Lang.t(key), english, "English: " + english);
         Lang.setActive(Lang.RU);
-        String actual = Lang.translate(english);
+        String actual = Lang.t(key);
         equal(actual, russian, "Russian: " + english);
         if (english.contains("{")) {
             equal(PLACEHOLDER.matcher(actual).results().map(match -> match.group()).toList(),

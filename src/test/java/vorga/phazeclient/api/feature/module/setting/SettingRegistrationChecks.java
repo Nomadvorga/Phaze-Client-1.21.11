@@ -22,6 +22,7 @@ public final class SettingRegistrationChecks {
         fixedChoices();
         dynamicChoices();
         rowLayout();
+        presentationMetadata();
         System.out.println("Setting registration, choice and layout checks passed");
     }
 
@@ -152,6 +153,27 @@ public final class SettingRegistrationChecks {
         check(!layout.shareRow(right, left), "Full-width control was paired");
         right.setFullWidth(false);
         check(layout.shareRow(left, right), "Explicit pair lost after width change");
+    }
+
+    private static void presentationMetadata() {
+        var width = new AtomicBoolean();
+        var setting = new BooleanSetting("stable/key", "Caption", "Hint");
+        setting.setFullWidthWhen(width::get);
+        var section = new SectionSetting("section-id", "Caption");
+        var repo = new SettingRepository("test");
+        repo.setup(section, setting);
+        check(!setting.presentation().isFullWidth(), "Width condition was ignored");
+        width.set(true);
+        check(setting.presentation().isFullWidth() && setting.isFullWidth(), "Width must be live");
+        setting.setFullWidth(false);
+        check(!setting.presentation().isFullWidth(), "Explicit width should supersede the condition");
+        check(repo.getByConfigId("Caption") == null && repo.getByConfigId("stable/key") == setting
+                && repo.getByConfigId("section-id") == section, "Labels leaked into profile identity");
+        check(!section.isSaveToConfig() && section.getName().equals("Caption"), "Section label and ID");
+        var button = new ButtonSetting("action", "Caption", "").buttonCaption("setting.add", "Add");
+        repo.setup(button);
+        reject(IllegalStateException.class, () -> button.buttonCaption("setting.reset", "Reset"));
+        check(button.getButtonName().equals("Add"), "Failed update changed registered caption");
     }
 
     private static void reject(Class<? extends RuntimeException> expected, Runnable action) {

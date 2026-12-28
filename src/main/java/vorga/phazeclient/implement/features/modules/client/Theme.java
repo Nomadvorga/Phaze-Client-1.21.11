@@ -42,6 +42,7 @@ public final class Theme extends Module {
             .range(MenuUiSettings.MIN_GUI_SCALE, MenuUiSettings.MAX_GUI_SCALE)
             .step(0.1F)
             .setValue(MenuUiSettings.DEFAULT_GUI_SCALE)
+            .onAdjustment(this::beginGuiScaleAdjustment, this::endGuiScaleAdjustment)
             .onChange(ignored -> applyGuiScale());
 
 

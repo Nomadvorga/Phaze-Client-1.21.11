@@ -1,6 +1,5 @@
 package vorga.phazeclient.api.feature.module.setting;
 
-import vorga.phazeclient.api.feature.module.setting.implement.ButtonSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.MultiColorSetting;
 import vorga.phazeclient.base.trait.Setupable;
@@ -72,7 +71,7 @@ public class SettingRepository implements Setupable {
     }
 
     private static boolean persisted(Setting setting) {
-        return setting.isSaveToConfig() && !(setting instanceof ButtonSetting);
+        return setting.isSaveToConfig();
     }
 
     private void bind(Setting setting, String parent) {

@@ -5,7 +5,9 @@ import lombok.Setter;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.function.Supplier;
 
 public class Setting {
@@ -15,8 +17,31 @@ public class Setting {
     private String moduleContext;
     @Getter @Setter
     private boolean saveToConfig = true;
-    @Setter
     private static volatile Consumer<Setting> globalChangeListener;
+    private static final SettingChanges<Setting> GLOBAL_CHANGES = new SettingChanges<>();
+    private volatile SettingChanges<Setting> changes;
+
+    @FunctionalInterface
+    public interface Subscription extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    /** Legacy single slot. Passing null clears only this slot, never other owners' subscriptions. */
+    public static void setGlobalChangeListener(Consumer<Setting> listener) {
+        globalChangeListener = listener;
+    }
+
+    /** Observes writes, including changes to a preserved profile token with the same effective value. */
+    public static Subscription subscribeGlobal(Consumer<Setting> listener) {
+        return GLOBAL_CHANGES.subscribe(listener)::run;
+    }
+
+    /** Synchronous on the writer's thread. The caller owns the returned, idempotent handle. */
+    public final synchronized Subscription subscribe(Consumer<Setting> listener) {
+        if (changes == null) changes = new SettingChanges<>();
+        return changes.subscribe(listener)::run;
+    }
 
     public Setting(String configId) {
         this(configId, null);
@@ -31,7 +56,12 @@ public class Setting {
     public Setting(String configId, String label, String description) {
         if (configId == null || configId.isBlank()) throw new IllegalArgumentException("Empty setting ID");
         this.configId = configId;
-        this.presentation = new SettingPresentation(label, description);
+        this.presentation = new SettingPresentation(label == null || label.isBlank() ? configId : label, description);
+    }
+
+    /** Live presentation view. Reading it cannot mutate the stored value or profile identity. */
+    public final SettingPresentation presentation() {
+        return presentation;
     }
 
     public final String getConfigId() {
@@ -59,11 +89,11 @@ public class Setting {
     }
 
     public final String getNameTranslationKey() {
-        return presentation.nameTranslationKey;
+        return presentation.getNameTranslationKey();
     }
 
     public final String getDescriptionTranslationKey() {
-        return presentation.descriptionTranslationKey;
+        return presentation.getDescriptionTranslationKey();
     }
 
     final String bindPresentation(String parent) {
@@ -97,8 +127,9 @@ public class Setting {
         return presentation.optionKey(value);
     }
 
-    protected final String rowCaption(String key, String fallback) {
-        return presentation.rowCaption(key, fallback);
+    protected final void setCaption(String key, String fallback) {
+        if (moduleContext != null) throw new IllegalStateException("Caption already registered: " + configId);
+        presentation.setCaption(key, fallback);
     }
 
     public final String getOptionLabel(String value) {
@@ -110,19 +141,27 @@ public class Setting {
     }
 
     public void setVisible(Supplier<Boolean> visible) {
-        presentation.visible = visible;
+        presentation.setVisible(visible);
     }
 
     public Supplier<Boolean> getVisible() {
-        return presentation.visible;
+        return presentation.getVisible();
     }
 
     public boolean isFullWidth() {
-        return presentation.fullWidth;
+        return presentation.isFullWidth();
     }
 
     public void setFullWidth(boolean fullWidth) {
-        presentation.fullWidth = fullWidth;
+        presentation.setFullWidth(fullWidth);
+    }
+
+    public final void setFullWidthWhen(BooleanSupplier condition) {
+        presentation.setFullWidthWhen(condition);
+    }
+
+    protected final void setDescriptionFilter(UnaryOperator<String> filter) {
+        presentation.setDescriptionFilter(filter);
     }
 
     public Setting fullWidth(boolean fullWidth) {
@@ -131,11 +170,11 @@ public class Setting {
     }
 
     public String getNameKey() {
-        return presentation.label;
+        return presentation.getLabel();
     }
 
     public String getDescriptionKey() {
-        return presentation.description;
+        return presentation.getDescription();
     }
 
     public String getName() {
@@ -143,7 +182,7 @@ public class Setting {
     }
 
     public String getRawName() {
-        return presentation.label;
+        return presentation.getLabel();
     }
 
     public String getDescription() {
@@ -151,7 +190,7 @@ public class Setting {
     }
 
     public String getRawDescription() {
-        return presentation.description == null ? "" : presentation.description;
+        return presentation.getDescription() == null ? "" : presentation.getDescription();
     }
 
     @Deprecated
@@ -178,5 +217,8 @@ public class Setting {
     protected void notifyChange() {
         Consumer<Setting> listener = globalChangeListener;
         if (listener != null) listener.accept(this);
+        GLOBAL_CHANGES.publish(this);
+        SettingChanges<Setting> local = changes;
+        if (local != null) local.publish(this);
     }
 }

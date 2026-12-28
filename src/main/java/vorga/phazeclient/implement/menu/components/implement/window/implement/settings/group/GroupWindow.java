@@ -7,6 +7,7 @@ import org.joml.Matrix3x2fStack;
 import lombok.Getter;
 import vorga.phazeclient.implement.menu.components.implement.settings.TextComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.SettingComponents;
+import vorga.phazeclient.implement.menu.components.implement.settings.SettingLabel;
 import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
 import vorga.phazeclient.implement.menu.font.GuiFonts;
 
@@ -30,6 +31,7 @@ public class GroupWindow extends AbstractWindow {
     private static final float HEADER = 19, FOOTER = 6, MAX_HEIGHT = 200;
     private final List<AbstractSettingComponent> components = new ArrayList<>();
     private final GroupSetting setting;
+    private final SettingLabel title = new SettingLabel();
     private float cachedComponentHeight = 0.0F;
 
     public GroupWindow(GroupSetting setting) {
@@ -58,7 +60,10 @@ public class GroupWindow extends AbstractWindow {
                 .round(4).thickness(2).softness(1).outlineColor(applyGlobalAlpha(ColorUtil.getOutline())).color(applyGlobalAlpha(ColorUtil.getGuiRectColor(1))).build());
 
 
-        GuiFonts.getSize(15, INTER_BOLD).drawString(context.getMatrices(), setting.getLocalizedName(), x + 9, y + 10, applyGlobalAlpha(ColorUtil.getText()));
+        var font = GuiFonts.getSize(15, INTER_BOLD);
+        String caption = title.singleLine(setting.getName());
+        title.render(matrix, font, caption, x + 9, y + 10, x + width - 9, y, HEADER, applyGlobalAlpha(ColorUtil.getText()));
+        title.updateHover(MathUtil.isHovered(mouseX, mouseY, x, y, width, HEADER));
 
         float top = y + HEADER;
         float viewport = height - HEADER - FOOTER;

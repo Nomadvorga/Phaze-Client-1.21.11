@@ -2,11 +2,8 @@ package vorga.phazeclient.api.feature.module.setting.implement;
 import lombok.Getter;
 import lombok.Setter;
 import vorga.phazeclient.api.feature.module.setting.Setting;
-import vorga.phazeclient.base.util.math.MathUtil;
-import java.awt.*;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import static vorga.phazeclient.base.util.math.MathUtil.*;
 @Getter
 @Setter
 public class ColorSetting extends Setting {
@@ -80,18 +77,22 @@ public class ColorSetting extends Setting {
         return this;
     }
     public void setHue(float hue) {
+        if (this.hue == hue) return;
         this.hue = hue;
         notifyColorChange();
     }
     public void setSaturation(float saturation) {
+        if (this.saturation == saturation) return;
         this.saturation = saturation;
         notifyColorChange();
     }
     public void setBrightness(float brightness) {
+        if (this.brightness == brightness) return;
         this.brightness = brightness;
         notifyColorChange();
     }
     public void setAlpha(float alpha) {
+        if (this.alpha == alpha) return;
         this.alpha = alpha;
         notifyColorChange();
     }
@@ -107,10 +108,12 @@ public class ColorSetting extends Setting {
                 getGreen(color),
                 getBlue(color)
         );
+        float opacity = (color >>> 24) / 255f;
+        if (hue == hsb[0] && saturation == hsb[1] && brightness == hsb[2] && alpha == opacity) return;
         hue = hsb[0];
         saturation = hsb[1];
         brightness = hsb[2];
-        alpha = (MathUtil.getAlpha(color) / 255f);
+        alpha = opacity;
         notifyColorChange();
     }
     @Override

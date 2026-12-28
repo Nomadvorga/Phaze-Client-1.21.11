@@ -67,7 +67,7 @@ public final class FullLoggingClientTest implements FabricClientGameTest {
             FullLog.event(marker, "BEGIN");
             client.setScreen(new MainMenuScreen());
             client.currentScreen.children().stream()
-                    .filter(child -> child instanceof ButtonWidget button && button.getMessage().getString().equals(Lang.translate("Singleplayer")))
+                    .filter(child -> child instanceof ButtonWidget button && button.getMessage().getString().equals(Lang.t("setting.singleplayer")))
                     .map(child -> (ButtonWidget) child).findFirst().orElseThrow().onPress(new KeyInput(GLFW.GLFW_KEY_ENTER, 0, 0));
             MenuScreen.INSTANCE.openGui();
             MenuScreen.INSTANCE.openModuleDetail(settings);
@@ -118,7 +118,7 @@ public final class FullLoggingClientTest implements FabricClientGameTest {
             String log = all.substring(all.indexOf("[" + marker + "]"));
             check(log.contains("CheckboxComponent") && log.contains("Hide All Other Cosmetics"), "GUI identifies exact component/setting");
             check(log.contains("CLICK_HANDLED") && log.contains(" x=") && log.contains(" y="), "GUI handled click has coordinates");
-            check(log.contains("BUTTON_PRESS") && log.contains("label=" + Lang.translate("Singleplayer")), "Custom main menu button has label");
+            check(log.contains("BUTTON_PRESS") && log.contains("label=" + Lang.t("setting.singleplayer")), "Custom main menu button has label");
             check(log.contains("PHAZE_HUD_TRANSFORM") && log.contains("hudX=88.0") && log.contains("hudY=99.0"), "HUD movement captured");
             check(log.contains("SMOKE_EXPECTED_ERROR") && log.contains("full-log-test-stack") && log.contains("FullLoggingClientTest"), "Full error stack captured");
             check(all.contains("APPLIED_OK") && all.contains("tracedMethods="), "Real mixin lifecycle recorded");

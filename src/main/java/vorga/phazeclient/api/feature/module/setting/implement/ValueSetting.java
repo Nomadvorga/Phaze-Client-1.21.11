@@ -13,11 +13,8 @@ public class ValueSetting extends Setting {
     private float value, min, max;
     @Setter(AccessLevel.NONE)
     private float serializedValue;
-    private boolean integer;
+    private final SliderInput input = new SliderInput();
     private Float defaultValue;
-    private float step = 0.1f;
-    private float snapTarget;
-    private float snapRadius;
     private Consumer<Float> onChangeCallback;
     public ValueSetting(String configId, String description) {
         this(configId, configId, description);
@@ -41,7 +38,7 @@ public class ValueSetting extends Setting {
     }
     public ValueSetting range(int min, int max) {
         range((float) min, (float) max);
-        this.integer = true;
+        input.setInteger(true);
         return this;
     }
     public ValueSetting setMin(float min) {
@@ -51,23 +48,37 @@ public class ValueSetting extends Setting {
         return range(min, max);
     }
     public ValueSetting step(float step) {
-        this.step = step;
+        input.setStep(step);
         return this;
     }
     public ValueSetting snapTo(float target, float radius) {
-        this.snapTarget = target;
-        this.snapRadius = Math.abs(radius);
+        input.setSnapTarget(target);
+        input.setSnapRadius(Math.abs(radius));
         return this;
     }
     public ValueSetting snapToDefault(float radius) {
         return snapTo(defaultValue != null ? defaultValue : value, radius);
     }
     public float applySnap(float raw) {
-        if (snapRadius <= 0.0F) {
-            return raw;
-        }
-        return Math.abs(raw - snapTarget) <= snapRadius ? snapTarget : raw;
+        return input.applySnap(raw);
     }
+
+    public ValueSetting onAdjustment(Runnable begin, Runnable end) {
+        input.setBeginAdjustment(begin);
+        input.setEndAdjustment(end);
+        return this;
+    }
+
+    // Keep the fluent declaration API for existing modules.
+    public boolean isInteger() { return input.isInteger(); }
+    public float getStep() { return input.getStep(); }
+    public float getSnapTarget() { return input.getSnapTarget(); }
+    public float getSnapRadius() { return input.getSnapRadius(); }
+    public ValueSetting setInteger(boolean integer) { input.setInteger(integer); return this; }
+    public ValueSetting setStep(float step) { return step(step); }
+    public ValueSetting setSnapTarget(float target) { input.setSnapTarget(target); return this; }
+    public ValueSetting setSnapRadius(float radius) { input.setSnapRadius(radius); return this; }
+
     public int getInt() {
         return (int) value;
     }

@@ -107,6 +107,10 @@ public final class BuiltinModulesChecks {
         try {
             for (String locale : List.of(LocalizationManager.RUSSIAN, LocalizationManager.ENGLISH)) {
                 catalog.setActive(locale);
+                String description = module.getDescriptionTranslationKey();
+                if (!catalog.hasKey(description) || !catalog.get(description).equals(module.getDisplayDescription())) {
+                    throw new AssertionError("Missing or unused module description " + description + " in " + locale);
+                }
                 verifyTranslations(catalog, module.getIdentifier(), module.settings());
                 if (!profile.equals(SettingSerializer.writeFlat(module))) {
                     throw new AssertionError("Locale changed serialized settings in " + module.getIdentifier());
@@ -120,6 +124,11 @@ public final class BuiltinModulesChecks {
     private static void verifyTranslations(LocalizationManager catalog, String parent, List<Setting> settings) {
         for (Setting setting : settings) {
             String path = parent + "/" + setting.getConfigId();
+            String caption = setting.presentation().getCaptionKey();
+            if (caption != null && (!catalog.hasKey(caption)
+                    || !catalog.get(caption).equals(setting.presentation().localizedCaption()))) {
+                throw new AssertionError("Missing or unused secondary caption for " + path + " in " + catalog.getActive());
+            }
             String name = setting.getNameTranslationKey();
             if (name == null || !catalog.hasKey(name) || !catalog.get(name).equals(setting.getName()) || setting.getName().isBlank()) {
                 throw new AssertionError("Missing or unused label for " + path + " in " + catalog.getActive());
@@ -128,6 +137,7 @@ public final class BuiltinModulesChecks {
                 String hint = setting.getDescriptionTranslationKey();
                 // Discord narrows the list of supported template variables at runtime.
                 if (hint == null || !catalog.hasKey(hint) || setting.getDescription().isBlank()
+                        || !setting.presentation().localizedDescription().equals(setting.getDescription())
                         || (!(setting instanceof DiscordTemplateSetting) && !catalog.get(hint).equals(setting.getDescription()))) {
                     throw new AssertionError("Missing or unused description for " + path + " in " + catalog.getActive());
                 }

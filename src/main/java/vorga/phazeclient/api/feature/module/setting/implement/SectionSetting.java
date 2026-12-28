@@ -5,8 +5,12 @@ import vorga.phazeclient.api.feature.module.setting.Setting;
 import java.util.function.Supplier;
 
 public class SectionSetting extends Setting {
-    public SectionSetting(String name) {
-        super(name);
+    public SectionSetting(String configId) {
+        this(configId, configId);
+    }
+
+    public SectionSetting(String configId, String label) {
+        super(configId, label, null);
         setSaveToConfig(false);
         setFullWidth(true);
     }

@@ -58,8 +58,6 @@ public class ItemPickerSetting extends Setting {
     private boolean clearable = true;
     private boolean defaultClearable = true;
 
-    private String rowLabel = "";
-    private String rowLabelKey;
     private int[] colorPresets = DEFAULT_COLOR_PRESETS.clone();
 
     public ItemPickerSetting(String configId, String description, int defaultColor) {
@@ -82,9 +80,7 @@ public class ItemPickerSetting extends Setting {
     }
 
     public ItemPickerSetting rowLabel(String key, String rowLabel) {
-        if (getModuleContext() != null) throw new IllegalStateException("Row already bound: " + getConfigId());
-        this.rowLabelKey = key;
-        this.rowLabel = rowLabel == null ? "" : rowLabel;
+        setCaption(key, rowLabel);
         return this;
     }
 
@@ -134,12 +130,21 @@ public class ItemPickerSetting extends Setting {
         return displayName;
     }
 
+    public String getRowLabel() {
+        return presentation().getCaption();
+    }
+
+    public String getRowLabelKey() {
+        return presentation().getCaptionKey();
+    }
+
     public String getRowTitle() {
         if (pickerEnabled && hasSelection() && displayName != null && !displayName.isBlank()) {
             return displayName;
         }
-        if (rowLabel != null && !rowLabel.isBlank()) {
-            return rowCaption(rowLabelKey, rowLabel);
+        if (!getRowLabel().isBlank()) {
+            if (getRowLabelKey() == null && getConfigId().equals(getRowLabel())) return getName();
+            return presentation().localizedCaption();
         }
         if (hasSelection()) {
             return getDisplayName();

@@ -69,9 +69,7 @@ final class ScreenshotClipboard {
                 }
             }
             if (!copyViaWindowsBridge(shot)) {
-                report(receiver, Lang.RU.equals(Lang.getActive())
-                        ? "Screencopy: основной способ и резервный мост недоступны"
-                        : "Screencopy failed: native + bridge unavailable");
+                report(receiver, Lang.t("alert.screencopy.bridge_unavailable"));
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();

@@ -26,7 +26,7 @@ public class MultiColorSetting extends Setting {
         if (getModuleContext() != null) throw new IllegalStateException("Palette already registered");
         var replacement = new ArrayList<ColorSetting>(colorNames.length);
         for (int i = 0; i < colorNames.length; i++) {
-            replacement.add(new ColorSetting(colorNames[i], "Color " + (i + 1) + " for " + getName()).visible(getVisible()));
+            replacement.add(new ColorSetting(colorNames[i], "Color " + (i + 1) + " for " + getRawName()).visible(getVisible()));
         }
         colors.clear();
         colors.addAll(replacement);

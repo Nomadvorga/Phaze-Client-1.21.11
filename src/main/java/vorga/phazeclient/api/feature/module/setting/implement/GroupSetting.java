@@ -37,7 +37,7 @@ public class GroupSetting extends Setting {
         this.checkbox = checkbox;
     }
     public GroupSetting settings(Setting... setting) {
-        if (getModuleContext() != null) throw new IllegalStateException("Cannot add children after registration: " + getNameKey());
+        if (getModuleContext() != null) throw new IllegalStateException("Cannot add children after registration: " + getConfigId());
         children.addAll(List.of(setting));
         return this;
     }
@@ -61,6 +61,7 @@ public class GroupSetting extends Setting {
         if (defaultValue == null) {
             defaultValue = value;
         }
+        if (this.value == value) return this;
         this.value = value;
         notifyChange();
         return this;

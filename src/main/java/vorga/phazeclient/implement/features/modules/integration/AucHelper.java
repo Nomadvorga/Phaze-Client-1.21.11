@@ -59,7 +59,7 @@ public final class AucHelper extends Module {
         ItemStack stack = mc.player.getMainHandStack();
         if (stack == null || stack.isEmpty()) {
             mc.player.sendMessage(Text.literal("[Auc Helper] ")
-                    .append(Text.literal(Lang.RU.equals(Lang.getActive()) ? "рука пуста" : "hand is empty"))
+                    .append(Text.literal(Lang.t("alert.auction.hand_empty")))
                     .formatted(Formatting.RED), true);
             return;
         }

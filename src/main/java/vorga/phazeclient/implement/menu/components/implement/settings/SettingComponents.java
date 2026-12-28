@@ -6,31 +6,62 @@ import vorga.phazeclient.implement.menu.components.implement.settings.multiselec
 import vorga.phazeclient.implement.menu.components.implement.settings.select.SelectComponent;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
-/** The menu owns the mapping from module settings to visual controls. */
+/** Factories are consulted when a screen is built, never during layout or rendering. */
 public final class SettingComponents {
+    private static final Map<Class<?>, Function<Setting, AbstractSettingComponent>> FACTORIES = new ConcurrentHashMap<>();
+
+    static {
+        register(BooleanSetting.class, CheckboxComponent::new);
+        register(BindSetting.class, BindComponent::new);
+        register(ColorSetting.class, ColorComponent::new);
+        register(TextSetting.class, TextComponent::new);
+        register(ValueSetting.class, ValueComponent::new);
+        register(GroupSetting.class, GroupComponent::new);
+        register(ButtonSetting.class, SButtonComponent::new);
+        register(ItemPickerSetting.class, ItemPickerComponent::new);
+        register(SelectSetting.class, SelectComponent::new);
+        register(MultiSelectSetting.class, MultiSelectComponent::new);
+        register(MultiColorSetting.class, MultiColorComponent::new);
+        register(SectionSetting.class, SectionComponent::new);
+        register(WaypointListSetting.class, WaypointListComponent::new);
+    }
+
     private SettingComponents() {}
+
+    /** An extension can specialize a subtype without replacing the built-in control for its parent. */
+    public static <S extends Setting> Registration register(Class<S> type,
+            Function<? super S, ? extends AbstractSettingComponent> factory) {
+        Objects.requireNonNull(factory);
+        if (type == Setting.class) throw new IllegalArgumentException("Register a concrete setting subtype");
+        Function<Setting, AbstractSettingComponent> checked = setting -> factory.apply(type.cast(setting));
+        if (FACTORIES.putIfAbsent(type, checked) != null) {
+            throw new IllegalStateException("Menu control already registered for " + type.getName());
+        }
+        return () -> FACTORIES.remove(type, checked);
+    }
+
+    public interface Registration extends AutoCloseable {
+        @Override
+        void close();
+    }
 
     public static void addAll(List<Setting> settings, List<AbstractSettingComponent> components) {
         for (Setting setting : settings) components.add(create(setting));
     }
 
-    private static AbstractSettingComponent create(Setting setting) {
-        return switch (setting) {
-            case BooleanSetting value -> new CheckboxComponent(value);
-            case BindSetting value -> new BindComponent(value);
-            case ColorSetting value -> new ColorComponent(value);
-            case TextSetting value -> new TextComponent(value);
-            case ValueSetting value -> new ValueComponent(value);
-            case GroupSetting value -> new GroupComponent(value);
-            case ButtonSetting value -> new SButtonComponent(value);
-            case ItemPickerSetting value -> new ItemPickerComponent(value);
-            case SelectSetting value -> new SelectComponent(value);
-            case MultiSelectSetting value -> new MultiSelectComponent(value);
-            case MultiColorSetting value -> new MultiColorComponent(value);
-            case SectionSetting value -> new SectionComponent(value);
-            case WaypointListSetting value -> new WaypointListComponent(value);
-            default -> throw new IllegalArgumentException("Missing menu control for " + setting.getClass().getName());
-        };
+    public static AbstractSettingComponent create(Setting setting) {
+        for (Class<?> type = setting.getClass(); type != Setting.class; type = type.getSuperclass()) {
+            var factory = FACTORIES.get(type);
+            if (factory == null) continue;
+            AbstractSettingComponent component = Objects.requireNonNull(factory.apply(setting));
+            if (component.getSetting() != setting) throw new IllegalStateException("Factory bound a different setting");
+            return component;
+        }
+        throw new IllegalArgumentException("Missing menu control for " + setting.getClass().getName());
     }
 }

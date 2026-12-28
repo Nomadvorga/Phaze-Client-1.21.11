@@ -62,16 +62,16 @@ public final class NametagHud extends RectHudModule {
         if (!isEnabled() || key < 0) return;
         if (toggleAll.getKey() == key) {
             hideAll = !hideAll;
-            notifyToggle(hideAll ? "Nametags hidden" : "Nametags visible");
+            notifyToggle(hideAll ? Lang.t("setting.nametags_hidden") : Lang.t("setting.nametags_visible"));
         } else if (togglePlayers.getKey() == key) {
             hidePlayers = !hidePlayers;
-            notifyToggle(hidePlayers ? "Player nametags hidden" : "Player nametags visible");
+            notifyToggle(hidePlayers ? Lang.t("setting.player_nametags_hidden") : Lang.t("setting.player_nametags_visible"));
         }
     }
 
     private void notifyToggle(String message) {
         var player = MinecraftClient.getInstance().player;
-        if (toggleMessage.isValue() && player != null) player.sendMessage(Text.literal(Lang.translate(message)), false);
+        if (toggleMessage.isValue() && player != null) player.sendMessage(Text.literal(message), false);
     }
 
     public boolean shouldHide(boolean player) {

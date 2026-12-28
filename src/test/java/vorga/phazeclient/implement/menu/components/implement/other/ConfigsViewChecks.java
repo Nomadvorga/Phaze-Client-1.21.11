@@ -65,6 +65,10 @@ public final class ConfigsViewChecks {
             Lang.setActive(Lang.RU);
             check(modified.invoke(view, now, millis(2026, 12, 2, 12, 5)).equals("Сегодня, 12:05"), "Russian today metadata");
             check(modified.invoke(view, now, millis(2026, 12, 1, 21, 7)).equals("Вчера, 21:07"), "Russian yesterday metadata");
+            check(modified.invoke(view, now, now - 22 * 60_000L).equals("22 минуты назад"), "Russian relative date");
+            check(modified.invoke(view, now, now - 12 * 60_000L).equals("12 минут назад"), "Russian teens");
+            Lang.setActive(Lang.EN);
+            check(modified.invoke(view, now, now - 22 * 60_000L).equals("22 minutes ago"), "English relative date");
             check(modified.invoke(view, now, 0L).equals("—"), "missing modification time");
             check(size.invoke(view, 1024L).equals("1.0 KB"), "compact size retains stored units");
         } finally {

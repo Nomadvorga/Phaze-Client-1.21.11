@@ -28,6 +28,7 @@ public class Module extends SettingRepository {
 
     String name;
     String visibleName;
+    String descriptionTranslationKey;
     ModuleCategory category;
     @NonFinal ModuleCategory secondaryCategory;
     boolean showEnable;
@@ -58,6 +59,7 @@ public class Module extends SettingRepository {
         super(extractModuleContext(name));
         this.name = name;
         this.visibleName = visibleName;
+        this.descriptionTranslationKey = "setting.description." + settingOwner();
         this.category = category;
         this.secondaryCategory = null;
         this.showEnable = showEnable;
@@ -242,7 +244,7 @@ public class Module extends SettingRepository {
     }
 
     public String getDisplayDescription() {
-        return LocalizationManager.getInstance().translate(getDescription());
+        return LocalizationManager.getInstance().getOrDefault(descriptionTranslationKey, getDescription());
     }
 
     public String getDescription() {

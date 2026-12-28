@@ -57,14 +57,16 @@ public final class MenuLocalizationChecks {
             settings.customLoadingScreen.setValue(false);
             check(!MenuUiSettings.isCustomLoadingScreenEnabled(), "setting change updates bootstrap-safe state");
             settings.customLoadingScreen.setValue(true);
-            check(new SectionSetting("General").getName().equals("Общие"), "section inside settings is translated");
+            SectionSetting general = new SectionSetting("General");
             SelectSetting mode = new SelectSetting("Mode", "Glint color mode")
                     .value("Custom", "Rainbow", "Turquoise", "Golden", "Ruby").selected("Turquoise");
+            new Module("glint_colorizer", ModuleCategory.OTHER).setup(general, mode);
+            check(general.getName().equals("Общие"), "section inside settings is translated");
             check(mode.getName().equals("Режим"), "setting label is translated");
             check(mode.getDescription().equals("Режим цвета зачарования"), "setting description is translated");
-            check(Lang.translate(mode.getSelected()).equals("Бирюзовый"), "selected value has a Russian display label");
-            check(Lang.translate("Golden").equals("Золотой"), "golden preset is translated");
-            check(Lang.translate("Ruby").equals("Рубиновый"), "ruby preset is translated");
+            check(mode.getSelectedLocalized().equals("Бирюзовый"), "selected value has a Russian display label");
+            check(mode.getOptionLabel("Golden").equals("Золотой"), "golden preset is translated");
+            check(mode.getOptionLabel("Ruby").equals("Рубиновый"), "ruby preset is translated");
             check(mode.getRawName().equals("Mode") && mode.getSelected().equals("Turquoise"), "config keys/values remain English");
             check(mode.getRawDescription().equals("Glint color mode"), "raw description unchanged");
             DiscordRpc discord = DiscordRpc.getInstance();
@@ -84,14 +86,14 @@ public final class MenuLocalizationChecks {
             Lang.setActive(Lang.EN);
             check(discord.showWorldName.getName().equals("Show World Name"),
                     "world-name privacy keeps its English label in English");
-            check(mode.getName().equals("Mode") && Lang.translate(mode.getSelected()).equals("Turquoise"), "English settings remain English");
+            check(mode.getName().equals("Mode") && mode.getSelectedLocalized().equals("Turquoise"), "English settings remain English");
             checkModuleGrouping();
             String lowHpDescription = "Warning vignette tint and intensity (alpha)";
             Lang.setActive(Lang.RU);
-            check(Lang.translate(lowHpDescription).equals("Цвет и интенсивность виньетки предупреждения (альфа-канал)"),
+            check(Lang.t("control.low_health_warning.color.description").equals("Цвет и интенсивность виньетки предупреждения (альфа-канал)"),
                     "new Low HP color description is translated");
             Lang.setActive(Lang.EN);
-            check(Lang.translate(lowHpDescription).equals(lowHpDescription), "Low HP English description unchanged");
+            check(Lang.t("control.low_health_warning.color.description").equals(lowHpDescription), "Low HP English description unchanged");
         } finally {
             Lang.setActive(previousLocale);
         }
@@ -130,7 +132,7 @@ public final class MenuLocalizationChecks {
         check(sounds.soundType.getList().equals(soundChoices), "sound choice config values remain English");
         Lang.setActive(Lang.RU);
         for (String choice : soundChoices) {
-            check(!Lang.translate(choice).equals(choice), "sound choice has a Russian display label: " + choice);
+            check(!sounds.soundType.getOptionLabel(choice).equals(choice), "sound choice has a Russian display label: " + choice);
         }
     }
 

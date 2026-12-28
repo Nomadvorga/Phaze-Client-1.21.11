@@ -60,7 +60,7 @@ public final class HorseStatsHud extends Module {
     }
 
     private Stats last;
-    private String score, speedText, jumpText, healthText;
+    private String score, rating, speedText, jumpText, healthText;
 
     public void draw(DrawContext ctx, TextRenderer font, AbstractHorseEntity horse,
                      boolean compact, int x, int y, int titleEnd) {
@@ -71,6 +71,7 @@ public final class HorseStatsHud extends Module {
         if (last == null || last.speed != speed || last.jump != jump || last.health != health || last.russian != ru) {
             last = new Stats(speed, jump, health, ru);
             score = last.format(last.rating()) + "%";
+            rating = Lang.t("horse.score").replace("%s", score);
             speedText = last.format(last.blocksPerSecond());
             jumpText = last.format(last.jumpHeight());
             healthText = last.format(health * .5);
@@ -87,12 +88,11 @@ public final class HorseStatsHud extends Module {
             ctx.drawText(font, score, right - font.getWidth(score), top, ink, false);
             return;
         }
-        String rating = (ru ? "Оценка " : "Score ") + score;
         int left = 124 - font.getWidth(rating) / 2;
         ctx.drawText(font, rating, x + left, headerY(ctx, x, y, titleEnd, left), ink, false);
-        row(ctx, font, x + 82, y + 20, ru ? "Скорость" : "Speed", speedText, blue, ink, last.speedRatio());
-        row(ctx, font, x + 82, y + 37, ru ? "Прыжок" : "Jump", jumpText, green, ink, last.jumpRatio());
-        row(ctx, font, x + 82, y + 54, ru ? "Здоровье" : "Health", healthText, red, ink, last.healthRatio());
+        row(ctx, font, x + 82, y + 20, Lang.t("horse.speed"), speedText, blue, ink, last.speedRatio());
+        row(ctx, font, x + 82, y + 37, Lang.t("horse.jump"), jumpText, green, ink, last.jumpRatio());
+        row(ctx, font, x + 82, y + 54, Lang.t("horse.health"), healthText, red, ink, last.healthRatio());
     }
 
     // Keep long custom names and chest slots clear by moving the header above the panel.

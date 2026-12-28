@@ -23,25 +23,11 @@ public final class LocalizationManager {
 
     private final Map<String, String> english;
     private final Map<String, String> russian;
-    private final Map<String, String> russianByLabel;
     private volatile String active = ENGLISH;
 
     LocalizationManager(Map<String, String> english, Map<String, String> russian) {
         this.english = Map.copyOf(english);
         this.russian = Map.copyOf(russian);
-        Map<String, String> labels = new HashMap<>();
-        // Existing modules pass English labels to Lang.translate. Index them once, outside rendering.
-        this.english.forEach((key, label) -> {
-            if (!key.startsWith("setting.")) return;
-            String translation = this.russian.getOrDefault(key, label);
-            String previous = labels.putIfAbsent(label, translation);
-            if (previous != null && !previous.equals(translation)) {
-                // An ambiguous legacy label has no context. Never let map iteration choose its meaning.
-                labels.put(label, label);
-                LOG.warn("Ambiguous English setting label '{}' at {}", label, key);
-            }
-        });
-        russianByLabel = Map.copyOf(labels);
     }
 
     public static LocalizationManager getInstance() {
@@ -80,10 +66,24 @@ public final class LocalizationManager {
         return english.getOrDefault(key, fallback);
     }
 
-    /** Compatibility with English text from existing settings. New callers can use get with a stable ID. */
-    public String translate(String label) {
-        if (label == null || label.isEmpty() || !RUSSIAN.equals(active)) return label;
-        return russianByLabel.getOrDefault(label, label);
+    /** Numbered messages have complete sentences so catalog authors control order and spacing. */
+    public String count(String key, long number) {
+        String pattern = null;
+        if (RUSSIAN.equals(active)) {
+            long lastTwo = Math.abs(number % 100);
+            long last = lastTwo % 10;
+            String suffix;
+            if (lastTwo >= 11 && lastTwo <= 14) suffix = ".many";
+            else if (last == 1) suffix = ".one";
+            else if (last >= 2 && last <= 4) suffix = ".few";
+            else suffix = ".many";
+            pattern = russian.get(key + suffix);
+        }
+        if (pattern == null) {
+            String suffix = number == 1 || number == -1 ? ".one" : ".many";
+            pattern = english.getOrDefault(key + suffix, key);
+        }
+        return pattern.replace("%d", Long.toString(number));
     }
 
     private static Map<String, String> load(String locale) {

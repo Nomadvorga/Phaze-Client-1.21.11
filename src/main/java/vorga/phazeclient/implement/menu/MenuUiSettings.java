@@ -253,18 +253,18 @@ public final class MenuUiSettings implements MenuPreferences {
     public enum PanoramaPreset implements PanoramaDescriptor {
         VANILLA(
                 "vanilla",
-                "Vanilla",
+                "setting.vanilla",
                 Identifier.ofVanilla("textures/gui/title/background/panorama")
         );
 
         private final String id;
-        private final String displayName;
+        private final String displayNameKey;
         private final Identifier cubeMapBase;
         private MenuPanoramaRenderer renderer;
 
-        PanoramaPreset(String id, String displayName, Identifier cubeMapBase) {
+        PanoramaPreset(String id, String displayNameKey, Identifier cubeMapBase) {
             this.id = id;
-            this.displayName = displayName;
+            this.displayNameKey = displayNameKey;
             this.cubeMapBase = cubeMapBase;
         }
 
@@ -275,7 +275,7 @@ public final class MenuUiSettings implements MenuPreferences {
 
         @Override
         public String displayName() {
-            return Lang.translate(displayName);
+            return Lang.t(displayNameKey);
         }
 
         @Override

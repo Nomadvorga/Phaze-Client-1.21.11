@@ -28,7 +28,7 @@ public final class Lang {
         return STRINGS.get(key);
     }
 
-    public static String translate(String english) {
-        return STRINGS.translate(english);
+    public static String count(String key, long number) {
+        return STRINGS.count(key, number);
     }
 }

@@ -18,6 +18,7 @@ import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.base.util.math.MathUtil;
 import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
+import vorga.phazeclient.implement.menu.components.implement.settings.SettingLabel;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -137,11 +138,21 @@ public class MultiSelectComponent extends AbstractSettingComponent {
         int textColor = MenuStyle.mix(MenuStyle.TEXT_MUTED, MenuStyle.TEXT_PRIMARY, selP);
         int textFinal = MenuStyle.withAlpha(textColor, currentAlpha);
 
-        MsdfFont font = MsdfFonts.bold();
-
         float textX = entry.x + (entry.width - entry.labelWidth) / 2.0F;
         float textY = MenuStyle.centerMsdfTextY(CHIP_TEXT_SIZE, entry.y, CHIP_HEIGHT);
-        MsdfRenderer.renderText(font, entry.label, CHIP_TEXT_SIZE, textFinal, positionMatrix, textX, textY, 0.0F);
+        if (entry.labelWidth + CHIP_PADDING_X * 2 > entry.width) {
+            if (anim.overflow == null) anim.overflow = new SettingLabel();
+            anim.overflow.renderMsdf(matrices, entry.label, CHIP_TEXT_SIZE, entry.x + CHIP_PADDING_X, textY,
+                    entry.x + entry.width - CHIP_PADDING_X, entry.y, CHIP_HEIGHT, textFinal);
+            anim.overflow.updateHover(hovered);
+        } else {
+            anim.overflow = null;
+            MsdfRenderer.renderText(MsdfFonts.bold(), entry.label, CHIP_TEXT_SIZE, textFinal, positionMatrix, textX, textY, 0.0F);
+        }
+    }
+
+    static float chipWidth(float labelWidth, float availableWidth) {
+        return Math.min(availableWidth, Math.max(20.0F, labelWidth + CHIP_PADDING_X * 2.0F));
     }
 
     private ChipLayout computeChipLayout() {
@@ -152,7 +163,7 @@ public class MultiSelectComponent extends AbstractSettingComponent {
         }
 
         MsdfFont font = MsdfFonts.bold();
-        float availableWidth = Math.max(20.0F, width - CHIPS_LEFT_PAD - CHIPS_RIGHT_PAD);
+        float availableWidth = Math.max(0.0F, width - CHIPS_LEFT_PAD - CHIPS_RIGHT_PAD);
         float baseX = x + CHIPS_LEFT_PAD;
         float baseY = y + LABEL_TOP_PAD + LABEL_TEXT_SIZE + LABEL_TO_CHIPS_GAP;
 
@@ -164,7 +175,7 @@ public class MultiSelectComponent extends AbstractSettingComponent {
 
             String caption = setting.getOptionLabel(option);
             float labelW = font.getWidth(caption, CHIP_TEXT_SIZE);
-            float chipW = Math.max(20.0F, labelW + CHIP_PADDING_X * 2.0F);
+            float chipW = chipWidth(labelW, availableWidth);
 
             if (cursorX > 0 && cursorX + chipW > availableWidth) {
                 cursorX = 0.0F;
@@ -209,6 +220,7 @@ public class MultiSelectComponent extends AbstractSettingComponent {
     private static final class ChipAnimations {
         final Animation selected = new DecelerateAnimation().setMs(220).setValue(1);
 
+        SettingLabel overflow;
         boolean seeded = false;
 
         ChipAnimations() {

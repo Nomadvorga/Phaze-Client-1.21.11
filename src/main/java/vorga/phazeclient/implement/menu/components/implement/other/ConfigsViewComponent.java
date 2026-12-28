@@ -83,6 +83,7 @@ public class ConfigsViewComponent extends AbstractComponent {
     private final Map<String, Boolean> importedCache = new LinkedHashMap<>();
     private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.ROOT);
     private long nextRelativeRefreshMs = 0L;
+    private String relativeLocale;
     private ProfileCatalog.Snapshot cards;
     private String failedProfile;
     private String unsupportedProfile;
@@ -134,17 +135,19 @@ public class ConfigsViewComponent extends AbstractComponent {
             relativeModifiedCache.put(name, humanReadableModified(now, info.modified()));
             importedCache.put(name, info.imported());
         }
+        relativeLocale = Lang.getActive();
         nextRelativeRefreshMs = now + 1000L;
     }
 
     private void refreshRelativeModifiedCache() {
         long now = System.currentTimeMillis();
-        if (now < nextRelativeRefreshMs) {
+        if (now < nextRelativeRefreshMs && Lang.getActive().equals(relativeLocale)) {
             return;
         }
         for (Map.Entry<String, Long> entry : modifiedTimeCache.entrySet()) {
             relativeModifiedCache.put(entry.getKey(), humanReadableModified(now, entry.getValue()));
         }
+        relativeLocale = Lang.getActive();
         nextRelativeRefreshMs = now + 1000L;
     }
 
@@ -339,55 +342,27 @@ public class ConfigsViewComponent extends AbstractComponent {
         long sec = delta / 1000L;
         if (sec < 60L) return Lang.t("setting.just_now");
         long min = sec / 60L;
-        if (min < 60L) return formatRelativeAgo(min, "minute");
+        if (min < 60L) return Lang.count("config.modified.minute", min);
         java.util.Calendar modified = java.util.Calendar.getInstance();
         modified.setTimeInMillis(modifiedAt);
         java.util.Calendar day = java.util.Calendar.getInstance();
         day.setTimeInMillis(now);
-        boolean russian = Lang.RU.equals(Lang.getActive());
         String clock = timeFormat.format(new Date(modifiedAt));
-        if (sameDay(modified, day)) return (russian ? "Сегодня, " : "Today, ") + clock;
+        if (sameDay(modified, day)) return Lang.t("config.modified.today").replace("%s", clock);
         day.add(java.util.Calendar.DAY_OF_YEAR, -1);
-        if (sameDay(modified, day)) return (russian ? "Вчера, " : "Yesterday, ") + clock;
+        if (sameDay(modified, day)) return Lang.t("config.modified.yesterday").replace("%s", clock);
         long hr = min / 60L;
         long dayCount = hr / 24L;
-        if (dayCount < 30L) return formatRelativeAgo(dayCount, "day");
+        if (dayCount < 30L) return Lang.count("config.modified.day", dayCount);
         long mon = dayCount / 30L;
-        if (mon < 12L) return formatRelativeAgo(mon, "month");
+        if (mon < 12L) return Lang.count("config.modified.month", mon);
         long yr = mon / 12L;
-        return formatRelativeAgo(yr, "year");
+        return Lang.count("config.modified.year", yr);
     }
 
     private static boolean sameDay(java.util.Calendar a, java.util.Calendar b) {
         return a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR)
                 && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR);
-    }
-
-    private String formatRelativeAgo(long value, String unit) {
-        if (!Lang.RU.equals(Lang.getActive())) {
-            return value + " " + unit + (value == 1L ? " ago" : "s ago");
-        }
-        return switch (unit) {
-            case "minute" -> formatRelativeAgoRu(value, "минуту", "минуты", "минут");
-            case "hour" -> formatRelativeAgoRu(value, "час", "часа", "часов");
-            case "day" -> formatRelativeAgoRu(value, "день", "дня", "дней");
-            case "month" -> formatRelativeAgoRu(value, "месяц", "месяца", "месяцев");
-            case "year" -> formatRelativeAgoRu(value, "год", "года", "лет");
-            default -> value + " " + unit;
-        };
-    }
-
-    private String formatRelativeAgoRu(long value, String singular, String paucal, String plural) {
-        return value + " " + russianPlural(value, singular, paucal, plural) + " назад";
-    }
-
-    private String russianPlural(long value, String singular, String paucal, String plural) {
-        long mod100 = value % 100L;
-        long mod10 = value % 10L;
-        if (mod100 >= 11L && mod100 <= 14L) return plural;
-        if (mod10 == 1L) return singular;
-        if (mod10 >= 2L && mod10 <= 4L) return paucal;
-        return plural;
     }
 
     private enum ActionKind {

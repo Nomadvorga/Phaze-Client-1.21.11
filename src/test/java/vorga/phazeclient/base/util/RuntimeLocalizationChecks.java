@@ -1,6 +1,7 @@
 package vorga.phazeclient.base.util;
 
 import net.minecraft.Bootstrap;
+import vorga.phazeclient.api.system.localization.LocalizationManager;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.resource.language.TranslationStorage;
 import net.minecraft.component.DataComponentTypes;
@@ -216,8 +217,8 @@ public final class RuntimeLocalizationChecks {
             Lang.setActive(Lang.RU);
             check(!Lang.t(key).equals(key) && !Lang.t(key).equals(english), "stock alert has distinct EN/RU text: " + key);
         }
-        check(Lang.translate("Comfortable Text Selection").equals("Comfortable Text Selection"), "removed selection option has no stale translation");
-        check(Lang.translate("Dynamic Cursor").equals("Dynamic Cursor"), "removed cursor option has no stale translation");
+        check(!LocalizationManager.getInstance().hasKey("setting.comfortable_text_selection"), "removed selection option has no stale translation");
+        check(!LocalizationManager.getInstance().hasKey("setting.dynamic_cursor"), "removed cursor option has no stale translation");
     }
 
     private static void checkVanillaAssets(Path russianFile) throws Exception {

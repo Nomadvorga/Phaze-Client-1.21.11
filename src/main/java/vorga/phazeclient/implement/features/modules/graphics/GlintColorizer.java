@@ -19,16 +19,12 @@ public class GlintColorizer extends Module {
             .selected("Custom");
     public final ColorSetting customColor = new ColorSetting("Color", "Custom glint color").value(0xFF00FFCC)
             .visible(() -> mode.isSelected("Custom"));
-    public final ValueSetting speed = new ValueSetting("Speed", "Glint movement and color animation speed") {
-        @Override
-        public boolean isFullWidth() {
-            return mode.isSelected("Custom");
-        }
-    }
+    public final ValueSetting speed = new ValueSetting("Speed", "Glint movement and color animation speed")
             .range(0.2f, 4.0f).step(0.1f).setValue(1.0f);
 
     private GlintColorizer() {
         super("glint_colorizer", "Custom Glint", ModuleCategory.OTHER);
+        speed.setFullWidthWhen(() -> mode.isSelected("Custom"));
         setup(generalSection, mode, customColor, speed);
     }
 

@@ -52,10 +52,10 @@ public class TextSetting extends Setting {
         if (defaultText == null) {
             defaultText = text;
         }
-        boolean changed = this.text == null ? text != null : !this.text.equals(text);
+        if (java.util.Objects.equals(this.text, text)) return this;
         this.text = text;
         notifyChange();
-        if (changed && onChangeCallback != null) {
+        if (onChangeCallback != null) {
             onChangeCallback.accept(text);
         }
         return this;

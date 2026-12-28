@@ -14,10 +14,7 @@ import vorga.phazeclient.api.system.font.msdf.MsdfFonts;
 import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
 import vorga.phazeclient.api.system.shape.ShapeProperties;
 import vorga.phazeclient.base.util.math.MathUtil;
-import vorga.phazeclient.base.util.other.StringUtil;
-import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.menu.MenuStyle;
-import vorga.phazeclient.implement.menu.MenuUiSettings;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.math.MathHelper;
 
@@ -54,12 +51,6 @@ public class ValueComponent extends AbstractSettingComponent {
     public ValueComponent(ValueSetting setting) {
         super(setting);
         this.setting = setting;
-        if (isGuiScaleSetting()) {
-            setting.range(MenuUiSettings.MIN_GUI_SCALE, MenuUiSettings.MAX_GUI_SCALE).step(0.1F);
-            if (setting.getValue() < MenuUiSettings.MIN_GUI_SCALE) {
-                setting.setValue(MenuUiSettings.MIN_GUI_SCALE);
-            }
-        }
         this.previousValue = setting.getValue();
         this.animation = (setting.getValue() - setting.getMin()) / (setting.getMax() - setting.getMin()) * SLIDER_FIXED_WIDTH;
         boolean isModified = setting.isModified();
@@ -114,7 +105,7 @@ public class ValueComponent extends AbstractSettingComponent {
 
 
         float rawValue = setting.getValue();
-        float stepSize = setting.getStep();
+        float stepSize = setting.getInput().getStep();
         String value;
         if (stepSize >= 1.0F && Math.abs(rawValue - Math.round(rawValue)) < 0.0001F) {
             value = String.valueOf(Math.round(rawValue));
@@ -187,9 +178,7 @@ public class ValueComponent extends AbstractSettingComponent {
             playButtonClickSound();
             dragging = true;
             vorga.phazeclient.api.system.cursor.CursorManager.beginDrag(vorga.phazeclient.api.system.cursor.CursorManager.SHAPE_HRESIZE);
-            if (isGuiScaleSetting()) {
-                Theme.getInstance().beginGuiScaleAdjustment();
-            }
+            setting.getInput().beginAdjustment();
             return true;
         }
         dragging = false;
@@ -201,9 +190,7 @@ public class ValueComponent extends AbstractSettingComponent {
         boolean wasDragging = dragging;
         if (wasDragging) vorga.phazeclient.api.system.cursor.CursorManager.endDrag();
         dragging = false;
-        if (wasDragging && isGuiScaleSetting()) {
-            Theme.getInstance().endGuiScaleAdjustment();
-        }
+        if (wasDragging) setting.getInput().endAdjustment();
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
@@ -255,15 +242,15 @@ public class ValueComponent extends AbstractSettingComponent {
                 ? rangeMin
                 : (difference / cachedSliderWidth) * (rangeMax - rangeMin) + rangeMin;
 
-        float snapped2 = setting.applySnap(rawValue);
+        float snapped2 = setting.getInput().applySnap(rawValue);
         if (snapped2 != rawValue) {
             rawValue = snapped2;
-            setting.setValue(setting.isInteger() ? (int) rawValue : rawValue);
+            setting.setValue(setting.getInput().isInteger() ? (int) rawValue : rawValue);
             previousValue = rawValue;
             return;
         }
 
-        float step = setting.getStep();
+        float step = setting.getInput().getStep();
         if (step <= 0.0F) step = 0.01F;
 
         float steps = Math.round((rawValue - rangeMin) / step + 1e-6F);
@@ -273,7 +260,7 @@ public class ValueComponent extends AbstractSettingComponent {
 
         BigDecimal bd = BigDecimal.valueOf(snapped).setScale(2, RoundingMode.HALF_UP);
         float newValue = bd.floatValue();
-        if (setting.isInteger()) newValue = (int) newValue;
+        if (setting.getInput().isInteger()) newValue = (int) newValue;
 
 
         if (newValue != previousValue) {
@@ -281,9 +268,5 @@ public class ValueComponent extends AbstractSettingComponent {
         }
 
         setting.setValue(newValue);
-    }
-
-    private boolean isGuiScaleSetting() {
-        return setting == Theme.getInstance().guiScale;
     }
 }

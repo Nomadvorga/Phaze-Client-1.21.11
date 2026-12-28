@@ -52,7 +52,7 @@ public final class ItemHighlighter extends Module {
     public final ButtonSetting addItem = new ButtonSetting(
             "Add Item",
             "Reveal another custom highlight row and pick an inventory item"
-    ).setButtonName("Add").visible(this::hasInactiveCustomItem);
+    ).buttonCaption("setting.add", "Add").visible(this::hasInactiveCustomItem);
 
     private final List<ItemPickerSetting> entries = new ArrayList<>();
     private final List<ItemPickerSetting> customItems = new ArrayList<>();
