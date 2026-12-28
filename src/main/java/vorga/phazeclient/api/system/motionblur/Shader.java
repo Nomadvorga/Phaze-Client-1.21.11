@@ -15,7 +15,7 @@ public class Shader {
     private static final float TIER_GUARD = 0.06f;
 
     private long lastNano = System.nanoTime();
-    private float currentBlur = 0.0f;
+    private float currentBlur = Float.NaN;
     private float currentFPS = 0.0f;
     private int sampleTier = -1;
 
@@ -29,10 +29,9 @@ public class Shader {
 
     public Shader(MotionBlur config) {
         this.config = config;
-        motionBlurShader = new PostEffectShader(
-                Identifier.of("phazeclient", "motion_blur"),
-                shader -> shader.setUniformValue("BlendFactor", config.getStrength())
-        );
+        // applyMotionBlur computes the effective strength, including refresh-rate scaling.
+        // Binding a new processor must not overwrite it with the unscaled setting.
+        motionBlurShader = new PostEffectShader(Identifier.of("phazeclient", "motion_blur"));
 
         motionBlurShader.declareUniformBlock("MotionBlurConfig",
                 "mvInverse", "projInverse", "prevModelView", "prevProjection",

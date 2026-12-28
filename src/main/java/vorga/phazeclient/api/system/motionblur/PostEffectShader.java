@@ -34,6 +34,9 @@ public class PostEffectShader {
     private final Identifier location;
     private final Consumer<PostEffectShader> initCallback;
     private final Map<String, RequestedUniform> requestedUniforms = new LinkedHashMap<>();
+    // The loader owns the processor and closes its passes (including our writable
+    // uniform buffer) when it swaps cache. Fabric's reload callback may run earlier.
+    private ShaderLoader.Cache owner;
     private PostEffectProcessor processor;
     private boolean initialized = false;
     private boolean errored = false;
@@ -56,29 +59,32 @@ public class PostEffectShader {
         this(location, s -> {});
     }
 
-    private void ensureInitialized() {
-        if (initialized || errored) return;
+    private void ensureInitialized(MinecraftClient client) {
+        ShaderLoader.Cache cache = ((ShaderLoaderAccessor) client.getShaderLoader()).getCache();
+        if (owner == cache && (initialized || errored)) return;
+        owner = cache;
+        processor = null;
+        initialized = false;
+        errored = false;
         try {
-            MinecraftClient client = MinecraftClient.getInstance();
-            ShaderLoader shaderLoader = client.getShaderLoader();
-            ShaderLoader.Cache cache = ((ShaderLoaderAccessor) shaderLoader).getCache();
             this.processor = cache.getOrLoadProcessor(location, copyOutput == null
                     ? DefaultFramebufferSet.MAIN_ONLY : java.util.Set.of(PostEffectProcessor.MAIN, copyOutput));
+            if (processor == null) throw new IllegalStateException("Missing post effect " + location);
             this.uniformsDirty = true;
             this.initialized = true;
             this.initCallback.accept(this);
         } catch (Exception e) {
+            this.processor = null;
+            this.initialized = false;
             this.errored = true;
             LOGGER.error("Failed to initialize post effect {}", location, e);
         }
     }
 
     public void render(float tickDelta) {
-        ensureInitialized();
-        if (processor == null) return;
-
         MinecraftClient client = MinecraftClient.getInstance();
-
+        ensureInitialized(client);
+        if (processor == null) return;
         uploadUniforms();
 
         if (copyOutput == null) {
@@ -154,11 +160,11 @@ public class PostEffectShader {
     }
 
     public void reload() {
+        this.owner = null;
         this.processor = null;
         this.initialized = false;
         this.errored = false;
         this.uniformsDirty = true;
-
     }
 
     public boolean isInitialized() {
@@ -170,7 +176,7 @@ public class PostEffectShader {
     }
 
     private void record(String name, UniformKind kind, float... data) {
-        ensureInitialized();
+        // CPU-side inputs survive a cache swap. Only render() may acquire GPU resources.
         RequestedUniform previous = requestedUniforms.get(name);
         if (previous == null || previous.kind() != kind || !java.util.Arrays.equals(previous.data(), data)) {
             requestedUniforms.put(name, new RequestedUniform(kind, data));

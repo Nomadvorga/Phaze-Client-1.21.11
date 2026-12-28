@@ -145,6 +145,7 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             });
             int reloads = Integer.getInteger("phaze.port.reloadCycles", 1);
             if (reloads < 1 || reloads > 100) throw new IllegalArgumentException("Invalid reload count: " + reloads);
+            PortPostEffectChecks effects = context.computeOnClient(client -> new PortPostEffectChecks());
             for (int i = 0; i < reloads; i++) {
                 var reload = context.computeOnClient(client -> client.reloadResources());
                 context.waitFor(client -> reload.isDone() && client.getOverlay() == null, 1200);
@@ -152,6 +153,8 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
                 context.waitTicks(30);
                 context.runOnClient(PortGpuCaptureChecks::verify);
                 context.runOnClient(vorga.phazeclient.api.system.render.PortDepthCycles::verify);
+                int completed = i + 1;
+                context.runOnClient(client -> effects.verify(completed));
                 System.out.println("Verified resource reload " + (i + 1) + "/" + reloads);
             }
         }
