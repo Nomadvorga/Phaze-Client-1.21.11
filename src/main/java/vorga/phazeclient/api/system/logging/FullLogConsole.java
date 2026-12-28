@@ -18,7 +18,9 @@ public final class FullLogConsole {
             if (event.getThrown() != null) FullLog.error("CONSOLE_STACK " + event.getLoggerName(), event.getThrown());
         }
     };
-    private static boolean hooksInstalled;
+    private static Thread exitHook;
+    private static Thread.UncaughtExceptionHandler previousHandler;
+    private static Thread.UncaughtExceptionHandler installedHandler;
 
     private FullLogConsole() {}
 
@@ -27,15 +29,29 @@ public final class FullLogConsole {
             APPENDER.start();
             ((LoggerContext) LogManager.getContext(false)).getRootLogger().addAppender(APPENDER);
         }
-        if (hooksInstalled) return;
-        hooksInstalled = true;
+        if (exitHook != null) return;
         Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
-        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+        previousHandler = previous;
+        installedHandler = (thread, error) -> {
             FullLog.error("UNCAUGHT thread=" + thread.getName(), error);
             if (previous != null) previous.uncaughtException(thread, error);
             else error.printStackTrace(System.err);
-        });
-        Runtime.getRuntime().addShutdownHook(new Thread(FullLog::stop, "phaze-full-log-shutdown"));
+        };
+        exitHook = new Thread(FullLog::stop, "phaze-full-log-shutdown");
+        Runtime.getRuntime().addShutdownHook(exitHook);
+        Thread.setDefaultUncaughtExceptionHandler(installedHandler);
+    }
+
+    public static synchronized void shutdown() {
+        detach();
+        if (exitHook == null) return;
+        if (Thread.getDefaultUncaughtExceptionHandler() == installedHandler) {
+            Thread.setDefaultUncaughtExceptionHandler(previousHandler);
+        }
+        installedHandler = previousHandler = null;
+        Thread hook = exitHook;
+        exitHook = null;
+        Runtime.getRuntime().removeShutdownHook(hook);
     }
 
     public static synchronized void detach() {

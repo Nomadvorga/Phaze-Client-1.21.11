@@ -57,11 +57,7 @@ public final class SkinAvatarService {
     }
 
     private final ThreadPoolExecutor io = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS,
-            new ArrayBlockingQueue<>(AtlasCache.MAX_PENDING), runnable -> {
-                Thread thread = new Thread(runnable, "phaze-skin-avatar");
-                thread.setDaemon(true);
-                return thread;
-            });
+            new ArrayBlockingQueue<>(AtlasCache.MAX_PENDING), Thread.ofVirtual().name("phaze-skin-avatar-", 1).factory());
 
     // Each resource generation owns its requests, including decoded images waiting on the client queue.
     private volatile AtlasCache cache = new AtlasCache(System::nanoTime);
@@ -73,14 +69,24 @@ public final class SkinAvatarService {
         return Holder.INSTANCE;
     }
 
+    /** Also used on core rollback before there is a render-resource owner. */
+    public void stopDownloads() {
+        if (io.isShutdown()) return;
+        AtlasCache previous = cache;
+        cache = null;
+        if (previous != null) previous.retire();
+        WorkerShutdown.stop(io);
+    }
+
     public void release(MinecraftClient client, boolean stopping) {
         RenderSystem.assertOnRenderThread();
-        AtlasCache previous = cache;
-        if (previous == null) return;
-        previous.retire();
-        if (stopping) io.shutdownNow();
-        else io.getQueue().clear();
-        cache = stopping ? null : new AtlasCache(System::nanoTime);
+        if (stopping) {
+            stopDownloads();
+        } else if (cache != null) {
+            cache.retire();
+            io.getQueue().clear();
+            cache = new AtlasCache(System::nanoTime);
+        }
         normalizedNames.clear();
         if (atlas != null) {
             atlas = null;

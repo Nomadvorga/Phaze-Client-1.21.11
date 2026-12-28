@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -72,19 +73,19 @@ public final class PhazeAnnouncements {
         banners.removeIf(banner -> banner.id() == id);
     }
 
-    public static void acceptAll(JsonElement element) {
+    static void acceptAll(JsonElement element, BooleanSupplier current) {
         if (element == null || !element.isJsonArray()) {
             return;
         }
         JsonArray array = element.getAsJsonArray();
         for (JsonElement entry : array) {
             if (entry != null && entry.isJsonObject()) {
-                accept(entry.getAsJsonObject());
+                accept(entry.getAsJsonObject(), current);
             }
         }
     }
 
-    public static void accept(JsonObject json) {
+    static void accept(JsonObject json, BooleanSupplier current) {
         if (json == null || !json.has("id")) {
             return;
         }
@@ -101,11 +102,6 @@ public final class PhazeAnnouncements {
         }
 
         String key = id + ":" + repeatCount;
-        synchronized (PhazeAnnouncements.class) {
-            if (!seenIds.add(key)) {
-                return;
-            }
-        }
 
         String text = optionalString(json, "text");
         if (text == null) {
@@ -122,7 +118,13 @@ public final class PhazeAnnouncements {
         if (client == null) {
             return;
         }
-        client.execute(() -> show(client, id, text, color, sound, chatText));
+        client.execute(() -> {
+            if (!current.getAsBoolean()) return;
+            synchronized (PhazeAnnouncements.class) {
+                if (!seenIds.add(key)) return;
+            }
+            show(client, id, text, color, sound, chatText);
+        });
     }
 
     private static void show(MinecraftClient client, int id, String text, int color,

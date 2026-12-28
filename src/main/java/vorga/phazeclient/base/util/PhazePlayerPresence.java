@@ -115,11 +115,11 @@ public final class PhazePlayerPresence {
         return best;
     }
 
-    Set<String> loadFromRulesPayload(JsonObject payload, String apiBase, int connectTimeoutMs, int readTimeoutMs) {
+    Set<String> loadFromRulesPayload(JsonObject payload, String apiBase, int connectTimeoutMs, int readTimeoutMs, String username) {
         // The fallback endpoints share one budget, even if they all respond slowly.
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(readTimeoutMs);
         Set<String> next = new LinkedHashSet<>();
-        addCurrentUsername(next);
+        addUsername(next, username);
         collectUsernames(payload, next);
         if (next.size() <= 1) {
             try {

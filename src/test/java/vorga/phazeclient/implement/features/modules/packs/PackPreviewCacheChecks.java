@@ -50,6 +50,7 @@ public final class PackPreviewCacheChecks {
         cacheLimits();
         transferOwnership();
         backgroundCancellation();
+        workerOwnership();
         System.out.println("Pack preview loading checks passed: " + checks);
     }
 
@@ -250,6 +251,22 @@ public final class PackPreviewCacheChecks {
             throw new AssertionError("Invalidated decoding continued");
         } catch (CancellationException expected) {
             checks++;
+        }
+    }
+
+    private static void workerOwnership() throws Exception {
+        var cache = new PackPreviewCache();
+        var owned = (java.util.concurrent.ExecutorService) field(cache, "worker").get(cache);
+        Thread thread = owned.submit(Thread::currentThread).get(5, TimeUnit.SECONDS);
+        cache.shutdown();
+        cache.shutdown();
+        thread.join(2000);
+        check(owned.isTerminated() && !thread.isAlive(), "preview decoder terminated");
+        check(cache.get("late") == null, "closed cache cannot enqueue a new preview");
+        try (var external = Executors.newSingleThreadExecutor()) {
+            var borrowed = new PackPreviewCache(external, id -> null);
+            borrowed.shutdown();
+            check(!external.isShutdown(), "injected executor remains with its owner");
         }
     }
 

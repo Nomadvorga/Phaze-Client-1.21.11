@@ -28,6 +28,19 @@ public final class WaypointChecks {
             independentPorts(directory.resolve("server-worlds.json"));
             fullStore(directory.resolve("full.json"));
             maximumId(directory.resolve("id.json"));
+            Path last = directory.resolve("last.json");
+            var store = new WaypointStore(last);
+            var point = waypoint(0L, "last", "minecraft:overworld", 1, 2, 3, 0);
+            expect(store.put(WORLD, point) != null, "final edit accepted");
+            WaypointStore.shutdown();
+            WaypointStore.shutdown();
+            expect(new WaypointStore(last).list(WORLD).size() == 1, "final edit drained before writer shutdown");
+            expect(store.put(WORLD, point) == null, "late edits declined after writer shutdown");
+            for (Thread thread : Thread.getAllStackTraces().keySet()) {
+                if (!thread.getName().equals("Phaze-Waypoints-Writer")) continue;
+                thread.join(1000);
+                expect(!thread.isAlive(), "writer exited");
+            }
         } finally {
             try (var paths = Files.walk(directory)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);

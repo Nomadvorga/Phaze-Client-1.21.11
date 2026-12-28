@@ -8,6 +8,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -19,8 +20,21 @@ public final class RemoteRulesRefreshChecks {
         CountDownLatch presenceStarted = new CountDownLatch(1), releasePresence = new CountDownLatch(1);
         CountDownLatch firstA = new CountDownLatch(1), releaseA = new CountDownLatch(1);
         CountDownLatch firstB = new CountDownLatch(1), releaseB = new CountDownLatch(1);
+        CountDownLatch releaseStream = new CountDownLatch(1);
         AtomicInteger visits = new AtomicInteger();
-        server.setExecutor(Executors.newCachedThreadPool(Thread.ofPlatform().daemon().factory()));
+        ExecutorService handlers = Executors.newCachedThreadPool(Thread.ofPlatform().daemon().factory());
+        server.setExecutor(handlers);
+        server.createContext("/api/events", exchange -> {
+            try (exchange) {
+                exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, 0);
+                exchange.getResponseBody().write("event: hello\ndata: {}\n\n".getBytes(StandardCharsets.UTF_8));
+                exchange.getResponseBody().flush();
+                releaseStream.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
         server.createContext("/api/module-rules", exchange -> {
             String query = exchange.getRequestURI().getQuery();
             String blocked;
@@ -50,6 +64,8 @@ public final class RemoteRulesRefreshChecks {
         RemoteRulesService rules = RemoteRulesService.getInstance();
         try {
             rules.start();
+            var events = PhazeEventService.getInstance();
+            await(events::isConnected, "event stream is waiting for further events");
             require(presenceStarted.await(10, TimeUnit.SECONDS), "optional presence starts despite malformed announcement");
             require(rules.getBlockedModuleIds().equals(Set.of("menu")), "rules published before presence completes");
             rules.onJoin("a");
@@ -67,14 +83,30 @@ public final class RemoteRulesRefreshChecks {
             await(() -> rules.getBlockedModuleIds().equals(Set.of("a3")), "rejoining the same server requests fresh rules");
             rules.requestRefresh();
             await(() -> rules.getBlockedModuleIds().equals(Set.of("a4")), "a pushed refresh uses the current connection");
+            long previous = rules.connection();
+            rules.stop();
+            rules.start();
+            rules.requestRefresh();
+            require(!events.isConnected() && !rules.current(previous), "stop invalidates queued callbacks");
+            require(terminated(events, "scheduler"), "idle stream read was interrupted before server close");
+            require(terminated(rules, "scheduler") && terminated(rules, "integrations"), "both rules workers exit");
         } finally {
             releasePresence.countDown();
             releaseA.countDown();
             releaseB.countDown();
             rules.stop();
+            PhazeHttpTransport.shutdown();
+            releaseStream.countDown();
             server.stop(0);
+            handlers.shutdownNow();
         }
         System.out.println("Remote rules refresh checks passed");
+    }
+
+    private static boolean terminated(Object service, String name) throws Exception {
+        var worker = service.getClass().getDeclaredField(name);
+        worker.setAccessible(true);
+        return ((ExecutorService) worker.get(service)).awaitTermination(2, TimeUnit.SECONDS);
     }
 
     private static void hold(CountDownLatch started, CountDownLatch release) throws IOException {

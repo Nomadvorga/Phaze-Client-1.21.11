@@ -56,13 +56,24 @@ public final class RenderLifecycleChecks {
         check(client.methods.stream().noneMatch(m -> calls(m, "saveCurrentConfig", null)), "client resource lifecycle does not duplicate config saves");
         ClassNode resources = read(ROOT + "core/client/ClientRenderResources");
         String clientArg = "(Lnet/minecraft/client/MinecraftClient;)V";
-        var initialized = targets(client, method(client, "onInitializeClient", "()V"));
-        check(initialized.contains(ROOT + "core/Main.registerClientCleanup") && initialized.contains(client.name + ".stopServices"),
-                "main owns the service cleanup callback");
-        check(initialized.contains(client.name + ".closeResources"), "client registers graphics cleanup independently");
-        var stopping = targets(client, method(client, "closeResources", clientArg));
-        check(stopping.contains(resources.name + ".close") && stopping.contains(ROOT + "core/ShutdownSteps.once"),
-                "normal shutdown closes render resources once via a shutdown step");
+        ClassNode main = read(ROOT + "core/Main");
+        String mainArg = "(L" + main.name + ";)V";
+        var entry = targets(client, method(client, "onInitializeClient", "()V"));
+        var initialized = targets(client, method(client, "initialize", mainArg));
+        check(entry.contains(main.name + ".initializeClient") && entry.contains(client.name + ".initialize")
+                        && initialized.contains(main.name + ".registerClientCleanup") && initialized.contains(client.name + ".closeResources"),
+                "client initialization gives the owner its cleanup before starting client services");
+        var clientStart = targets(main, method(main, "initializeClient", "(Ljava/lang/Runnable;)V"));
+        var stop = targets(main, method(main, "saveAndStop", "(Ljava/lang/Runnable;)V"));
+        check(clientStart.contains(ROOT + "core/ClientLifetime.startClient")
+                        && clientStart.contains(ROOT + "core/ClientLifetime.onClose")
+                        && stop.contains(ROOT + "core/ShutdownSteps.stop"),
+                "client disposal shares the core rollback and once-only profile barrier");
+        var stopping = targets(client, method(client, "closeResources", "(L" + ROOT + "api/feature/module/ModuleProvider;)V"));
+        check(stopping.contains(resources.name + ".close") && stopping.contains(ROOT + "core/ShutdownSteps.run")
+                        && stopping.contains(ROOT + "implement/update/UpdateService.stop")
+                        && stopping.contains(ROOT + "implement/features/modules/packs/PackPreviewRenderer.shutdown"),
+                "client shutdown closes graphics, preview workers and update service independently");
         check(initialized.contains(resources.name + ".disconnect"),
                 "world resources are released on disconnect even if no further world frame is drawn");
         for (var mapping : java.util.Map.of("disconnect", "DISCONNECT", "clear", "RELOAD", "close", "STOP").entrySet()) {
@@ -88,7 +99,10 @@ public final class RenderLifecycleChecks {
                 "shutdown releases the owned icon and retires asynchronous loads");
         ClassNode avatars = read(ROOT + "base/util/SkinAvatarService");
         var release = method(avatars, "release", "(Lnet/minecraft/client/MinecraftClient;Z)V");
-        check(calls(release, "retire", "()V") && calls(release, "destroyTexture", null) && calls(release, "shutdownNow", null),
+        var stopDownloads = targets(avatars, method(avatars, "stopDownloads", "()V"));
+        check(calls(release, "retire", "()V") && calls(release, "destroyTexture", null) && calls(release, "stopDownloads", "()V")
+                        && stopDownloads.contains(ROOT + "base/util/WorkerShutdown.stop")
+                        && stopDownloads.contains(avatars.name + "$AtlasCache.retire"),
                 "atlas release retires requests, unregisters the GPU texture and stops workers at shutdown");
         ClassNode rpc = read(ROOT + "api/system/discord/DiscordManager");
         check(rpc.fields.stream().anyMatch(f -> f.name.equals("running") && (f.access & Opcodes.ACC_VOLATILE) != 0), "RPC shutdown flag is visible to its worker");

@@ -16,14 +16,31 @@ import java.util.concurrent.TimeoutException;
 import javax.net.ssl.SSLSession;
 import java.util.zip.GZIPInputStream;
 
-final class PhazeHttpTransport {
+public final class PhazeHttpTransport {
     private static final int MAX_RETRIES = 3;
-    private static final HttpClient CLIENT = newClient(HttpClient.Version.HTTP_1_1);
+    private static HttpClient shared;
+    private static volatile boolean stopped;
+
+    private static synchronized HttpClient shared() throws IOException {
+        if (stopped) throw new IOException("HTTP transport closed");
+        if (shared == null) shared = newClient(HttpClient.Version.HTTP_1_1);
+        return shared;
+    }
+
+    /** Called by the client owner only after the stream, rules and messenger have stopped. */
+    public static synchronized void shutdown() {
+        stopped = true;
+        if (shared != null) {
+            shared.shutdownNow();
+            shared = null;
+        }
+    }
+
     private PhazeHttpTransport() {
     }
 
     static HttpResponse<byte[]> send(HttpRequest request) throws IOException, InterruptedException {
-        return sendBounded(CLIENT, request);
+        return sendBounded(shared(), request);
     }
 
     static HttpResponse<byte[]> sendFresh(HttpRequest request) throws IOException, InterruptedException {
@@ -43,12 +60,13 @@ final class PhazeHttpTransport {
     static HttpResponse<byte[]> sendRetrying(HttpRequest request) throws IOException, InterruptedException {
         IOException last = null;
         for (int attempt = 0; attempt < MAX_RETRIES; attempt++) {
+            if (stopped) throw new IOException("HTTP transport closed");
             HttpClient.Version version = attempt < 2
                     ? HttpClient.Version.HTTP_1_1 : HttpClient.Version.HTTP_2;
             try {
                 HttpResponse<byte[]> response;
                 if (attempt == 0) {
-                    response = sendBounded(CLIENT, request);
+                    response = sendBounded(shared(), request);
                 } else {
                     response = sendFresh(request, version);
                 }
@@ -128,7 +146,8 @@ final class PhazeHttpTransport {
         return request;
     }
 
-    private static HttpClient newClient(HttpClient.Version version) {
+    private static HttpClient newClient(HttpClient.Version version) throws IOException {
+        if (stopped) throw new IOException("HTTP transport closed");
         return HttpClient.newBuilder()
                 .version(version)
                 .followRedirects(HttpClient.Redirect.NORMAL)

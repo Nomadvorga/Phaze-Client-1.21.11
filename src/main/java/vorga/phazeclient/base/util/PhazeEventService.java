@@ -38,15 +38,11 @@ public final class PhazeEventService {
         return Holder.INSTANCE;
     }
 
-    private final ExecutorService scheduler =
-            Executors.newSingleThreadExecutor(r -> {
-                Thread t = new Thread(r, "phaze-events");
-                t.setDaemon(true);
-                return t;
-            });
+    // Socket I/O on a Java 21 virtual thread is interruptible, including an idle SSE read.
+    private final ExecutorService scheduler = Executors.newSingleThreadExecutor(
+            Thread.ofVirtual().name("phaze-events").factory());
 
     private boolean started;
-    private volatile HttpURLConnection activeConnection;
     private volatile boolean connected = false;
     private volatile long reconnectDelayMs = RECONNECT_MIN_MS;
 
@@ -67,13 +63,13 @@ public final class PhazeEventService {
         scheduler.execute(this::runForever);
     }
 
-    synchronized void stop() {
-        if (scheduler.isShutdown()) return;
-        scheduler.shutdownNow();
-        connected = false;
-        HttpURLConnection connection = activeConnection;
-        // HttpURLConnection may block in disconnect while another thread waits in readLine.
-        if (connection != null) Thread.startVirtualThread(connection::disconnect);
+    void stop() {
+        synchronized (this) {
+            if (scheduler.isShutdown()) return;
+            scheduler.shutdownNow();
+            connected = false;
+        }
+        WorkerShutdown.await(scheduler);
     }
 
     private void runForever() {
@@ -105,7 +101,6 @@ public final class PhazeEventService {
                 + "&eventProtocol=2&cosmeticSources=phaze&phazeWatch=1";
 
         HttpURLConnection conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
-        activeConnection = conn;
         try {
             if (scheduler.isShutdown()) return;
             conn.setRequestMethod("GET");
@@ -154,12 +149,12 @@ public final class PhazeEventService {
             }
         } finally {
             connected = false;
-            activeConnection = null;
             conn.disconnect();
         }
     }
 
-    private void dispatch(String event, String data) {
+    private synchronized void dispatch(String event, String data) {
+        if (scheduler.isShutdown()) return;
         try {
             switch (event) {
                 case "rules" -> {
@@ -172,7 +167,9 @@ public final class PhazeEventService {
                     if (parsed.isJsonObject() && parsed.getAsJsonObject().has("announcement")) {
                         JsonElement payload = parsed.getAsJsonObject().get("announcement");
                         if (payload.isJsonObject()) {
-                            PhazeAnnouncements.accept(payload.getAsJsonObject());
+                            var rules = RemoteRulesService.getInstance();
+                            long connection = rules.connection();
+                            PhazeAnnouncements.accept(payload.getAsJsonObject(), () -> rules.current(connection));
                         }
                     }
                 }
@@ -231,7 +228,10 @@ public final class PhazeEventService {
         if (client == null) {
             return;
         }
+        var rules = RemoteRulesService.getInstance();
+        long connection = rules.connection();
         client.execute(() -> {
+            if (scheduler.isShutdown() || !rules.current(connection)) return;
             try {
                 if (client.isInSingleplayer()) {
                     return;

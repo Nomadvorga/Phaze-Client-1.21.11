@@ -23,6 +23,7 @@ import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.implement.features.modules.chat.TranslationTransport.Result;
 import vorga.phazeclient.mixins.ChatHudAccessor;
 import vorga.phazeclient.base.util.Lang;
+import vorga.phazeclient.base.util.WorkerShutdown;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -242,11 +243,8 @@ public final class Translator extends Module implements ConnectionScoped {
 
     // Only the client thread touches the cache and pending count. Workers check the epoch before I/O.
     private final LinkedHashMap<Key, Result> cache = new LinkedHashMap<>(64, 0.75f, true);
-    private final ExecutorService executor = Executors.newFixedThreadPool(2, r -> {
-        Thread thread = new Thread(r, "phaze-translator");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private ExecutorService executor;
+    private boolean stopped;
     private volatile long generation;
     private int pending;
     private boolean bypass;
@@ -282,11 +280,21 @@ public final class Translator extends Module implements ConnectionScoped {
     @Override
     public void deactivate() {
         generation++;
+        pending = 0;
         cache.clear();
+        if (executor != null) WorkerShutdown.cancel(executor);
+        executor = null;
+    }
+
+    public void shutdown() {
+        stopped = true;
+        ExecutorService current = executor;
+        deactivate();
+        if (current != null) WorkerShutdown.await(current);
     }
 
     public void onIncomingChat(Text message, ChatHudLine line) {
-        if (bypass || !isEnabled() || message == null || line == null) return;
+        if (stopped || bypass || !isEnabled() || message == null || line == null) return;
         MessageSignatureData signature = line.signature();
         if (isClientSystemMessage(message)) {
             return;
@@ -336,6 +344,10 @@ public final class Translator extends Module implements ConnectionScoped {
         var world = new java.lang.ref.WeakReference<>(client.world);
         String token = request.apify() ? apifyToken.getText() : "";
         String prefix = header;
+        if (executor == null) {
+            // On Java 21, interrupting a virtual thread also closes its blocking socket.
+            executor = Executors.newFixedThreadPool(2, Thread.ofVirtual().name("phaze-translator-", 1).factory());
+        }
         pending++;
         executor.execute(() -> {
             Result result = null;
@@ -345,7 +357,8 @@ public final class Translator extends Module implements ConnectionScoped {
                 result = TranslationTransport.translate(request, input, token);
             } finally {
                 Result completed = result;
-                client.execute(() -> {
+                if (generation == epoch) client.execute(() -> {
+                    if (generation != epoch) return;
                     pending--;
                     if (completed == null || completed.text().isBlank() || client.world == null || client.world != world.get()
                             || !isEnabled() || !isCurrent(epoch, request, token)) return;

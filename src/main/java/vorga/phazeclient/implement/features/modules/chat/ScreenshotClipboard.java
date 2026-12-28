@@ -8,6 +8,7 @@ import net.minecraft.util.Formatting;
 import org.lwjgl.system.MemoryUtil;
 import vorga.phazeclient.api.system.logging.FailureNotice;
 import vorga.phazeclient.base.util.Lang;
+import vorga.phazeclient.base.util.WorkerShutdown;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -20,19 +21,30 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /** Vanilla owns the screenshot and may close it immediately after the capture callback. */
-final class ScreenshotClipboard {
+public final class ScreenshotClipboard {
     private static final ThreadPoolExecutor WORKER = new ThreadPoolExecutor(0, 1, 15, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(1), task -> {
                 Thread thread = new Thread(task, "Phaze-Screencopy");
                 thread.setDaemon(true);
                 return thread;
-            }, new ThreadPoolExecutor.DiscardOldestPolicy());
+            }, new ThreadPoolExecutor.DiscardOldestPolicy()) {
+        @Override protected void terminated() {
+            if (clipboard != null) {
+                clipboard.close();
+                clipboard = null;
+            }
+        }
+    };
     private static final AtomicLong LAST_WRITE = new AtomicLong();
     private static long lastError;
     private static Clipboard clipboard;
     private static boolean nativeUnavailable;
 
     private ScreenshotClipboard() {}
+
+    public static void shutdown() {
+        WorkerShutdown.stop(WORKER);
+    }
 
     record Snapshot(int width, int height, byte[] rgba) {
         static Snapshot capture(NativeImage image) {
@@ -47,7 +59,7 @@ final class ScreenshotClipboard {
     }
 
     static void copy(NativeImage image, Consumer<Text> receiver) {
-        if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0) return;
+        if (WORKER.isShutdown() || image == null || image.getWidth() <= 0 || image.getHeight() <= 0) return;
         long now = System.currentTimeMillis(), previous = LAST_WRITE.get();
         if (now - previous < 250L || !LAST_WRITE.compareAndSet(previous, now)) return;
         Snapshot shot = Snapshot.capture(image);
@@ -57,6 +69,7 @@ final class ScreenshotClipboard {
 
     private static void publish(Snapshot shot, Consumer<Text> receiver) {
         try {
+            if (WORKER.isShutdown()) return;
             if (!nativeUnavailable) {
                 try {
                     if (clipboard == null) clipboard = new Clipboard();
@@ -68,7 +81,7 @@ final class ScreenshotClipboard {
                     nativeUnavailable = true;
                 }
             }
-            if (!copyViaWindowsBridge(shot)) {
+            if (!WORKER.isShutdown() && !copyViaWindowsBridge(shot)) {
                 report(receiver, Lang.t("alert.screencopy.bridge_unavailable"));
             }
         } catch (InterruptedException interrupted) {
@@ -80,7 +93,7 @@ final class ScreenshotClipboard {
 
     private static void report(Consumer<Text> receiver, String message) {
         long now = System.currentTimeMillis();
-        if (receiver == null || now - lastError < 3000L) return;
+        if (WORKER.isShutdown() || receiver == null || now - lastError < 3000L) return;
         lastError = now;
         receiver.accept(Text.literal(message).formatted(Formatting.RED));
     }

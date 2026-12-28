@@ -16,7 +16,9 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -36,13 +38,10 @@ final class DiscordIpcClient implements AutoCloseable {
         Transport open(int index) throws IOException;
     }
 
-    private static final class Timeouts {
-        static final ScheduledExecutorService TIMER = Executors.newSingleThreadScheduledExecutor(task -> {
-            Thread thread = new Thread(task, "Discord-IPC-Timeout");
-            thread.setDaemon(true);
-            return thread;
-        });
-    }
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().name("Discord-IPC-Timeout").daemon().factory());
+    private final ExecutorService closer = Executors.newThreadPerTaskExecutor(
+            Thread.ofPlatform().name("Discord-IPC-Close").daemon().factory());
 
     private final String clientId;
     private final Consumer<User> readyHandler;
@@ -86,12 +85,18 @@ final class DiscordIpcClient implements AutoCloseable {
                 Transport candidate = null;
                 try {
                     candidate = connector.open(index);
+                    boolean accepted;
                     synchronized (stateLock) {
-                        if (closed) { closeLater(candidate); return false; }
-                        pipe = candidate;
+                        accepted = !closed;
+                        if (accepted) pipe = candidate;
+                    }
+                    if (!accepted) {
+                        // close() already closed admission while open() was in progress.
+                        closeTransport(candidate);
+                        return false;
                     }
                     Transport current = candidate;
-                    var deadline = Timeouts.TIMER.schedule(() -> disconnect(current), timeoutMillis, TimeUnit.MILLISECONDS);
+                    var deadline = deadline(current);
                     try {
                         JsonObject handshake = new JsonObject();
                         handshake.addProperty("v", 1);
@@ -101,13 +106,13 @@ final class DiscordIpcClient implements AutoCloseable {
                         JsonObject data = ready.getAsJsonObject("data");
                         JsonObject user = data == null ? null : data.getAsJsonObject("user");
                         if (user == null) throw new IOException("Discord READY is missing user data");
+                        String name = string(user, "global_name");
+                        if (name.isEmpty()) name = string(user, "username");
                         synchronized (stateLock) {
                             if (closed || pipe != current) throw new IOException("Discord IPC handshake timed out");
                             connected = true;
+                            readyHandler.accept(new User(name, string(user, "id"), string(user, "avatar")));
                         }
-                        String name = string(user, "global_name");
-                        if (name.isEmpty()) name = string(user, "username");
-                        readyHandler.accept(new User(name, string(user, "id"), string(user, "avatar")));
                         System.out.println("[Phaze] Discord IPC connected (discord-ipc-" + index + ")");
                         return true;
                     } finally {
@@ -139,7 +144,7 @@ final class DiscordIpcClient implements AutoCloseable {
             args.addProperty("pid", ProcessHandle.current().pid());
             args.add("activity", presence == null ? JsonNull.INSTANCE : presence.toJson());
             command.add("args", args);
-            var deadline = Timeouts.TIMER.schedule(() -> disconnect(current), timeoutMillis, TimeUnit.MILLISECONDS);
+            var deadline = deadline(current);
             try {
                 write(current, FRAME, command.toString().getBytes(StandardCharsets.UTF_8));
                 await(current, nonce);
@@ -154,6 +159,13 @@ final class DiscordIpcClient implements AutoCloseable {
             } finally {
                 deadline.cancel(false);
             }
+        }
+    }
+
+    private ScheduledFuture<?> deadline(Transport current) throws IOException {
+        synchronized (stateLock) {
+            if (closed || pipe != current) throw new IOException("Discord IPC closed");
+            return timer.schedule(() -> disconnect(current), timeoutMillis, TimeUnit.MILLISECONDS);
         }
     }
 
@@ -209,8 +221,8 @@ final class DiscordIpcClient implements AutoCloseable {
             if (pipe != expected) return;
             pipe = null;
             connected = false;
+            closer.execute(() -> closeTransport(expected));
         }
-        closeLater(expected);
     }
 
     void disconnect() {
@@ -218,28 +230,27 @@ final class DiscordIpcClient implements AutoCloseable {
         if (current != null) disconnect(current);
     }
 
-    private static void closeLater(Transport transport) {
-        Thread closer = new Thread(() -> {
-            try {
-                transport.close();
-            } catch (IOException failure) {
-                FailureNotice.DISCORD_CLOSE.warnOnce(failure);
-            }
-        }, "Discord-IPC-Close");
-        closer.setDaemon(true);
-        closer.start();
+    private static void closeTransport(Transport transport) {
+        try {
+            transport.close();
+        } catch (IOException failure) {
+            FailureNotice.DISCORD_CLOSE.warnOnce(failure);
+        }
     }
 
     @Override
     public void close() {
-        Transport current;
         synchronized (stateLock) {
+            if (closed) return;
             closed = true;
             connected = false;
-            current = pipe;
+            Transport current = pipe;
             pipe = null;
+            if (current != null) closer.execute(() -> closeTransport(current));
+            timer.shutdownNow();
+            // Native pipe close can block. It must never block the client thread or the timeout worker.
+            closer.shutdown();
         }
-        if (current != null) closeLater(current);
     }
 
     private record Frame(int opcode, byte[] payload) { }

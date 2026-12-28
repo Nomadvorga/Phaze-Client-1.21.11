@@ -162,7 +162,7 @@ public final class WaypointStore {
 
     private Result writable(String worldKey) {
         if (!isValidWorldKey(worldKey)) return Result.INVALID_WORLD;
-        if (readOnly || sharedReadOnly.contains(worldKey) || worldKey.equals(readOnlyPort)) return Result.READ_ONLY;
+        if (WRITER.isShutdown() || readOnly || sharedReadOnly.contains(worldKey) || worldKey.equals(readOnlyPort)) return Result.READ_ONLY;
         return Result.OK;
     }
 
@@ -306,7 +306,7 @@ public final class WaypointStore {
     private void changed() {
         version++;
         dirty = true;
-        if (!writeScheduled) {
+        if (!writeScheduled && !WRITER.isShutdown()) {
             writeScheduled = true;
             WRITER.execute(this::flush);
         }
@@ -448,7 +448,24 @@ public final class WaypointStore {
         if (INSTANCE.loaded) INSTANCE.awaitPending();
     }
 
+    public static void shutdown() {
+        synchronized (INSTANCE) {
+            if (WRITER.isShutdown()) return;
+            // Serialize the final retry with earlier writes before closing admission.
+            if (INSTANCE.loaded) WRITER.execute(INSTANCE::flush);
+            WRITER.shutdown();
+        }
+        try {
+            if (!WRITER.awaitTermination(5, TimeUnit.SECONDS)) {
+                LOG.warn("Waypoint writer still flushing at shutdown");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     void awaitPending() {
+        if (WRITER.isShutdown()) return;
         try {
             // Also retry a failed last write, without letting an older snapshot overwrite a newer one.
             WRITER.submit(this::flush).get(5L, TimeUnit.SECONDS);

@@ -31,6 +31,13 @@ public final class DiscordIpcChecks {
         reconnectAfterTimeout();
         nonBlockingClose();
         missingDiscord();
+        closeDuringOpen();
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.getName().equals("Discord-IPC-Timeout") || thread.getName().equals("Discord-IPC-Close")) {
+                thread.join(2000);
+                check(!thread.isAlive(), "IPC worker leaked: " + thread.getName());
+            }
+        }
         System.out.println("Discord IPC checks passed: " + checks);
     }
 
@@ -168,6 +175,32 @@ public final class DiscordIpcChecks {
             worker.join(2000);
         }
         check(!worker.isAlive() && failure.get() instanceof IOException, "blocked request exits after pipe closure");
+    }
+
+    private static void closeDuringOpen() throws Exception {
+        FakePipe pipe = new FakePipe();
+        var opening = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var published = new AtomicInteger();
+        var client = new DiscordIpcClient("123", user -> published.incrementAndGet(), index -> {
+            opening.countDown();
+            try {
+                if (!release.await(5, TimeUnit.SECONDS)) throw new IOException("blocked open");
+            } catch (InterruptedException interrupted) {
+                throw new IOException(interrupted);
+            }
+            return pipe;
+        }, 5_000);
+        Thread worker = Thread.ofPlatform().daemon().start(client::connect);
+        try {
+            check(opening.await(5, TimeUnit.SECONDS), "connector entered");
+        } finally {
+            client.close();
+            release.countDown();
+        }
+        worker.join(2000);
+        check(!worker.isAlive() && pipe.closed && !client.isConnected() && published.get() == 0,
+                "late pipe closed without publishing READY");
     }
 
     private static void missingDiscord() {

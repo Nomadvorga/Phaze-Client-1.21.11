@@ -3,6 +3,7 @@ package vorga.phazeclient.implement.features.modules.packs;
 import net.minecraft.client.MinecraftClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import vorga.phazeclient.base.util.WorkerShutdown;
 
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -13,6 +14,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
 import java.util.function.Function;
 
 final class PackPreviewCache {
@@ -23,6 +25,8 @@ final class PackPreviewCache {
     private static final Logger LOG = LoggerFactory.getLogger("PhazePackPreview");
 
     private final Executor worker;
+    private final ExecutorService ownedWorker;
+    private boolean stopped;
     private final Function<String, PackPreviewAssets.LoadRequest> requests;
     private final Map<String, PackPreviewAssets.Data> cached = new LinkedHashMap<>(MAX_CACHED_PACKS, 0.75f, true);
     private final Set<String> failed = new HashSet<>();
@@ -34,20 +38,36 @@ final class PackPreviewCache {
     private String uploadingPack;
 
     PackPreviewCache() {
-        this(Executors.newSingleThreadExecutor(task -> {
+        ownedWorker = Executors.newSingleThreadExecutor(task -> {
             Thread thread = new Thread(task, "Phaze-PackPreview");
             thread.setDaemon(true);
             thread.setPriority(Thread.NORM_PRIORITY - 1);
             return thread;
-        }), packId -> PackPreviewAssets.request(MinecraftClient.getInstance(), packId));
+        });
+        worker = ownedWorker;
+        requests = packId -> PackPreviewAssets.request(MinecraftClient.getInstance(), packId);
     }
 
     PackPreviewCache(Executor worker, Function<String, PackPreviewAssets.LoadRequest> requests) {
+        ownedWorker = null;
         this.worker = worker;
         this.requests = requests;
     }
 
+    void shutdown() {
+        if (stopped) return;
+        stopped = true;
+        try {
+            clear();
+        } finally {
+            // Keep clear()'s completion handler responsible for a late decoded image.
+            loading = null;
+            if (ownedWorker != null) WorkerShutdown.stop(ownedWorker);
+        }
+    }
+
     PackPreviewAssets.Data get(String packId) {
+        if (stopped) return null;
         PackPreviewAssets.Data data = cached.get(packId);
         if (data != null || failed.contains(packId) || packId.equals(uploadingPack)
                 || loading != null && loading.generation == generation && packId.equals(loading.packId)) {
@@ -62,6 +82,7 @@ final class PackPreviewCache {
     }
 
     void beginFrame() {
+        if (stopped) return;
         if (uploading == null && loading != null && loading.result.isDone()) {
             Loading completed = loading;
             loading = null;

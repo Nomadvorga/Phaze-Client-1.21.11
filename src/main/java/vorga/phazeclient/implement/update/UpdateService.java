@@ -13,6 +13,7 @@ import net.minecraft.SharedConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import vorga.phazeclient.implement.messenger.MessengerToasts;
+import vorga.phazeclient.base.util.WorkerShutdown;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -30,6 +31,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -49,12 +51,9 @@ public final class UpdateService {
     private static final Pattern VERSION = Pattern.compile("(?:^|[-_ ])(\\d+(?:\\.\\d+){1,3})(?:[-_ .]|$)");
     private static final UpdateService INSTANCE = new UpdateService();
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
-        Thread thread = new Thread(r, "Phaze Update Service");
-        thread.setDaemon(true);
-        return thread;
-    });
-    private volatile boolean checkStarted;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor(
+            Thread.ofVirtual().name("Phaze Update Service").factory());
+    private boolean checkStarted;
     private volatile boolean installing;
     private volatile boolean readyToRestart;
     private volatile boolean noticeDismissed;
@@ -72,7 +71,7 @@ public final class UpdateService {
     }
 
     public static void checkAsync() {
-        INSTANCE.startCheck();
+        INSTANCE.startCheck(() -> findPreferred(SharedConstants.getGameVersion().name(), currentVersion()));
     }
 
     public static void installAvailable() {
@@ -107,16 +106,25 @@ public final class UpdateService {
         return 0;
     }
 
-    private void startCheck() {
+    public void stop() {
         synchronized (this) {
-            if (checkStarted) return;
-            checkStarted = true;
+            WorkerShutdown.cancel(executor);
+            available = null;
+            installing = false;
         }
+        WorkerShutdown.await(executor);
+    }
+
+    synchronized void startCheck(Callable<UpdateCandidate> lookup) {
+        if (checkStarted || executor.isShutdown()) return;
+        checkStarted = true;
         executor.execute(() -> {
             try {
-                String minecraftVersion = SharedConstants.getGameVersion().name();
-                UpdateCandidate candidate = findPreferred(minecraftVersion, currentVersion());
-                available = candidate;
+                UpdateCandidate candidate = lookup.call();
+                synchronized (this) {
+                    if (executor.isShutdown()) return;
+                    available = candidate;
+                }
                 if (candidate != null) {
                     LOG.info("Phaze update available: {} for Minecraft {} via {}", candidate.version(),
                             candidate.minecraftVersion(), candidate.source());
@@ -148,27 +156,28 @@ public final class UpdateService {
         return fallback != null && compareVersions(fallback.version(), currentVersion) > 0 ? fallback : null;
     }
 
-    private void startInstall(UpdateCandidate candidate) {
-        if (candidate == null) return;
-        synchronized (this) {
-            if (installing || readyToRestart) return;
-            installing = true;
-        }
+    private synchronized void startInstall(UpdateCandidate candidate) {
+        if (candidate == null || installing || readyToRestart || executor.isShutdown()) return;
+        installing = true;
         executor.execute(() -> {
             try {
                 try {
                     stageAndSchedule(candidate);
                 } catch (Exception primaryFailure) {
+                    if (executor.isShutdown()) return;
                     if (candidate.source() != UpdateCandidate.Source.MODRINTH) throw primaryFailure;
                     UpdateCandidate fallback = findGitHub(SharedConstants.getGameVersion().name(), currentVersion());
                     if (fallback == null) throw primaryFailure;
                     LOG.info("Modrinth update unavailable; trying GitHub release {}", fallback.version());
                     stageAndSchedule(fallback);
                 }
-                readyToRestart = true;
-                MessengerToasts.showRestartRequired();
+                synchronized (this) {
+                    if (executor.isShutdown()) return;
+                    readyToRestart = true;
+                    MessengerToasts.showRestartRequired();
+                }
             } catch (Exception error) {
-                LOG.warn("Phaze update could not be installed", error);
+                if (!executor.isShutdown()) LOG.warn("Phaze update could not be installed", error);
             } finally {
                 installing = false;
             }
@@ -234,7 +243,7 @@ public final class UpdateService {
         return candidates.stream().max(Comparator.comparing(UpdateCandidate::version, UpdateService::compareVersions)).orElse(null);
     }
 
-    private static void stageAndSchedule(UpdateCandidate candidate) throws Exception {
+    private void stageAndSchedule(UpdateCandidate candidate) throws Exception {
         Path currentJar = installedJar();
         if (currentJar == null) throw new IOException("The current Phaze JAR location is not a regular file");
         Path installDirectory = currentJar.getParent();
@@ -246,9 +255,14 @@ public final class UpdateService {
         Path staged = stagingDirectory.resolve(candidate.fileName() + "." + UUID.randomUUID() + ".jar");
         try {
             download(candidate.downloadUrl(), partial);
+            if (executor.isShutdown()) throw new InterruptedException();
             verifyJar(partial, candidate);
             Files.move(partial, staged, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            startInstaller(staged, currentJar);
+            // The handoff to the installer is irreversible. Serialize it with stop().
+            synchronized (this) {
+                if (executor.isShutdown()) throw new InterruptedException();
+                startInstaller(staged, currentJar);
+            }
         } catch (Exception error) {
             Files.deleteIfExists(partial);
             Files.deleteIfExists(staged);
@@ -318,25 +332,27 @@ public final class UpdateService {
 
     private static void download(String url, Path destination) throws IOException {
         HttpURLConnection connection = open(url);
-        connection.setInstanceFollowRedirects(true);
-        int status = connection.getResponseCode();
-        if (status < 200 || status >= 300) throw new IOException("Update download returned HTTP " + status);
-        String host = connection.getURL().getHost().toLowerCase(Locale.ROOT);
-        if (!host.equals("cdn.modrinth.com") && !host.equals("github.com")
-                && !host.endsWith(".github.com") && !host.endsWith(".githubusercontent.com")) {
-            throw new IOException("Update download redirected to an untrusted host");
-        }
-        long length = connection.getContentLengthLong();
-        if (length > MAX_JAR_BYTES) throw new IOException("Update is too large");
-        try (InputStream input = new BufferedInputStream(connection.getInputStream());
-             var output = new BufferedOutputStream(Files.newOutputStream(destination))) {
-            byte[] buffer = new byte[64 * 1024];
-            long total = 0;
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                total += count;
-                if (total > MAX_JAR_BYTES) throw new IOException("Update is too large");
-                output.write(buffer, 0, count);
+        try {
+            connection.setInstanceFollowRedirects(true);
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new IOException("Update download returned HTTP " + status);
+            String host = connection.getURL().getHost().toLowerCase(Locale.ROOT);
+            if (!host.equals("cdn.modrinth.com") && !host.equals("github.com")
+                    && !host.endsWith(".github.com") && !host.endsWith(".githubusercontent.com")) {
+                throw new IOException("Update download redirected to an untrusted host");
+            }
+            long length = connection.getContentLengthLong();
+            if (length > MAX_JAR_BYTES) throw new IOException("Update is too large");
+            try (InputStream input = new BufferedInputStream(connection.getInputStream());
+                 var output = new BufferedOutputStream(Files.newOutputStream(destination))) {
+                byte[] buffer = new byte[64 * 1024];
+                long total = 0;
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    total += count;
+                    if (total > MAX_JAR_BYTES) throw new IOException("Update is too large");
+                    output.write(buffer, 0, count);
+                }
             }
         } finally {
             connection.disconnect();
@@ -388,6 +404,9 @@ public final class UpdateService {
     }
 
     private static HttpURLConnection open(String url) throws IOException {
+        if (Thread.currentThread().isInterrupted() || INSTANCE.executor.isShutdown()) {
+            throw new java.io.InterruptedIOException("Update check cancelled");
+        }
         HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
         connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
         connection.setReadTimeout(READ_TIMEOUT_MS);

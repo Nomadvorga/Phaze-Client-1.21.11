@@ -64,11 +64,8 @@ public final class RemoteRulesService {
         return Holder.INSTANCE;
     }
     private static ScheduledExecutorService worker(String name) {
-        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, task -> {
-            Thread thread = new Thread(task, name);
-            thread.setDaemon(true);
-            return thread;
-        });
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1,
+                Thread.ofVirtual().name(name).factory());
         executor.setRemoveOnCancelPolicy(true);
         return executor;
     }
@@ -77,7 +74,8 @@ public final class RemoteRulesService {
     private final AtomicBoolean started = new AtomicBoolean(false);
     // Only client connection events and tick observe the host. The HTTP workers use that snapshot.
     private volatile String activeHost = "";
-    private long generation;
+    private volatile long generation;
+    private String activeUsername;
     private Future<?> fetchTask;
     private Future<?> presenceTask;
     private Future<?> retryTask;
@@ -164,12 +162,28 @@ public final class RemoteRulesService {
             return UUID.randomUUID().toString();
         }
     }
-    public synchronized void stop() {
-        if (started.getAndSet(false)) PhazeEventService.getInstance().stop();
-        cancelPreviousConnection();
-        scheduler.shutdownNow();
-        integrations.shutdownNow();
+    public void stop() {
+        synchronized (this) {
+            if (scheduler.isShutdown()) return;
+            started.set(false);
+            cancelPreviousConnection();
+            scheduler.shutdownNow();
+            integrations.shutdownNow();
+        }
+        // A callback already in the stream may need the connection lock to finish.
+        PhazeEventService.getInstance().stop();
+        WorkerShutdown.await(scheduler);
+        WorkerShutdown.await(integrations);
     }
+
+    long connection() {
+        return generation;
+    }
+
+    boolean current(long connection) {
+        return started.get() && generation == connection;
+    }
+
     public synchronized void start() {
         if (!enabled || scheduler.isShutdown()) {
             return;
@@ -178,6 +192,7 @@ public final class RemoteRulesService {
             return;
         }
         activeHost = ServerUtil.getCurrentServerHost();
+        activeUsername = getCurrentUsername();
         scheduler.scheduleWithFixedDelay(
                 this::heartbeat,
                   0L,
@@ -248,7 +263,9 @@ public final class RemoteRulesService {
     }
 
     synchronized void onJoin(String host) {
+        if (scheduler.isShutdown()) return;
         cancelPreviousConnection();
+        activeUsername = getCurrentUsername();
         activeHost = host == null ? "" : host;
         requestRefresh();
     }
@@ -261,7 +278,7 @@ public final class RemoteRulesService {
     // Some server entries are only populated after JOIN. Keep the usual per-tick path lock-free.
     public boolean observeHost(String host) {
         String current = host == null ? "" : host;
-        if (activeHost.equals(current)) return false;
+        if (!started.get() || activeHost.equals(current)) return false;
         onJoin(current);
         return true;
     }
@@ -311,9 +328,10 @@ public final class RemoteRulesService {
         }
         long connection = generation;
         String host = activeHost;
+        String username = activeUsername;
         fetchTask = scheduler.submit(() -> {
             try {
-                JsonObject payload = fetch(host, fresh);
+                JsonObject payload = fetch(host, username, fresh);
                 Rules result = new Rules(host, Set.copyOf(readModuleIds(payload, "blocked")),
                         Set.copyOf(readModuleIds(payload, "allowed")), System.currentTimeMillis());
                 publish(connection, result, payload);
@@ -350,10 +368,9 @@ public final class RemoteRulesService {
         }, delay, TimeUnit.MILLISECONDS);
     }
 
-    private JsonObject fetch(String host, boolean bypassCache) throws IOException, InterruptedException {
+    private JsonObject fetch(String host, String username, boolean bypassCache) throws IOException, InterruptedException {
         String encodedHost = URLEncoder.encode(host == null ? "" : host, StandardCharsets.UTF_8);
         String encodedClient = URLEncoder.encode(clientId, StandardCharsets.UTF_8);
-        String username = getCurrentUsername();
         String encodedUsername = URLEncoder.encode(username == null ? "" : username, StandardCharsets.UTF_8);
         String encodedFresh = bypassCache ? "&fresh=1" : "";
         URI uri = URI.create(
@@ -393,20 +410,22 @@ public final class RemoteRulesService {
             }
         }
         if (presenceTask != null) presenceTask.cancel(true);
-        presenceTask = integrations.submit(() -> refreshExtras(connection, result, obj));
+        String username = activeUsername;
+        presenceTask = integrations.submit(() -> refreshExtras(connection, result, obj, username));
         if (!manifestUploaded.get()) integrations.execute(this::uploadManifestIfDue);
     }
 
-    private void refreshExtras(long connection, Rules result, JsonObject obj) {
+    private void refreshExtras(long connection, Rules result, JsonObject obj, String username) {
+        if (!current(connection) || rules != result) return;
         try {
-            PhazeAnnouncements.acceptAll(obj.get("announcements"));
+            PhazeAnnouncements.acceptAll(obj.get("announcements"), () -> current(connection) && rules == result);
         } catch (RuntimeException failure) {
             LOG.debug("Announcements unavailable ({})", failure.getClass().getSimpleName());
         }
         if (Thread.currentThread().isInterrupted()) return;
         try {
             PhazePlayerPresence presence = PhazePlayerPresence.getInstance();
-            Set<String> users = presence.loadFromRulesPayload(obj, apiBase, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
+            Set<String> users = presence.loadFromRulesPayload(obj, apiBase, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, username);
             synchronized (this) {
                 if (started.get() && generation == connection && rules == result && !Thread.currentThread().isInterrupted()) {
                     presence.publish(users);
@@ -418,7 +437,7 @@ public final class RemoteRulesService {
     }
 
     private void uploadManifestIfDue() {
-        if (System.currentTimeMillis() < manifestRetryAtMs || !manifestUploaded.compareAndSet(false, true)) return;
+        if (!started.get() || System.currentTimeMillis() < manifestRetryAtMs || !manifestUploaded.compareAndSet(false, true)) return;
         try {
             pushManifest();
             manifestRetryAtMs = 0L;

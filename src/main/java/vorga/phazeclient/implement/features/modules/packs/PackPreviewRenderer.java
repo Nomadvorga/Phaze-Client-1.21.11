@@ -25,6 +25,10 @@ public final class PackPreviewRenderer {
     private PackPreviewRenderer() {
     }
 
+    public static void shutdown() {
+        CACHE.shutdown();
+    }
+
     public static void clear(MinecraftClient client) {
         CACHE.clear();
         hoveredPack = null;

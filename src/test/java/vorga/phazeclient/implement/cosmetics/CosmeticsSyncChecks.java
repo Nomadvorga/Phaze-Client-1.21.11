@@ -5,9 +5,11 @@ import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public final class CosmeticsSyncChecks {
-    public static void main(String[] args) throws ReflectiveOperationException {
+    public static void main(String[] args) throws Exception {
         JsonObject profile = new JsonObject();
         profile.addProperty("selectedPet", "glass_snowglobe_pet");
         profile.addProperty("petEquipped", true);
@@ -95,7 +97,7 @@ public final class CosmeticsSyncChecks {
         sync.requestRefresh(handle);
         check(!sync.needsWatchUpdate(java.util.Set.of()), "fresh socket retained previous watch");
 
-        var retry = CosmeticsSyncService.class.getDeclaredMethod("retryPublish", int.class);
+        var retry = CosmeticsSyncService.class.getDeclaredMethod("retryPublish", long.class, int.class);
         retry.setAccessible(true);
         long firstClick = System.currentTimeMillis();
         sync.publishLocalState();
@@ -104,7 +106,7 @@ public final class CosmeticsSyncChecks {
         long transientDelay = 500;
         for (int status : new int[]{429, 503, 0, 408, 503, 0, 0}) {
             long before = System.currentTimeMillis();
-            retry.invoke(sync, status);
+            retry.invoke(sync, field(sync, "session"), status);
             long delay = status == 429 ? 65_000L : transientDelay;
             if (status != 429) transientDelay = Math.min(5_000, transientDelay * 2);
             long deadline = (long) field(sync, "nextPublishAllowedMs");
@@ -113,6 +115,26 @@ public final class CosmeticsSyncChecks {
             check(deadline >= before + delay && deadline <= System.currentTimeMillis() + delay
                     && (long) field(sync, "publishAfterMs") < Long.MAX_VALUE, "incorrect retry for " + status);
         }
+        var io = (ExecutorService) field(sync, "io");
+        var worker = io.submit(Thread::currentThread).get(5, TimeUnit.SECONDS);
+        int oldEpoch = (int) field(sync, "cacheEpoch");
+        long previousSession = (long) field(sync, "session");
+        long previousBackoff = (long) field(sync, "nextPublishAllowedMs");
+        sync.onDisconnect();
+        retry.invoke(sync, previousSession, 429);
+        check(previousBackoff == (long) field(sync, "nextPublishAllowedMs"), "old session changed retry deadline");
+        apply.invoke(sync, oldEpoch, Long.MAX_VALUE, List.of(extra), Map.of());
+        check(confirmed.isEmpty(), "old server repopulated confirmations");
+        sync.stop();
+        sync.stop();
+        sync.requestRefresh(handle);
+        sync.acceptEvent(event);
+        sync.publishLocalState();
+        sync.tick(null);
+        worker.join(1000);
+        check(io.isTerminated() && !worker.isAlive(), "cosmetic worker survived shutdown");
+        check(!sync.publicationDue(Long.MAX_VALUE) && states.isEmpty() && confirmed.isEmpty()
+                && field(sync, "watchId") == null, "late events resurrected cosmetic sync");
     }
 
     private static Object field(CosmeticsSyncService sync, String name) throws ReflectiveOperationException {

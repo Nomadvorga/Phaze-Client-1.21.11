@@ -15,6 +15,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public final class HolyWorldFeatureControlChecks {
     private static final String SERVICE = "vorga/phazeclient/base/util/HolyWorldFeatureControlService";
@@ -25,6 +28,7 @@ public final class HolyWorldFeatureControlChecks {
         requestAndResponseContracts();
         lockEnforcementContracts();
         lifecycleContracts();
+        retryWorkerShutdown();
         optionalPlayerEntries();
         System.out.println("HolyWorld feature-control checks passed: " + checks);
     }
@@ -57,8 +61,10 @@ public final class HolyWorldFeatureControlChecks {
 
         MethodNode retry = method(service, "retry");
         check(callIndex(retry, SERVICE, "scheduleRetry") >= 0
-                        && calls(retry).stream().anyMatch(call -> call.owner.equals("net/minecraft/client/MinecraftClient")
-                        && call.name.equals("execute")),
+                        && service.methods.stream().anyMatch(callback -> callback.name.startsWith("lambda$scheduleRetry$")
+                        && callIndex(callback, "net/minecraft/client/MinecraftClient", "execute") >= 0)
+                        && service.methods.stream().anyMatch(callback -> callback.name.startsWith("lambda$scheduleRetry$")
+                        && callIndex(callback, SERVICE, "retry") >= 0),
                 "retries remain scheduled and client-thread work is dispatched");
 
         MethodNode handler = method(service, "handlePayload");
@@ -70,9 +76,12 @@ public final class HolyWorldFeatureControlChecks {
                 "RPC responses validate their request identifier before applying a result");
 
         List<MethodNode> joinCallbacks = service.methods.stream()
-                .filter(candidate -> candidate.name.startsWith("lambda$init$"))
+                .filter(candidate -> candidate.name.startsWith("lambda$onJoin$"))
                 .toList();
-        check(joinCallbacks.stream().anyMatch(candidate -> callIndex(candidate, SERVICE, "resetCache") >= 0)
+        ClassNode events = readClass("vorga/phazeclient/core/ClientEvents");
+        check(callIndex(method(events, "join"), SERVICE, "onJoin") >= 0
+                        && callIndex(method(events, "disconnect"), SERVICE, "resetCache") >= 0
+                        && callIndex(method(service, "onJoin"), SERVICE, "resetCache") >= 0
                         && joinCallbacks.stream().anyMatch(candidate -> callIndex(candidate, SERVICE, "requestServerRules") >= 0
                         && callIndex(candidate, SERVICE, "startRetryTask") >= 0),
                 "each server join clears stale state, requests status and starts retrying");
@@ -98,13 +107,13 @@ public final class HolyWorldFeatureControlChecks {
                 "server locks are centrally enforced each client tick");
     }
 
-    // this::stop is a LambdaMetafactory argument. It must feed the isolated shutdown step.
+    // features::stop must be registered with the owner before init can fail.
     private static boolean invokesIsolatedStop(MethodNode callback) {
         for (AbstractInsnNode instruction : callback.instructions) {
             if (!(instruction instanceof InvokeDynamicInsnNode reference)
                     || !reference.bsm.getOwner().equals("java/lang/invoke/LambdaMetafactory")
                     || !(reference.getNext() instanceof MethodInsnNode run)
-                    || !run.owner.equals("vorga/phazeclient/core/ShutdownSteps") || !run.name.equals("run")) continue;
+                    || !run.owner.equals("vorga/phazeclient/core/ClientLifetime") || !run.name.equals("onClose")) continue;
             for (Object argument : reference.bsmArgs) {
                 if (argument instanceof Handle target && target.getOwner().equals(SERVICE)
                         && target.getName().equals("stop") && target.getDesc().equals("()V")) return true;
@@ -116,9 +125,12 @@ public final class HolyWorldFeatureControlChecks {
     private static void lifecycleContracts() throws Exception {
         ClassNode features = readClass(SERVICE);
         MethodNode close = method(features, "stop");
-        check(features.methods.stream().anyMatch(callback -> callback.name.startsWith("lambda$init$")
-                        && invokesIsolatedStop(callback))
-                        && callIndex(close, SERVICE, "stopRetryTask") >= 0
+        MethodNode startup = method(readClass("vorga/phazeclient/core/ClientServices"), "start");
+        check(invokesIsolatedStop(startup)
+                        && callIndex(startup, "vorga/phazeclient/core/ClientLifetime", "onClose") < callIndex(startup, SERVICE, "init")
+                        && callIndex(close, SERVICE, "resetCache") >= 0
+                        && callIndex(method(features, "resetCache"), SERVICE, "stopRetryTask") >= 0
+                        && callIndex(close, "net/fabricmc/fabric/api/client/networking/v1/ClientPlayNetworking", "unregisterGlobalReceiver") >= 0
                         && callIndex(close, "java/util/concurrent/ScheduledExecutorService", "shutdownNow") >= 0,
                 "client shutdown cancels feature retries and closes the scheduler");
 
@@ -135,6 +147,32 @@ public final class HolyWorldFeatureControlChecks {
         service.stop();
         service.start();
         check(!service.isConnected(), "late starts and repeated stops are harmless after client shutdown");
+    }
+
+    private static void retryWorkerShutdown() throws Exception {
+        var features = HolyWorldFeatureControlService.getInstance();
+        var field = HolyWorldFeatureControlService.class.getDeclaredField("scheduler");
+        field.setAccessible(true);
+        var scheduler = (ScheduledExecutorService) field.get(features);
+        var started = new CountDownLatch(1);
+        var interrupted = new CountDownLatch(1);
+        scheduler.execute(() -> {
+            started.countDown();
+            try {
+                new CountDownLatch(1).await();
+            } catch (InterruptedException expected) {
+                interrupted.countDown();
+            }
+        });
+        try {
+            check(started.await(5, TimeUnit.SECONDS), "feature retry worker started");
+        } finally {
+            features.stop();
+        }
+        features.stop();
+        features.init();
+        check(scheduler.isTerminated() && interrupted.getCount() == 0,
+                "feature retry worker finishes before stop returns and never restarts");
     }
 
     private static void optionalPlayerEntries() {

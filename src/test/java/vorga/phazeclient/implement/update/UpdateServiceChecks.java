@@ -6,6 +6,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
@@ -92,7 +95,35 @@ public final class UpdateServiceChecks {
                 "the legacy probe falls back to GitHub on empty results");
         check(PublishedUpdateProbe.findPreferred(CurrentLookup.class, "26.3", "1.3").equals("26.3/1.3"),
                 "a packaged updater with findPreferred controls the selection itself");
+        lateResultAfterStop(candidate);
         System.out.println("Update service checks passed: ordering, source selection, game versions and probe metadata");
+    }
+
+    private static void lateResultAfterStop(UpdateCandidate candidate) throws Exception {
+        var service = UpdateService.getInstance();
+        var started = new CountDownLatch(1);
+        var cancelled = new CountDownLatch(1);
+        var thread = new AtomicReference<Thread>();
+        service.startCheck(() -> {
+            thread.set(Thread.currentThread());
+            started.countDown();
+            try {
+                new CountDownLatch(1).await();
+            } catch (InterruptedException expected) {
+                cancelled.countDown();
+            }
+            return candidate; // Simulate a lookup that delivered a result despite cancellation.
+        });
+        try {
+            check(started.await(5, TimeUnit.SECONDS), "update worker started");
+        } finally {
+            service.stop();
+        }
+        service.stop();
+        service.startCheck(() -> { throw new AssertionError("late update check started"); });
+        thread.get().join(1000);
+        check(cancelled.getCount() == 0 && !thread.get().isAlive(), "update worker interrupted and terminated");
+        check(UpdateService.available() == null, "a late update cannot publish after stop");
     }
 
     private static void checkProbeInputs() throws IOException {

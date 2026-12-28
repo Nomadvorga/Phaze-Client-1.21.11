@@ -33,6 +33,7 @@ public final class FullLogRuntime {
             FullLog.stopAsync();
             FullLogConsole.detach();
             active = false;
+            lastWorld = null;
             SETTING_VALUES.clear();
             return;
         }
