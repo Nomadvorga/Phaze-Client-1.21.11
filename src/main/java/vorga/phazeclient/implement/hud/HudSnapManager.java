@@ -31,6 +31,11 @@ final class HudSnapManager {
     private float hudHorizontalGuideLeft = 0.0f;
     private float hudHorizontalGuideRight = 0.0f;
 
+    void reset() {
+        beginFrame();
+        advance(false, 0);
+    }
+
     void beginFrame() {
         showVerticalGuideThisFrame = false;
         showHorizontalGuideThisFrame = false;
@@ -106,12 +111,24 @@ final class HudSnapManager {
         return snapped;
     }
 
-    void draw(DrawContext context, float screenWidth, float screenHeight, float inverseGuiScale) {
-        if (verticalGuideProgress <= 0.01f && horizontalGuideProgress <= 0.01f
-                && hudVerticalGuideProgress <= 0.01f && hudHorizontalGuideProgress <= 0.01f) return;
-        context.getMatrices().pushMatrix();
-        context.getMatrices().scale(inverseGuiScale, inverseGuiScale);
+    boolean visible() {
+        return verticalGuideProgress > 0.01f || horizontalGuideProgress > 0.01f
+                || hudVerticalGuideProgress > 0.01f || hudHorizontalGuideProgress > 0.01f;
+    }
 
+    void draw(DrawContext context, float screenWidth, float screenHeight, float inverseGuiScale) {
+        if (!visible()) return;
+        var matrices = context.getMatrices();
+        matrices.pushMatrix();
+        try {
+            matrices.scale(inverseGuiScale, inverseGuiScale);
+            drawGuides(context, screenWidth, screenHeight);
+        } finally {
+            matrices.popMatrix();
+        }
+    }
+
+    private void drawGuides(DrawContext context, float screenWidth, float screenHeight) {
         if (verticalGuideProgress > 0.01f) {
             int alpha = MathHelper.clamp(Math.round(GUIDE_MAX_ALPHA * verticalGuideProgress), 0, 255);
             int x = Math.round(screenWidth * 0.5f);
@@ -139,7 +156,5 @@ final class HudSnapManager {
             int right = MathHelper.ceil(hudHorizontalGuideRight);
             context.fill(left, y, right, y + 1, withAlpha(0xFFFFFF, alpha));
         }
-
-        context.getMatrices().popMatrix();
     }
 }

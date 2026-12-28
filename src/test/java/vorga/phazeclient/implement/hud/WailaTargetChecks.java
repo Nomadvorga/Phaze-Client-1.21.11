@@ -3,8 +3,13 @@ package vorga.phazeclient.implement.hud;
 import net.minecraft.Bootstrap;
 import net.minecraft.SharedConstants;
 import net.minecraft.block.Blocks;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.decoration.ItemFrameEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
@@ -38,6 +43,25 @@ public final class WailaTargetChecks {
         module.infoItems.selected();
         var disabled = cache.sample(module, miss, null, null, null, true, 64_000_000);
         check(disabled.text().isEmpty() && disabled.icon() == null, "settings invalidate both values");
+        frameIconIsDetached(module, cache);
+    }
+
+    private static void frameIconIsDetached(WailaHud module, WailaTargetCache cache) {
+        module.infoItems.selected("Show Icon", "Show Entities");
+        var frame = new ItemFrameEntity(EntityType.ITEM_FRAME, null) {
+            @Override public boolean isInvisibleTo(PlayerEntity player) { return false; }
+        };
+        frame.setSilent(true);
+        frame.setHeldItemStack(new ItemStack(Items.STONE), false);
+        ItemStack held = frame.getHeldItemStack();
+        var hit = new EntityHitResult(frame);
+        var snapshot = cache.sample(module, hit, null, null, null, false, 65_000_000);
+        check(held.getHolder() == frame, "live stack still belongs to the frame");
+        check(snapshot.icon().isOf(Items.STONE) && snapshot.icon().getHolder() == null,
+                "snapshot must not retain the frame through the stack holder");
+        held.setCount(0);
+        check(cache.sample(module, hit, null, null, null, false, 66_000_000).icon().getCount() == 1,
+                "live stack mutation cannot change a cached icon");
     }
 
     private static void check(boolean success, String message) {

@@ -108,7 +108,11 @@ final class WailaTargetCache {
     }
 
     private static ItemStack entityIcon(Entity entity) {
-        if (entity instanceof ItemFrameEntity frame && !frame.getHeldItemStack().isEmpty()) return frame.getHeldItemStack();
+        if (entity instanceof ItemFrameEntity frame) {
+            // The live stack holds its frame, which would keep the world alive through this cache.
+            ItemStack held = frame.getHeldItemStack();
+            if (!held.isEmpty()) return held.copy();
+        }
         Identifier typeId = Registries.ENTITY_TYPE.getId(entity.getType());
         Item egg = Registries.ITEM.get(Identifier.of(typeId.getNamespace(), typeId.getPath() + "_spawn_egg"));
         return new ItemStack(egg != null && egg != Items.AIR ? egg : Items.BARRIER);

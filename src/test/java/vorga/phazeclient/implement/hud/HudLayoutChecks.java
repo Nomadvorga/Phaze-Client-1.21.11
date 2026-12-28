@@ -58,7 +58,20 @@ public final class HudLayoutChecks {
         registry.registerInput(first);
         registry.registerInput(last);
         check(registry.inputOrder().equals(List.of(registry.state(last), original)), "Input follows first draw order");
+        var panels = registry.panels();
+        var input = registry.inputOrder();
+        var content = registry.contentPanels();
+        for (List<?> view : List.of(panels, input, content)) {
+            try {
+                view.clear();
+                throw new AssertionError("HUD registry leaked a mutable list");
+            } catch (UnsupportedOperationException expected) {
+                check(!view.isEmpty(), "view still reflects the registry");
+            }
+        }
         registry.initialize(List.of(first));
+        check(panels == registry.panels() && input == registry.inputOrder() && content == registry.contentPanels()
+                        && content.equals(List.of(first)), "reinitialization updates retained views in place");
         check(registry.inputOrder().isEmpty() && registry.panels().size() == 1 && registry.state(first) != original,
                 "Reinitialization drops removed panels and stale input state");
         PackDisplayHud pack = PackDisplayHud.getInstance();

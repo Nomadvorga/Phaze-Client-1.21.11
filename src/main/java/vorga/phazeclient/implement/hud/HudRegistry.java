@@ -6,6 +6,7 @@ import vorga.phazeclient.implement.features.modules.hud.HudContent;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,11 @@ final class HudRegistry {
     private final List<HudState> inputOrder = new ArrayList<>();
     private final List<RectHudModule> contentPanels = new ArrayList<>();
     private final List<HudState> panels = new ArrayList<>();
+
+    // Live views are created once and keep their identity across module reloads.
+    private final List<HudState> panelView = Collections.unmodifiableList(panels);
+    private final List<HudState> inputView = Collections.unmodifiableList(inputOrder);
+    private final List<RectHudModule> contentView = Collections.unmodifiableList(contentPanels);
 
     void initialize(List<Module> modules) {
         states.clear();
@@ -56,7 +62,7 @@ final class HudRegistry {
         }
     }
 
-    List<HudState> panels() { return panels; }
-    List<HudState> inputOrder() { return inputOrder; }
-    List<RectHudModule> contentPanels() { return contentPanels; }
+    List<HudState> panels() { return panelView; }
+    List<HudState> inputOrder() { return inputView; }
+    List<RectHudModule> contentPanels() { return contentView; }
 }

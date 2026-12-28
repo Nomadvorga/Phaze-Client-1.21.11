@@ -123,9 +123,8 @@ public final class HudRenderSafetyChecks {
 
     private static void lifecycle() throws Exception {
         MethodNode cleanup = method(read(HUD + "HudRenderLifecycle"), "cleanup");
-        check(cleanup.tryCatchBlocks.stream().anyMatch(t -> "java/lang/Error".equals(t.type))
-                        && calls(cleanup).stream().anyMatch(c -> c.name.equals("addSuppressed")),
-                "lifecycle aggregates failures while attempting every cache cleanup");
+        check(calls(cleanup).stream().anyMatch(c -> c.owner.equals("vorga/phazeclient/core/ReloadSteps")
+                        && c.name.equals("run")), "HUD cleanup uses the tested reload failure policy");
         for (String owner : List.of(HUD + "HudBuffer", HUD + "BatchedHudBuffer", HUD + "HudRoundedContour",
                 SHAPE + "implement/Blur", SHAPE + "batched/BatchedRectangle", HUD + "Render2DBuffers")) {
             check(referencesOwner(cleanup, owner), "unified lifecycle includes " + owner);

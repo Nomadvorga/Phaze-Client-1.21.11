@@ -41,10 +41,15 @@ final class HudEditor {
     void reset(boolean mouseDown) {
         active = null;
         wasMouseDown = mouseDown;
+        for (HudState state : registry.inputOrder()) state.hover = 0;
+        guides.reset();
     }
 
     void cancel(HudState state) {
-        if (active == state) active = null;
+        if (active == state) {
+            active = null;
+            guides.reset();
+        }
         state.hover = 0;
     }
 

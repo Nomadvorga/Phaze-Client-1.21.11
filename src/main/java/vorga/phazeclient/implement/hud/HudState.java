@@ -25,6 +25,13 @@ final class HudState {
         this.blurSlot = blurSlot;
     }
 
+    void releaseAnchorSpace() {
+        // Manual positions need the saved extent when rescaling to a different window.
+        if (owner.followsHudAnchor() && (owner.getHudLayoutWidth() > 0 || owner.getHudLayoutHeight() > 0)) {
+            owner.setHudLayoutSize(0, 0);
+        }
+    }
+
     // Blur snapshots vertex data on submission, so adjacent tiles can share this builder result.
     ShapeProperties shape(Matrix3x2fc pose, float left, float top, float w, float h, float radius, float quality) {
         if (panelShape == null) {

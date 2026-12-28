@@ -53,7 +53,10 @@ import vorga.phazeclient.implement.features.modules.hud.WailaHud;
 import vorga.phazeclient.implement.menu.MenuScreen;
 import vorga.phazeclient.implement.menu.components.implement.settings.ScaleSnapOverlay;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 import static vorga.phazeclient.implement.hud.HudInfoText.getSprintHudText;
 import static vorga.phazeclient.implement.hud.HudInfoText.wrapTextWithBrackets;
@@ -67,6 +70,8 @@ public final class CustomHudRenderer {
     private static final WailaRenderer WAILA = new WailaRenderer();
     private static final HudLabels LABELS = new HudLabels();
     private static final HudRegistry HUD = new HudRegistry();
+    // Registry lookups create states on demand. Fixed draw calls must not re-add removed modules.
+    private static final Set<RectHudModule> REGISTERED = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final HudEditor EDITOR = new HudEditor(HUD);
     static final HudLayers LAYERS = new HudLayers();
     private static boolean typingInChat;
@@ -74,12 +79,22 @@ public final class CustomHudRenderer {
     private static final KeystrokesRenderer KEYS = new KeystrokesRenderer(CLICKS);
 
     public static void initializePanels(List<Module> modules) {
-        EDITOR.reset(false);
-        LAYERS.selectIsolatedHud(null);
-        CLICKS.reset();
+        REGISTERED.clear();
+        for (Module module : modules) {
+            if (module instanceof RectHudModule panel) REGISTERED.add(panel);
+        }
+        for (HudState state : HUD.panels()) {
+            if (!registered(state.owner)) state.releaseAnchorSpace();
+        }
+        if (lastFrameNanos != -1L) BatchedHudBuffer.INSTANCE.discardContent();
+        resetPanels();
+        lastHudEditorScreen = null;
+        typingInChat = false;
+        renderedThisFrame = false;
         HUD.initialize(modules);
     }
 
+    static boolean registered(RectHudModule module) { return REGISTERED.contains(module); }
     static HudState stateFor(RectHudModule module) { return HUD.state(module); }
     static HudEditor editor() { return EDITOR; }
 
@@ -117,14 +132,9 @@ public final class CustomHudRenderer {
         ChatScreen editor = editing ? (ChatScreen) client.currentScreen : null;
         boolean typing = editor != null && editor.getFocused() instanceof net.minecraft.client.gui.widget.TextFieldWidget field
                 && !field.getText().isEmpty();
-        if (typingInChat != typing) {
-            typingInChat = typing;
-            BatchedHudBuffer.INSTANCE.invalidate();
-            LAYERS.invalidateSelection();
-        }
+        setTypingInChat(typing);
         if (editor != lastHudEditorScreen) {
             EDITOR.reset(mousePressed(client));
-            for (HudState state : HUD.inputOrder()) EDITOR.cancel(state);
             LAYERS.selectIsolatedHud(null);
             BatchedHudBuffer.INSTANCE.invalidate();
             lastHudEditorScreen = editor;
@@ -315,10 +325,7 @@ public final class CustomHudRenderer {
         ReachHud reach = ReachHud.getInstance();
         renderBufferedHud(context, reach, () -> {
             String reachText = reach.getFormattedReach(chatEditing);
-            if (reachText.isEmpty()) {
-                reach.setHudLayoutSize(0, 0);
-                return;
-            }
+            if (reachText.isEmpty()) return;
             renderRectHud(context, client, reach, wrapTextWithBrackets(reachText, reach), frame);
         });
         renderBufferedHud(context, ArmorHud.getInstance(), () ->
@@ -417,21 +424,19 @@ public final class CustomHudRenderer {
                 ScoreboardRenderer.draw(context, client, ScoreboardHud.getInstance(), frame));
 
         BossBarHud bossBar = BossBarHud.getInstance();
-        HUD.registerInput(bossBar);
         if (chatEditing) {
             renderBufferedHud(context, bossBar, () ->
                     renderRectHud(context, client, bossBar, "", frame,
                             bossBar.getBaseWidth(), bossBar.getBaseHeight()));
+        } else if (registered(bossBar)) {
+            HUD.registerInput(bossBar);
         }
 
         renderBufferedHud(context, PaperDoll.getInstance(), () -> renderPaperDollHud(context, frame));
         for (RectHudModule panel : HUD.contentPanels()) {
             renderBufferedHud(context, panel, () -> {
                 HudContent.Bounds bounds = ((HudContent) panel).measure(client, chatEditing);
-                if (bounds == null || bounds.width() <= 0 || bounds.height() <= 0) {
-                    panel.setHudLayoutSize(0, 0);
-                    return;
-                }
+                if (bounds == null || bounds.width() <= 0 || bounds.height() <= 0) return;
                 renderRectHud(context, client, panel, "", frame,
                         bounds.width(), bounds.height());
             });
@@ -446,7 +451,8 @@ public final class CustomHudRenderer {
         renderRectHud(context, client, module, wrapTextWithBrackets(text, module), frame);
     }
 
-    private static void renderBufferedHud(DrawContext context, RectHudModule module, Runnable renderLogic) {
+    static void renderBufferedHud(DrawContext context, RectHudModule module, Runnable renderLogic) {
+        if (!registered(module)) return;
         HUD.registerInput(module);
         if (!module.isEnabled() || hiddenWhileTyping(module)) return;
         renderBufferedHudInternal(context, module, renderLogic);
@@ -454,32 +460,34 @@ public final class CustomHudRenderer {
 
     private static void discardPanels() {
         if (lastFrameNanos == -1L && !BatchedHudBuffer.INSTANCE.hasContent() && LAYERS.selected() == null) return;
-        LAYERS.selectIsolatedHud(null);
-        for (HudState state : HUD.panels()) {
-            EDITOR.cancel(state);
-            state.valid = state.animating = state.previousVisible = state.previousBlur = false;
-        }
-        EDITOR.guides.advance(false, 0);
-        ScaleSnapOverlay.hide();
-        CLICKS.reset();
-        lastFrameNanos = -1L;
+        resetPanels();
         BatchedHudBuffer.INSTANCE.discardContent();
     }
 
-    private static boolean prescanBlurStateFlips(boolean editing) {
+    private static void resetPanels() {
+        EDITOR.reset(false);
+        LAYERS.selectIsolatedHud(null);
+        for (HudState state : HUD.panels()) {
+            state.valid = state.animating = state.previousVisible = state.previousBlur = false;
+        }
+        HudCursorRelay.reset();
+        ScaleSnapOverlay.hide();
+        CLICKS.reset();
+        lastFrameNanos = -1L;
+    }
+
+    static boolean prescanBlurStateFlips(boolean editing) {
         boolean blurred = false;
         CADENCE.begin();
         for (HudState state : HUD.panels()) {
             RectHudModule module = state.owner;
-            boolean visible = module.isEnabled() && !hiddenWhileTyping(module)
-                    && (editing || !(module instanceof BossBarHud));
+            boolean enabled = module.isEnabled();
+            boolean hidden = enabled && hiddenWhileTyping(module);
+            boolean visible = enabled && !hidden && (editing || !(module instanceof BossBarHud));
             boolean blur = visible && module.hasActiveBackgroundBlur();
-            if (!visible && (state.valid || state.previousVisible)) {
-                EDITOR.cancel(state);
-                state.valid = false;
-                state.animating = false;
-                if (state == LAYERS.selected()) LAYERS.selectIsolatedHud(null);
-            }
+            // A saved extent can exist even before the first visible frame.
+            if (hidden) state.releaseAnchorSpace();
+            if (!visible && (state.valid || state.previousVisible)) cancelPanel(state);
             if (state.previousVisible != visible || state.previousBlur != blur) {
                 state.previousVisible = visible;
                 state.previousBlur = blur;
@@ -494,24 +502,42 @@ public final class CustomHudRenderer {
         return blurred;
     }
 
+    static void setTypingInChat(boolean typing) {
+        if (typingInChat == typing) return;
+        typingInChat = typing;
+        BatchedHudBuffer.INSTANCE.invalidate();
+        LAYERS.invalidateSelection();
+    }
+
     static boolean hiddenWhileTyping(RectHudModule module) {
         return typingInChat && !module.showWhileTyping.isValue();
     }
 
+    private static void cancelPanel(HudState state) {
+        EDITOR.cancel(state);
+        state.valid = state.animating = false;
+        if (state == LAYERS.selected()) LAYERS.selectIsolatedHud(null);
+    }
+
     private static void renderBufferedHudInternal(DrawContext context, RectHudModule module, Runnable renderLogic) {
         HudState state = HUD.state(module);
-        if (!PHAZE_HUD_PASS.isBatchPass() || state != LAYERS.selected()) {
-            state.valid = false;
-            state.animating = false;
-            renderLogic.run();
-            if (!state.valid) module.setHudLayoutSize(0, 0);
-            return;
-        }
-        // The selected panel and the backdrop follow the same capture, even on early invalidation.
-        draw(context);
         state.valid = false;
         state.animating = false;
-        LAYERS.openCapture(context, state, renderLogic);
+        boolean complete = false;
+        try {
+            if (PHAZE_HUD_PASS.isBatchPass() && state == LAYERS.selected()) {
+                draw(context);
+                LAYERS.openCapture(context, state, renderLogic);
+            } else {
+                renderLogic.run();
+            }
+            complete = state.valid;
+        } finally {
+            if (!complete) {
+                cancelPanel(state);
+                module.setHudLayoutSize(0, 0);
+            }
+        }
     }
 
     private static void updateCachedHudInteractions(HudFrame frame) {

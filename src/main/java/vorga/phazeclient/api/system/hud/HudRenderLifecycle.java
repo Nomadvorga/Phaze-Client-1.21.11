@@ -1,6 +1,7 @@
 package vorga.phazeclient.api.system.hud;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import vorga.phazeclient.core.ReloadSteps;
 import vorga.phazeclient.api.system.draw.GuiProjection;
 import vorga.phazeclient.api.system.font.msdf.MsdfRenderer;
 import vorga.phazeclient.api.system.render.WorldOverlayRenderer;
@@ -14,7 +15,7 @@ public final class HudRenderLifecycle {
 
     public static void cleanup() {
         RenderSystem.assertOnRenderThread();
-        Runnable[] steps = {
+        ReloadSteps.run(
                 GuiBatch::discard,
                 HudBuffer::abortAllCaptures,
                 CardSnapshotCache::clearAll,
@@ -29,17 +30,6 @@ public final class HudRenderLifecycle {
                 Render2DBuffers::cleanup,
                 HudRoundedContour::cleanup,
                 HudBuffer::resetCaptureTarget,
-                GuiBatch::close
-        };
-        Throwable failure = null;
-        for (Runnable step : steps) {
-            try { step.run(); }
-            catch (RuntimeException | Error problem) {
-                if (failure == null) failure = problem;
-                else if (failure != problem) failure.addSuppressed(problem);
-            }
-        }
-        if (failure instanceof Error error) throw error;
-        if (failure instanceof RuntimeException exception) throw exception;
+                GuiBatch::close);
     }
 }
