@@ -227,7 +227,7 @@ public final class ConfigManager {
         return operation(background, null, () -> {
             if (live != null) return actions.io(() -> ProfileTransfer.encode(live));
             Path path = getConfigFile(name).toPath();
-            return actions.io(() -> JsonFiles.inspectProfile(ProfileFiles.displaySource(path)).document()).thenCompose(document -> {
+            return actions.io(() -> ProfileFiles.forExport(path).document()).thenCompose(document -> {
                 if (document == null) return completedFuture(null);
                 JsonObject portable = ConfigSnapshot.forShare(document, moduleSupplier.get(), menu, themeSupplier.get());
                 return actions.io(() -> ProfileTransfer.encode(portable));

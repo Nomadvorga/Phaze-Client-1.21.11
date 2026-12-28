@@ -31,13 +31,35 @@ record ProfileFiles(JsonFiles.Read primary, JsonFiles.Read backup) {
         return new ProfileFiles(JsonFiles.inspectProfile(path), JsonFiles.inspectProfile(JsonFiles.backup(path)));
     }
 
+    private static ProfileFiles stages(Path path) {
+        return new ProfileFiles(JsonFiles.inspectProfile(JsonFiles.temporary(path)),
+                JsonFiles.inspectProfile(JsonFiles.temporary(JsonFiles.backup(path))));
+    }
+
+    /** Sharing must not publish a staged file or disclose an older generation of a protected profile. */
+    static JsonFiles.Read forExport(Path path) {
+        ProfileFiles files = read(path);
+        if (files.missing()) files = stages(path);
+        if (files.primary.protectedFile()) return files.primary;
+        if (files.backup.protectedFile()) return files.backup;
+        return files.primary.document() != null ? files.primary : files.backup;
+    }
+
     /** Prefer committed files. A lone backup stage can also survive a failed non-atomic move. */
     static ProfileFiles forLoad(Path path) {
         ProfileFiles files = read(path);
         if (!files.missing()) return files;
         Path staged = JsonFiles.temporary(path);
-        if (Files.notExists(staged)) staged = JsonFiles.temporary(JsonFiles.backup(path));
-        JsonFiles.Read first = JsonFiles.inspectProfile(staged);
+        Path stagedBackup = JsonFiles.temporary(JsonFiles.backup(path));
+        ProfileFiles candidates = stages(path);
+        JsonFiles.Read first = candidates.primary;
+        JsonFiles.Read second = candidates.backup;
+        // Inspect both slots before touching either one. Never mask an unreadable or newer stage.
+        if (first.protectedFile() || second.protectedFile()) return new ProfileFiles(first, second);
+        if (first.document() == null && (second.document() != null || first.status() == MISSING)) {
+            staged = stagedBackup;
+            first = second;
+        }
         if (first.document() != null) {
             try {
                 // Do not truncate the only complete copy on the next save, or replace a concurrent creation.

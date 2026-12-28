@@ -58,13 +58,24 @@ public final class JsonFiles {
         return writableStage(path, true) && write(path, document, false);
     }
 
+    private static boolean matchesPublication(Path target, JsonObject published) throws IOException {
+        String expected = PROFILE_GSON.toJson(published);
+        // Bound reading by our own output even if another process replaced the file with a large one.
+        try (Reader reader = Files.newBufferedReader(target)) {
+            for (int i = 0; i < expected.length(); i++) {
+                if (reader.read() != expected.charAt(i)) return false;
+            }
+            return reader.read() == -1;
+        }
+    }
+
     /** A newer client may have staged the next generation just before it crashed. */
     static boolean writeProfile(Path path, JsonObject document, boolean rotateBackup) {
         if (!writableStage(path, false) || (rotateBackup && !writableStage(backup(path), false))) return false;
         return write(path, document, rotateBackup, PROFILE_GSON);
     }
 
-    /** A recovery name is only a candidate. Neither its stage nor its primary may be replaced. */
+    /** A recovery, copy or import name is only a candidate. Never replace a stage or primary. */
     static boolean createProfile(Path target, JsonObject document) {
         Path stage = temporary(target);
         boolean created = false;
@@ -82,6 +93,22 @@ public final class JsonFiles {
             return false;
         } finally {
             if (created) deleteTemporary(stage);
+        }
+    }
+
+    /** Undo this transaction's own copy only. A concurrent save may have taken ownership since publication. */
+    static void rollbackCreation(Path target, JsonObject published) {
+        try {
+            if (Files.notExists(target)) return;
+            if (!Files.notExists(backup(target)) || !Files.notExists(temporary(target))
+                    || !Files.notExists(temporary(backup(target)))
+                    || !matchesPublication(target, published)) {
+                LOG.warn("Keeping changed profile after cancelled creation of {}", target);
+                return;
+            }
+            Files.deleteIfExists(target);
+        } catch (IOException | RuntimeException failure) {
+            LOG.warn("Could not roll back creation of {}", target, failure);
         }
     }
 

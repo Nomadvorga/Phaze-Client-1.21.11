@@ -254,19 +254,17 @@ final class ProfileStorage {
             if (writeOld && !publishSnapshot(oldFile.toPath(), previous, recoveredOld)) return false;
             if (creating != null) {
                 Path path = target.toPath();
-                if (!ProfileFiles.vacant(path) || !JsonFiles.writeProfile(path, creating, false)) {
-                    return false;
-                }
+                if (!ProfileFiles.vacant(path) || !JsonFiles.createProfile(path, creating)) return false;
             }
             if (!switching() || saveActiveName(marker, name)) return true;
-            if (creating != null) deleteFiles(target.toPath());
+            if (creating != null) JsonFiles.rollbackCreation(target.toPath(), creating);
             return false;
         }
 
         boolean undoPublication() {
             // Keep the last committed marker as backup. Rotating here would back up the discarded target.
             if (switching() && !writeActiveName(marker, oldName, false)) LOG.error("Could not restore active profile metadata");
-            if (creating != null) deleteFiles(target.toPath());
+            if (creating != null) JsonFiles.rollbackCreation(target.toPath(), creating);
             return false;
         }
     }

@@ -97,6 +97,8 @@ public final class ConfigPersistenceChecks {
             markerRollback(root.resolve("marker-rollback"));
             markerAfterProfileChanges(root.resolve("marker-changes"));
             stagedBackup(root.resolve("staged-backup"));
+            concurrentCopyRollback(root.resolve("copy-rollback"));
+            interruptedStages(root.resolve("interrupted-stages"));
             portableEnvelope(root.resolve("portable-envelope"));
             portableSize(root.resolve("portable-size"));
             interruptedSave(root.resolve("interrupted"));
@@ -617,6 +619,19 @@ public final class ConfigPersistenceChecks {
                 "each card exports its own contents, including unsaved active edits");
         check(manager.exportConfigToString("missing") == null && !manager.loadConfig("missing"),
                 "a missing profile neither exports the current config nor changes the selection");
+        Path portableBackup = JsonFiles.backup(selected);
+        Files.writeString(portableBackup, other.toString());
+        Files.writeString(selected, "{");
+        check(textOf(decode(manager.exportConfigToString("pvp"))).equals("inactive")
+                        && Files.readString(selected).equals("{") && read(portableBackup).equals(other),
+                "sharing falls back to a valid backup without publishing it or changing either generation");
+        Files.writeString(selected, other.toString());
+        JsonObject futureBackup = other.deepCopy();
+        futureBackup.addProperty("settingsVersion", Integer.MAX_VALUE);
+        Files.writeString(portableBackup, futureBackup.toString());
+        check(manager.exportConfigToString("pvp") == null && read(selected).equals(other),
+                "sharing cannot silently publish an old copy when a newer client owns the backup");
+        Files.delete(portableBackup);
         JsonObject malformed = other.deepCopy();
         malformed.getAsJsonObject("modules").getAsJsonObject("config_test").getAsJsonObject("settings")
                 .addProperty("Value", "bad slider");
@@ -1662,6 +1677,79 @@ public final class ConfigPersistenceChecks {
         restarted.saveOnShutdown();
         check("default".equals(restarted.getCurrentConfigName()) && !restarted.configExists("new-config1"),
                 "deleting the active card cannot resurrect it after a marker failure");
+    }
+
+    private static void concurrentCopyRollback(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        var disk = new ArrayDeque<Runnable>();
+        var ui = new ArrayDeque<Runnable>();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module), disk::add,
+                vorga.phazeclient.core.Main.menuPreferences(), ui::add);
+        manager.enableAutoSave();
+        manager.saveCurrentConfig();
+        var result = manager.createNewConfigAsync();
+        disk.removeFirst().run(); // choose name
+        ui.removeFirst().run();
+        disk.removeFirst().run(); // publish copy and marker, pause before the UI commits
+        Path copy = manager.getConfigFile("new-config1").toPath();
+        String original = Files.readString(copy);
+        String replacement = original.replace("hello /world", "another writer");
+        check(!original.equals(replacement), "concurrent copy fixture contains a distinct edit");
+        Files.writeString(copy, replacement);
+        Files.writeString(JsonFiles.backup(copy), original);
+        Files.writeString(JsonFiles.temporary(copy), "next write");
+        manager.markDirty();
+        ui.removeFirst().run();
+        disk.removeFirst().run();
+        ui.removeFirst().run();
+        check(result.isDone() && result.join() == null && manager.getCurrentConfigName().equals("default"),
+                "stale creation restores the original selection");
+        check(Files.isRegularFile(copy) && Files.readString(copy).equals(replacement)
+                        && Files.readString(JsonFiles.backup(copy)).equals(original)
+                        && Files.readString(JsonFiles.temporary(copy)).equals("next write"),
+                "rollback must not erase another writer's primary, backup or stage");
+        JsonObject published = read(JsonFiles.backup(copy));
+        Path alone = root.resolve("copy.Phaze");
+        check(JsonFiles.createProfile(alone, published), "independent publication succeeds");
+        String exact = Files.readString(alone);
+        Files.writeString(alone, exact + " ");
+        JsonFiles.rollbackCreation(alone, published);
+        check(Files.readString(alone).equals(exact + " "), "an external edit to the primary alone prevents rollback");
+        Files.writeString(alone, exact);
+        Files.writeString(JsonFiles.backup(alone), "other backup");
+        JsonFiles.rollbackCreation(alone, published);
+        check(Files.exists(alone) && Files.readString(JsonFiles.backup(alone)).equals("other backup"),
+                "a concurrent backup alone prevents rollback");
+        Files.delete(JsonFiles.backup(alone));
+        JsonFiles.rollbackCreation(alone, published);
+        check(Files.notExists(alone), "cancelling our own unchanged publication removes it");
+    }
+
+    private static void interruptedStages(Path root) throws Exception {
+        Fixture fixture = new Fixture();
+        ConfigManager manager = new ConfigManager(root.toFile(), () -> List.of(fixture.module));
+        manager.saveCurrentConfig();
+        String profile = Files.readString(manager.getConfigFile("default").toPath());
+        Path path = manager.getConfigFile("partial").toPath();
+        Path stage = JsonFiles.temporary(path);
+        Path backupStage = JsonFiles.temporary(JsonFiles.backup(path));
+        Files.writeString(stage, "{incomplete");
+        Files.writeString(backupStage, profile);
+        check(manager.exportConfigToString("partial") != null && Files.notExists(path)
+                        && Files.readString(backupStage).equals(profile) && Files.readString(stage).equals("{incomplete"),
+                "export reads a complete backup stage without publishing it");
+        check(manager.loadConfig("partial") && Files.readString(path).equals(profile)
+                        && Files.notExists(backupStage) && Files.readString(stage).equals("{incomplete"),
+                "a truncated first stage cannot hide the only complete backup stage");
+        Path newer = manager.getConfigFile("newer").toPath();
+        JsonObject future = read(path);
+        future.addProperty("settingsVersion", 3);
+        Files.writeString(JsonFiles.temporary(newer), profile);
+        Files.writeString(JsonFiles.temporary(JsonFiles.backup(newer)), future.toString());
+        check(!manager.loadConfig("newer") && manager.getUnsupportedProfile().equals("newer")
+                        && Files.notExists(newer) && Files.readString(JsonFiles.temporary(newer)).equals(profile)
+                        && Files.readString(JsonFiles.temporary(JsonFiles.backup(newer))).equals(future.toString()),
+                "future backup stage prevents promotion of either stage");
     }
 
     private static void stagedBackup(Path root) throws Exception {
