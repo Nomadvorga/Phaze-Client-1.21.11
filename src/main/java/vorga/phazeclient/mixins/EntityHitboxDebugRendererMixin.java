@@ -53,7 +53,7 @@ public class EntityHitboxDebugRendererMixin {
     }
 
     @Redirect(
-            method = "drawHitbox",
+            method = "drawHitbox(Lnet/minecraft/entity/Entity;FZ)V",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/world/debug/gizmo/GizmoDrawing;arrow(Lnet/minecraft/util/math/Vec3d;Lnet/minecraft/util/math/Vec3d;I)Lnet/minecraft/world/debug/gizmo/VisibilityConfigurable;",
@@ -70,7 +70,7 @@ public class EntityHitboxDebugRendererMixin {
     }
 
     @Redirect(
-            method = "drawHitbox",
+            method = "drawHitbox(Lnet/minecraft/entity/Entity;FZ)V",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/world/debug/gizmo/GizmoDrawing;box(Lnet/minecraft/util/math/Box;Lnet/minecraft/client/render/DrawStyle;)Lnet/minecraft/world/debug/gizmo/VisibilityConfigurable;",

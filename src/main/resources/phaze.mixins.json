@@ -107,6 +107,7 @@
     "InGameOverlayRendererNoFireMixin",
     "InactivityFpsLimiterMixin",
     "exordium.ExordiumBufferInstanceMixin",
+    "exordium.ExordiumMainBufferMixin",
     "exordium.ExordiumHudBufferMixin",
     "exordium.ExordiumBufferedComponentMixin",
     "exordium.ExordiumDelayedRenderCallManagerMixin",

@@ -2,6 +2,8 @@ package vorga.phazeclient.core;
 
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.commons.ClassRemapper;
 import org.objectweb.asm.commons.Remapper;
 
@@ -28,9 +30,12 @@ public final class ArchitectureChecks {
     private static final String CONFIG = ROOT + "implement/config/";
     private static final String MESSENGER = ROOT + "implement/messenger/";
     private static final String SERVICE = ROOT + "base/util/MessengerService";
+    private static final String PLATFORM = ROOT + "base/util/MessengerPlatform";
     private static final String MESSENGER_HTTP = ROOT + "base/util/MessengerHttp";
     private static final String HTTP_TRANSPORT = ROOT + "base/util/PhazeHttpTransport";
     private static final String SHUTDOWN = ROOT + "core/ShutdownSteps";
+    private static final String LIFETIME = ROOT + "core/ClientLifetime";
+    private static final String WORKER_SHUTDOWN = ROOT + "base/util/WorkerShutdown";
     private static final String RELOAD = ROOT + "core/ReloadSteps";
     private static final Set<String> MESSENGER_ADAPTERS = Set.of(MESSENGER + "ChatWorld",
             MESSENGER + "AnarchyDetector", MESSENGER + "MessengerToasts");
@@ -43,10 +48,19 @@ public final class ArchitectureChecks {
             MESSENGER + "ChatRoster", MESSENGER + "ReadReceipts");
     private static final String DTO = MESSENGER + "model/";
     private static final String MENU = ROOT + "implement/menu/";
+    private static final String COSMETICS = MENU + "components/implement/other/";
+    private static final String CATALOG = MENU + "PanoramaCatalog";
+    private static final String ARCHIVE = MENU + "PanoramaArchive";
+    private static final String CACHE = ROOT + "api/system/cache/";
+    private static final String FAILURE_NOTICE = ROOT + "api/system/logging/FailureNotice";
+    private static final Set<String> SUPPORT = Set.of(LIFETIME, WORKER_SHUTDOWN, CATALOG, ARCHIVE,
+            COSMETICS + "CosmeticLayout", COSMETICS + "CosmeticCatalogScroll", CACHE + "StartupCache",
+            CACHE + "ClientAssetCache", FAILURE_NOTICE, HUD + "HotbarSlideAnimation", HUD + "HudBackgroundSettings");
     private static final String LOCALIZATION = ROOT + "api/system/localization/LocalizationManager";
     private static final String VIEWPORT = MENU + "MenuViewport";
     private static final Set<String> PROFILE_IO = Set.of(CONFIG + "JsonFiles", CONFIG + "ProfileFiles",
-            CONFIG + "ProfileStorage", CONFIG + "ProfileQueue");
+            CONFIG + "ProfileStorage", CONFIG + "ProfileQueue", CONFIG + "ProfileLock", CONFIG + "ProfileCatalog",
+            CONFIG + "ConfigMetadata");
     private final CallSiteAudit calls = new CallSiteAudit();
     // Only roots that dispatch to multiple feature packages terminate a graph walk.
     private static final Set<String> DISPATCH = Set.of(MENU + "MenuScreen", MENU + "MenuUiSettings",
@@ -73,7 +87,10 @@ public final class ArchitectureChecks {
             }
         }
         if (checks.modules.isEmpty()) throw new AssertionError("No module packages in " + root);
-        for (var group : List.of(HUD_PLANS, MESSAGE_MODELS, PROFILE_IO, Set.of(MODULE, LOCALIZATION, VIEWPORT, SETTINGS + "Setting", CONFIG + "SettingSerializer",
+        for (var group : List.of(HUD_PLANS, MESSAGE_MODELS, PROFILE_IO, SUPPORT, Set.of(MODULE, LOCALIZATION, VIEWPORT,
+                SETTINGS + "Setting", SETTINGS + "implement/SliderInput", CONFIG + "SettingSerializer",
+                CONFIG + "SettingMigrations", MESSENGER + "MessengerCoordinator", MESSENGER + "MessengerEvents",
+                MESSENGER + "MessengerLoader", MESSENGER + "MessengerConversations", MESSENGER + "MessengerAvatars",
                 SHUTDOWN, RELOAD, PROVIDER, SCOPED, HTTP_TRANSPORT, MESSENGER_HTTP))) {
             for (String name : group) if (!checks.models.containsKey(name)) throw new AssertionError("Missing guarded class: " + name);
         }
@@ -82,14 +99,24 @@ public final class ArchitectureChecks {
         }
         // The entry point includes its anonymous Fabric listener. The helpers alone can pass in isolation
         // even when the listener silently reverts to a sequence of unprotected calls.
-        var lifecycle = checks.dependencies.getOrDefault(ROOT + "core/client/ClientMain", Map.of());
-        for (String step : List.of(RELOAD, SHUTDOWN)) {
-            if (!lifecycle.containsKey(step)) throw new AssertionError("ClientMain is missing " + step);
-        }
+        String resources = ROOT + "core/client/ClientRenderResources";
+        checks.requireLinks(ROOT + "core/client/ClientMain", RELOAD, SHUTDOWN, resources);
+        checks.requireLinks(resources, HUD + "HudRenderLifecycle");
+        checks.requireLinks(ROOT + "core/Main", LIFETIME, ROOT + "core/ClientServices");
+        checks.requireLinks(ROOT + "core/ClientServices", LIFETIME, ROOT + "core/ClientEvents");
+        checks.requireLinks(SERVICE, PLATFORM, MESSENGER + "MessengerCoordinator");
+        checks.requireLinks(ROOT + "implement/hud/HudRegistry", ROOT + "implement/hud/HudPanelRenderers");
         checks.calls.finish();
         checks.verifyGraphs();
         System.out.println("Architecture checks passed for " + count + " classes, " + checks.modules.size()
                 + " module packages and " + checks.models.size() + " guarded top-level classes");
+    }
+
+    private void requireLinks(String owner, String... targets) {
+        var links = dependencies.getOrDefault(owner, Map.of());
+        for (String target : targets) {
+            if (!links.containsKey(target)) throw new AssertionError(owner + " is missing " + target);
+        }
     }
 
     private String registerOwner(String owner) {
@@ -100,7 +127,10 @@ public final class ArchitectureChecks {
     }
 
     private void visit(Path path) throws IOException {
-        ClassReader reader = new ClassReader(Files.readAllBytes(path));
+        visit(new ClassReader(Files.readAllBytes(path)));
+    }
+
+    private void visit(ClassReader reader) {
         calls.visit(reader);
         String owner = reader.getClassName();
         String top = registerOwner(owner);
@@ -186,6 +216,7 @@ public final class ArchitectureChecks {
         expectViolation("Module package cycle", first, MENU + "helpers/Bridge", second, first);
         expectViolation("Module package cycle", first, ROOT + "base/QuickImports", MENU + "components/implement/window/WindowManager", second, first);
         expectViolation("Module package cycle", first, ROOT + "implement/hud/Layout", second, first);
+        expectViolation("Module package cycle", first, helper, second, next, MODULES + "three/C", first);
         expectViolation("Unexpected dependency", DTO + "Attachment", SERVICE + "$Holder");
         expectViolation("Unexpected dependency", DTO + "Message", MESSENGER + "MessageStore");
         expectViolation("Unexpected dependency", DTO + "Message", "net/minecraft/text/Text");
@@ -207,6 +238,17 @@ public final class ArchitectureChecks {
         expectViolation("Unexpected dependency", PROVIDER, MODULES + "camera/Zoom");
         expectViolation("Unexpected dependency", PROVIDER + "$Reset", ROOT + "implement/menu/MenuScreen");
         expectViolation("Unexpected dependency", HTTP_TRANSPORT, MESSENGER_HTTP);
+        expectViolation("Unexpected dependency", LIFETIME + "$Phase", ROOT + "core/Main");
+        expectViolation("Unexpected dependency", WORKER_SHUTDOWN, SERVICE);
+        expectViolation("Unexpected dependency", CONFIG + "ProfileLock", CONFIG + "SettingSerializer");
+        expectViolation("Unexpected dependency", ARCHIVE, CATALOG);
+        expectViolation("Unexpected dependency", CATALOG, MENU + "MenuPanoramaRegistry");
+        expectViolation("Unexpected dependency", CACHE + "StartupCache", CACHE + "ClientAssetCache");
+        expectViolation("Unexpected dependency", COSMETICS + "CosmeticCatalogScroll", COSMETICS + "CosmeticsViewComponent");
+        expectViolation("Unexpected dependency", HUD + "HotbarSlideAnimation", client);
+        expectViolation("Unexpected dependency", HUD + "HudBackgroundSettings", MODULES + "hud/RectHudModule");
+        expectViolation("Model class cycle", SETTINGS + "Setting", SETTINGS + "SettingChanges", SETTINGS + "Setting$Subscription");
+        expectViolation("Model class cycle", config, helper, CONFIG + "B", next, CONFIG + "C", config);
 
         String sync = MESSENGER + "MessengerSync", session = MESSENGER + "MessengerSession";
         expectViolation("Model class cycle", MESSENGER_HTTP, session + "$Transport", helper, MESSENGER_HTTP);
@@ -215,12 +257,22 @@ public final class ArchitectureChecks {
         expectViolation("Unexpected dependency", SERVICE, ROOT + "implement/menu/MenuScreen");
         expectViolation("Unexpected indirect dependency", sync, helper, ROOT + "core/client/ClientMain");
         expectViolation("Unexpected indirect dependency", MESSENGER_HTTP, helper, "net/minecraft/client/gui/screen/Screen");
+        expectViolation("Unexpected dependency", SERVICE, client);
+        expectViolation("Unexpected dependency", MESSENGER + "MessengerCoordinator", PLATFORM);
+        expectViolation("Unexpected indirect dependency", sync, helper, next, MESSENGER + "MessengerToasts");
+        expectViolation("Unexpected indirect dependency", sync, helper, next, ROOT + "core/ClientEvents");
+        expectViolation("Unexpected indirect dependency", session, helper, MODULES + "hud/RectHudModule");
+        expectViolation("Unexpected indirect dependency", session, helper, "com/mojang/blaze3d/systems/RenderSystem");
 
         var valid = new ArchitectureChecks();
         valid.link(first, next);
         valid.link(next, MODULES + "one/B");
         valid.link(SHUTDOWN, "org/slf4j/LoggerFactory");
         valid.link(RELOAD, "java/lang/Runnable");
+        valid.link(LIFETIME, SHUTDOWN, "java/util/Deque");
+        valid.link(CATALOG, ARCHIVE);
+        valid.link(CACHE + "ClientAssetCache", CACHE + "StartupCache", FAILURE_NOTICE);
+        valid.link(COSMETICS + "CosmeticCatalogScroll", COSMETICS + "CosmeticLayout$Rect");
         valid.link(PROVIDER, MODULE, SCOPED, SCOPED + "$Input", "org/slf4j/Logger");
         valid.link(HTTP_TRANSPORT, "javax/net/ssl/SSLSession");
         valid.link(CONFIG + "ConfigManager", ROOT + "core/Main", client, "net/minecraft/client/util/Window");
@@ -236,6 +288,36 @@ public final class ArchitectureChecks {
         valid.verifyGraphs();
         // A DTO seen first must never mask a subsequent reference to the facade in the same helper.
         expectViolation(valid, "Unexpected indirect dependency", sync, helper, SERVICE);
+        verifyBytecodeCycle(first, second, helper);
+    }
+
+    // Exercise the same bytecode visitor as production. The dependency on the helper exists
+    // only in a lambda handle and the return edge to another feature only in a generic signature.
+    private static void verifyBytecodeCycle(String first, String second, String helper) {
+        var sample = new ArchitectureChecks();
+        var module = new ClassWriter(0);
+        module.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, first + "$Nested", null, "java/lang/Object", null);
+        var method = module.visitMethod(Opcodes.ACC_STATIC, "callback", "()Ljava/lang/Runnable;", null, null);
+        method.visitCode();
+        var bootstrap = new Handle(Opcodes.H_INVOKESTATIC, "java/lang/invoke/LambdaMetafactory", "metafactory",
+                "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;"
+                        + "Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)"
+                        + "Ljava/lang/invoke/CallSite;", false);
+        var runnable = org.objectweb.asm.Type.getMethodType("()V");
+        method.visitInvokeDynamicInsn("run", "()Ljava/lang/Runnable;", bootstrap, runnable,
+                new Handle(Opcodes.H_INVOKESTATIC, helper, "run", "()V", false), runnable);
+        method.visitInsn(Opcodes.ARETURN);
+        method.visitMaxs(1, 0);
+        method.visitEnd();
+        module.visitEnd();
+        sample.visit(new ClassReader(module.toByteArray()));
+
+        var bridge = new ClassWriter(0);
+        bridge.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, helper, null, "java/lang/Object", null);
+        bridge.visitField(0, "targets", "Ljava/util/List;", "Ljava/util/List<L" + second + ";>;", null).visitEnd();
+        bridge.visitEnd();
+        sample.visit(new ClassReader(bridge.toByteArray()));
+        expectViolation(sample, "Module package cycle", second, first);
     }
 
     private void link(String owner, String... targets) {
@@ -270,7 +352,7 @@ public final class ArchitectureChecks {
     }
 
     private static boolean guarded(String name) {
-        return name.startsWith(SETTINGS) || name.startsWith(CONFIG) || name.startsWith(MESSENGER) || HUD_PLANS.contains(name)
+        return SUPPORT.contains(name) || name.startsWith(SETTINGS) || name.startsWith(CONFIG) || name.startsWith(MESSENGER) || HUD_PLANS.contains(name)
                 || name.equals(MODULE) || name.equals(VIEWPORT) || name.equals(LOCALIZATION)
                 || name.equals(SHUTDOWN) || name.equals(RELOAD) || name.equals(PROVIDER) || name.equals(SCOPED)
                 || name.equals(HTTP_TRANSPORT) || name.equals(MESSENGER_HTTP);
@@ -282,13 +364,28 @@ public final class ArchitectureChecks {
 
     private static boolean allowed(String from, String target, String to) {
         if (target.startsWith("java/lang/") || target.startsWith("java/util/")) return true;
+        if (from.equals(LIFETIME)) return to.equals(SHUTDOWN);
+        if (from.equals(WORKER_SHUTDOWN) || from.equals(FAILURE_NOTICE)) return target.startsWith("org/slf4j/");
+        if (from.equals(HUD + "HotbarSlideAnimation")) return false;
+        if (from.equals(HUD + "HudBackgroundSettings")) return target.startsWith("com/google/gson/");
+        if (from.equals(COSMETICS + "CosmeticLayout") || from.equals(COSMETICS + "CosmeticCatalogScroll")) {
+            return to.equals(ROOT + "base/util/math/MathUtil") || to.equals(COSMETICS + "CosmeticLayout");
+        }
+        if (from.equals(ARCHIVE) || from.equals(CATALOG)) {
+            return target.startsWith("java/") || target.startsWith("org/slf4j/") || to.equals(ARCHIVE);
+        }
+        if (from.equals(CACHE + "StartupCache") || from.equals(CACHE + "ClientAssetCache")) {
+            return target.startsWith("java/") || to.equals(FAILURE_NOTICE) || from.equals(CACHE + "ClientAssetCache")
+                    && (to.equals(CACHE + "StartupCache") || target.equals("net/fabricmc/loader/api/FabricLoader"));
+        }
         if (from.equals(RELOAD) || from.equals(SCOPED) || from.equals(VIEWPORT)) return false;
         if (from.equals(MODULE)) return to.equals(MODULE_API + "ModuleCategory") || to.startsWith(SETTINGS)
                 || target.startsWith(ROOT + "api/system/animation/") || to.equals(LOCALIZATION) || target.equals("org/lwjgl/glfw/GLFW");
         if (from.equals(LOCALIZATION)) return target.startsWith("java/") || target.startsWith("com/google/gson/")
                 || target.startsWith("org/slf4j/");
-        if (PROFILE_IO.contains(from) && target.startsWith(ROOT)) return to.startsWith(CONFIG)
-                && !to.equals(CONFIG + "ConfigManager") && !to.equals(CONFIG + "ConfigSnapshot");
+        if (PROFILE_IO.contains(from) && target.startsWith(ROOT)) {
+            return PROFILE_IO.contains(to) || to.equals(CONFIG + "ConfigScalars") || to.equals(CONFIG + "SettingMigrations");
+        }
         if (from.equals(PROVIDER)) return to.equals(MODULE) || to.equals(SCOPED) || target.startsWith("org/slf4j/");
         if (from.equals(SHUTDOWN)) return target.startsWith("java/") || target.startsWith("org/slf4j/");
         if (from.equals(HTTP_TRANSPORT)) return target.startsWith("java/") || target.startsWith("javax/net/ssl/");
@@ -298,12 +395,18 @@ public final class ArchitectureChecks {
         }
         if (from.startsWith(DTO)) return to.startsWith(DTO);
         if (MESSAGE_MODELS.contains(from)) return MESSAGE_MODELS.contains(to) || to.startsWith(DTO);
-        if (from.equals(SERVICE) || messengerWorker(from)) {
-            if (to.equals(SERVICE)) return false;
-            if (messengerWorker(from) && to.startsWith("net/minecraft/")) return false;
-            return !to.equals(ROOT + "core/Main") && !to.startsWith(ROOT + "core/client/")
-                    && !to.startsWith(ROOT + "implement/menu/") && !to.startsWith(ROOT + "mixins/")
-                    && !to.startsWith("net/minecraft/client/gui/");
+        if (from.equals(SERVICE)) {
+            return messengerWorker(to) || to.equals(PLATFORM) || target.startsWith("java/")
+                    || target.startsWith("com/google/gson/") || target.startsWith("org/slf4j/");
+        }
+        if (messengerWorker(from)) {
+            if (!to.startsWith(ROOT)) return target.startsWith("java/") || target.startsWith("com/google/gson/")
+                    || target.startsWith("org/slf4j/");
+            // A helper must not route a headless worker back into the facade, platform or a client adapter.
+            return !to.equals(SERVICE) && !to.equals(PLATFORM) && !MESSENGER_ADAPTERS.contains(to)
+                    && !to.startsWith(ROOT + "core/") && !to.startsWith(ROOT + "api/")
+                    && !to.startsWith(MENU) && !to.startsWith(ROOT + "mixins/") && !to.startsWith(MODULES)
+                    && !to.startsWith(ROOT + "implement/hud/") && !to.startsWith(CONFIG);
         }
         if (from.startsWith(SETTINGS)) {
             if (to.startsWith(SETTINGS)) return true;

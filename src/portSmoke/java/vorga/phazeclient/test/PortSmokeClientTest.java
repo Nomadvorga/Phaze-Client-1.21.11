@@ -23,6 +23,7 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         context.waitFor(client -> client.getOverlay() == null);
         context.runOnClient(client -> {
+            verifyModSet();
             org.spongepowered.asm.mixin.MixinEnvironment.getCurrentEnvironment().audit();
             RuntimeMixinChecks.verify();
             Main owner = Main.getInstance();
@@ -83,6 +84,10 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             world.getServer().runCommand("bossbar add phaze:port_smoke \"Phaze render smoke\"");
             world.getServer().runCommand("bossbar set phaze:port_smoke players @a");
             world.getServer().runCommand("effect give @a minecraft:speed 60 0 true");
+            context.waitFor(client -> client.player != null
+                    && client.player.getMainHandStack().isOf(net.minecraft.item.Items.DIAMOND_SWORD)
+                    && client.player.getMainHandStack().hasEnchantments()
+                    && client.player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.SPEED));
             context.waitTicks(80);
             System.out.println("Port smoke world screenshot: " + context.takeScreenshot("port-world"));
             context.runOnClient(client -> {
@@ -93,11 +98,17 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             });
             world.getServer().runCommand("execute at @a run setblock ~ ~1 ~2 minecraft:stone");
             world.getServer().runCommand("execute as @a at @s run tp @s ~ ~ ~ 0 5");
+            context.waitFor(client -> client.player != null && client.world != null
+                    && Math.abs(client.player.getPitch() - 5) < 0.01f
+                    && client.world.getBlockState(client.player.getBlockPos().add(0, 1, 2))
+                            .isOf(net.minecraft.block.Blocks.STONE));
             context.waitTicks(20);
             System.out.println("Port smoke block overlay screenshot: " + context.takeScreenshot("port-block-overlay"));
             context.getInput().pressKey(GLFW.GLFW_KEY_F5);
             context.getInput().pressKey(GLFW.GLFW_KEY_F5);
             world.getServer().runCommand("execute as @a at @s run tp @s ~ ~ ~ 180 0");
+            context.waitFor(client -> client.player != null
+                    && Math.abs(Math.abs(client.player.getYaw()) - 180) < 0.01f);
             context.waitTicks(20);
             System.out.println("Port smoke 3d skins screenshot: " + context.takeScreenshot("port-3d-skins"));
             context.getInput().pressKey(GLFW.GLFW_KEY_F5);
@@ -107,6 +118,8 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             System.out.println("Port smoke inventory screenshot: " + context.takeScreenshot("port-inventory"));
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             world.getServer().runCommand("item replace entity @a weapon.mainhand with minecraft:ender_pearl");
+            context.waitFor(client -> client.player != null
+                    && client.player.getMainHandStack().isOf(net.minecraft.item.Items.ENDER_PEARL));
             context.waitTicks(20);
             System.out.println("Port smoke prediction screenshot: " + context.takeScreenshot("port-predictions"));
             context.getInput().pressKey(options -> options.chatKey);
@@ -306,6 +319,16 @@ public final class PortSmokeClientTest implements FabricClientGameTest {
             weather.thunderStrength.setValue(thunderStrength);
             weather.setStateSilent(enabled);
         }
+    }
+
+    private static void verifyModSet() {
+        String expected = System.getProperty("phaze.port.expectedMods");
+        if (expected == null) return; // Local, open-ended run with -PportCompatMods.
+        Set<String> required = expected.equals("base") ? Set.of() : Set.of(expected.split(","));
+        Set<String> loaded = Set.of("sodium", "iris", "immediatelyfast", "exordium").stream()
+                .filter(FabricLoader.getInstance()::isModLoaded).collect(Collectors.toSet());
+        if (!required.equals(loaded)) throw new AssertionError("Expected " + required + ", loaded " + loaded);
+        System.out.println("Verified optional mods: " + expected);
     }
 
     private static void verifyCatalog() {

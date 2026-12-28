@@ -43,6 +43,17 @@ final class RuntimeMixinChecks {
             check("net.irisshaders.iris.gl.shader.GlShader", "iris.IrisGlShaderChunkAnimatorMixin", "phaze$injectIrisShaderPatches");
             check("net.irisshaders.iris.uniforms.CommonUniforms", "iris.IrisSkyColorUniformMixin", "phaze$tintIrisSkyColor");
         }
+        FabricLoader.getInstance().getModContainer("exordium").ifPresent(mod -> {
+            String buffer = "dev.tr7zw.exordium.components.BufferInstance";
+            if (mod.findPath("dev/tr7zw/exordium/compat/CustomRenderHook.class").isPresent()) {
+                check(buffer, "exordium.ExordiumMainBufferMixin", "phaze$prepareFreshHud", "phaze$captureFreshHud");
+                System.out.println("Verified Exordium main buffer call sites");
+            } else {
+                check(buffer, "exordium.ExordiumBufferInstanceMixin", "phaze$beforeRenderBuffer",
+                        "phaze$afterRenderBuffer", "phaze$afterPostRender");
+                System.out.println("Verified Exordium component buffer call sites");
+            }
+        });
         System.out.println("Port runtime mixin call sites verified, sodium=" + sodium + ", iris=" + iris);
     }
 

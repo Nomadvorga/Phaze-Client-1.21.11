@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public final class PhazeMixinPlugin implements IMixinConfigPlugin {
 
@@ -16,31 +17,26 @@ public final class PhazeMixinPlugin implements IMixinConfigPlugin {
     private static final boolean IRIS_LOADED =
             FabricLoader.getInstance().isModLoaded("iris");
 
-    private static final boolean EXORDIUM_LOADED =
-            FabricLoader.getInstance().isModLoaded("exordium");
+    // Never load a target class while Mixin is still deciding which transformers to install.
+    private static final ExordiumLayout EXORDIUM = FabricLoader.getInstance().getModContainer("exordium")
+            .map(mod -> ExordiumLayout.detect(name -> mod.findPath(name + ".class").isPresent()))
+            .orElse(ExordiumLayout.ABSENT);
 
     private static final boolean SCREENCOPY_MOD_LOADED =
             FabricLoader.getInstance().isModLoaded("screencopy");
-
-    private static final boolean REESES_LOADED =
-            FabricLoader.getInstance().isModLoaded("reeses-sodium-options");
 
     private static final boolean SODIUM_EXTRA_LOADED =
             FabricLoader.getInstance().isModLoaded("sodium-extra");
 
     private static final Set<String> VANILLA_ONLY = Set.of(
-            "vorga.phazeclient.mixins.WorldRendererAspectMixin",
             "vorga.phazeclient.mixins.CosmeticsBufferBuilderMixin",
             "vorga.phazeclient.mixins.WorldRendererChunkAnimatorMixin"
     );
 
     private static final Set<String> SODIUM_ONLY = Set.of(
             "vorga.phazeclient.mixins.sodium.DefaultChunkRendererChunkAnimatorMixin",
-            "vorga.phazeclient.mixins.sodium.ShaderParserChunkAnimatorMixin",
             "vorga.phazeclient.mixins.sodium.SodiumGlShaderChunkAnimatorMixin"
     );
-
-    private static final Set<String> REESES_ONLY = Set.of();
 
     private static final Set<String> IRIS_ONLY = Set.of(
             "vorga.phazeclient.mixins.iris.IrisGlShaderChunkAnimatorMixin",
@@ -51,12 +47,33 @@ public final class PhazeMixinPlugin implements IMixinConfigPlugin {
             "vorga.phazeclient.mixins.sodiumextra.SodiumExtraFrameCounterMixin"
     );
 
-    private static final Set<String> EXORDIUM_ONLY = Set.of(
-            "vorga.phazeclient.mixins.exordium.ExordiumBufferInstanceMixin",
-            "vorga.phazeclient.mixins.exordium.ExordiumHudBufferMixin",
-            "vorga.phazeclient.mixins.exordium.ExordiumBufferedComponentMixin",
-            "vorga.phazeclient.mixins.exordium.ExordiumDelayedRenderCallManagerMixin"
-    );
+    public enum ExordiumLayout {
+        ABSENT, UNSUPPORTED,
+        COMPONENTS("ExordiumBufferInstanceMixin", "ExordiumHudBufferMixin",
+                "ExordiumBufferedComponentMixin", "ExordiumDelayedRenderCallManagerMixin"),
+        MAIN_BUFFER("ExordiumMainBufferMixin");
+
+        private final Set<String> mixins;
+
+        ExordiumLayout(String... mixins) { this.mixins = Set.of(mixins); }
+
+        public boolean applies(String simpleName) { return mixins.contains(simpleName); }
+
+        public static ExordiumLayout detect(Predicate<String> present) {
+            String root = "dev/tr7zw/exordium/";
+            boolean component = present.test(root + "render/BufferedComponent");
+            boolean hud = present.test(root + "components/HudBuffer");
+            boolean delayed = present.test(root + "util/DelayedRenderCallManager");
+            boolean main = present.test(root + "compat/CustomRenderHook");
+            boolean buffer = present.test(root + "components/BufferedComponent");
+            if (!present.test(root + "components/BufferInstance")) {
+                return component || hud || delayed || main || buffer || present.test(root + "ExordiumModBase") ? UNSUPPORTED : ABSENT;
+            }
+            if (component && hud && delayed && !main) return COMPONENTS;
+            if (!component && !hud && !delayed && main && buffer) return MAIN_BUFFER;
+            return UNSUPPORTED;
+        }
+    }
 
     private static final Set<String> SKIP_IF_SCREENCOPY_MOD = Set.of(
             "vorga.phazeclient.mixins.ScreenshotRecorderScreencopyMixin"
@@ -91,12 +108,9 @@ public final class PhazeMixinPlugin implements IMixinConfigPlugin {
             skipped(targetClassName, mixinClassName, "sodium-extra not loaded");
             return false;
         }
-        if (!EXORDIUM_LOADED && EXORDIUM_ONLY.contains(mixinClassName)) {
-            skipped(targetClassName, mixinClassName, "exordium not loaded");
-            return false;
-        }
-        if (!REESES_LOADED && REESES_ONLY.contains(mixinClassName)) {
-            skipped(targetClassName, mixinClassName, "reeses-sodium-options not loaded");
+        if (mixinClassName.startsWith("vorga.phazeclient.mixins.exordium.")
+                && !EXORDIUM.applies(mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1))) {
+            skipped(targetClassName, mixinClassName, "Exordium layout " + EXORDIUM);
             return false;
         }
         if (SCREENCOPY_MOD_LOADED && SKIP_IF_SCREENCOPY_MOD.contains(mixinClassName)) {

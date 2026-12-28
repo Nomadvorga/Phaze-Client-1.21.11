@@ -30,7 +30,8 @@ public class ScreenOpenMixin {
         return screen;
     }
 
-    @ModifyVariable(method = "setScreen", at = @At(value = "STORE"), ordinal = 0)
+    // Vanilla writes the generated screen back into its argument. Ignore any other local of type Screen.
+    @ModifyVariable(method = "setScreen(Lnet/minecraft/client/gui/screen/Screen;)V", at = @At("STORE"), argsOnly = true)
     private Screen phaze$replaceGeneratedTitleScreen(Screen screen) {
         if (!MainMenuScreen.isCustomMainMenuEnabled()) {
             return screen;

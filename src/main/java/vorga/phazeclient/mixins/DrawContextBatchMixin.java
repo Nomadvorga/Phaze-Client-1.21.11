@@ -28,7 +28,12 @@ public abstract class DrawContextBatchMixin {
         return state.orderedText instanceof HudLabel label ? label.layout(state) : state;
     }
 
-    @Inject(method = {"fill", "fillGradient", "drawGuiTexture", "drawTexture", "drawItem", "addEntity", "addPlayerSkin"},
+    // Mixin selects only the first overload by default. Preserve those entry points regardless of class file order.
+    @Inject(method = {
+            "fill(IIIII)V", "fillGradient",
+            "drawGuiTexture(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lnet/minecraft/util/Identifier;IIII)V",
+            "drawTexture(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lnet/minecraft/util/Identifier;IIFFIIIII)V",
+            "drawItem(Lnet/minecraft/item/ItemStack;II)V", "addEntity", "addPlayerSkin"},
             at = @At("HEAD"), require = 1)
     private void phaze$beforeDeferredDraw(CallbackInfo ci) {
         phaze$enqueueDraw();
