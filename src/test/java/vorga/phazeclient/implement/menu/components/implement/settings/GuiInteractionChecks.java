@@ -6,16 +6,15 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
-import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
-import org.objectweb.asm.tree.VarInsnNode;
 import org.joml.Matrix3x2fStack;
 import org.joml.Vector2f;
 import vorga.phazeclient.api.system.cursor.AnimationsCursorScopeChecks;
+import vorga.phazeclient.implement.menu.components.implement.other.ConfigSidebarLayout;
 
 import java.io.InputStream;
 import java.lang.reflect.Method;
@@ -46,11 +45,23 @@ public final class GuiInteractionChecks {
                 {"mouseClicked", "(Lnet/minecraft/client/gui/Click;Z)Z"},
                 {"mouseReleased", "(Lnet/minecraft/client/gui/Click;)Z"},
                 {"mouseDragged", "(Lnet/minecraft/client/gui/Click;DD)Z"},
+                {"mouseScrolled", "(DDDD)Z"},
                 {"keyPressed", "(Lnet/minecraft/client/input/KeyInput;)Z"},
                 {"keyReleased", "(Lnet/minecraft/client/input/KeyInput;)Z"},
                 {"charTyped", "(Lnet/minecraft/client/input/CharInput;)Z"}}) {
             check(menu.methods.stream().anyMatch(method -> method.name.equals(signature[0])
                             && method.desc.equals(signature[1])), "menu uses the 1.21.11 event API: " + signature[0]);
+        }
+        String root = "vorga/phazeclient/implement/menu/";
+        for (String event : List.of("mouseClicked", "mouseReleased", "mouseDragged", "mouseScrolled",
+                "keyPressed", "keyReleased", "charTyped")) {
+            String router = root + (event.startsWith("mouse") ? "MenuInputRouter" : "MenuFocus");
+            List<MethodInsnNode> handler = calls(method(menu, event));
+            check(handler.getFirst().name.equals("invalidateFrame") && handler.stream()
+                            .filter(call -> call.owner.equals(router) && call.name.equals(event)).count() == 1,
+                    "screen invalidates the frame and delegates once: " + event);
+            check(handler.stream().noneMatch(call -> call.owner.startsWith(root + "components/")),
+                    "the screen cannot dispatch a second time to a background control: " + event);
         }
         ClassNode drag = readClass("vorga/phazeclient/implement/menu/MenuDrag");
         check(calls(method(menu, "render")).stream().anyMatch(call -> call.owner.equals(drag.name)
@@ -135,16 +146,25 @@ public final class GuiInteractionChecks {
     private static void sidebarViewportContracts() throws Exception {
         ClassNode background = readClass("vorga/phazeclient/implement/menu/components/implement/other/BackgroundComponent");
         MethodNode render = method(background, "renderConfigs");
-        check(calls(render).stream().anyMatch(call -> call.name.equals("configViewportY"))
-                        && calls(render).stream().anyMatch(call -> call.name.equals("configViewportHeight")),
+        check(calls(render).stream().anyMatch(call -> call.name.equals("viewportY"))
+                        && calls(render).stream().anyMatch(call -> call.name.equals("viewportHeight")),
                 "sidebar rendering derives its scissor from the shared footer-safe viewport");
         check(calls(render).stream().anyMatch(call -> call.owner.equals(SETTINGS + "SettingLabel") && call.name.equals("renderMsdf")),
                 "long config labels use the same clipped one-shot marquee as other setting labels");
         for (String methodName : List.of("mouseClicked", "isInteractiveHover", "mouseScrolled")) {
             List<MethodInsnNode> instructions = calls(method(background, methodName));
-            check(instructions.stream().anyMatch(call -> call.name.equals("configViewportY"))
-                            && instructions.stream().anyMatch(call -> call.name.equals("configViewportHeight")),
-                    "sidebar render/click/scroll coordinates share the viewport: " + methodName);
+            if (methodName.equals("mouseScrolled")) {
+                check(instructions.stream().anyMatch(call -> call.name.equals("viewportY"))
+                                && instructions.stream().anyMatch(call -> call.name.equals("viewportHeight")),
+                        "scroll uses the same viewport as render");
+            } else {
+                for (String action : List.of("rowAt", "buttonHovered")) {
+                    check(instructions.stream().anyMatch(call -> call.name.equals(action))
+                                    && calls(method(background, action.equals("rowAt") ? "renderConfigs" : "renderSidebarFooter"))
+                                    .stream().anyMatch(call -> call.name.equals(action)),
+                            "sidebar drawing shares hit testing with " + methodName + " for " + action);
+                }
+            }
             List<MethodInsnNode> pageChecks = new ArrayList<>(instructions);
             if (instructions.stream().anyMatch(call -> call.owner.equals(background.name)
                     && call.name.equals("isFullWidthPage"))) {
@@ -155,47 +175,28 @@ public final class GuiInteractionChecks {
                             && pageChecks.stream().anyMatch(call -> call.name.equals("isMessengerViewOpen")),
                     "hidden sidebar controls never handle full-page content input: " + methodName);
         }
-        background.superName = "java/lang/Object";
-        background.interfaces.clear();
-        background.fields.removeIf(field -> !List.of("CONFIG_ROW_HEIGHT", "CONFIG_ROW_GAP", "HEADER_HEIGHT", "FOOTER_BUTTON_HEIGHT").contains(field.name));
-        for (String fieldName : List.of("x", "y", "height")) {
-            background.fields.add(new org.objectweb.asm.tree.FieldNode(Opcodes.ACC_PUBLIC, fieldName, "F", null, null));
-        }
-        background.methods.removeIf(method -> !List.of("footerStartY", "configRowStartY", "configViewportY", "configViewportHeight", "configContentHeight").contains(method.name));
-        for (MethodNode method : background.methods) for (AbstractInsnNode instruction : method.instructions) {
-            if (instruction instanceof FieldInsnNode field && field.name.equals("height")) field.owner = background.name;
-            if (instruction instanceof FieldInsnNode field && field.name.equals("y")) field.owner = background.name;
-        }
-        background.methods.add(plainConstructor());
-        Class<?> layout = new OfflineClasses().define(background);
-        Object instance = layout.getConstructor().newInstance();
-        Method top = layout.getDeclaredMethod("configViewportY");
-        Method viewport = layout.getDeclaredMethod("configViewportHeight");
-        Method content = layout.getDeclaredMethod("configContentHeight", int.class);
-        for (Method method : List.of(top, viewport, content)) method.setAccessible(true);
         for (float height : new float[]{0, 52, 248, 300, 720}) {
-            layout.getField("height").setFloat(instance, height);
-            layout.getField("y").setFloat(instance, 13.0F);
-            float start = (float) top.invoke(instance);
-            float size = (float) viewport.invoke(instance);
+            var layout = new ConfigSidebarLayout(0, 13, height);
+            float start = layout.viewportY();
+            float size = layout.viewportHeight();
             float newConfigTop = 13.0F + height - 18.0F - 5.0F - 15.0F - 4.0F;
             check(size >= 0.0F, "sidebar viewport height stays nonnegative even on tiny panels");
             if (size > 0.0F) check(start + size <= newConfigTop - 4.0F,
                     "sidebar rows and label clipping never enter either footer button");
+            check(layout.rowAt(5, start + size, 0, 100) == -1 && layout.rowAt(5, start - 1, -4, 100) == -1,
+                    "clipped row edges never take clicks");
         }
-        check((float) content.invoke(null, 0) == 0.0F && (float) content.invoke(null, 1) == 17.5F
-                        && (float) content.invoke(null, 40) == 739.0F,
+        check(ConfigSidebarLayout.contentHeight(0) == 0.0F && ConfigSidebarLayout.contentHeight(1) == 17.5F
+                        && ConfigSidebarLayout.contentHeight(40) == 739.0F,
                 "empty, single-row and long sidebar lists retain exact row/gap geometry");
-    }
-
-    private static MethodNode plainConstructor() {
-        MethodNode constructor = new MethodNode(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
-        constructor.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
-        constructor.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false));
-        constructor.instructions.add(new InsnNode(Opcodes.RETURN));
-        constructor.maxLocals = 1;
-        constructor.maxStack = 1;
-        return constructor;
+        var layout = new ConfigSidebarLayout(20, 13, 300);
+        float top = layout.viewportY();
+        check(layout.rowAt(25, top, -4.5, 2) == 0 && layout.rowAt(25, top + 14, -4.5, 2) == 1,
+                "the hit row tracks fractional eased scrolling");
+        check(layout.rowAt(25, top + 13.5, -4.5, 2) == -1 && layout.rowAt(25, top + 14, -4.5, 1) == -1,
+                "the gap and missing rows are inert");
+        check(layout.rowAt(24, top, 0, 2) == -1 && layout.rowAt(117, top, 0, 2) == -1,
+                "left margin and exclusive right scissor edge are inert");
     }
 
     private static void readoutContracts() throws Exception {

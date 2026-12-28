@@ -289,7 +289,7 @@ public class ConfigsViewComponent extends AbstractComponent {
         if (configName.equals(unsupportedProfile)) modifiedLabel = Lang.t("config.unsupported_version");
         else if (configName.equals(failedProfile)) modifiedLabel = Lang.t("config.load_failed");
         else if (configName.equals(recoveryProfile)) modifiedLabel = Lang.t("config.recovered");
-        else if (imported) modifiedLabel = Lang.translate("Cloud");
+        else if (imported) modifiedLabel = Lang.t("setting.cloud");
         else modifiedLabel = relativeModifiedCache.getOrDefault(configName, "—");
         Identifier modifiedIcon = imported ? ICON_CLOUD : ICON_TIME;
         float startX = textX;
@@ -337,7 +337,7 @@ public class ConfigsViewComponent extends AbstractComponent {
         long delta = now - modifiedAt;
         if (delta < 0L) delta = 0L;
         long sec = delta / 1000L;
-        if (sec < 60L) return Lang.translate("just now");
+        if (sec < 60L) return Lang.t("setting.just_now");
         long min = sec / 60L;
         if (min < 60L) return formatRelativeAgo(min, "minute");
         java.util.Calendar modified = java.util.Calendar.getInstance();

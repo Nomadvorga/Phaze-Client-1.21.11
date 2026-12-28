@@ -6,7 +6,6 @@ import vorga.phazeclient.implement.cosmetics.CosmeticPlayerPreviewInputs;
 import vorga.phazeclient.implement.cosmetics.CosmeticPlayerPreviewRenderer;
 import vorga.phazeclient.implement.cosmetics.CosmeticPreviewFrame;
 import vorga.phazeclient.implement.cosmetics.CosmeticPreviewResources;
-import vorga.phazeclient.implement.cosmetics.CosmeticItemIcon;
 import net.minecraft.client.gui.ScreenRect;
 import net.minecraft.client.gui.render.state.special.EntityGuiElementRenderState;
 import net.minecraft.client.render.LightmapTextureManager;
@@ -20,9 +19,7 @@ import vorga.phazeclient.mixins.DrawContextStateAccessor;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import org.lwjgl.glfw.GLFW;
 import net.minecraft.util.Identifier;
 import org.joml.Quaternionf;
@@ -123,22 +120,7 @@ public final class CosmeticsViewComponent extends AbstractComponent {
             .setDirectionAndFinish(Direction.BACKWARDS);
     private final Animation materialPickerAnimation = new DecelerateAnimation().setMs(140).setValue(1)
             .setDirectionAndFinish(Direction.BACKWARDS);
-    private static final Item[][] PREVIEW_ITEMS = {
-            {Items.WOODEN_SWORD, Items.STONE_SWORD, Items.IRON_SWORD, Items.GOLDEN_SWORD, Items.DIAMOND_SWORD, Items.NETHERITE_SWORD},
-            {Items.WOODEN_PICKAXE, Items.STONE_PICKAXE, Items.IRON_PICKAXE, Items.GOLDEN_PICKAXE, Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE},
-            {Items.WOODEN_AXE, Items.STONE_AXE, Items.IRON_AXE, Items.GOLDEN_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE},
-            {Items.WOODEN_SHOVEL, Items.STONE_SHOVEL, Items.IRON_SHOVEL, Items.GOLDEN_SHOVEL, Items.DIAMOND_SHOVEL, Items.NETHERITE_SHOVEL},
-            {Items.WOODEN_HOE, Items.STONE_HOE, Items.IRON_HOE, Items.GOLDEN_HOE, Items.DIAMOND_HOE, Items.NETHERITE_HOE}
-    };
-
-    // Render-only icons. The player receives its own mutable stack on selection.
-    private final ItemStack[][] pickerIcons = new ItemStack[PREVIEW_ITEMS.length][PREVIEW_ITEMS[0].length];
-
-    private ItemStack pickerIcon(int type, int material) {
-        ItemStack icon = pickerIcons[type][material];
-        if (icon == null) pickerIcons[type][material] = icon = new ItemStack(PREVIEW_ITEMS[type][material]);
-        return icon;
-    }
+    private final CosmeticPreviewItems previewItems = new CosmeticPreviewItems();
 
     public CosmeticsViewComponent() {
         pageAnimation.setDirectionAndFinish(Direction.BACKWARDS);
@@ -745,19 +727,6 @@ public final class CosmeticsViewComponent extends AbstractComponent {
         }
     }
 
-    private void drawItem(DrawContext context, ItemStack stack, Rect bounds, float saturation) {
-        if (stack.isEmpty()) return;
-        var matrix = context.getMatrices();
-        matrix.pushMatrix();
-        try {
-            matrix.translate(bounds.centerX(), bounds.centerY());
-            matrix.scale(Math.min(bounds.width(), bounds.height()) / 20f);
-            CosmeticItemIcon.draw(context, stack, -8, -8, saturation, globalAlpha);
-        } finally {
-            matrix.popMatrix();
-        }
-    }
-
     private void renderItemPicker(DrawContext context, Layout layout, int mouseX, int mouseY) {
         itemPickerAnimation.setDirection(itemPickerOpen ? Direction.FORWARDS : Direction.BACKWARDS);
         materialPickerAnimation.setDirection(materialPickerOpen && itemPickerOpen ? Direction.FORWARDS : Direction.BACKWARDS);
@@ -765,71 +734,54 @@ public final class CosmeticsViewComponent extends AbstractComponent {
             iconButton(context, layout.itemPicker(), "cross", itemPickerOpen, mouseX, mouseY);
         } else {
             iconButton(context, layout.itemPicker(), "item", itemPickerOpen, mouseX, mouseY);
-            drawItem(context, selectedPreviewItem, layout.itemPicker(),
-                    hoverProgress("selected-item", layout.itemPicker().contains(mouseX, mouseY)));
+            CosmeticPreviewItems.draw(context, selectedPreviewItem, layout.itemPicker(),
+                    hoverProgress("selected-item", layout.itemPicker().contains(mouseX, mouseY)), globalAlpha);
         }
         if (!itemPickerOpen) tooltip(context, layout.itemPicker(), selectedPreviewItem.isEmpty()
                 ? tr("Выбрать предмет для примерки", "Select item to preview") : selectedPreviewItem.getName().getString(), mouseX, mouseY);
         float progress = itemPickerAnimation.getOutputFloat();
         if (progress < 0.002F) return;
-        Rect rail = layout.itemRail();
-        boolean overRail = itemPickerOpen && rail.revealed(mouseX, mouseY, progress, 1);
+        renderPickerRail(context, layout, mouseX, mouseY, false, progress);
+        float materialProgress = materialPickerAnimation.getOutputFloat();
+        if (materialProgress > 0.002F) renderPickerRail(context, layout, mouseX, mouseY, true, materialProgress);
+    }
+
+    private void renderPickerRail(DrawContext context, Layout layout, int mouseX, int mouseY,
+                                  boolean materials, float progress) {
+        Rect rail = materials ? layout.materialRail() : layout.itemRail();
+        float horizontal = materials ? 1 : progress;
+        float vertical = materials ? progress : 1;
+        boolean overRail = itemPickerOpen && (!materials || materialPickerOpen)
+                && rail.revealed(mouseX, mouseY, horizontal, vertical);
+        int count = materials ? CosmeticPreviewItems.MATERIALS : CosmeticPreviewItems.TYPES;
+        String key = materials ? "item-material:" : "item-type:";
+        Rect hovered = null;
+        ItemStack hoveredItem = ItemStack.EMPTY;
         BatchedRectangle.flushIfBatching();
         Main.getInstance().getScissorManager().push(GuiMatrix.mat4(context.getMatrices()),
-                rail.x(), rail.y(), rail.width() * progress, rail.height());
+                rail.x(), rail.y(), rail.width() * horizontal, rail.height() * vertical);
         try {
             fill(context, rail, buttonSurface(itemPickerOpen, 0), 3);
-            for (int i = 0; i < PREVIEW_ITEMS.length; i++) {
-                Rect slot = layout.itemTypeRect(i);
-                float hover = hoverProgress("item-type:" + i, overRail && slot.contains(mouseX, mouseY));
+            for (int i = 0; i < count; i++) {
+                Rect slot = materials ? layout.materialRect(i) : layout.itemTypeRect(i);
+                ItemStack icon = materials ? previewItems.icon(selectedItemType, i) : previewItems.icon(i, selectedMaterial);
+                boolean hit = overRail && slot.contains(mouseX, mouseY);
+                float hover = hoverProgress(key + i, hit);
                 if (hover > 0) fill(context, slot, buttonSurface(itemPickerOpen, hover), 3);
-                drawItem(context, pickerIcon(i, selectedMaterial), slot, hover);
+                CosmeticPreviewItems.draw(context, icon, slot, hover, globalAlpha);
+                if (hit && hovered == null) {
+                    hovered = slot;
+                    hoveredItem = icon;
+                }
             }
-            iconButton(context, layout.itemClear(), "cross", itemPickerOpen, overRail ? mouseX : INACTIVE_MOUSE, mouseY);
+            if (!materials) iconButton(context, layout.itemClear(), "cross", itemPickerOpen,
+                    overRail ? mouseX : INACTIVE_MOUSE, mouseY);
         } finally {
             BatchedRectangle.flushIfBatching();
             Main.getInstance().getScissorManager().pop();
         }
-        if (overRail) {
-            for (int i = 0; i < PREVIEW_ITEMS.length; i++) {
-                Rect slot = layout.itemTypeRect(i);
-                if (slot.contains(mouseX, mouseY)) {
-                    tooltip(context, slot, pickerIcon(i, selectedMaterial).getName().getString(), mouseX, mouseY);
-                    break;
-                }
-            }
-        }
-        if (overRail) tooltip(context, layout.itemClear(), tr("Убрать предмет", "No item selected"), mouseX, mouseY);
-        float materialProgress = materialPickerAnimation.getOutputFloat();
-        if (materialProgress > 0.002F) {
-            Rect materialRail = layout.materialRail();
-            boolean overMaterials = materialPickerOpen && itemPickerOpen && materialRail.revealed(mouseX, mouseY, 1, materialProgress);
-            BatchedRectangle.flushIfBatching();
-            Main.getInstance().getScissorManager().push(GuiMatrix.mat4(context.getMatrices()),
-                    materialRail.x(), materialRail.y(), materialRail.width(), materialRail.height() * materialProgress);
-            try {
-                fill(context, materialRail, buttonSurface(itemPickerOpen, 0), 3);
-                for (int i = 0; i < PREVIEW_ITEMS[0].length; i++) {
-                    Rect slot = layout.materialRect(i);
-                    float hover = hoverProgress("item-material:" + i,
-                            overMaterials && slot.contains(mouseX, mouseY));
-                    if (hover > 0) fill(context, slot, buttonSurface(itemPickerOpen, hover), 3);
-                    drawItem(context, pickerIcon(selectedItemType, i), slot, hover);
-                }
-            } finally {
-                BatchedRectangle.flushIfBatching();
-                Main.getInstance().getScissorManager().pop();
-            }
-            if (overMaterials) {
-                for (int i = 0; i < PREVIEW_ITEMS[0].length; i++) {
-                    Rect slot = layout.materialRect(i);
-                    if (slot.contains(mouseX, mouseY)) {
-                        tooltip(context, slot, pickerIcon(selectedItemType, i).getName().getString(), mouseX, mouseY);
-                        break;
-                    }
-                }
-            }
-        }
+        if (hovered != null) tooltip(context, hovered, hoveredItem.getName().getString(), mouseX, mouseY);
+        if (!materials && overRail) tooltip(context, layout.itemClear(), tr("Убрать предмет", "No item selected"), mouseX, mouseY);
     }
 
     private void drawWrappedText(DrawContext context, String text, MsdfFont font, float size,
@@ -908,20 +860,20 @@ public final class CosmeticsViewComponent extends AbstractComponent {
         if (itemPickerOpen) {
             if (materialPickerOpen && layout.materialRail().contains(mouseX, mouseY)) {
                 if (!layout.materialRail().revealed(mouseX, mouseY, 1, materialPickerAnimation.getOutputFloat())) return true;
-                for (int i = 0; i < PREVIEW_ITEMS[0].length; i++) {
+                for (int i = 0; i < CosmeticPreviewItems.MATERIALS; i++) {
                     if (layout.materialRect(i).contains(mouseX, mouseY)) {
                         selectedMaterial = i;
-                        selectedPreviewItem = new ItemStack(PREVIEW_ITEMS[selectedItemType][i]);
+                        selectedPreviewItem = CosmeticPreviewItems.selection(selectedItemType, i);
                         return true;
                     }
                 }
             }
             if (layout.itemRail().contains(mouseX, mouseY)
                     && !layout.itemRail().revealed(mouseX, mouseY, itemPickerAnimation.getOutputFloat(), 1)) return true;
-            for (int i = 0; i < PREVIEW_ITEMS.length; i++) {
+            for (int i = 0; i < CosmeticPreviewItems.TYPES; i++) {
                 if (layout.itemTypeRect(i).contains(mouseX, mouseY)) {
                     selectedItemType = i;
-                    selectedPreviewItem = new ItemStack(PREVIEW_ITEMS[i][selectedMaterial]);
+                    selectedPreviewItem = CosmeticPreviewItems.selection(i, selectedMaterial);
                     materialPickerOpen = true;
                     return true;
                 }

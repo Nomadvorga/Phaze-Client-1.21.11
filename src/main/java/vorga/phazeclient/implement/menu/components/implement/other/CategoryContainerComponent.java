@@ -109,8 +109,8 @@ public class CategoryContainerComponent extends AbstractComponent {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
-        categoryComponents.forEach(categoryComponent -> categoryComponent.mouseScrolled(mouseX, mouseY, amount));
-        return super.mouseScrolled(mouseX, mouseY, amount);
+        CategoryComponent active = activeCategory();
+        return active != null && active.mouseScrolled(mouseX, mouseY, amount);
     }
 
     @Override
@@ -129,8 +129,8 @@ public class CategoryContainerComponent extends AbstractComponent {
 
     @Override
     public boolean charTyped(int chr, int modifiers) {
-        categoryComponents.forEach(categoryComponent -> categoryComponent.charTyped(chr, modifiers));
-        return super.charTyped(chr, modifiers);
+        CategoryComponent active = activeCategory();
+        return active != null && active.charTyped(chr, modifiers);
     }
 
     public boolean isInteractiveHover(double mouseX, double mouseY) {

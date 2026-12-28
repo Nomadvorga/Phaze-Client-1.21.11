@@ -12,7 +12,11 @@ import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.BraceCompletion;
+import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
+import vorga.phazeclient.implement.menu.components.implement.settings.TextComponent;
+import vorga.phazeclient.implement.menu.components.implement.window.WindowManager;
+import vorga.phazeclient.implement.menu.components.implement.window.implement.settings.group.GroupWindow;
 import vorga.phazeclient.implement.menu.MenuScreen.TopTab;
 
 import java.io.InputStream;
@@ -43,6 +47,7 @@ public final class MenuV12Checks {
         panoramaGridBounds();
         accountSwitcherLifecycle();
         visibleWindowOrder();
+        nestedGroups();
         textFocusAndCompletion();
         clipboardContracts();
         System.out.println("Menu v1.2 checks passed: " + checks);
@@ -125,16 +130,17 @@ public final class MenuV12Checks {
         check(callIndex(removed, menu.name, "closeMessengerView") >= 0
                         && callIndex(removed, COMPONENTS + "other/WaypointEditorModal", "close") >= 0,
                 "screen replacement detaches the selected conversation and waypoint callbacks");
-        check(callIndex(removed, menu.name, "releaseTextFocus") >= 0
-                        && callIndex(method(menu, "openModuleDetail"), menu.name, "releaseTextFocus") >= 0
+        check(callIndex(removed, MENU + "MenuFocus", "releaseTextFocus") >= 0
+                        && callIndex(method(menu, "openModuleDetail"), MENU + "MenuFocus", "releaseTextFocus") >= 0
                         && menu.methods.stream().anyMatch(m -> m.name.startsWith("lambda$panel$")
-                        && callIndex(m, menu.name, "releaseTextFocus") >= 0),
+                        && callIndex(m, MENU + "MenuFocus", "releaseTextFocus") >= 0),
                 "hidden search and inline rename lose focus on removal, detail and panel navigation");
-        check(callIndex(method(menu, "keyPressed"), MENU + "MenuNavigation", "moduleGridActive") >= 0,
+        check(callIndex(method(readClass(MENU + "MenuFocus"), "handleKey"), MENU + "MenuNavigation", "moduleGridActive") >= 0,
                 "Ctrl+F cannot focus the hidden module search");
         check(callIndex(method(menu, "tick"), "net/minecraft/client/MinecraftClient", "isWindowFocused") >= 0,
                 "losing window focus stops menu dragging even before a mouse release");
-        check(callIndex(method(menu, "mouseScrolled"), COMPONENTS + "other/ConfigsViewComponent", "isActive") >= 0,
+        check(callIndex(method(readClass(MENU + "MenuInputRouter"), "mouseScrolled"), menu.name, "activePage") >= 0
+                        && callIndex(method(menu, "activePage"), COMPONENTS + "other/ConfigsViewComponent", "isActive") >= 0,
                 "outgoing config animation cannot swallow scrolls on the newly selected tab");
     }
 
@@ -142,7 +148,7 @@ public final class MenuV12Checks {
         OfflineClasses loader = new OfflineClasses();
         ClassNode menu = readClass(MENU + "MenuScreen");
         ClassNode search = readClass(COMPONENTS + "other/SearchComponent");
-        MethodNode keyboard = method(menu, "keyPressed");
+        MethodNode keyboard = method(readClass(MENU + "MenuFocus"), "handleKey");
         // Keep the real screen category and search handlers without constructing the Minecraft UI.
         menu.superName = "java/lang/Object";
         menu.interfaces.clear();
@@ -158,7 +164,7 @@ public final class MenuV12Checks {
         search.superName = InputBase.class.getName().replace('.', '/');
         search.interfaces.clear();
         Set<String> retained = Set.of("mouseClicked", "keyPressed", "handleTextModification", "beginSearch",
-                "restoreCategoryIfEmpty", "setText", "getText", "clearSelection", "hasSelection",
+                "clearFocus", "restoreCategoryIfEmpty", "setText", "getText", "clearSelection", "hasSelection",
                 "selStart", "selEnd", "deleteSelectedText", "getPreviousCategory", "setPreviousCategory");
         search.methods.removeIf(m -> !retained.contains(m.name));
         for (MethodNode method : search.methods) {
@@ -199,6 +205,19 @@ public final class MenuV12Checks {
                             && type.getMethod("getPreviousCategory").invoke(field) == ModuleCategory.UTILITIES,
                     action + " clears the query and restores the original grid while keeping search focused");
         }
+        category.set(instance, ModuleCategory.SEARCH);
+        set(type, field, "dragging", true);
+        set(type, field, "lastClickTime", 123L);
+        set(type, field, "selectionStart", 0);
+        set(type, field, "selectionEnd", 2);
+        type.getMethod("clearFocus").invoke(field);
+        for (var expected : Map.of("dragging", false, "lastClickTime", 0L, "selectionStart", -1, "selectionEnd", -1).entrySet()) {
+            Field state = type.getDeclaredField(expected.getKey());
+            state.setAccessible(true);
+            check(expected.getValue().equals(state.get(field)), "leaving search clears " + state.getName());
+        }
+        check(!(boolean) type.getField("typing").get(null) && category.get(instance) == ModuleCategory.UTILITIES,
+                "navigation restores the category when leaving an empty search");
     }
 
     private static final class TabViews {
@@ -332,19 +351,36 @@ public final class MenuV12Checks {
                 "main-menu logging preserves the native button input contract");
     }
 
+    private static void checkTargets(MenuLayers.Modal modal, boolean popup, MenuLayers.Target keys, MenuLayers.Target pointer) {
+        var layers = new MenuLayers(modal, popup);
+        check(layers.keyboard() == keys && layers.pointer() == pointer, "focus and hit testing for " + layers);
+    }
+
     private static void modalAndSelectContracts() throws Exception {
-        ClassNode menu = readClass(MENU + "MenuScreen");
+        ClassNode layers = readClass(MENU + "MenuLayers");
+        MethodNode read = method(layers, "read");
+        int config = callIndex(read, COMPONENTS + "other/ConfigShareModalComponent", "shouldRender");
+        int waypoint = callIndex(read, COMPONENTS + "other/WaypointEditorModal", "shouldRender");
+        check(config >= 0 && waypoint > config && callIndex(read, WINDOWS + "WindowManager", "hasVisibleWindows") > waypoint,
+                "modal visibility is checked from the front, including closing animations");
+        for (boolean popup : List.of(false, true)) {
+            checkTargets(MenuLayers.Modal.CONFIG, popup, MenuLayers.Target.CONFIG, MenuLayers.Target.CONFIG);
+            checkTargets(MenuLayers.Modal.FADING, popup, MenuLayers.Target.BLOCKED, MenuLayers.Target.BLOCKED);
+        }
+        checkTargets(MenuLayers.Modal.WAYPOINT, false, MenuLayers.Target.WAYPOINT, MenuLayers.Target.WAYPOINT);
+        checkTargets(MenuLayers.Modal.WAYPOINT, true, MenuLayers.Target.WAYPOINT, MenuLayers.Target.WINDOW);
+        checkTargets(MenuLayers.Modal.NONE, true, MenuLayers.Target.WINDOW, MenuLayers.Target.WINDOW);
+        checkTargets(MenuLayers.Modal.NONE, false, MenuLayers.Target.CONTENT, MenuLayers.Target.CONTENT);
         for (String event : List.of("mouseClicked", "mouseReleased", "mouseDragged", "mouseScrolled",
-                "keyPressed", "keyReleased", "charTyped")) {
-            MethodNode handler = method(menu, event);
-            for (String modal : List.of("ConfigShareModalComponent", "WaypointEditorModal")) {
-                int guard = callIndex(handler, COMPONENTS + "other/" + modal, "shouldRender");
-                check(guard >= 0, modal + " owns input through fade-out: " + event);
-                for (String lowerLayer : List.of(WINDOWS + "WindowManager", COMPONENTS + "other/ModuleDetailComponent",
-                        COMPONENTS + "other/BackgroundComponent")) {
-                    int lowerCall = firstOwnerIndex(handler, lowerLayer);
-                    check(lowerCall < 0 || guard < lowerCall, modal + " precedes lower-layer input: " + event);
-                }
+                "handleKey", "keyReleased", "charTyped")) {
+            ClassNode router = readClass(MENU + (event.startsWith("mouse") ? "MenuInputRouter" : "MenuFocus"));
+            MethodNode handler = method(router, event);
+            int guard = callIndex(handler, layers.name, "read");
+            check(guard >= 0, "input checks modal visibility through fade-out: " + event);
+            for (String lowerLayer : List.of(WINDOWS + "WindowManager", COMPONENTS + "other/ModuleDetailComponent",
+                    COMPONENTS + "other/BackgroundComponent", MENU + "components/AbstractComponent")) {
+                int lowerCall = firstOwnerIndex(handler, lowerLayer);
+                check(lowerCall < 0 || guard < lowerCall, "modal precedes lower-layer input: " + event);
             }
         }
         ClassNode select = readClass(SETTINGS + "select/SelectComponent");
@@ -358,7 +394,9 @@ public final class MenuV12Checks {
                         && !selector.tryCatchBlocks.isEmpty(),
                 "select transition clipping restores its parent clip even on failure");
         ClassNode windows = readClass(WINDOWS + "WindowManager");
-        check(callIndex(method(windows, "render"), WINDOWS + "AbstractWindow", "mouseReleased") >= 0,
+        check(callIndex(method(windows, "render"), windows.name, "setInteractiveWindow") >= 0
+                        && callIndex(method(windows, "clear"), windows.name, "setInteractiveWindow") >= 0
+                        && callIndex(method(windows, "setInteractiveWindow"), WINDOWS + "AbstractWindow", "mouseReleased") >= 0,
                 "changing the interactive window releases the previous drag");
         check(callIndex(method(windows, "renderWindowHoverDescriptions"), windows.name, "topVisibleWindow") >= 0,
                 "only the top visible window supplies hover descriptions");
@@ -408,7 +446,8 @@ public final class MenuV12Checks {
         manager.superName = "java/lang/Object";
         manager.interfaces.clear();
         manager.fields.removeIf(field -> !field.name.equals("windows"));
-        manager.methods.removeIf(method -> !Set.of("topVisibleWindow", "hasVisibleWindows", "keyPressedOnTop").contains(method.name));
+        manager.methods.removeIf(method -> !Set.of("topVisibleWindow", "hasVisibleWindows", "keyPressed", "keyReleased",
+                "charTyped", "windowAt", "mouseClicked", "mouseDragged", "mouseReleased", "mouseScrolled", "closeAll").contains(method.name));
         String originalWindow = WINDOWS + "AbstractWindow";
         String stubWindow = WindowStub.class.getName().replace('.', '/');
         for (MethodNode method : manager.methods) {
@@ -436,17 +475,72 @@ public final class MenuV12Checks {
         windows.add(fading);
         windows.add(finished);
         check(top.invoke(instance) == fading, "finished windows are skipped, fading windows still own the top layer");
-        Method shortcut = type.getMethod("keyPressedOnTop", int.class, int.class, int.class);
+        Method shortcut = type.getMethod("keyPressed", int.class, int.class, int.class);
         check((boolean) shortcut.invoke(instance, 86, 0, 2) && lower.shortcuts == 0 && fading.shortcuts == 1
                         && finished.shortcuts == 0, "only the top visible window receives keyboard shortcuts");
+        Method releaseKey = type.getMethod("keyReleased", int.class, int.class, int.class);
+        Method character = type.getMethod("charTyped", int.class, int.class);
+        Method scroll = type.getMethod("mouseScrolled", double.class, double.class, double.class);
+        Method click = type.getMethod("mouseClicked", double.class, double.class, int.class);
+        Method drag = type.getMethod("mouseDragged", double.class, double.class, int.class, double.class, double.class);
+        Method release = type.getMethod("mouseReleased", double.class, double.class, int.class);
+        releaseKey.invoke(instance, 86, 0, 2);
+        character.invoke(instance, 97, 0);
+        scroll.invoke(instance, 5, 5, 1);
+        click.invoke(instance, 5, 5, 0);
+        drag.invoke(instance, 200, 200, 0, 5, 6);
+        release.invoke(instance, 200, 200, 0);
+        check(fading.events.equals(List.of("up", "char", "scroll", "click", "drag", "release"))
+                        && lower.events.isEmpty() && finished.events.isEmpty(),
+                "one window receives input, including drag and release outside its bounds");
         fading.closing = true;
+        check((boolean) click.invoke(instance, 5, 5, 0) && (boolean) scroll.invoke(instance, 5, 5, 1)
+                        && (boolean) character.invoke(instance, 97, 0) && (boolean) releaseKey.invoke(instance, 86, 0, 2)
+                        && fading.events.size() == 6 && lower.events.isEmpty(), "fade absorbs clicks, scroll and text");
         check((boolean) shortcut.invoke(instance, 86, 0, 2) && lower.shortcuts == 0 && fading.shortcuts == 1,
                 "closing popup keeps input from reaching either layer");
         fading.finished = true;
         check(top.invoke(instance) == lower, "the next visible window becomes top after fade completion");
+        WindowStub upper = new WindowStub(false);
+        upper.left = 10;
+        windows.add(upper);
+        check((boolean) click.invoke(instance, 5, 5, 0) && top.invoke(instance) == lower
+                        && lower.events.equals(List.of("click")), "clicking an exposed window raises it");
+        check(!(boolean) click.invoke(instance, 99, 99, 0) && lower.closing && upper.closing,
+                "outside click dismisses the stack and continues to the editor");
+        upper.finished = true;
         lower.finished = true;
         check(!(boolean) type.getMethod("hasVisibleWindows").invoke(instance)
                         && !(boolean) shortcut.invoke(instance, 86, 0, 2), "finished fades no longer block the menu");
+    }
+
+    private static void nestedGroups() throws Exception {
+        var leaf = new GroupSetting("leaf", "leaf");
+        var child = new GroupSetting("child", "child").settings(leaf);
+        var parent = new GroupSetting("parent", "parent").settings(child);
+        var manager = new WindowManager();
+        var root = new GroupWindow(parent);
+        var nested = new GroupWindow(child);
+        var deepest = new GroupWindow(leaf);
+        var unrelated = new GroupWindow(new GroupSetting("leaf", "leaf"));
+        manager.add(root);
+        manager.add(nested);
+        manager.add(deepest);
+        manager.add(unrelated);
+        manager.closeChildGroups(parent);
+        check(nested.isClosing() && deepest.isClosing() && !root.isClosing() && !unrelated.isClosing(),
+                "closing descendants respects setting identity even for identical names");
+        check(manager.findGroup(leaf) == deepest && manager.getWindows().size() == 4,
+                "closing groups stay registered until the fade ends");
+
+        var input = new TextComponent(new TextSetting("field", "field"));
+        root.getComponents().add(input);
+        set(TextComponent.class, input, "myActivationId", 0);
+        set(TextComponent.class, input, "typing", true);
+        root.size(137, 100);
+        check(input.isTyping() && root.mouseClicked(15, 10, 0) && !input.isTyping(),
+                "dragging a group by its header clears text focus");
+        root.mouseReleased(200, 200, 0);
     }
 
     private static void textFocusAndCompletion() throws Exception {
@@ -516,9 +610,9 @@ public final class MenuV12Checks {
     }
 
     private static void clipboardContracts() throws Exception {
-        ClassNode menu = readClass(MENU + "MenuScreen");
+        ClassNode menu = readClass(MENU + "MenuFocus");
         ClassNode card = readClass(COMPONENTS + "module/ModuleComponent");
-        check(calls(method(menu, "keyPressed")).stream().filter(call -> call.owner.equals(menu.name)
+        check(calls(method(menu, "handleKey")).stream().filter(call -> call.owner.equals(menu.name)
                         && call.name.equals("routeClipboard")).count() == 1,
                 "the screen owns a single clipboard route for Ctrl/Cmd+C and Ctrl/Cmd+V");
         check(card.methods.stream().flatMap(handler -> calls(handler).stream()).noneMatch(call ->
@@ -550,6 +644,16 @@ public final class MenuV12Checks {
         public boolean finished;
         public boolean closing;
         public int shortcuts;
+        public int left;
+        public final List<String> events = new ArrayList<>();
+        public boolean isHovered(double x, double y) { return x >= left && x < 20 && y >= 0 && y < 20; }
+        public boolean mouseClicked(double x, double y, int button) { return events.add("click"); }
+        public boolean mouseScrolled(double x, double y, double amount) { return events.add("scroll"); }
+        public boolean mouseDragged(double x, double y, int button, double dx, double dy) { return events.add("drag"); }
+        public boolean mouseReleased(double x, double y, int button) { return events.add("release"); }
+        public boolean charTyped(int code, int modifiers) { return events.add("char"); }
+        public boolean keyReleased(int key, int scan, int modifiers) { return events.add("up"); }
+        public void startCloseAnimation() { closing = true; }
         public boolean isClosing() { return closing; }
         public boolean keyPressed(int key, int scan, int modifiers) { shortcuts++; return false; }
         public WindowStub(boolean finished) { this.finished = finished; }

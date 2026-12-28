@@ -1,5 +1,7 @@
 package vorga.phazeclient.implement.menu.components.implement.other;
 
+import java.util.Locale;
+
 import vorga.phazeclient.implement.menu.TextInput;
 
 import vorga.phazeclient.base.util.render.GuiMatrix;
@@ -76,6 +78,14 @@ public class SearchComponent extends AbstractComponent {
 
     public void setCursorPosition(int position) {
         this.cursorPosition = TextInput.boundary(text, position);
+    }
+
+    public void clearFocus() {
+        typing = false;
+        dragging = false;
+        lastClickTime = 0;
+        clearSelection();
+        restoreCategoryIfEmpty();
     }
 
     public void beginSearch() {
@@ -225,7 +235,7 @@ public class SearchComponent extends AbstractComponent {
                 }
 
                 if (displayText.isEmpty() && !typing) {
-                    drawMsdfText(context, Lang.translate("Search"), x + textInset, inputTextY,
+                    drawMsdfText(context, Lang.t("setting.search"), x + textInset, inputTextY,
                             MenuStyle.withAlpha(MenuStyle.TEXT_MUTED, applyGlobalAlpha(textAlpha)));
                 } else {
                     drawMsdfText(context, displayText, textX, inputTextY,
@@ -291,9 +301,7 @@ public class SearchComponent extends AbstractComponent {
                 selectionEnd = cursorPosition;
             }
         } else if (typing) {
-            typing = false;
-            clearSelection();
-            restoreCategoryIfEmpty();
+            clearFocus();
         }
         return hovered && button == 0;
     }
@@ -404,8 +412,8 @@ public class SearchComponent extends AbstractComponent {
             }
 
         } else if (keyCode == GLFW.GLFW_KEY_ENTER) {
-            typing = false;
-            clearSelection();
+            clearFocus();
+            return;
         }
         restoreCategoryIfEmpty();
     }
@@ -452,11 +460,11 @@ public class SearchComponent extends AbstractComponent {
 
     private void handleTabCompletion() {
         if (!text.isEmpty()) {
-            String searchText = text.toLowerCase();
+            String searchText = text.toLowerCase(Locale.ROOT);
 
             Main.getInstance().getModuleProvider().getModules().stream()
                     .filter(Module::isVisible)
-                    .filter(mod -> mod.getLocalizedName().toLowerCase().startsWith(searchText))
+                    .filter(mod -> mod.getLocalizedName().toLowerCase(Locale.ROOT).startsWith(searchText))
                     .findFirst()
                     .ifPresentOrElse(module -> {
                         text = module.getLocalizedName();
@@ -487,7 +495,7 @@ public class SearchComponent extends AbstractComponent {
     private java.util.Optional<Setting> findMatchingSettingRecursive(
             Setting setting, String searchText) {
 
-        if (setting.getLocalizedName().toLowerCase().startsWith(searchText)) {
+        if (setting.getLocalizedName().toLowerCase(Locale.ROOT).startsWith(searchText)) {
             return java.util.Optional.of(setting);
         }
 

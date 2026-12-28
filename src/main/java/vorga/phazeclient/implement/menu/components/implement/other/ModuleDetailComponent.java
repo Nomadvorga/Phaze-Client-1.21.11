@@ -59,13 +59,13 @@ public class ModuleDetailComponent extends AbstractComponent {
             return;
         }
 
+        clearTextFocus();
         if (this.module != module) {
             settingComponents.clear();
             SettingComponents.addAll(module.settings(), settingComponents);
         }
 
         this.module = module;
-        clearTextFocus();
         this.scroll = 0.0;
         this.smoothedScroll = 0.0;
         this.lastMeasuredHeight = 0.0;
@@ -89,7 +89,7 @@ public class ModuleDetailComponent extends AbstractComponent {
         return module != null;
     }
 
-    private void clearTextFocus() {
+    public void clearTextFocus() {
         for (AbstractSettingComponent component : settingComponents) {
             if (component instanceof TextComponent text) text.clearFocus();
         }

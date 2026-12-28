@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class WaypointEditorChecks {
+    private static final String ICON = "vorga/phazeclient/implement/menu/components/implement/other/WaypointDimensionIcon";
     private static final String EDITOR = "vorga/phazeclient/implement/menu/components/implement/other/WaypointEditorModal";
     private static int checks;
 
@@ -62,15 +63,16 @@ public final class WaypointEditorChecks {
         List<MethodInsnNode> label = calls(method(editor, "dimensionLabelAt"));
         check(label.stream().anyMatch(c -> c.name.equals("getInkWidth"))
                         && label.stream().anyMatch(c -> c.name.equals("getInkLeft"))
-                        && label.stream().anyMatch(c -> c.name.equals("dimensionIconAt")),
+                        && label.stream().anyMatch(c -> c.owner.equals(ICON) && c.name.equals("draw")),
                 "dimension block icon and visible label ink are centered as one sliding group");
-        List<MethodInsnNode> icon = calls(method(editor, "dimensionIconAt"));
+        MethodNode drawIcon = method(read(ICON), "draw");
+        List<MethodInsnNode> icon = calls(drawIcon);
         check(icon.stream().anyMatch(c -> c.name.equals("getAtlasTexture"))
                         && icon.stream().anyMatch(c -> c.name.equals("getColor")),
                 "dimension blocks use the native atlas and the vanilla grass tint");
-        check(readsField(method(editor, "dimensionIconAt"), "net/minecraft/util/Atlases", "BLOCKS"),
+        check(readsField(drawIcon, "net/minecraft/util/Atlases", "BLOCKS"),
                 "dimension icons look up the block atlas by its 1.21.11 atlas ID");
-        ClassNode sprite = read(EDITOR + "$DimensionSpriteState");
+        ClassNode sprite = read(ICON + "$DimensionSpriteState");
         check(sprite.interfaces.contains("net/minecraft/client/gui/render/state/SimpleGuiElementRenderState"),
                 "rounded dimension icons submit deferred native GUI geometry");
         List<MethodInsnNode> vertices = calls(method(sprite, "setupVertices"));

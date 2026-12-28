@@ -34,6 +34,10 @@ import vorga.phazeclient.core.Main;
 import java.util.HashMap;
 import java.util.Map;
 
+import static vorga.phazeclient.implement.menu.MenuLayout.HEADER_HEIGHT;
+import static vorga.phazeclient.implement.menu.components.implement.other.ConfigSidebarLayout.BUTTON_HEIGHT;
+import static vorga.phazeclient.implement.menu.components.implement.other.ConfigSidebarLayout.ROW_HEIGHT;
+
 @Setter
 @Accessors(chain = true)
 public class BackgroundComponent extends AbstractComponent {
@@ -41,21 +45,14 @@ public class BackgroundComponent extends AbstractComponent {
     private static final float TAB_TEXT_SIZE = 6.9F;
     private static final float FOOTER_TEXT_SIZE = 5.5F;
     private static final float CONFIG_TEXT_SIZE = 6.0F;
-    private static final float HEADER_HEIGHT = 34f;
     private static final TopTab[] TABS = TopTab.values();
     private final float[] tabWidths = new float[TABS.length];
     private static final float TOP_TAB_HEIGHT = 17.0F;
     private static final float TOP_TAB_GAP = 8.0F;
     private static final float TOP_TAB_HORIZONTAL_PADDING = 19.0F;
     private static final float SIDEBAR_WIDTH = MenuLayout.SIDEBAR_WIDTH;
-    private static final float CONFIG_ROW_HEIGHT = 17.5F;
-    private static final float CONFIG_ROW_GAP = 1.0F;
-    private static final float CONFIG_DELETE_WIDTH = 19.5F;
-    private static final float CONFIG_DELETE_ICON_SIZE = 5.4F;
     private static final float CONFIG_TEXT_PADDING = 6.0F;
     private static final float CONFIG_SCROLL_STEP = 22.0F;
-    private static final float FOOTER_BUTTON_HEIGHT = 15.0F;
-    private static final float FOOTER_BUTTON_GAP = 14.0F;
 
     private final ConfigManager configManager = Main.getInstance().getConfigManager();
     private final Animation saveConfigHoverAnimation = new DecelerateAnimation().setMs(180).setValue(1);
@@ -64,7 +61,6 @@ public class BackgroundComponent extends AbstractComponent {
     private final Map<String, Animation> configDeleteHoverAnimations = new HashMap<>();
     private final Map<String, SettingLabel> configLabels = new HashMap<>();
     private final Map<String, Animation> topTabHoverAnimations = new HashMap<>();
-    private SearchComponent searchComponent;
 
     private String editingConfigName = null;
     private String editingText = "";
@@ -79,9 +75,7 @@ public class BackgroundComponent extends AbstractComponent {
         Theme.getInstance().syncLanguage();
         Matrix3x2fStack matrix = context.getMatrices();
 
-        boolean configsOpen = MenuScreen.INSTANCE.isConfigsViewOpen();
-        boolean cosmeticsOpen = MenuScreen.INSTANCE.isCosmeticsViewOpen();
-        boolean fullWidth = configsOpen || cosmeticsOpen || MenuScreen.INSTANCE.isMessengerViewOpen();
+        boolean fullWidth = isFullWidthPage();
 
         rectangle.render(ShapeProperties.create(matrix, x, y, width, height)
                 .round(8).softness(1).thickness(2)
@@ -190,11 +184,12 @@ public class BackgroundComponent extends AbstractComponent {
     private void renderConfigs(DrawContext context, int mouseX, int mouseY) {
         Matrix3x2fStack matrix = context.getMatrices();
         var configs = configManager.catalog().names();
-        float rowX = configRowX();
-        float rowWidth = configRowWidth();
-        float viewportY = configViewportY();
-        float viewportHeight = configViewportHeight();
-        double maxScroll = Math.max(0.0F, configContentHeight(configs.size()) - viewportHeight);
+        var layout = sidebar();
+        float rowX = layout.rowX();
+        float rowWidth = layout.width();
+        float viewportY = layout.viewportY();
+        float viewportHeight = layout.viewportHeight();
+        double maxScroll = Math.max(0.0F, ConfigSidebarLayout.contentHeight(configs.size()) - viewportHeight);
         configScroll = Math.max(-maxScroll, Math.min(0.0D, configScroll));
         if (maxScroll <= 0.01D) {
             configScroll = 0.0D;
@@ -205,73 +200,67 @@ public class BackgroundComponent extends AbstractComponent {
             if (Math.abs(smoothedConfigScroll - configScroll) < 0.01D) smoothedConfigScroll = configScroll;
         }
 
+        int hoveredRow = layout.rowAt(mouseX, mouseY, smoothedConfigScroll, configs.size());
         String currentConfig = configManager.getCurrentConfigName();
         var scissor = Main.getInstance().getScissorManager();
         scissor.push(GuiMatrix.mat4(matrix), rowX, viewportY, rowWidth, viewportHeight);
         try {
-        for (int i = 0; i < configs.size(); i++) {
-            String config = configs.get(i);
-            float rowY = viewportY + i * (CONFIG_ROW_HEIGHT + CONFIG_ROW_GAP) + (float) smoothedConfigScroll;
-            if (rowY + CONFIG_ROW_HEIGHT < viewportY - 1.0F || rowY > viewportY + viewportHeight + 1.0F) {
-                continue;
-            }
+            for (int i = 0; i < configs.size(); i++) {
+                String config = configs.get(i);
+                float rowY = layout.rowY(i, smoothedConfigScroll);
+                if (rowY + ROW_HEIGHT < viewportY - 1.0F || rowY > viewportY + viewportHeight + 1.0F) {
+                    continue;
+                }
 
-            boolean inViewport = inViewport(mouseX, mouseY, rowX, viewportY, rowWidth, viewportHeight);
-            boolean rowHovered = inViewport && MathUtil.isHovered(mouseX, mouseY, rowX, rowY, rowWidth, CONFIG_ROW_HEIGHT);
-            boolean deleteHovered = inViewport && isDeleteHovered(mouseX, mouseY, rowY);
-            if (rowHovered) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
-            boolean active = config.equalsIgnoreCase(currentConfig);
-            Animation rowHoverAnimation = configHoverAnimation(config);
-            Animation deleteHoverAnimation = configDeleteHoverAnimation(config);
+                boolean rowHovered = i == hoveredRow;
+                boolean deleteHovered = rowHovered && layout.deleteHovered(mouseX, mouseY, rowY);
+                if (rowHovered) vorga.phazeclient.api.system.cursor.CursorManager.requestHand();
+                boolean active = config.equalsIgnoreCase(currentConfig);
+                Animation rowHoverAnimation = configHoverAnimation(config);
+                Animation deleteHoverAnimation = configDeleteHoverAnimation(config);
 
-            rowHoverAnimation.setDirection(rowHovered ? Direction.FORWARDS : Direction.BACKWARDS);
-            deleteHoverAnimation.setDirection(deleteHovered ? Direction.FORWARDS : Direction.BACKWARDS);
+                rowHoverAnimation.setDirection(rowHovered ? Direction.FORWARDS : Direction.BACKWARDS);
+                deleteHoverAnimation.setDirection(deleteHovered ? Direction.FORWARDS : Direction.BACKWARDS);
 
-            float rowHoverProgress = rowHoverAnimation.getOutputFloat();
-            float deleteHoverProgress = deleteHoverAnimation.getOutputFloat();
+                float rowHoverProgress = rowHoverAnimation.getOutputFloat();
+                float deleteHoverProgress = deleteHoverAnimation.getOutputFloat();
 
-            int baseRowColor = active ? MenuStyle.PANEL_ROW_ACTIVE : MenuStyle.PANEL_ROW;
-            int rowColor = MenuStyle.mix(baseRowColor, MenuStyle.TEXT_PRIMARY, 0.07F * rowHoverProgress);
-            int outlineColor = active
-                    ? MenuStyle.mix(MenuStyle.BORDER_LIGHT, MenuStyle.CHIP_ACTIVE, 0.35F + rowHoverProgress * 0.08F)
-                    : MenuStyle.mix(MenuStyle.BORDER, MenuStyle.BORDER_LIGHT, rowHoverProgress);
+                int baseRowColor = active ? MenuStyle.PANEL_ROW_ACTIVE : MenuStyle.PANEL_ROW;
+                int rowColor = MenuStyle.mix(baseRowColor, MenuStyle.TEXT_PRIMARY, 0.07F * rowHoverProgress);
+                int outlineColor = active
+                        ? MenuStyle.mix(MenuStyle.BORDER_LIGHT, MenuStyle.CHIP_ACTIVE, 0.35F + rowHoverProgress * 0.08F)
+                        : MenuStyle.mix(MenuStyle.BORDER, MenuStyle.BORDER_LIGHT, rowHoverProgress);
 
-            rectangle.render(ShapeProperties.create(matrix, rowX, rowY, rowWidth, CONFIG_ROW_HEIGHT)
-                    .round(1.5F).thickness(2.0F).outlineColor(applyGlobalAlpha(outlineColor)).color(applyGlobalAlpha(rowColor)).build());
+                rectangle.render(ShapeProperties.create(matrix, rowX, rowY, rowWidth, ROW_HEIGHT)
+                        .round(1.5F).thickness(2.0F).outlineColor(applyGlobalAlpha(outlineColor)).color(applyGlobalAlpha(rowColor)).build());
 
-            float labelRight = deleteSectionX(rowX, rowWidth) + (CONFIG_DELETE_WIDTH - CONFIG_DELETE_ICON_SIZE) / 2.0F - 3.0F;
-            SettingLabel configLabel = configLabels.computeIfAbsent(config, ignored -> new SettingLabel());
-            configLabel.updateHover(rowHovered);
-            configLabel.renderMsdf(matrix, config, CONFIG_TEXT_SIZE, rowX + CONFIG_TEXT_PADDING,
-                    MenuStyle.centerMsdfTextY(CONFIG_TEXT_SIZE, rowY, CONFIG_ROW_HEIGHT),
-                    labelRight, rowY, CONFIG_ROW_HEIGHT, applyGlobalAlpha(MenuStyle.TEXT_PRIMARY));
+                float labelRight = layout.deleteX() - 3.0F;
+                SettingLabel configLabel = configLabels.computeIfAbsent(config, ignored -> new SettingLabel());
+                configLabel.updateHover(rowHovered);
+                configLabel.renderMsdf(matrix, config, CONFIG_TEXT_SIZE, rowX + CONFIG_TEXT_PADDING,
+                        MenuStyle.centerMsdfTextY(CONFIG_TEXT_SIZE, rowY, ROW_HEIGHT),
+                        labelRight, rowY, ROW_HEIGHT, applyGlobalAlpha(MenuStyle.TEXT_PRIMARY));
 
-            {
-                float iconSize = CONFIG_DELETE_ICON_SIZE;
-                float deleteX = deleteSectionX(rowX, rowWidth) + (CONFIG_DELETE_WIDTH - iconSize) / 2.0F;
-                float iconY = rowY + (CONFIG_ROW_HEIGHT - iconSize) / 2.0F;
                 int deleteColor = MenuStyle.mix(MenuStyle.TEXT_MUTED, 0xFFFFFFFF, deleteHoverProgress);
+                renderConfigCross(matrix, layout.deleteX(), layout.deleteY(rowY), ConfigSidebarLayout.DELETE_SIZE,
+                        applyGlobalAlpha(deleteColor));
 
-                renderConfigCross(matrix, deleteX, iconY, iconSize, applyGlobalAlpha(deleteColor));
+                if (editingConfigName != null && editingConfigName.equals(config)) {
+                    float textWidth = MsdfFonts.bold().getWidth(editingText + "_", CONFIG_TEXT_SIZE);
+                    rectangle.render(ShapeProperties.create(matrix, rowX, rowY, Math.max(rowWidth, textWidth + CONFIG_TEXT_PADDING * 2), ROW_HEIGHT)
+                            .round(1.5F).thickness(2.0F).outlineColor(applyGlobalAlpha(MenuStyle.CHIP_ACTIVE)).color(applyGlobalAlpha(MenuStyle.PANEL_BG)).build());
+                    MsdfRenderer.renderText(
+                            MsdfFonts.bold(),
+                            editingText + "_",
+                            CONFIG_TEXT_SIZE,
+                            applyGlobalAlpha(MenuStyle.TEXT_PRIMARY),
+                            GuiMatrix.mat4(context.getMatrices()),
+                            rowX + CONFIG_TEXT_PADDING,
+                            MenuStyle.centerMsdfTextY(CONFIG_TEXT_SIZE, rowY, ROW_HEIGHT),
+                            0.0F
+                    );
+                }
             }
-
-            if (editingConfigName != null && editingConfigName.equals(config)) {
-                float textWidth = MsdfFonts.bold().getWidth(editingText + "_", CONFIG_TEXT_SIZE);
-                rectangle.render(ShapeProperties.create(matrix, rowX, rowY, Math.max(rowWidth, textWidth + CONFIG_TEXT_PADDING * 2), CONFIG_ROW_HEIGHT)
-                        .round(1.5F).thickness(2.0F).outlineColor(applyGlobalAlpha(MenuStyle.CHIP_ACTIVE)).color(applyGlobalAlpha(MenuStyle.PANEL_BG)).build());
-                MsdfRenderer.renderText(
-                        MsdfFonts.bold(),
-                        editingText + "_",
-                        CONFIG_TEXT_SIZE,
-                        applyGlobalAlpha(MenuStyle.TEXT_PRIMARY),
-                        GuiMatrix.mat4(context.getMatrices()),
-                        rowX + CONFIG_TEXT_PADDING,
-                        MenuStyle.centerMsdfTextY(CONFIG_TEXT_SIZE, rowY, CONFIG_ROW_HEIGHT),
-                        0.0F
-                );
-            }
-
-        }
         } finally {
             scissor.pop();
         }
@@ -279,16 +268,15 @@ public class BackgroundComponent extends AbstractComponent {
 
     private void renderSidebarFooter(DrawContext context, int mouseX, int mouseY) {
         Matrix3x2fStack matrix = context.getMatrices();
-        float footerX = x + 4;
-        float footerWidth = SIDEBAR_WIDTH - 8;
-        float buttonGap = 4.0F;
-
-        float newConfigY = footerStartY() - 5.0F - FOOTER_BUTTON_HEIGHT - buttonGap;
-        boolean newConfigHovered = MathUtil.isHovered(mouseX, mouseY, footerX, newConfigY, footerWidth, FOOTER_BUTTON_HEIGHT);
+        var layout = sidebar();
+        float footerX = layout.footerX();
+        float footerWidth = layout.width();
+        float newConfigY = layout.newConfigY();
+        boolean newConfigHovered = layout.buttonHovered(mouseX, mouseY, newConfigY);
         saveConfigHoverAnimation.setDirection(newConfigHovered ? Direction.FORWARDS : Direction.BACKWARDS);
         float newConfigHoverProgress = saveConfigHoverAnimation.getOutputFloat();
 
-        rectangle.render(ShapeProperties.create(matrix, footerX, newConfigY, footerWidth, FOOTER_BUTTON_HEIGHT)
+        rectangle.render(ShapeProperties.create(matrix, footerX, newConfigY, footerWidth, BUTTON_HEIGHT)
                 .round(2).thickness(2.0F)
                 .outlineColor(applyGlobalAlpha(MenuStyle.BORDER))
                 .color(applyGlobalAlpha(MenuStyle.mix(MenuStyle.PANEL_CHIP, MenuStyle.TEXT_PRIMARY, 0.06F * newConfigHoverProgress))).build());
@@ -300,16 +288,16 @@ public class BackgroundComponent extends AbstractComponent {
                 applyGlobalAlpha(MenuStyle.mix(MenuStyle.TEXT_MUTED, MenuStyle.TEXT_PRIMARY, 0.55F + newConfigHoverProgress * 0.45F)),
                 GuiMatrix.mat4(matrix),
                 MenuStyle.centerMsdfTextX(MsdfFonts.bold(), newConfigLabel, FOOTER_TEXT_SIZE, footerX, footerWidth),
-                MenuStyle.centerMsdfTextY(FOOTER_TEXT_SIZE, newConfigY, FOOTER_BUTTON_HEIGHT),
+                MenuStyle.centerMsdfTextY(FOOTER_TEXT_SIZE, newConfigY, BUTTON_HEIGHT),
                 0.0F
         );
 
-        float editHudY = footerStartY() - 5.0F;
-        boolean editHovered = MathUtil.isHovered(mouseX, mouseY, footerX, editHudY, footerWidth, FOOTER_BUTTON_HEIGHT);
+        float editHudY = layout.editHudY();
+        boolean editHovered = layout.buttonHovered(mouseX, mouseY, editHudY);
         editHudHoverAnimation.setDirection(editHovered ? Direction.FORWARDS : Direction.BACKWARDS);
         float editHoverProgress = editHudHoverAnimation.getOutputFloat();
 
-        rectangle.render(ShapeProperties.create(matrix, footerX, editHudY, footerWidth, FOOTER_BUTTON_HEIGHT)
+        rectangle.render(ShapeProperties.create(matrix, footerX, editHudY, footerWidth, BUTTON_HEIGHT)
                 .round(2).thickness(2.0F)
                 .outlineColor(applyGlobalAlpha(MenuStyle.BORDER))
                 .color(applyGlobalAlpha(MenuStyle.mix(MenuStyle.CHIP_ACTIVE, MenuStyle.TEXT_PRIMARY, 0.08F * editHoverProgress))).build());
@@ -321,107 +309,80 @@ public class BackgroundComponent extends AbstractComponent {
                 applyGlobalAlpha(MenuStyle.mix(MenuStyle.TEXT_PRIMARY, MenuStyle.withAlpha(MenuStyle.TEXT_PRIMARY, 1.0F), editHoverProgress)),
                 GuiMatrix.mat4(matrix),
                 MenuStyle.centerMsdfTextX(MsdfFonts.bold(), editLabel, FOOTER_TEXT_SIZE, footerX, footerWidth),
-                MenuStyle.centerMsdfTextY(FOOTER_TEXT_SIZE, editHudY, FOOTER_BUTTON_HEIGHT),
+                MenuStyle.centerMsdfTextY(FOOTER_TEXT_SIZE, editHudY, BUTTON_HEIGHT),
                 0.0F
         );
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button != 0) {
-            return super.mouseClicked(mouseX, mouseY, button);
-        }
+        if (button != 0) return false;
+        if (hitHeader(mouseX, mouseY, true)) return true;
+        if (isFullWidthPage()) return false;
 
-        if (hitHeader(mouseX, mouseY, true)) {
+        var layout = sidebar();
+        var configs = configManager.catalog().names();
+        int row = layout.rowAt(mouseX, mouseY, smoothedConfigScroll, configs.size());
+        if (row >= 0) {
+            if (configManager.isProfileBusy()) return true;
+            String config = configs.get(row);
+            if (layout.deleteHovered(mouseX, mouseY, layout.rowY(row, smoothedConfigScroll))) {
+                playButtonClickSound();
+                configManager.deleteConfigAsync(config);
+            } else {
+                selectConfig(config);
+            }
             return true;
         }
 
-        if (MenuScreen.INSTANCE.isConfigsViewOpen() || MenuScreen.INSTANCE.isCosmeticsViewOpen()
-                || MenuScreen.INSTANCE.isMessengerViewOpen()) {
-            return false;
-        }
-
-        float footerX = x + 4.0F;
-        float footerWidth = SIDEBAR_WIDTH - 8.0F;
-        float buttonGap = 4.0F;
-
-        float newConfigY = footerStartY() - 5.0F - FOOTER_BUTTON_HEIGHT - buttonGap;
-        if (MathUtil.isHovered(mouseX, mouseY, footerX, newConfigY, footerWidth, FOOTER_BUTTON_HEIGHT)) {
+        cancelRename();
+        if (layout.buttonHovered(mouseX, mouseY, layout.newConfigY())) {
             playButtonClickSound();
             configManager.createNewConfigAsync();
             return true;
         }
-
-        float editHudY = footerStartY() - 5.0F;
-        if (MathUtil.isHovered(mouseX, mouseY, footerX, editHudY, footerWidth, FOOTER_BUTTON_HEIGHT)) {
+        if (layout.buttonHovered(mouseX, mouseY, layout.editHudY())) {
             playButtonClickSound();
             MinecraftClient client = MinecraftClient.getInstance();
-            if (client != null && client.player != null && client.world != null) {
-
-                client.setScreen(new ChatScreen("", false));
-            }
+            if (client != null && client.player != null && client.world != null) client.setScreen(new ChatScreen("", false));
             return true;
         }
+        return false;
+    }
 
-        float rowX = configRowX();
-        float rowWidth = configRowWidth();
-        float viewportY = configViewportY();
-        float viewportBottom = viewportY + configViewportHeight();
-        if (mouseY < viewportY || mouseY >= viewportBottom) return false;
-        var configs = configManager.catalog().names();
-        for (int i = 0; i < configs.size(); i++) {
-            String config = configs.get(i);
-            float rowY = viewportY + i * (CONFIG_ROW_HEIGHT + CONFIG_ROW_GAP) + (float) smoothedConfigScroll;
-            if (rowY + CONFIG_ROW_HEIGHT < viewportY || rowY > viewportBottom) {
-                continue;
+    private void selectConfig(String config) {
+        long now = System.currentTimeMillis();
+        if (config.equals(lastClickedConfig) && now - lastClickTime < 500) {
+            if (!config.equalsIgnoreCase("default")) {
+                editingConfigName = editingText = config;
+                lastClickedConfig = null;
+                lastClickTime = 0;
             }
-
-            if (configManager.isProfileBusy() && MathUtil.isHovered(mouseX, mouseY, rowX, rowY, rowWidth, CONFIG_ROW_HEIGHT)) return true;
-            if (isDeleteHovered(mouseX, mouseY, rowY)) {
-
-                playButtonClickSound();
-                configManager.deleteConfigAsync(config);
-                return true;
-            }
-
-            if (MathUtil.isHovered(mouseX, mouseY, rowX, rowY, rowWidth, CONFIG_ROW_HEIGHT)) {
-                long currentTime = System.currentTimeMillis();
-                if (config.equals(lastClickedConfig) && (currentTime - lastClickTime) < 500) {
-
-                    if (!config.equalsIgnoreCase("default")) {
-                        editingConfigName = config;
-                        editingText = config;
-                        lastClickedConfig = null;
-                        lastClickTime = 0;
-                    }
-                } else {
-
-                    String oldName = editingConfigName;
-                    String newName = editingText;
-                    editingConfigName = null;
-                    editingText = "";
-                    playButtonClickSound();
-                    if (oldName != null && !newName.isEmpty() && !newName.equals(oldName)) {
-                        configManager.renameConfigAsync(oldName, newName).thenAccept(renamed -> {
-                            if (renamed) configManager.loadConfigAsync(config.equals(oldName) ? newName : config);
-                        });
-                    } else {
-                        configManager.loadConfigAsync(config);
-                    }
-                    lastClickedConfig = config;
-                    lastClickTime = currentTime;
-                }
-                return true;
-            }
-
+            return;
         }
-
-        if (editingConfigName != null) {
-            editingConfigName = null;
-            editingText = "";
+        String oldName = editingConfigName;
+        String newName = editingText;
+        cancelRename();
+        playButtonClickSound();
+        if (oldName != null && !newName.isEmpty() && !newName.equals(oldName)) {
+            configManager.renameConfigAsync(oldName, newName).thenAccept(renamed -> {
+                if (renamed) configManager.loadConfigAsync(config.equals(oldName) ? newName : config);
+            });
+        } else {
+            configManager.loadConfigAsync(config);
         }
+        lastClickedConfig = config;
+        lastClickTime = now;
+    }
 
-        return super.mouseClicked(mouseX, mouseY, button);
+    private static boolean isFullWidthPage() {
+        var menu = MenuScreen.INSTANCE;
+        return menu.isConfigsViewOpen() || menu.isCosmeticsViewOpen() || menu.isMessengerViewOpen();
+    }
+
+    public void cancelRename() {
+        editingConfigName = null;
+        editingText = "";
     }
 
     public boolean isEditingConfigName() {
@@ -436,13 +397,11 @@ public class BackgroundComponent extends AbstractComponent {
                 if (!editingText.isEmpty() && !editingText.equals(editingConfigName)) {
                     configManager.renameConfigAsync(editingConfigName, editingText);
                 }
-                editingConfigName = null;
-                editingText = "";
+                cancelRename();
                 return true;
             } else if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
 
-                editingConfigName = null;
-                editingText = "";
+                cancelRename();
                 return true;
             } else if (keyCode == GLFW.GLFW_KEY_BACKSPACE) {
 
@@ -468,94 +427,27 @@ public class BackgroundComponent extends AbstractComponent {
     }
 
     public boolean isInteractiveHover(double mouseX, double mouseY) {
-        if (hitHeader(mouseX, mouseY, false)) {
-            return true;
-        }
-        if (MenuScreen.INSTANCE.isConfigsViewOpen() || MenuScreen.INSTANCE.isCosmeticsViewOpen()
-                || MenuScreen.INSTANCE.isMessengerViewOpen()) return false;
-
-        float footerX = x + 4.0F;
-        float footerWidth = SIDEBAR_WIDTH - 8.0F;
-        float buttonGap = 4.0F;
-        float newConfigY = footerStartY() - 5.0F - FOOTER_BUTTON_HEIGHT - buttonGap;
-        float editHudY = footerStartY() - 5.0F;
-
-        if (MathUtil.isHovered(mouseX, mouseY, footerX, newConfigY, footerWidth, FOOTER_BUTTON_HEIGHT)) {
-            return true;
-        }
-
-        if (MathUtil.isHovered(mouseX, mouseY, footerX, editHudY, footerWidth, FOOTER_BUTTON_HEIGHT)) {
-            return true;
-        }
-
-        float rowX = configRowX();
-        float rowWidth = configRowWidth();
-        float viewportY = configViewportY();
-        float viewportBottom = viewportY + configViewportHeight();
-        if (mouseY < viewportY || mouseY >= viewportBottom) return false;
-        var configs = configManager.catalog().names();
-        for (int i = 0; i < configs.size(); i++) {
-            float rowY = viewportY + i * (CONFIG_ROW_HEIGHT + CONFIG_ROW_GAP) + (float) smoothedConfigScroll;
-            if (rowY + CONFIG_ROW_HEIGHT < viewportY || rowY > viewportBottom) {
-                continue;
-            }
-
-            if (MathUtil.isHovered(mouseX, mouseY, rowX, rowY, rowWidth, CONFIG_ROW_HEIGHT) || isDeleteHovered(mouseX, mouseY, rowY)) {
-                return true;
-            }
-
-        }
-
-        return false;
+        if (hitHeader(mouseX, mouseY, false)) return true;
+        if (isFullWidthPage()) return false;
+        var layout = sidebar();
+        return layout.buttonHovered(mouseX, mouseY, layout.newConfigY())
+                || layout.buttonHovered(mouseX, mouseY, layout.editHudY())
+                || layout.rowAt(mouseX, mouseY, smoothedConfigScroll, configManager.catalog().names().size()) >= 0;
     }
 
-    private float footerStartY() {
-        return y + height - 18.0F;
-    }
-
-    private float configRowX() {
-        return x + 5.0F;
-    }
-
-    private float configRowStartY() {
-        return y + HEADER_HEIGHT + 8.5F;
-    }
-
-    private float configViewportY() { return configRowStartY(); }
-
-    private float configViewportHeight() {
-        float newConfigY = footerStartY() - 5.0F - FOOTER_BUTTON_HEIGHT - 4.0F;
-        return Math.max(0.0F, newConfigY - 4.0F - configViewportY());
-    }
-
-    private static float configContentHeight(int configCount) {
-        return configCount <= 0 ? 0.0F : configCount * CONFIG_ROW_HEIGHT + (configCount - 1) * CONFIG_ROW_GAP;
+    private ConfigSidebarLayout sidebar() {
+        return new ConfigSidebarLayout(x, y, height);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
-        if (MenuScreen.INSTANCE.isConfigsViewOpen() || MenuScreen.INSTANCE.isCosmeticsViewOpen()
-                || MenuScreen.INSTANCE.isMessengerViewOpen()
-                || !MathUtil.isHovered(mouseX, mouseY, x, configViewportY(), SIDEBAR_WIDTH, configViewportHeight())) return false;
-        double maxScroll = Math.max(0.0F, configContentHeight(configManager.catalog().names().size()) - configViewportHeight());
+        if (isFullWidthPage()) return false;
+        var layout = sidebar();
+        if (!inViewport(mouseX, mouseY, x, layout.viewportY(), SIDEBAR_WIDTH, layout.viewportHeight())) return false;
+        double maxScroll = ConfigSidebarLayout.contentHeight(configManager.catalog().names().size()) - layout.viewportHeight();
         if (maxScroll <= 0.01D) return false;
         configScroll = Math.max(-maxScroll, Math.min(0.0D, configScroll + amount * CONFIG_SCROLL_STEP));
         return true;
-    }
-
-    private float configRowWidth() {
-        return SIDEBAR_WIDTH - 8.0F;
-    }
-
-    private float deleteSectionX(float rowX, float rowWidth) {
-        return rowX + rowWidth - CONFIG_DELETE_WIDTH;
-    }
-
-    private boolean isDeleteHovered(double mouseX, double mouseY, float rowY) {
-        float iconSize = CONFIG_DELETE_ICON_SIZE;
-        float deleteX = deleteSectionX(configRowX(), configRowWidth()) + (CONFIG_DELETE_WIDTH - iconSize) / 2.0F;
-        float deleteY = rowY + (CONFIG_ROW_HEIGHT - iconSize) / 2.0F;
-        return MathUtil.isHovered(mouseX, mouseY, deleteX, deleteY, iconSize, iconSize);
     }
 
     private Animation configHoverAnimation(String configName) {

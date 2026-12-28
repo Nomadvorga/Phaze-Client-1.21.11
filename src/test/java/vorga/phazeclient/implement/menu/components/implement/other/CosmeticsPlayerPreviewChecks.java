@@ -31,10 +31,29 @@ public final class CosmeticsPlayerPreviewChecks {
         transformedPlayerStaysInItsPanel();
         parentClipDoesNotMoveOrResizeThePlayer();
         fittingRoomControlsStayClear();
+        previewItemsDoNotShareMutableStacks();
         visibleRowsMatchFullCatalog();
         catalogQueriesReuseImmutableSnapshots();
 
         System.out.println("Cosmetics player preview checks passed: " + checks);
+    }
+
+    private static void previewItemsDoNotShareMutableStacks() {
+        var items = new CosmeticPreviewItems();
+        var unique = new java.util.HashSet<net.minecraft.item.Item>();
+        for (int type = 0; type < CosmeticPreviewItems.TYPES; type++) {
+            for (int material = 0; material < CosmeticPreviewItems.MATERIALS; material++) {
+                var icon = items.icon(type, material);
+                var selection = CosmeticPreviewItems.selection(type, material);
+                check(items.icon(type, material) == icon && unique.add(icon.getItem()), "each slot reuses its own icon");
+                check(selection != icon && selection.isOf(icon.getItem()), "preview matches its slot");
+                selection.setCount(0);
+                check(!icon.isEmpty() && !CosmeticPreviewItems.selection(type, material).isEmpty(),
+                        "mutating the player's stack leaves icons and later selections intact");
+            }
+        }
+        check(unique.size() == 30 && items.icon(0, 4).isOf(net.minecraft.item.Items.DIAMOND_SWORD),
+                "the five tool rows and six materials retain the default diamond sword");
     }
 
     private static void catalogQueriesReuseImmutableSnapshots() {

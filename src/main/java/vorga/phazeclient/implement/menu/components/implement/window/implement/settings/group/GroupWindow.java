@@ -5,7 +5,7 @@ import vorga.phazeclient.base.util.render.GuiMatrix;
 import org.joml.Matrix3x2fStack;
 
 import lombok.Getter;
-import vorga.phazeclient.api.feature.module.setting.Setting;
+import vorga.phazeclient.implement.menu.components.implement.settings.TextComponent;
 import vorga.phazeclient.implement.menu.components.implement.settings.SettingComponents;
 import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
 import vorga.phazeclient.implement.menu.font.GuiFonts;
@@ -90,41 +90,26 @@ public class GroupWindow extends AbstractWindow {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (MathUtil.isHovered(mouseX, mouseY, x, y, width, HEADER) && button == 1) {
-            closeChildGroupWindows(setting);
+        for (AbstractSettingComponent component : components) {
+            if (component instanceof TextComponent text) text.clearFocusIfOutside(mouseX, mouseY);
+        }
+        boolean header = MathUtil.isHovered(mouseX, mouseY, x, y, width, HEADER);
+        if (header && button == 1) {
+            WindowManager.INSTANCE.closeChildGroups(setting);
             WindowManager.INSTANCE.delete(this);
             return true;
         }
 
-        draggable(MathUtil.isHovered(mouseX, mouseY, x, y, width, HEADER) && button == 0);
+        draggable(header && button == 0);
         if (!inViewport(mouseX, mouseY, x, y + HEADER, width, height - HEADER - FOOTER)) {
             return super.mouseClicked(mouseX, mouseY, button);
         }
         for (AbstractSettingComponent component : components) {
             if (!component.getSetting().isVisible() || !component.isHover(mouseX, mouseY)) continue;
-            closeChildGroupWindows(setting);
+            WindowManager.INSTANCE.closeChildGroups(setting);
             if (component.mouseClicked(mouseX, mouseY, button)) return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
-    }
-
-    private void closeChildGroupWindows(GroupSetting parentSetting) {
-        List<AbstractWindow> windowsCopy = new ArrayList<>(WindowManager.INSTANCE.getWindows());
-
-        for (Setting childSetting : parentSetting.getSubSettings()) {
-            if (childSetting instanceof GroupSetting groupSetting) {
-                closeChildGroupWindows(groupSetting);
-
-                for (AbstractWindow window : windowsCopy) {
-                    if (window instanceof GroupWindow groupWindow) {
-                        if (groupWindow.getSetting() == groupSetting) {
-                            WindowManager.INSTANCE.delete(window);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
     }
 
     @Override
@@ -149,13 +134,17 @@ public class GroupWindow extends AbstractWindow {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        components.forEach(abstractComponent -> abstractComponent.keyPressed(keyCode, scanCode, modifiers));
+        for (AbstractSettingComponent component : components) {
+            if (component.getSetting().isVisible() && component.keyPressed(keyCode, scanCode, modifiers)) return true;
+        }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
     public boolean charTyped(int chr, int modifiers) {
-        components.forEach(abstractComponent -> abstractComponent.charTyped(chr, modifiers));
+        for (AbstractSettingComponent component : components) {
+            if (component.getSetting().isVisible() && component.charTyped(chr, modifiers)) return true;
+        }
         return super.charTyped(chr, modifiers);
     }
 
