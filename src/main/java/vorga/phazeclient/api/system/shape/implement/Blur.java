@@ -43,7 +43,6 @@ import org.lwjgl.system.MemoryStack;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.OptionalInt;
 
@@ -129,17 +128,9 @@ public class Blur implements Shape {
     private boolean hudBatchMode = false;
     private final NametagBlurState nametags = new NametagBlurState();
     private boolean hudInputValid = false;
-    private long hudInputRevision = 0L;
     private boolean useLiveHudSource;
-    private final HudBlurCache hudBlurCache = new HudBlurCache();
-    // Only CPU geometry is shared across captures. Resizing invalidates the entire map.
-    private final IdentityHashMap<HudBlurPlanner.Group, HudGroupBounds> groupGeometry = new IdentityHashMap<>();
-    private final HudBlurCadence blurCadence = new HudBlurCadence();
-    private final HudBlurPlanner worldBlurPlanner = new HudBlurPlanner();
-    private final HudBlurPlanner chatBlurPlanner = new HudBlurPlanner();
-    private HudBlurPlanner hudBlurPlanner = worldBlurPlanner;
+    private final HudBlurSchedule schedule = new HudBlurSchedule();
     private final HudKawasePasses hudPasses = new HudKawasePasses(targets);
-    private boolean hudGroupsPrepared;
     private Object lastObservedScreen = null;
     private final Vector3f scratchScale = new Vector3f();
     private final Vector4f scratchRound = new Vector4f();
@@ -151,8 +142,7 @@ public class Blur implements Shape {
         observeScreen(client == null ? null : client.currentScreen);
         hudInputValid = false;
         hudBatchMode = true;
-        hudGroupsPrepared = false;
-        hudBlurPlanner.beginFrame();
+        schedule.beginFrame();
     }
 
     private void observeScreen(Object screen) {
@@ -161,15 +151,8 @@ public class Blur implements Shape {
         boolean keepRegions = isWorldOrChat(lastObservedScreen) && isWorldOrChat(screen);
         lastObservedScreen = screen;
         BatchedHudBuffer.INSTANCE.invalidate();
-        HudBlurPlanner next = screen != null && screen.getClass() == ChatScreen.class ? chatBlurPlanner : worldBlurPlanner;
-        if (keepRegions) {
-            invalidatePixels();
-            next.seedIfEmpty(hudBlurPlanner);
-            next.beginFrame();
-        } else {
-            invalidateSnapshots();
-        }
-        hudBlurPlanner = next;
+        invalidatePixels();
+        schedule.selectLayout(screen != null && screen.getClass() == ChatScreen.class, keepRegions);
     }
 
     private static boolean isWorldOrChat(Object screen) {
@@ -177,17 +160,15 @@ public class Blur implements Shape {
     }
 
     private void invalidatePixels() {
-        hudInputValid = hudGroupsPrepared = false;
+        hudInputValid = false;
         useLiveHudSource = false;
-        invalidateHudKawaseCache();
+        schedule.invalidatePixels();
         invalidateMenuBlurCache();
     }
 
     private void invalidateSnapshots() {
         invalidatePixels();
-        groupGeometry.clear();
-        worldBlurPlanner.reset();
-        chatBlurPlanner.reset();
+        schedule.clearGeometry();
     }
 
     public void captureBaseFrameForBlur(boolean allowReuse) {
@@ -203,7 +184,7 @@ public class Blur implements Shape {
     public void endCachedFrame() {
         releaseLiveHudSource();
         hudBatchMode = false;
-        hudBlurPlanner.endFrame();
+        schedule.endFrame();
     }
 
     private void releaseLiveHudSource() {
@@ -228,9 +209,9 @@ public class Blur implements Shape {
 
         hudBatchMode = false;
         nametags.reset();
-        hudInputRevision = 0L;
-        invalidateSnapshots();
-        hudBlurPlanner = worldBlurPlanner;
+        hudInputValid = useLiveHudSource = false;
+        schedule.reset();
+        invalidateMenuBlurCache();
         lastObservedScreen = null;
 
         failure = BlurFramebuffers.delete(released, failure);
@@ -613,9 +594,7 @@ public class Blur implements Shape {
     private PreparedBlurState resolveHudFilter(float radius, BlurRegion visible) {
         // The pass plan already expands each source footprint for every tap, including bilinear reads.
         float requested = radius * HUD_GAUSSIAN_STRENGTH_MULTIPLIER;
-        blurCadence.observe(requested);
-        float strength = Math.min(requested, 24.0F);
-        hudBlurPlanner.remember(strength, plannerRect(visible));
+        float strength = schedule.request(requested, visible);
         if (strength <= HUD_FINE_KAWASE_THRESHOLD) {
             return new PreparedBlurState(hudSource().getColorAttachmentView(), 4, strength);
         }
@@ -649,7 +628,7 @@ public class Blur implements Shape {
             }
             BlurRegion region = computeHudGaussianRegion(client, shape, 0.0F);
             if (region != null) {
-                union = union == null ? region : unionBlurRegions(union, region);
+                union = union == null ? region : union.union(region);
                 regionArea += (long) region.width * region.height;
             }
         }
@@ -708,7 +687,6 @@ public class Blur implements Shape {
     private void captureHudInput(MinecraftClient client, boolean allowReuse) {
         GuiBatch.flush();
         hudInputValid = false;
-        hudGroupsPrepared = false;
         // During a full batched redraw the main attachment is read-only until HudCapture flushes.
         // Direct rendering writes to the main attachment and needs an owned snapshot.
         BatchedHudBuffer batch = BatchedHudBuffer.INSTANCE;
@@ -721,14 +699,12 @@ public class Blur implements Shape {
                 && RenderSystem.outputColorTextureOverride == client.getFramebuffer().getColorAttachmentView();
         if (!useLiveHudSource) captureFramebufferInput(client, targets.input);
         hudInputValid = true;
-        hudInputRevision++;
         if (allowReuse && useLiveHudSource && isWorldOrChat(client.currentScreen) && client.world != null) {
             var camera = client.gameRenderer.getCamera();
             var pos = camera.getCameraPos();
-            hudBlurCache.advance(hudInputRevision, blurCadence.begin(System.nanoTime(),
-                    camera.getYaw(), camera.getPitch(), pos.x, pos.y, pos.z));
+            schedule.captureLive(System.nanoTime(), camera.getYaw(), camera.getPitch(), pos.x, pos.y, pos.z);
         } else {
-            invalidateHudKawaseCache();
+            schedule.captureFresh();
         }
     }
 
@@ -850,88 +826,41 @@ public class Blur implements Shape {
             return null;
         }
         float radius = MathHelper.clamp(blurRadius, 0.0f, 24.0f);
-        int ready = hudBlurCache.preparedSlot(2, radius, region, hudInputRevision);
+        int ready = schedule.find(radius, region);
         if (ready >= 0) return targets.acquireHudBlurSlot(ready);
-        BlurRegion write = hudWriteRegion(region);
-        int index = hudBlurCache.selectWrite(write, hudInputRevision);
+        var rect = new HudBlurPlanner.Rect(region.x, region.y, region.width, region.height);
+        BlurRegion write = HudBlurSchedule.writeRegion(rect, targets.input.textureWidth, targets.input.textureHeight,
+                targets.hudHalfInput.textureWidth, targets.hudHalfInput.textureHeight);
+        int index = schedule.select(write);
         Framebuffer target = targets.acquireHudBlurSlot(index);
-        if (hudBlurCache.discardOverlapping(index, write, 1)) GuiBatch.flush();
-        hudPasses.run(hudSource(), target, radius, List.of(plannerRect(region)));
-        hudBlurCache.remember(index, 2, radius, region, write);
+        if (schedule.discardOverlaps(index, write, 1)) GuiBatch.flush();
+        hudPasses.run(hudSource(), target, radius, List.of(rect));
+        schedule.publish(index, radius, region, write);
         return target;
     }
 
     private void prepareHudBlurGroups() {
-        if (hudGroupsPrepared) return;
-        hudGroupsPrepared = true;
-        for (HudBlurPlanner.Group group : hudBlurPlanner.groups()) {
-            if (group.regions().size() <= 1 || hudBlurCache.retained(group.radius())) continue;
-            HudGroupBounds bounds = groupBounds(group);
-            int index = hudBlurCache.selectWrite(bounds.union, hudInputRevision);
+        if (targets.hudHalfInput == null || targets.input == null) return;
+        var groups = schedule.groups(targets.input.textureWidth, targets.input.textureHeight,
+                targets.hudHalfInput.textureWidth, targets.hudHalfInput.textureHeight);
+        for (int i = 0; i < groups.size(); i++) {
+            var group = groups.get(i);
+            if (schedule.retained(group)) continue;
+            int index = schedule.select(group.union());
             Framebuffer target = targets.acquireHudBlurSlot(index);
-            if (hudBlurCache.discardOverlapping(index, bounds.union, bounds.regions.length)) GuiBatch.flush();
-            hudPasses.run(hudSource(), target, group.radius(), group.regions());
-            for (int i = 0; i < bounds.regions.length; i++) {
-                hudBlurCache.remember(index, 2, group.radius(), bounds.regions[i], bounds.writes[i]);
-            }
+            if (schedule.discardOverlaps(index, group.union(), group.regions().size())) GuiBatch.flush();
+            hudPasses.run(hudSource(), target, group.plan().radius(), group.plan().regions());
+            schedule.publish(index, group);
         }
-    }
-
-    private record HudGroupBounds(BlurRegion[] regions, BlurRegion[] writes, BlurRegion union) {}
-
-    private HudGroupBounds groupBounds(HudBlurPlanner.Group group) {
-        HudGroupBounds cached = groupGeometry.get(group);
-        if (cached != null) return cached;
-        BlurRegion[] regions = new BlurRegion[group.regions().size()];
-        BlurRegion[] writes = new BlurRegion[regions.length];
-        BlurRegion union = null;
-        for (int i = 0; i < regions.length; i++) {
-            regions[i] = blurRegion(group.regions().get(i));
-            writes[i] = hudWriteRegion(regions[i]);
-            union = union == null ? writes[i] : unionBlurRegions(union, writes[i]);
-        }
-        HudGroupBounds bounds = new HudGroupBounds(regions, writes, union);
-        if (groupGeometry.size() >= HudBlurPlanner.MAX_REQUESTS) groupGeometry.clear();
-        groupGeometry.put(group, bounds);
-        return bounds;
-    }
-
-    private BlurRegion hudWriteRegion(BlurRegion region) {
-        HudBlurPlanner.Rect half = HudBlurPlanner.scale(plannerRect(region), targets.input.textureWidth,
-                targets.input.textureHeight, targets.hudHalfInput.textureWidth, targets.hudHalfInput.textureHeight);
-        return blurRegion(HudBlurPlanner.scale(half, targets.hudHalfInput.textureWidth, targets.hudHalfInput.textureHeight,
-                targets.input.textureWidth, targets.input.textureHeight));
-    }
-
-    private static HudBlurPlanner.Rect plannerRect(BlurRegion region) {
-        return new HudBlurPlanner.Rect(region.x, region.y, region.width, region.height);
-    }
-
-    private static BlurRegion blurRegion(HudBlurPlanner.Rect rect) {
-        return new BlurRegion(rect.x(), rect.y(), rect.width(), rect.height());
     }
 
     public void invalidateHudKawaseCachePublic() {
-        invalidateHudKawaseCache();
-        hudGroupsPrepared = false;
-    }
-
-    private void invalidateHudKawaseCache() {
-        hudBlurCache.invalidate();
-        blurCadence.reset();
+        schedule.invalidatePixels();
     }
 
     private void invalidateMenuBlurCache() {
         menuBlurCache.invalidate();
         targets.invalidateMenuResolves();
-    }
-
-    private static BlurRegion unionBlurRegions(BlurRegion a, BlurRegion b) {
-        int left = Math.min(a.x, b.x);
-        int bottom = Math.min(a.y, b.y);
-        int right = Math.max(a.x + a.width, b.x + b.width);
-        int top = Math.max(a.y + a.height, b.y + b.height);
-        return new BlurRegion(left, bottom, right - left, top - bottom);
     }
 
     private void runDualKawasePass(
@@ -1115,6 +1044,11 @@ public class Blur implements Shape {
     }
 
     record BlurRegion(int x, int y, int width, int height) {
+        BlurRegion union(BlurRegion other) {
+            int left = Math.min(x, other.x), bottom = Math.min(y, other.y);
+            int right = Math.max(x + width, other.x + other.width), top = Math.max(y + height, other.y + other.height);
+            return new BlurRegion(left, bottom, right - left, top - bottom);
+        }
         boolean contains(BlurRegion other) {
             return other.x >= x && other.y >= y
                     && other.x + other.width <= x + width && other.y + other.height <= y + height;

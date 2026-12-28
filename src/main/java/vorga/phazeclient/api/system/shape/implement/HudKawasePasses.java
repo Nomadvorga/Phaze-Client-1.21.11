@@ -108,7 +108,7 @@ final class HudKawasePasses {
             this.plan = plan;
             passes = new CachedHudBlurPass[plan.passes.size()];
             try {
-                for (int i = 0; i < passes.length; i++) passes[i] = new CachedHudBlurPass(plan.passes.get(i));
+                for (int i = 0; i < passes.length; i++) passes[i] = new CachedHudBlurPass(plan.passes.get(i).compacted());
             } catch (RuntimeException | Error failure) {
                 try { close(); } catch (RuntimeException | Error cleanup) { if (failure != cleanup) failure.addSuppressed(cleanup); }
                 throw failure;

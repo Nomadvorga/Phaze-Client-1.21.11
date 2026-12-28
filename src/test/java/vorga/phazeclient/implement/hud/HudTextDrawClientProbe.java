@@ -23,7 +23,7 @@ public final class HudTextDrawClientProbe {
         TextGuiElementRenderState firstLayout = null;
         HudTextDraw.invalidateWidths();
         try (GuiProjection.TargetSize ignored = GuiProjection.targetSize(128, 80)) {
-            for (int pass = 0; pass < 9; pass++) {
+            for (int pass = 0; pass < 13; pass++) {
                 // Initial reference, two replays, then fresh reference/replay pairs for each changed scene.
                 boolean cached = pass == 1 || (pass > 0 && pass % 2 == 0);
                 int variant = Math.max(0, (pass - 1) / 2);
@@ -41,8 +41,10 @@ public final class HudTextDrawClientProbe {
                         if (variant > 0) {
                             if (current == firstLayout || current.bounds() == null || current.bounds().equals(firstLayout.bounds()))
                                 throw new AssertionError("Moving text must have independent clipped bounds");
-                            if ((current.prepare() == firstLayout.prepare()) != (variant != 2))
+                            if ((current.prepare() == firstLayout.prepare()) != (variant == 1 || variant == 3))
                                 throw new AssertionError("Glyph reuse differs from color key in variant " + variant);
+                            if ((variant == 2 || variant >= 4) && !(current.prepare() instanceof HudGlyphTint))
+                                throw new AssertionError("Color change must preserve glyph positions in variant " + variant);
                         }
                     }
                     capture.commit();
@@ -92,9 +94,14 @@ public final class HudTextDrawClientProbe {
         context.getMatrices().pushMatrix();
         try {
             context.getMatrices().translate(19.25f + 3 * variant, 35.75f).scale(variant == 0 ? 0.875f : 1.125f);
-            int tint = variant == 2 ? 0xFFBA579A : 0xFFAAF57D;
+            int tint = switch (variant) {
+                case 2 -> 0xFFBA579A;
+                case 4 -> 0x992675A3;
+                case 5 -> 0x5F9026A3;
+                default -> 0xFFAAF57D;
+            };
             for (String label : new String[]{text, "Скорость 121", "FPS 120 שלום", "§aFPS 120"}) {
-                if (cached) HudTextDraw.renderHudTextColored(context, client, label, 3, 1, 8, true, tint);
+                if (cached) HudTextDraw.renderHudTextColoredWithAlpha(context, client, label, 3, 1, 8, true, tint, tint >>> 24);
                 else context.drawText(client.textRenderer, label, 3, 1, tint, true);
                 context.getMatrices().translate(0, 11);
             }

@@ -11,6 +11,7 @@ import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.gl.SimpleFramebuffer;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11C;
+import vorga.phazeclient.api.system.draw.GuiProjection;
 import vorga.phazeclient.testsupport.ClientGpu;
 
 import java.lang.reflect.Field;
@@ -74,6 +75,18 @@ public final class HudCachedReplayClientTest implements FabricClientGameTest {
                                     "replay restores the caller's sampler selection");
                             check(!sentinel.isClosed() && sentinel.getWidth(0) == sentinelWidth,
                                     "replay never changes a foreign texture's filtering");
+                            compare(read(target), reference, width, height, transform, live);
+                            RenderSystem.outputColorTextureOverride = savedColor;
+                            RenderSystem.outputDepthTextureOverride = savedDepth;
+                            RenderSystem.getModelViewStack().identity();
+                            ClientGpu.clear(target, 0);
+                            var draw = ClientGpu.gameContext(client);
+                            float guiScale = client.getWindow().getScaleFactor();
+                            try (HudCapture capture = HudCapture.begin(target);
+                                 var ignored = GuiProjection.targetSize(width / guiScale, height / guiScale)) {
+                                check(source.queueCached(draw, transform, live[0], live[1], live[2]), "editor replay queued");
+                                capture.commit();
+                            }
                             compare(read(target), reference, width, height, transform, live);
                         }
                     } finally {

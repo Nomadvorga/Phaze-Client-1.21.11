@@ -12,6 +12,7 @@ public final class BlurFramebuffersChecks {
     public static void main(String[] args) {
         cache();
         cadence();
+        schedule();
         nametags();
         BlurFramebuffers targets = new BlurFramebuffers();
         List<Probe> allocated = install(targets);
@@ -44,6 +45,46 @@ public final class BlurFramebuffersChecks {
         check(BlurFramebuffers.delete(targets.detach(), null) == null, "repeated cleanup is harmless");
         for (Probe probe : replacement) check(probe.deletes == 1, "no double release");
         System.out.println("Blur framebuffer lifecycle checks passed: " + checks);
+    }
+
+    private static void schedule() {
+        var schedule = new HudBlurSchedule();
+        var first = new Blur.BlurRegion(4, 8, 40, 19);
+        var second = new Blur.BlurRegion(287, 152, 34, 29);
+        schedule.beginFrame();
+        check(schedule.request(68, first) == 24 && schedule.request(68, second) == 24, "saturation shares a kernel");
+        schedule.endFrame();
+        schedule.captureLive(1_000_000L, 0, 0, 0, 0, 0);
+        var groups = schedule.groups(321, 181, 160, 90);
+        check(groups.size() == 1 && groups.getFirst().regions().equals(List.of(first, second)), "group preserves original masks");
+        check(schedule.groups(321, 181, 160, 90).isEmpty(), "prepare only once per capture");
+        var group = groups.getFirst();
+        check(group.writes().getFirst().contains(first) && group.writes().getLast().contains(second)
+                        && group.union().contains(group.writes().getFirst()) && group.union().contains(group.writes().getLast()),
+                "slot reservation includes every half-size filter guard on odd targets");
+        int slot = schedule.select(group.union());
+        check(!schedule.discardOverlaps(slot, group.union(), 2) && schedule.find(24, first) < 0,
+                "reserving a write never publishes unfinished pixels");
+        schedule.publish(slot, group);
+        check(schedule.find(24, first) == slot && schedule.find(24, second) == slot, "completed group visible to both masks");
+        schedule.captureLive(9_000_000L, 0, 0, 0, 0, 0);
+        check(schedule.groups(321, 181, 160, 90) == groups && schedule.retained(group) && schedule.find(24, first) == slot,
+                "stationary capture preserves only eligible pixels and reuses geometry");
+        schedule.captureLive(17_000_000L, 3, 0, 0, 0, 0);
+        check(schedule.groups(321, 181, 160, 90) == groups && schedule.find(24, first) < 0,
+                "camera cut invalidates pixels independently of geometry");
+        schedule.captureFresh();
+        check(schedule.groups(321, 181, 160, 90) == groups && !schedule.retained(group), "owned copy always filters again");
+        schedule.invalidatePixels();
+        schedule.selectLayout(true, true);
+        check(schedule.groups(321, 181, 160, 90).equals(groups), "first chat visit seeds world hints");
+        schedule.invalidatePixels();
+        schedule.selectLayout(false, true);
+        check(schedule.groups(321, 181, 160, 90) == groups, "world geometry survives chat");
+        schedule.captureFresh();
+        check(schedule.groups(323, 183, 161, 91) != groups, "target size participates in the geometry key");
+        schedule.reset();
+        check(schedule.groups(321, 181, 160, 90).isEmpty() && schedule.find(24, first) < 0, "cleanup revokes all plans");
     }
 
     private static void nametags() {

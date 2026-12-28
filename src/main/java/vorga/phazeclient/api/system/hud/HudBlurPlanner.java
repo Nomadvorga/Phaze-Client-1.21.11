@@ -6,31 +6,49 @@ import java.util.List;
 public final class HudBlurPlanner {
     public static final int MAX_REQUESTS = 128;
     private List<Request> previous = new ArrayList<>(MAX_REQUESTS), current = new ArrayList<>(MAX_REQUESTS);
-    private boolean rendered;
+    private boolean rendered, samePrefix;
     private List<Group> preparedGroups;
     public record Rect(int x, int y, int width, int height) {
         public boolean contains(Rect other) {
             return other.x >= x && other.y >= y && other.x + other.width <= x + width && other.y + other.height <= y + height;
         }
     }
-    public record Request(float radius, Rect region) {}
+    public record Request(float radius, Rect region) {
+        private boolean matches(float radius, int x, int y, int width, int height) {
+            return this.radius == radius && region.x == x && region.y == y && region.width == width && region.height == height;
+        }
+    }
     public record Group(float radius, List<Rect> regions) {}
-    public void beginFrame() { current.clear(); rendered = false; }
+    public void beginFrame() { current.clear(); rendered = false; samePrefix = true; }
     public void remember(float radius, Rect region) {
+        remember(radius, region.x, region.y, region.width, region.height);
+    }
+    public void remember(float radius, int x, int y, int width, int height) {
         rendered = true;
-        if (!Float.isFinite(radius) || radius <= 8 || region.width <= 0 || region.height <= 0) return;
-        Request request = new Request(radius, region);
-        if (current.size() < MAX_REQUESTS && !current.contains(request)) current.add(request);
+        if (!Float.isFinite(radius) || radius <= 8 || width <= 0 || height <= 0 || current.size() >= MAX_REQUESTS) return;
+        // A matching prefix is already unique. A warm frame needs neither temporary records nor a search.
+        if (samePrefix && current.size() < previous.size()) {
+            Request expected = previous.get(current.size());
+            if (expected.matches(radius, x, y, width, height)) {
+                current.add(expected);
+                return;
+            }
+        }
+        for (int i = 0; i < current.size(); i++) {
+            if (current.get(i).matches(radius, x, y, width, height)) return;
+        }
+        samePrefix = false;
+        current.add(new Request(radius, new Rect(x, y, width, height)));
     }
     public void endFrame() {
         if (!rendered) return;
         rendered = false;
-        if (previous.equals(current)) { current.clear(); return; }
+        if (samePrefix && previous.size() == current.size()) { current.clear(); return; }
         List<Request> old = previous;
         previous = current; current = old; current.clear();
         preparedGroups = null;
     }
-    public void reset() { previous.clear(); current.clear(); rendered = false; preparedGroups = null; }
+    public void reset() { previous.clear(); beginFrame(); preparedGroups = null; }
     /** Bootstrap the first visit from another layout. Only completed, immutable requests can cross screens. */
     public void seedIfEmpty(HudBlurPlanner other) {
         if (!previous.isEmpty() || other.previous.isEmpty()) return;

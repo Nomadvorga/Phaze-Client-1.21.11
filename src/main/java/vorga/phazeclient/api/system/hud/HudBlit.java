@@ -42,6 +42,12 @@ final class HudBlit {
 
     private HudBlit() {}
 
+    private static void enqueue(DrawContext context, SimpleGuiElementRenderState replay) {
+        context.createNewRootLayer();
+        context.state.addSimpleElement(replay);
+        context.createNewRootLayer();
+    }
+
     // Regions are immutable snapshots. The projection spans framebufferSize / scale,
     // including the fractional last GUI pixel on odd windows.
     static Replay prepareReplay(Replay previous, Framebuffer source, List<HudBlurPlanner.Rect> regions, int scale) {
@@ -59,9 +65,7 @@ final class HudBlit {
                   int width, int height, float scale) implements SimpleGuiElementRenderState {
         void queue(DrawContext context) {
             if (regions != null && regions.isEmpty()) return;
-            context.createNewRootLayer();
-            context.state.addSimpleElement(this);
-            context.createNewRootLayer();
+            enqueue(context, this);
         }
 
         @Override public ScreenRect scissorArea() { return null; }
@@ -79,6 +83,43 @@ final class HudBlit {
             out.vertex(r / scale, b / scale, 0).texture(r / width, 1 - b / height).color(-1);
             out.vertex(r / scale, t / scale, 0).texture(r / width, 1 - t / height).color(-1);
         }
+    }
+
+    static Transformed prepareTransformed(Transformed previous, Framebuffer source, FilterMode filter, int guiScale,
+                                          HudCachedTransform captured, float x, float y, float scale) {
+        var view = source.getColorAttachmentView();
+        var sampler = RenderSystem.getSamplerCache().get(filter);
+        int width = source.textureWidth, height = source.textureHeight;
+        if (previous != null && previous.captured == captured && previous.x == x && previous.y == y
+                && previous.scale == scale && previous.guiScale == guiScale
+                && previous.textureSetup.texure0() == view && previous.textureSetup.sampler0() == sampler) return previous;
+        ScreenRect bounds = new ScreenRect(0, 0, Math.ceilDiv(width, guiScale), Math.ceilDiv(height, guiScale));
+        return new Transformed(TextureSetup.of(view, sampler), bounds, width, height, guiScale, captured, x, y, scale);
+    }
+
+    // Immutable because the GUI queue owns the submission until its root layer is drawn.
+    record Transformed(TextureSetup textureSetup, ScreenRect bounds, int width, int height, int guiScale,
+                       HudCachedTransform captured, float x, float y, float scale) implements SimpleGuiElementRenderState {
+        void queue(DrawContext context) { enqueue(context, this); }
+        @Override public ScreenRect scissorArea() { return null; }
+        @Override public RenderPipeline pipeline() { return CROPPED; }
+        @Override public void setupVertices(VertexConsumer out) {
+            transformedQuad(out, width, height, guiScale, captured, x, y, scale);
+        }
+    }
+
+    private static void transformedQuad(VertexConsumer out, int width, int height, int guiScale,
+                                        HudCachedTransform captured, float x, float y, float scale) {
+        float left = captured.mapX(captured.left(), x, scale) / guiScale;
+        float right = captured.mapX(captured.right(), x, scale) / guiScale;
+        float top = captured.mapY(captured.top(), y, scale) / guiScale;
+        float bottom = captured.mapY(captured.bottom(), y, scale) / guiScale;
+        float u0 = captured.left() / (float) width, u1 = captured.right() / (float) width;
+        float v0 = 1 - captured.top() / (float) height, v1 = 1 - captured.bottom() / (float) height;
+        out.vertex(left, top, 0).texture(u0, v0).color(-1);
+        out.vertex(left, bottom, 0).texture(u0, v1).color(-1);
+        out.vertex(right, bottom, 0).texture(u1, v1).color(-1);
+        out.vertex(right, top, 0).texture(u1, v0).color(-1);
     }
 
     static boolean draw(Framebuffer source, FilterMode filter) {
@@ -108,20 +149,9 @@ final class HudBlit {
             try (GuiProjection.TargetSize ignored = GuiProjection.targetSize(width, height)) {
                 GuiProjection.begin();
                 try {
-                    float left = captured.mapX(captured.left(), x, scale);
-                    float right = captured.mapX(captured.right(), x, scale);
-                    float top = captured.mapY(captured.top(), y, scale);
-                    float bottom = captured.mapY(captured.bottom(), y, scale);
-                    float u0 = captured.left() / (float) source.textureWidth;
-                    float u1 = captured.right() / (float) source.textureWidth;
-                    float v0 = 1.0F - captured.top() / (float) source.textureHeight;
-                    float v1 = 1.0F - captured.bottom() / (float) source.textureHeight;
                     BufferBuilder builder = Render2DBuffers.begin(VertexFormats.POSITION_TEXTURE_COLOR);
                     try {
-                        builder.vertex(left, top, 0).texture(u0, v0).color(-1);
-                        builder.vertex(left, bottom, 0).texture(u0, v1).color(-1);
-                        builder.vertex(right, bottom, 0).texture(u1, v1).color(-1);
-                        builder.vertex(right, top, 0).texture(u1, v0).color(-1);
+                        transformedQuad(builder, source.textureWidth, source.textureHeight, 1, captured, x, y, scale);
                         try (BuiltBuffer built = builder.end()) {
                             GpuDraw.draw(CROPPED, built, "Sampler0", source.getColorAttachmentView(),
                                     filter == null ? FilterMode.NEAREST : filter, GuiProjection.guiModelView(new Matrix4f()));

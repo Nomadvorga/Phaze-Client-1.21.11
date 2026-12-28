@@ -61,29 +61,33 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         System.out.println("HUD blur GL checks passed: " + checks + "; max channel difference: " + largestDifference);
     }
 
+    private static HudBlurPlanner activePlanner(Object schedule) throws Exception {
+        return (HudBlurPlanner) get(get(schedule, "active"), "planner");
+    }
+
     private void screenHints() throws Exception {
         Blur blur = new Blur();
         Method observe = method("observeScreen", Object.class);
-        Field active = field("hudBlurPlanner");
-        HudBlurPlanner world = (HudBlurPlanner) active.get(blur);
+        Object schedule = field("schedule").get(blur);
+        HudBlurPlanner world = activePlanner(schedule);
         world.beginFrame();
         world.remember(12, new HudBlurPlanner.Rect(1, 2, 30, 20));
         world.endFrame();
         List<HudBlurPlanner.Group> original = world.groups();
         set(blur, "hudInputValid", true);
-        set(blur, "hudGroupsPrepared", true);
+        set(schedule, "prepared", true);
         observe.invoke(blur, new ChatScreen("", false));
-        HudBlurPlanner chat = (HudBlurPlanner) active.get(blur);
+        HudBlurPlanner chat = activePlanner(schedule);
         check(chat != world && chat.groups() == original, "first chat borrows completed world geometry");
-        check(!field("hudInputValid").getBoolean(blur) && !field("hudGroupsPrepared").getBoolean(blur),
+        check(!field("hudInputValid").getBoolean(blur) && !(boolean) get(schedule, "prepared"),
                 "borrowed geometry cannot keep old pixels valid");
         chat.remember(24, new HudBlurPlanner.Rect(3, 4, 50, 25));
         chat.endFrame();
         var preview = chat.groups();
         observe.invoke(blur, (Object) null);
-        check(active.get(blur) == world && world.groups() == original, "chat preview never overwrites world layout");
+        check(activePlanner(schedule) == world && world.groups() == original, "chat preview never overwrites world layout");
         observe.invoke(blur, new ChatScreen("", false));
-        check(active.get(blur) == chat && chat.groups() == preview && preview.getFirst().radius() == 24,
+        check(activePlanner(schedule) == chat && chat.groups() == preview && preview.getFirst().radius() == 24,
                 "reopening chat selects its own current layout");
         observe.invoke(blur, new Object());
         check(world.groups().isEmpty() && chat.groups().isEmpty(), "unrelated screens invalidate both layouts");
@@ -104,6 +108,9 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         SimpleFramebuffer maskResult = framebuffer(width, height);
         Object targets = field("targets").get(blur);
         Object hudPasses = field("hudPasses").get(blur);
+        Object schedule = field("schedule").get(blur);
+        Method captureLive = method(schedule, "captureLive", long.class, float.class, float.class,
+                double.class, double.class, double.class);
         set(targets, "input", input); set(targets, "hudHalfInput", half); set(targets, "halfB", halfB);
         set(targets, "quarterA", quarterA); set(targets, "quarterB", quarterB);
         Class<?> rectType = Class.forName(Blur.class.getName() + "$BlurRegion");
@@ -124,7 +131,7 @@ public final class HudBlurClientTest implements FabricClientGameTest {
         try {
             for (int revision = 1; revision <= 2; revision++) {
                 pattern(input, revision);
-                set(blur, "hudInputRevision", (long) revision);
+                captureLive.invoke(schedule, revision * 30_000_000L, 0f, 0f, 0d, 0d, 0d);
                 downsample.invoke(null, input, halfReference, FilterMode.LINEAR, null);
                 for (float radius : new float[]{8.01F, 12.0F, 16.0F, 16.01F, 24.0F}) {
                     check(get(hudPasses, "HUD_KAWASE_PIPELINE") != null, "Kawase shader loaded");
@@ -176,11 +183,10 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                         new HudBlurPlanner.Rect(0, 0, half.textureWidth, half.textureHeight), 1,
                         "additional quarter pass starts continuously");
             }
-            HudBlurPlanner planner = (HudBlurPlanner) field("hudBlurPlanner").get(blur);
+            HudBlurPlanner planner = activePlanner(schedule);
             planner.beginFrame();
             for (HudBlurPlanner.Rect region : regions) planner.remember(24.0F, region);
             planner.endFrame();
-            set(blur, "hudGroupsPrepared", false);
             method("prepareHudBlurGroups").invoke(blur);
             Framebuffer[] slots = (Framebuffer[]) get(targets, "hudBlurSlots");
             int allocated = 0;
@@ -218,21 +224,15 @@ public final class HudBlurClientTest implements FabricClientGameTest {
                         HudBlurPlanner.scale(region, width, height, half.textureWidth, half.textureHeight), 1,
                         "disposed plans rebuild with current source pixels");
             // Change the world abruptly and follow one covered region across two source revisions.
-            Object cache = get(blur, "hudBlurCache");
-            Method advance = method(cache, "advance", long.class, float.class);
             HudBlurPlanner.Rect coverage = HudBlurPlanner.scale(regions.getFirst(), width, height, half.textureWidth, half.textureHeight);
             Framebuffer stable = (Framebuffer) prepared.invoke(blur, 24.0F, requested.getFirst());
             byte[] old = read(stable);
             poison(input);
-            set(blur, "hudInputRevision", 3L);
-            advance.invoke(cache, 3L, 24.0F);
-            set(blur, "hudGroupsPrepared", false);
+            captureLive.invoke(schedule, 68_000_000L, 0f, 0f, 0d, 0d, 0d);
             method("prepareHudBlurGroups").invoke(blur);
             Framebuffer held = (Framebuffer) prepared.invoke(blur, 24.0F, requested.getFirst());
             compare(old, read(held), half.textureWidth, coverage, 0, "strong blur holds exactly one covered capture");
-            set(blur, "hudInputRevision", 4L);
-            advance.invoke(cache, 4L, Float.POSITIVE_INFINITY);
-            set(blur, "hudGroupsPrepared", false);
+            captureLive.invoke(schedule, 76_000_000L, 0f, 0f, 0d, 0d, 0d);
             method("prepareHudBlurGroups").invoke(blur);
             Framebuffer fresh = (Framebuffer) prepared.invoke(blur, 24.0F, requested.getFirst());
             passes.invoke(hudPasses, input, reference, 24.0F, wholeRegions);

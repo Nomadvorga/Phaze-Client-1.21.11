@@ -6,6 +6,7 @@ import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.gl.SimpleFramebuffer;
+import net.minecraft.client.gui.DrawContext;
 
 public class HudBuffer {
     private static final java.util.Set<HudBuffer> BUFFERS = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
@@ -29,6 +30,7 @@ public class HudBuffer {
     private final int textureFilter;
 
     private SimpleFramebuffer framebuffer;
+    private HudBlit.Transformed replay;
     private boolean hasContent = false;
     private int lastScreenWidth = 0;
     private int lastScreenHeight = 0;
@@ -61,6 +63,7 @@ public class HudBuffer {
         HudPassState state = HudPassState.capture();
         try {
             if (framebuffer == null || lastScreenWidth != width || lastScreenHeight != height) {
+                replay = null;
                 if (framebuffer != null) {
                     framebuffer.delete();
                     framebuffer = null;
@@ -133,11 +136,23 @@ public class HudBuffer {
                 && HudBlit.drawTransformed(framebuffer, captured, x, y, scale, samplerFilter());
     }
 
+    /** A queued replay requires the same main GUI projection and attachment size as the shared batch. */
+    public boolean queueCached(DrawContext context, HudCachedTransform captured, float x, float y, float scale) {
+        if (framebuffer == null || !hasContent || captured == null || !Float.isFinite(x) || !Float.isFinite(y)
+                || !Float.isFinite(scale) || scale <= 0) return false;
+        var window = MinecraftClient.getInstance().getWindow();
+        if (lastScreenWidth != window.getFramebufferWidth() || lastScreenHeight != window.getFramebufferHeight()) return false;
+        replay = HudBlit.prepareTransformed(replay, framebuffer, samplerFilter(), window.getScaleFactor(), captured, x, y, scale);
+        replay.queue(context);
+        return true;
+    }
+
     private FilterMode samplerFilter() {
         return textureFilter == 9729 || textureFilter == 1 ? FilterMode.LINEAR : FilterMode.NEAREST;
     }
 
     public void invalidate() {
+        replay = null;
         hasContent = false;
     }
 

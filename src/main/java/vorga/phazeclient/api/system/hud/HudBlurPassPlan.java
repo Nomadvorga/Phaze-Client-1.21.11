@@ -9,6 +9,14 @@ public final class HudBlurPassPlan {
     public record Pass(int sourceWidth, int sourceHeight, int targetWidth, int targetHeight,
                        float offset, boolean downsample, List<HudBlurPlanner.Rect> regions) {
         public Pass { regions = List.copyOf(regions); }
+        /** Compact only after back-propagating all bilinear sample guards. Blending is disabled. */
+        public Pass compacted() {
+            if (regions.size() < 2) return this;
+            var union = HudRegionUnion.compact(regions);
+            if (union == null || (union.size() >= regions.size() && HudRegionUnion.area(union) == HudRegionUnion.area(regions)))
+                return this;
+            return new Pass(sourceWidth, sourceHeight, targetWidth, targetHeight, offset, downsample, union);
+        }
         public int indexCount() { return regions.size() * 6; }
         public int vertexBytes() { return regions.size() * 4 * 3 * Float.BYTES; }
         public float[] vertices() {

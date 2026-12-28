@@ -73,12 +73,13 @@ final class HudLayers {
     }
 
     void replay(DrawContext context, MinecraftClient client, HudFrame frame, boolean shared, KeystrokesRenderer keys) {
-        BatchedHudBuffer.INSTANCE.blit(shared && selected == null && canShareGuiPass(context) ? context : null);
+        DrawContext queue = shared && canShareGuiPass(context) ? context : null;
+        BatchedHudBuffer.INSTANCE.blit(queue);
         // Keys overlay their own blur. Any other dragged panel must cover the live keys.
         boolean selectedKeys = selected != null && selected.owner instanceof KeystrokesHud;
-        if (selectedKeys) drawIsolatedHud(client);
+        if (selectedKeys) drawIsolatedHud(client, queue);
         keys.drawLive(context, client, frame.inverseGuiScale());
-        if (selected != null && !selectedKeys) drawIsolatedHud(client);
+        if (selected != null && !selectedKeys) drawIsolatedHud(client, queue);
     }
 
     private static float capturePadding(Module owner, float scale) {
@@ -117,11 +118,13 @@ final class HudLayers {
         BatchedHudBuffer.INSTANCE.setBlitRegions(coverage.snapshot());
     }
 
-    private void drawIsolatedHud(MinecraftClient client) {
+    private void drawIsolatedHud(MinecraftClient client, DrawContext queue) {
         HudState state = selected;
         if (state == null || !state.valid || transform == null) return;
         var window = client.getWindow();
-        selectedBuffer.drawCached(transform, state.anchorX(), state.y,
-                state.pixelScale((float) window.getScaleFactor()));
+        float scale = state.pixelScale((float) window.getScaleFactor());
+        float x = state.anchorX();
+        if (queue != null && selectedBuffer.queueCached(queue, transform, x, state.y, scale)) return;
+        selectedBuffer.drawCached(transform, x, state.y, scale);
     }
 }

@@ -9,12 +9,70 @@ public final class HudEffectsCacheChecks {
     private static int checks;
     public static void main(String[] args) {
         planParity();
+        compactedCoverage();
         cacheInvalidation();
         plannerReuse();
         backgroundSettings();
         blitCoverage();
         resolveInvalidation();
         System.out.println("HUD effects cache checks passed: " + checks);
+    }
+
+    private static void compactedCoverage() {
+        Random random = new Random(0x50A1D);
+        int verified = 0;
+        for (int trial = 0; trial < 500; trial++) {
+            var input = new ArrayList<HudBlurPlanner.Rect>();
+            int n = 1 + trial % 40;
+            for (int i = 0; i < n; i++) {
+                int x = random.nextInt(65), y = random.nextInt(37);
+                input.add(new HudBlurPlanner.Rect(x, y, 1 + random.nextInt(65 - x), 1 + random.nextInt(37 - y)));
+            }
+            var compact = HudRegionUnion.compact(input);
+            if (compact == null) continue;
+            check(compact.size() <= 2 * n, "bounded union geometry");
+            check(java.util.Arrays.equals(coverage(input, false), coverage(compact, true)), "union preserves every sample");
+            verified++;
+        }
+        check(verified > 400, "ordinary layouts compact within the vertex budget");
+        var bars = new ArrayList<HudBlurPlanner.Rect>();
+        for (int i = 0; i < 16; i++) {
+            bars.add(new HudBlurPlanner.Rect(i * 2, 0, 1, 36));
+            bars.add(new HudBlurPlanner.Rect(0, i * 2, 64, 1));
+        }
+        check(HudRegionUnion.compact(bars) == null, "intersecting bars trigger bounded fallback");
+        var fragmented = new HudBlurPassPlan.Pass(65, 37, 65, 37, 1, true, bars);
+        check(fragmented.compacted() == fragmented, "fragmented blur preserves all original sample guards");
+        var column = new ArrayList<HudBlurPlanner.Rect>();
+        for (int i = 0; i < 17; i++) column.add(new HudBlurPlanner.Rect(12, 20 + i * 36, 150, 30));
+        var cache = new HudBlurPassPlan.Cache();
+        var plan = cache.get(cache.select(1920, 1080, 24, column));
+        long before = 0, after = 0;
+        for (var pass : plan.passes) {
+            var compact = pass.compacted();
+            before += HudRegionUnion.area(pass.regions());
+            after += HudRegionUnion.area(compact.regions());
+            check(compact.indexCount() <= pass.indexCount(), "aligned column needs no extra quads");
+        }
+        check(after * 2 < before, "clustered guards cover less than half the original fragments");
+        System.out.println("HUD guarded fragments, synthetic 17-panel column at radius 24: " + before + " -> " + after);
+        var coverage = new HudBlitRegions(1920, 1080);
+        coverage.add(0, 0, 1920, 25, 0);
+        coverage.add(0, 20, 30, 1060, 0);
+        var split = coverage.snapshot();
+        check(split.size() == 2 && HudRegionUnion.area(split) == 1920 * 25 + 30 * 1055,
+                "L-shaped HUD no longer replays a full-screen transparent hole");
+        check(coverage.snapshot() == split, "warm replay reuses union");
+    }
+
+    private static boolean[] coverage(List<HudBlurPlanner.Rect> regions, boolean unique) {
+        boolean[] pixels = new boolean[65 * 37];
+        for (var r : regions) for (int y = r.y(); y < r.y() + r.height(); y++)
+            for (int x = r.x(); x < r.x() + r.width(); x++) {
+                if (unique) check(!pixels[y * 65 + x], "each compacted pixel drawn once");
+                pixels[y * 65 + x] = true;
+            }
+        return pixels;
     }
 
     private static void planParity() {
@@ -122,6 +180,19 @@ public final class HudEffectsCacheChecks {
         for (int i = 0; i < 17; i++) planner.remember(24, new HudBlurPlanner.Rect(i * 50, i * 25, 36, 18));
         planner.endFrame();
         check(planner.groups() == groups, "unchanged 17-HUD layout reuses immutable grouping");
+        planner.beginFrame();
+        for (int i = 0; i < 17; i++) {
+            planner.remember(24, i * 50, i * 25, 36, 18);
+            planner.remember(24, 0, 0, 36, 18);
+        }
+        planner.endFrame();
+        check(planner.groups() == groups, "repeated masks preserve the identical prefix");
+        planner.beginFrame();
+        for (int i = 16; i >= 0; i--) planner.remember(24, i * 50, i * 25, 36, 18);
+        planner.endFrame();
+        check(planner.groups() != groups && planner.groups().getFirst().regions().size() == 17
+                && planner.groups().getFirst().regions().getFirst().x() == 800, "changed order rebuilds the exact layout");
+        groups = planner.groups();
         planner.beginFrame(); planner.endFrame();
         check(planner.groups() == groups, "cache-hit display frame retains history without rebuilding groups");
         boolean immutable = false;

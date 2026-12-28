@@ -56,9 +56,21 @@ public final class HudBlitRegions {
         if (!changed && count == publishedCount) return published;
         regions.clear();
         for (int i = 0; i < count; i += 4) merge(edges[i], edges[i + 1], edges[i + 2], edges[i + 3]);
-        published = List.copyOf(regions);
+        published = selectRegions();
         publishedCount = count;
         changed = false;
         return published;
+    }
+
+    private List<HudBlurPlanner.Rect> selectRegions() {
+        // Small gaps cost less than issuing many extra GUI vertices every display frame.
+        if (regions.size() == count / 4 || count / 4 > HudBlurPlanner.MAX_REQUESTS) return List.copyOf(regions);
+        var panels = new ArrayList<HudBlurPlanner.Rect>(count / 4);
+        for (int i = 0; i < count; i += 4)
+            panels.add(new HudBlurPlanner.Rect(edges[i], edges[i + 1], edges[i + 2] - edges[i], edges[i + 3] - edges[i + 1]));
+        var exact = HudRegionUnion.compact(panels);
+        if (exact != null && HudRegionUnion.area(regions) - HudRegionUnion.area(exact) > 512L * (exact.size() - regions.size()))
+            return exact;
+        return List.copyOf(regions);
     }
 }
