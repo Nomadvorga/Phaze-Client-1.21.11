@@ -51,6 +51,7 @@ public final class ChatRoster {
         volatile Set<String> blockedBy = Set.of();
         final Map<String, Presence> presence = new ConcurrentHashMap<>();
         final Map<String, Long> lastIds = new HashMap<>();
+        final Set<String> awaitingHistory = new HashSet<>();
 
         void setPresence(String user, Presence next) {
             Presence previous = presence.put(user, next);
@@ -70,6 +71,7 @@ public final class ChatRoster {
             blockedBy = from.blockedBy;
             presence.putAll(from.presence);
             lastIds.putAll(from.lastIds);
+            awaitingHistory.addAll(from.awaitingHistory);
         }
     }
 
@@ -155,6 +157,7 @@ public final class ChatRoster {
         public void presence(Map<String, Presence> players) { next.presence.putAll(players); }
         public void members(Map<String, MemberPresence> members) { applyMembers(next, members); }
         public void lastMessageId(String chat, long id) {
+            next.awaitingHistory.remove(chat);
             if (id > 0L) next.lastIds.put(chat, id);
             else next.lastIds.remove(chat);
         }
@@ -268,6 +271,7 @@ public final class ChatRoster {
         apply(state -> {
             state.groups = without(state.groups, group -> group.id().equals(chat));
             state.lastIds.remove(chat);
+            state.awaitingHistory.remove(chat);
         });
     }
 
@@ -286,6 +290,57 @@ public final class ChatRoster {
                 return;
             }
         });
+    }
+
+    /** Recheck the target on replay so a delayed snapshot with a newer preview keeps it. */
+    public void revisePreview(String chat, long id, Message previous, Message preview) {
+        apply(state -> {
+            Long lastId = state.lastIds.get(chat);
+            if (lastId != null && lastId != id) return;
+            if (lastId == null && (previous == null || previous.id() != id)) return;
+            replacePreview(state, chat, lastId == null ? previous : null, preview);
+        });
+    }
+
+    /** A delete can arrive while the first history page is still in flight. */
+    synchronized void historyLoaded(String chat, List<Message> history) {
+        if (!visible.awaitingHistory.remove(chat) || history.isEmpty()) return;
+        replacePreview(visible, chat, null, history.getLast());
+    }
+
+    private static void replacePreview(State state, String chat, Message expected, Message preview) {
+        String text = preview == null ? "" : preview.text();
+        long time = preview == null ? 0L : preview.createdAt();
+        for (Conversation old : state.conversations) {
+            if (!old.id().equals(chat)) continue;
+            if (!matchesPreview(expected, old.lastCreatedAt(), old.lastText())) return;
+            state.conversations = replace(state.conversations, old, new Conversation(chat, old.participantId(),
+                    old.username(), text, time, old.unreadCount()));
+            setPreviewId(state, chat, preview);
+            return;
+        }
+        for (Group old : state.groups) {
+            if (!old.id().equals(chat)) continue;
+            if (!matchesPreview(expected, old.lastCreatedAt(), old.lastText())) return;
+            state.groups = replace(state.groups, old, new Group(chat, old.name(), old.ownerId(), old.members(),
+                    preview == null ? null : preview.senderUsername(), text, time, old.unreadCount()));
+            setPreviewId(state, chat, preview);
+            return;
+        }
+    }
+
+    private static void setPreviewId(State state, String chat, Message preview) {
+        if (preview == null) {
+            state.lastIds.remove(chat);
+            state.awaitingHistory.add(chat);
+        } else {
+            state.lastIds.put(chat, preview.id());
+            state.awaitingHistory.remove(chat);
+        }
+    }
+
+    private static boolean matchesPreview(Message expected, long time, String text) {
+        return expected == null || (expected.createdAt() == time && expected.text().equals(text));
     }
 
     public synchronized boolean message(String chat, Message message, int unread) {
@@ -322,7 +377,7 @@ public final class ChatRoster {
         } else if (message.createdAt() < lastTime || (message.createdAt() == lastTime && message.text().equals(lastText))) {
             return false; // Older API versions may omit the last message ID.
         }
-        state.lastIds.put(chat, message.id());
+        setPreviewId(state, chat, message);
         return true;
     }
 

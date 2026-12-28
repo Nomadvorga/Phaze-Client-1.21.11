@@ -56,6 +56,10 @@ public final class MessengerConsistencyChecks {
         privacyWrites();
         groupFailures();
         for (GroupRemoval order : GroupRemoval.values()) removedGroupAcknowledgement(order);
+        pointPreviews(false);
+        pointPreviews(true);
+        deleteBeforeHistory(false);
+        deleteBeforeHistory(true);
         delayedSnapshot(false);
         delayedSnapshot(true);
         partialSnapshots();
@@ -469,6 +473,113 @@ public final class MessengerConsistencyChecks {
             throw new AssertionError("Invalid " + field + " accepted");
         } catch (IllegalStateException malformed) {
             require(malformed.getMessage().contains(field), "missing field name for " + field);
+        }
+    }
+
+    private static void pointPreviews(boolean newerSnapshot) throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        String point = """
+                {"id":%d,"sequence":%d,"senderId":"me","senderUsername":"Me","text":"%s","createdAt":%d,
+                 "attachment":{"type":"waypoint","serverKey":"%s","dimension":"minecraft:overworld","x":1,"y":64,"z":2}}
+                """;
+        String key = "a".repeat(64);
+        String older = """
+                {"id":7,"sequence":7,"senderId":"bob","senderUsername":"Bob","text":"previous","createdAt":7}
+                """;
+        String direct = point.formatted(8, 8, "Camp", 8, key), group = point.formatted(9, 9, "Base", 9, key);
+        String newer = """
+                {"id":10,"sequence":10,"senderId":"bob","senderUsername":"Bob","text":"newer","createdAt":10}
+                """;
+        String snapshot = """
+                {"friends":[],"blocked":[],"blockedBy":[],"requests":[],"groupInvites":[],
+                 "conversations":[{"id":"direct","participant":{"id":"bob","username":"Bob"},"lastMessage":%s,"unreadCount":%d}],
+                 "groups":[{"id":"%s","name":"Squad","ownerId":"me","members":[],"lastMessage":%s}],
+                 "global":{"messages":[]},"messages":{"direct":[%s],"%s":[%s,%s]}}
+                """;
+        HttpResult initial = new HttpResult(200, snapshot.formatted(direct, 0, CHAT, group, direct, CHAT, older, group));
+        try {
+            drain(service);
+            api.snapshot = () -> initial;
+            require(service.bootstrap() && service.sharedPoints().size() == 2, "both point cards are loaded");
+            api.snapshot = () -> {
+                entered.countDown();
+                await(release);
+                return newerSnapshot ? new HttpResult(200, snapshot.formatted(newer, 1, CHAT, group,
+                        direct + "," + newer, CHAT, older, group)) : initial;
+            };
+            CompletableFuture<Boolean> pending = CompletableFuture.supplyAsync(service::bootstrap);
+            await(entered);
+            service.handleEvent("message_update", """
+                    {"conversationId":"direct","message":%s}
+                    """.formatted(point.formatted(8, 8, "Lake", 8, key)));
+            service.handleEvent("message_delete", "{\"conversationId\":\"" + CHAT + "\",\"messageId\":9}");
+            require(service.getMessages("direct").getLast().text().equals("Lake") && service.getMessages(CHAT).size() == 1,
+                    "live events update both histories before the snapshot arrives");
+            require(service.getConversations().getFirst().lastText().equals("Lake")
+                            && service.getGroup(CHAT).lastText().equals("previous"),
+                    "editing and deleting the latest points must immediately update both chat previews");
+            release.countDown();
+            require(get(pending), "delayed point snapshot succeeds");
+            MessengerService.Group preview = service.getGroup(CHAT);
+            var conversation = service.getConversations().getFirst();
+            require(conversation.lastText().equals(newerSnapshot ? "newer" : "Lake")
+                            && conversation.unreadCount() == (newerSnapshot ? 1 : 0) && preview.unreadCount() == 0
+                            && preview.lastText().equals("previous") && preview.lastSender().equals("Bob")
+                            && preview.lastCreatedAt() == 7 && service.sharedPoints().size() == 1,
+                    "a delayed snapshot cannot restore stale point previews or the deleted waypoint");
+            service.handleEvent("message_delete", "{\"conversationId\":\"direct\",\"messageId\":8}");
+            var remaining = service.getConversations().getFirst();
+            require(service.sharedPoints().isEmpty(), "all deleted waypoints leave the shared list");
+            if (newerSnapshot) {
+                require(remaining == conversation, "deleting an older point leaves the newer preview untouched");
+            } else {
+                require(remaining.lastText().isEmpty() && remaining.lastCreatedAt() == 0,
+                        "deleting the only message must clear its preview");
+            }
+        } finally {
+            release.countDown();
+            service.stop();
+        }
+    }
+
+    private static void deleteBeforeHistory(boolean paged) throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        String previous = """
+                {"id":7,"senderId":"bob","senderUsername":"Bob","text":"previous","createdAt":7}
+                """;
+        String deleted = """
+                {"id":9,"senderId":"me","senderUsername":"Me","text":"deleted","createdAt":9}
+                """;
+        String rows = "[" + previous + "," + deleted + "]";
+        String snapshot = """
+                {"friends":[],"blocked":[],"blockedBy":[],"requests":[],"groupInvites":[],"conversations":[],
+                 "groups":[{"id":"%s","name":"Squad","ownerId":"me","members":[],"lastMessage":%s,"unreadCount":1}],%s}
+                """.formatted(CHAT, deleted, paged ? "\"historyIds\":[\"" + CHAT + "\"]"
+                : "\"global\":{\"messages\":[]},\"messages\":{\"" + CHAT + "\":" + rows + "}");
+        Runnable remove = () -> service.handleEvent("message_delete", "{\"conversationId\":\"" + CHAT + "\",\"messageId\":9}");
+        try {
+            drain(service);
+            api.snapshot = () -> {
+                if (!paged) remove.run();
+                return new HttpResult(200, snapshot);
+            };
+            api.history = path -> {
+                if (!path.contains(CHAT)) return new HttpResult(200, "{\"messages\":[]}");
+                remove.run();
+                return new HttpResult(200, "{\"messages\":" + rows + "}");
+            };
+            require(service.bootstrap() && service.getMessages(CHAT).size() == 1
+                            && service.getMessages(CHAT).getLast().id() == 7,
+                    "the first history response must exclude the deleted message");
+            var group = service.getGroup(CHAT);
+            require(group.lastText().equals("previous") && "Bob".equals(group.lastSender())
+                            && group.lastCreatedAt() == 7 && group.unreadCount() == 1,
+                    "deletion before the first " + (paged ? "paged" : "inline") + " history keeps the surviving preview");
+        } finally {
+            service.stop();
         }
     }
 

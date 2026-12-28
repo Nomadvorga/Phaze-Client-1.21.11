@@ -490,11 +490,25 @@ public final class MessengerService {
 
     private void replaceMessage(String conversationId, JsonObject message) {
         if (message == null || !message.has("id")) return;
-        messages.edit(conversationId, messageOf(message));
+        Message edited = messageOf(message);
+        changeMessage(conversationId, edited.id(), edited);
     }
 
     private void removeMessage(String conversationId, long messageId) {
-        messages.delete(conversationId, messageId);
+        changeMessage(conversationId, messageId, null);
+    }
+
+    private void changeMessage(String conversationId, long messageId, Message edited) {
+        synchronized (messages) {
+            List<Message> before = messages.get(conversationId);
+            if (edited == null) messages.delete(conversationId, messageId);
+            else messages.edit(conversationId, edited);
+            if (GLOBAL_CONVERSATION_ID.equals(conversationId)) return;
+            Message previous = before.isEmpty() ? null : before.getLast();
+            List<Message> after = messages.get(conversationId);
+            Message preview = edited != null || after.isEmpty() ? edited : after.getLast();
+            roster.revisePreview(conversationId, messageId, previous, preview);
+        }
     }
 
     public void addFriendByUsername(String username) {

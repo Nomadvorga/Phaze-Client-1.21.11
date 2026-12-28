@@ -115,6 +115,7 @@ public final class MessengerSync {
             privacy.acceptSnapshot(root);
             inline.forEach(refresh::install);
             snapshot.commit();
+            for (String id : inline.keySet()) reconcilePreview(id);
             // Paged histories are separate responses. Publish the roster immediately, but do
             // not prune older conversations until every required page has loaded successfully.
             if (paged) {
@@ -129,6 +130,13 @@ public final class MessengerSync {
         } catch (RuntimeException malformed) {
             LOG.warn("Messenger bootstrap could not be parsed", malformed);
             return Bootstrap.FALLBACK;
+        }
+    }
+
+    private void reconcilePreview(String id) {
+        if (GLOBAL_CONVERSATION_ID.equals(id)) return;
+        synchronized (messages) {
+            roster.historyLoaded(id, messages.get(id));
         }
     }
 
@@ -234,6 +242,7 @@ public final class MessengerSync {
                     if (history.more(result.body())) continue;
                     if (!current(generation)) return false;
                     refresh.install(id, new ArrayList<>(history.loaded.values()));
+                    reconcilePreview(id);
                 }
             } catch (RuntimeException malformed) {
                 LOG.warn("Messenger history could not be loaded", malformed);
