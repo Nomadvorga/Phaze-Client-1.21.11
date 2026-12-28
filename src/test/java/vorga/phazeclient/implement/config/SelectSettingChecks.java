@@ -96,9 +96,22 @@ public final class SelectSettingChecks {
             choice.reset();
             SettingSerializer.CURRENT.preparePaste(module, copy).run();
             check(SettingSerializer.writeFlat(module).equals(copy), "clipboard retains unavailable options");
+            choice.toggleOption("A");
+            check(SettingSerializer.writeFlat(module).get("Options").getAsString().equals("Foreign,B,Будущее,Foreign"),
+                    "partial removal preserves unavailable tokens in place");
+            choice.toggleOption("A");
+            check(choice.getSelected().equals(List.of("A", "B"))
+                    && choice.getSerializedSelection().equals(List.of("Foreign", "A", "B", "Будущее", "Foreign")),
+                    "partial addition preserves foreign order and known option order");
+            choice.restoreSelection(List.of("B", "Future", "B"));
+            choice.toggleOption("B");
+            check(choice.getSelected().isEmpty() && choice.getSerializedSelection().equals(List.of("Future")),
+                    "all occurrences of a deselected option are removed");
+            choice.toggleOption("A");
+            check(choice.getSerializedSelection().equals(List.of("Future", "A")), "adding to future-only selection");
             choice.setSelected(List.of("B", "Foreign", "B"));
             check(!choice.isModified() && choice.getSelected().equals(List.of("B"))
-                    && SettingSerializer.writeFlat(module).get("Options").getAsString().equals("B"), "edit discards foreign tokens");
+                    && SettingSerializer.writeFlat(module).get("Options").getAsString().equals("B"), "explicit replacement discards foreign tokens");
             format.prepare(module, value("Options", "Future,B")).run();
             check(choice.isModified() && choice.getSelected().equals(List.of("B")), "hidden foreign names can be reset");
             format.prepare(module, value("Options", "Future")).run();

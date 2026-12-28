@@ -20,7 +20,6 @@ import vorga.phazeclient.implement.menu.MenuStyle;
 import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -190,14 +189,7 @@ public class MultiSelectComponent extends AbstractSettingComponent {
         for (ChipEntry entry : layout.entries) {
             if (MathUtil.isHovered(mouseX, mouseY, entry.x, entry.y, entry.width, CHIP_HEIGHT)) {
                 playButtonClickSound();
-                List<String> selected = new ArrayList<>(setting.getSelected());
-                if (selected.contains(entry.name)) {
-                    selected.remove(entry.name);
-                } else {
-                    selected.add(entry.name);
-                    selected.sort(Comparator.comparingInt(setting.getList()::indexOf));
-                }
-                setting.setSelected(selected);
+                setting.toggleOption(entry.name);
                 return true;
             }
         }

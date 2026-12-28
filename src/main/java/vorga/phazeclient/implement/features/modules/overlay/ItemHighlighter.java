@@ -103,7 +103,7 @@ public final class ItemHighlighter extends Module {
                     "Custom Item " + (i + 1),
                     "Highlight a custom inventory item selected from the picker",
                     CUSTOM_ITEM_COLORS[i]
-            ).rowLabel("Custom Item Slot " + (i + 1))
+            ).rowLabel("setting.custom_item_slot_" + (i + 1), "Custom Item Slot " + (i + 1))
                     .colorPresets(CUSTOM_ITEM_COLORS)
                     .visible(() -> customItemVisible(slotIndex));
             customItem.setFullWidth(true);
@@ -202,13 +202,13 @@ public final class ItemHighlighter extends Module {
         return resolvedColor;
     }
 
-    private ItemPickerSetting addBuiltIn(List<Setting> all, String label, Item item, String matchName, int color, Supplier<Boolean> visible) {
+    private ItemPickerSetting addBuiltIn(List<Setting> all, String configId, Item item, String matchName, int color, Supplier<Boolean> visible) {
         ItemPickerSetting setting = new ItemPickerSetting(
-                label,
-                "Tint slots holding " + label.toLowerCase(Locale.ROOT),
+                configId,
+                "Tint slots holding " + configId.toLowerCase(Locale.ROOT),
                 color
         ).fixedSelection(item, matchName)
-                .rowLabel(label)
+                .rowLabel(configId)
                 .visible(visible);
         setting.setFullWidth(true);
         entries.add(setting);

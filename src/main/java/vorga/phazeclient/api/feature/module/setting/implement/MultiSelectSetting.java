@@ -3,6 +3,7 @@ package vorga.phazeclient.api.feature.module.setting.implement;
 import lombok.Getter;
 import vorga.phazeclient.api.feature.module.setting.Setting;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -55,6 +56,21 @@ public class MultiSelectSetting extends Setting {
         return values.stream().filter(list::contains).distinct().toList();
     }
 
+    /** A chip click changes just this token. Foreign tokens, including duplicates, keep their order. */
+    public void toggleOption(String option) {
+        int rank = list.indexOf(option);
+        if (rank < 0) throw new IllegalArgumentException("Unknown option for " + getConfigId() + ": " + option);
+        var next = new ArrayList<>(serializedSelection);
+        if (!next.removeIf(option::equals)) {
+            // Insert in declaration order without sorting a profile written by another version.
+            int index = 0;
+            while (index < next.size() && list.indexOf(next.get(index)) < rank) index++;
+            next.add(index, option);
+        }
+        update(List.copyOf(next), known(next));
+    }
+
+    /** Explicit replacement, including reset, intentionally drops unavailable choices. */
     public void setSelected(List<String> values) {
         List<String> next = values == null ? List.of() : known(values);
         update(next, next);

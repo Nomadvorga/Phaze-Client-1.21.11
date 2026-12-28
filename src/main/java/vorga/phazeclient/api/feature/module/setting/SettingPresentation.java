@@ -16,6 +16,7 @@ final class SettingPresentation {
     final String description;
     String nameTranslationKey;
     String descriptionTranslationKey;
+    private boolean registered;
     private Map<String, String> optionKeys = Map.of();
     Supplier<Boolean> visible;
     boolean fullWidth;
@@ -39,14 +40,17 @@ final class SettingPresentation {
 
     /** Resolve stable IDs once. Locale changes only select the translated values. */
     String bind(String parent, String configId) {
+        registered = true;
         String id = segment(configId);
         String path = parent + "." + id;
         if (nameTranslationKey != null || id.isEmpty()) return path;
         LocalizationManager catalog = LocalizationManager.getInstance();
-        // A separate fallback caption may belong to an extension with an unrelated but similar ID.
-        boolean useShared = configId.equals(label);
+        // Match the historical token, never the editable caption. A different-case extension ID
+        // must not accidentally inherit the label or hint of a built-in setting.
+        boolean useShared = catalog.matchesEnglish("setting." + id, configId)
+                || catalog.matchesEnglish("control.shared." + id + ".name", configId);
         nameTranslationKey = resolve(catalog, path, id, ".name", useShared);
-        if (nameTranslationKey == null && useShared && catalog.hasKey("setting." + id)) {
+        if (nameTranslationKey == null && catalog.matchesEnglish("setting." + id, configId)) {
             nameTranslationKey = "setting." + id;
         }
         if (description != null && !description.isEmpty()) {
@@ -91,19 +95,26 @@ final class SettingPresentation {
         return LocalizationManager.getInstance().getOrDefault(optionKey(value), value);
     }
 
+    String rowCaption(String key, String fallback) {
+        LocalizationManager manager = LocalizationManager.getInstance();
+        if (key != null) return manager.getOrDefault(key, fallback);
+        return label.equals(fallback) ? localizedName() : manager.translate(fallback);
+    }
+
     boolean isVisible() {
         return visible == null || visible.get();
     }
 
     String localizedName() {
         LocalizationManager manager = LocalizationManager.getInstance();
-        return nameTranslationKey == null ? manager.translate(label) : manager.getOrDefault(nameTranslationKey, label);
+        if (!registered && nameTranslationKey == null) return manager.translate(label);
+        return manager.getOrDefault(nameTranslationKey, label);
     }
 
     String localizedDescription() {
         if (description == null || description.isEmpty()) return "";
         LocalizationManager manager = LocalizationManager.getInstance();
-        return descriptionTranslationKey == null ? manager.translate(description)
-                : manager.getOrDefault(descriptionTranslationKey, description);
+        if (!registered && descriptionTranslationKey == null) return manager.translate(description);
+        return manager.getOrDefault(descriptionTranslationKey, description);
     }
 }

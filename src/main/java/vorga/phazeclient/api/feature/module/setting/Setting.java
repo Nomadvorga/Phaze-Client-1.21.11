@@ -84,6 +84,10 @@ public class Setting {
         return presentation.optionKey(value);
     }
 
+    protected final String rowCaption(String key, String fallback) {
+        return presentation.rowCaption(key, fallback);
+    }
+
     public final String getOptionLabel(String value) {
         return presentation.localizedOption(value);
     }

@@ -147,6 +147,23 @@ public final class LocalizationCatalogChecks {
         new SettingRepository("better_f3") {}.setup(outer, new GroupSetting("Game Info", "").settings(inner));
         equal(outer.getDescription(), "Draw a background behind each line", "scope overrides shared description");
         equal(inner.getDescription(), "Draw a background", "nested scope is distinct");
+        var renamed = new Setting("Background", "New caption", "New hint");
+        var foreign = new Setting("extension-id", "Background", "General");
+        var slot = new vorga.phazeclient.api.feature.module.setting.implement.ItemPickerSetting("stable", "", 1)
+                .rowLabel("setting.custom_item_slot_1", "New slot caption");
+        var repository = new SettingRepository("extension") {};
+        var differentCase = new Setting("background", "background", "General");
+        repository.setup(renamed, foreign, slot, differentCase);
+        Lang.setActive(Lang.RU);
+        equal(renamed.getName(), Lang.t("setting.background"), "shared keys survive a fallback caption change");
+        equal(differentCase.getDescription(), "General", "shared hints require the exact historical ID");
+        equal(differentCase.getName(), "background", "lowercase extension ID is a separate token");
+        equal(foreign.getName(), "Background", "foreign fallback is literal even when it matches an English label");
+        equal(foreign.getDescription(), "General", "foreign hint never inherits an unrelated resource");
+        equal(slot.getRowTitle(), Lang.t("setting.custom_item_slot_1"), "slot caption has an independent resource ID");
+        equal(repository.getByConfigId("New caption") == null, true, "presentation cannot select a profile setting");
+        equal(repository.getByConfigId("extension-id") == foreign, true, "exact profile ID lookup");
+        Lang.setActive(Lang.EN);
         var custom = new Setting("background", "Third party title", "Third party description");
         new SettingRepository("addon") {}.setup(custom);
         equal(custom.getName(), "Third party title", "unrelated shared key cannot replace an explicit label");

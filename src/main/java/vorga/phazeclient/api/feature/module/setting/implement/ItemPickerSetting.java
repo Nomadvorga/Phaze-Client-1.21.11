@@ -59,6 +59,7 @@ public class ItemPickerSetting extends Setting {
     private boolean defaultClearable = true;
 
     private String rowLabel = "";
+    private String rowLabelKey;
     private int[] colorPresets = DEFAULT_COLOR_PRESETS.clone();
 
     public ItemPickerSetting(String configId, String description, int defaultColor) {
@@ -77,6 +78,12 @@ public class ItemPickerSetting extends Setting {
     }
 
     public ItemPickerSetting rowLabel(String rowLabel) {
+        return rowLabel(null, rowLabel);
+    }
+
+    public ItemPickerSetting rowLabel(String key, String rowLabel) {
+        if (getModuleContext() != null) throw new IllegalStateException("Row already bound: " + getConfigId());
+        this.rowLabelKey = key;
         this.rowLabel = rowLabel == null ? "" : rowLabel;
         return this;
     }
@@ -132,7 +139,7 @@ public class ItemPickerSetting extends Setting {
             return displayName;
         }
         if (rowLabel != null && !rowLabel.isBlank()) {
-            return rowLabel.equals(getRawName()) ? getName() : vorga.phazeclient.base.util.Lang.translate(rowLabel);
+            return rowCaption(rowLabelKey, rowLabel);
         }
         if (hasSelection()) {
             return getDisplayName();

@@ -90,10 +90,17 @@ public class SettingRepository implements Setupable {
         layout.pair(left, right);
     }
 
-    public Setting get(String name) {
+    /** Stable, case-sensitive lookup. Never consults UI captions or the active locale. */
+    public final Setting getByConfigId(String id) {
         for (Setting setting : settings) {
-            if (setting.getConfigId().equals(name)) return setting;
+            if (setting.getConfigId().equals(id)) return setting;
         }
+        return null;
+    }
+
+    public Setting get(String name) {
+        Setting exact = getByConfigId(name);
+        if (exact != null) return exact;
         // Preserve older lookups by English label, including non-persisted section titles.
         for (Setting setting : settings) {
             if (setting.getNameKey().equalsIgnoreCase(name)) return setting;
