@@ -115,6 +115,8 @@ public final class MessengerService {
     private volatile boolean stopped;
     private final ChatRoster roster = new ChatRoster();
     private final MessageStore messages = new MessageStore();
+    // Guarded by messages. Leaving invalidates queued and in-flight sends even if the same group is rejoined.
+    private final Map<String, String> pendingGroupSends = new HashMap<>();
     private final MessengerSession session;
     private final MessengerStream stream;
     private final MessengerRequests requests;
@@ -383,9 +385,22 @@ public final class MessengerService {
             return;
         }
         boolean global = GLOBAL_CONVERSATION_ID.equals(conversationId);
-        requests.submitSend(completion, () -> {
+        String clientMessageId = UUID.randomUUID().toString();
+        String groupSendId;
+        synchronized (messages) {
+            groupSendId = !global && getGroup(conversationId) != null ? clientMessageId : null;
+            if (groupSendId != null) pendingGroupSends.put(groupSendId, conversationId);
+        }
+        Consumer<Boolean> finished = groupSendId == null ? completion : success -> {
+            synchronized (messages) {
+                pendingGroupSends.remove(groupSendId);
+            }
+            complete(completion, success);
+        };
+        requests.submitSend(finished, () -> {
+            if (groupSendId != null && !currentGroupSend(conversationId, groupSendId)) return false;
             JsonObject body = new JsonObject();
-            body.addProperty("clientMessageId", UUID.randomUUID().toString());
+            body.addProperty("clientMessageId", clientMessageId);
             body.addProperty("text", text.strip());
             if (attachment != null) body.add("attachment", attachment);
             HttpResult result = session.request("POST", MessengerSync.messagesPath(conversationId), body.toString());
@@ -395,7 +410,7 @@ public final class MessengerService {
             }
             JsonObject message = acknowledgedMessage(result);
             if (global) acceptGlobalMessage(message);
-            else acceptMessage(conversationId, message);
+            else acceptMessage(conversationId, message, groupSendId);
             setStatus("Online");
             return true;
         });
@@ -845,7 +860,7 @@ public final class MessengerService {
                     if (GLOBAL_CONVERSATION_ID.equals(conversationId)) {
                         acceptGlobalMessage(root.getAsJsonObject("message"));
                     } else {
-                        acceptMessage(conversationId, root.getAsJsonObject("message"));
+                        acceptMessage(conversationId, root.getAsJsonObject("message"), null);
                     }
                 }
                 case "message_update" -> replaceMessage(root.get("conversationId").getAsString(),
@@ -943,20 +958,35 @@ public final class MessengerService {
     }
 
     private void removeGroupLocally(String groupId) {
-        messages.removeConversation(groupId);
+        synchronized (messages) {
+            pendingGroupSends.values().removeIf(groupId::equals);
+            messages.removeConversation(groupId);
+            roster.removeGroup(groupId);
+        }
         receipts.forget(groupId);
-        roster.removeGroup(groupId);
     }
 
-    private void acceptMessage(String conversationId, JsonObject message) {
+    private boolean currentGroupSend(String conversationId, String clientMessageId) {
+        synchronized (messages) {
+            return conversationId.equals(pendingGroupSends.get(clientMessageId)) && getGroup(conversationId) != null;
+        }
+    }
+
+    private void acceptMessage(String conversationId, JsonObject message, String groupSendId) {
         if (message == null || !message.has("id")) return;
         Message parsed = messageOf(message);
-        if (!messages.append(conversationId, parsed)) return;
-
         boolean own = isSelf(parsed.senderId());
         boolean onScreen = conversationId.equals(selectedConversation);
         int bump = !own && !onScreen ? 1 : 0;
-        if (!roster.message(conversationId, parsed, bump)) {
+        boolean known;
+        synchronized (messages) {
+            // The server may have accepted this send before a group removal arrived over SSE.
+            // Keep the successful acknowledgement, but never recreate the removed history.
+            if (groupSendId != null && !currentGroupSend(conversationId, groupSendId)) return;
+            if (!messages.append(conversationId, parsed)) return;
+            known = roster.message(conversationId, parsed, bump);
+        }
+        if (!known) {
             requests.post(() -> {
                 // A concurrent bootstrap may already have supplied the previously unknown chat.
                 if (findConversation(conversationId) != null || getGroup(conversationId) != null) return;

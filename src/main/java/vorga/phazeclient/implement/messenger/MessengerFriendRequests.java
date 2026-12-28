@@ -34,7 +34,6 @@ public final class MessengerFriendRequests {
     private final Consumer<String> status;
     private final Consumer<List<String>> preload;
     private final AtomicBoolean refreshing = new AtomicBoolean();
-    private final Set<String> sent = ConcurrentHashMap.newKeySet();
     private final Set<String> sending = ConcurrentHashMap.newKeySet();
 
     public MessengerFriendRequests(MessengerSession session, MessengerRequests requests, MessengerSync sync,
@@ -107,10 +106,7 @@ public final class MessengerFriendRequests {
     }
 
     public boolean hasSent(String userId) {
-        if (userId == null) return false;
-        if (sent.contains(userId)) return true;
-        for (FriendRequest request : roster.outgoing()) if (request.targetId().equals(userId)) return true;
-        return false;
+        return userId != null && roster.hasOutgoing(userId);
     }
 
     private boolean sendSync(String userId) {
@@ -121,7 +117,7 @@ public final class MessengerFriendRequests {
         for (FriendRequest incoming : roster.incoming()) {
             if (incoming.requesterId().equals(userId)) return acceptSync(incoming.id());
         }
-        if (sent.contains(userId)) {
+        if (hasSent(userId)) {
             status.accept("Friend request pending");
             return true;
         }
@@ -141,7 +137,7 @@ public final class MessengerFriendRequests {
             sync.refreshFriends();
             status.accept("Friend added");
         } else {
-            sent.add(userId);
+            roster.sentRequest(userId);
             status.accept("pending".equals(outcome) ? "Friend request pending" : "Friend request sent");
         }
         return true;
@@ -168,7 +164,7 @@ public final class MessengerFriendRequests {
         status.accept("Friend added");
         JsonObject friend = JsonParser.parseString(result.body()).getAsJsonObject().getAsJsonObject("friend");
         if (friend != null) friendAdded(friendOf(friend), onlineOf(friend));
-        removeRequestLocally(requestId);
+        roster.removeRequest(requestId);
         return true;
     }
 
@@ -186,7 +182,7 @@ public final class MessengerFriendRequests {
                 return false;
             }
             if ("decline".equals(action)) status.accept("Friend request declined");
-            removeRequestLocally(requestId);
+            roster.removeRequest(requestId);
             return true;
         });
     }
@@ -194,7 +190,15 @@ public final class MessengerFriendRequests {
     /** Apply the event first, then let the facade notify the listener about a new incoming request. */
     public FriendRequest onRequestEvent(JsonObject event) {
         if (event.has("removedId")) {
-            removeRequestLocally(event.get("removedId").getAsLong());
+            long id = event.get("removedId").getAsLong();
+            boolean known = roster.incoming().stream().anyMatch(request -> request.id() == id)
+                    || roster.outgoing().stream().anyMatch(request -> request.id() == id);
+            roster.removeRequest(id);
+            // The event can beat both the send acknowledgement and the first list containing its ID.
+            // Decide on the HTTP worker, after the current send has recorded its target.
+            if (!known) requests.post(() -> {
+                if (roster.hasUnlistedOutgoing() && session.ensure()) refresh();
+            });
             return null;
         }
         FriendRequest pushed = event.has("request") && event.get("request").isJsonObject()
@@ -209,14 +213,6 @@ public final class MessengerFriendRequests {
     }
 
     public void friendAdded(Friend friend, boolean online) {
-        sent.remove(friend.id());
         roster.addFriend(friend, online);
-    }
-
-    private void removeRequestLocally(long requestId) {
-        for (FriendRequest request : roster.outgoing()) {
-            if (request.id() == requestId) sent.remove(request.targetId());
-        }
-        roster.removeRequest(requestId);
     }
 }

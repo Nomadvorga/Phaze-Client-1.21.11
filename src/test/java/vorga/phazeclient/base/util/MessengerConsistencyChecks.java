@@ -41,6 +41,9 @@ public final class MessengerConsistencyChecks {
     public static void main(String[] args) throws Exception {
         System.setProperty("phaze.rules.api", "http://127.0.0.1");
         readCoalescing();
+        readReconnectDuringPost(false, false);
+        readReconnectDuringPost(true, false);
+        readReconnectDuringPost(false, true);
         readRecovery();
         staleTeammates();
         stoppedActions();
@@ -52,6 +55,7 @@ public final class MessengerConsistencyChecks {
         directConversationOwnership();
         privacyWrites();
         groupFailures();
+        for (GroupRemoval order : GroupRemoval.values()) removedGroupAcknowledgement(order);
         delayedSnapshot(false);
         delayedSnapshot(true);
         partialSnapshots();
@@ -62,6 +66,8 @@ public final class MessengerConsistencyChecks {
         malformedHistory();
         friendOrder();
         outgoingFriendRequests();
+        declinedBeforeOutgoing(true);
+        declinedBeforeOutgoing(false);
         incomingFriendRequests();
         System.out.println("Messenger consistency checks passed");
     }
@@ -86,6 +92,33 @@ public final class MessengerConsistencyChecks {
         receipts.forget(CHAT);
         tasks.remove().run();
         require(sent.size() == 2, "a removed group discards queued reads");
+    }
+
+    private static void readReconnectDuringPost(boolean accepted, boolean forget) {
+        Queue<Runnable> tasks = new ArrayDeque<>(), duringPost = new ArrayDeque<>();
+        List<Long> sent = new ArrayList<>();
+        ReadReceipts receipts = new ReadReceipts(tasks::add, (chat, sequence) -> {
+            sent.add(sequence);
+            if (!duringPost.isEmpty()) duringPost.remove().run();
+            return accepted;
+        });
+        duringPost.add(() -> {
+            receipts.retryPending();
+            receipts.retryPending();
+            if (forget) receipts.forget(CHAT);
+        });
+        receipts.mark(CHAT, 6L);
+        tasks.remove().run();
+        if (accepted || forget) {
+            require(tasks.isEmpty() && sent.equals(List.of(6L)),
+                    "a reconnect cannot repeat an accepted receipt or revive a forgotten chat");
+        } else {
+            require(tasks.size() == 1, "reconnects during a failed POST must schedule one retry");
+            receipts.retryPending(); // Already queued, before the retry starts.
+            tasks.remove().run();
+            require(tasks.isEmpty() && sent.equals(List.of(6L, 6L)),
+                    "a failed retry waits for another reconnect without spinning");
+        }
     }
 
     private static void staleTeammates() throws Exception {
@@ -332,6 +365,68 @@ public final class MessengerConsistencyChecks {
         }
     }
 
+    private enum GroupRemoval { BEFORE_ACK, AFTER_ACK, REJOIN_BEFORE_ACK }
+
+    private static void removedGroupAcknowledgement(GroupRemoval order) throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        AtomicInteger posts = new AtomicInteger();
+        String joined = """
+                {"action":"added","group":%s}
+                """.formatted(GROUP);
+        String removed = """
+                {"action":"removed","groupId":"%s"}
+                """.formatted(CHAT);
+        String attachment = """
+                {"type":"waypoint","serverKey":"%s","dimension":"minecraft:overworld","x":1,"y":64,"z":2}
+                """.formatted("a".repeat(64));
+        api.groupPost = () -> {
+            posts.incrementAndGet();
+            entered.countDown();
+            await(release);
+            return new HttpResult(201, """
+                    {"message":{"id":42,"sequence":42,"senderId":"me","senderUsername":"Me","text":"Camp",
+                                "createdAt":42,"attachment":%s}}
+                    """.formatted(attachment));
+        };
+        try {
+            service.handleEvent("group", joined);
+            require(service.getGroup(CHAT) != null, "the group is present when sending starts");
+            CompletableFuture<Boolean> sent = new CompletableFuture<>(), queued = new CompletableFuture<>();
+            service.sendWithAttachment(CHAT, "Camp", JsonParser.parseString(attachment).getAsJsonObject(), sent::complete);
+            await(entered);
+            if (order != GroupRemoval.AFTER_ACK) {
+                service.send(CHAT, "queued", queued::complete);
+                service.handleEvent("group", removed);
+                if (order == GroupRemoval.REJOIN_BEFORE_ACK) service.handleEvent("group", joined);
+            }
+            release.countDown();
+            require(get(sent), "an accepted send must still complete successfully after removal");
+            if (order == GroupRemoval.AFTER_ACK) {
+                require(service.getMessages(CHAT).size() == 1 && service.sharedPoints().size() == 1,
+                        "a current acknowledgement publishes the message and its waypoint");
+                service.handleEvent("group", removed);
+            } else {
+                require(!get(queued) && posts.get() == 1, "a queued send cannot cross a membership change");
+            }
+            drain(service);
+            require(service.getMessages(CHAT).isEmpty() && service.sharedPoints().isEmpty() && api.groupReads.get() == 0,
+                    "an old acknowledgement cannot restore history, waypoints or trigger a group reload: " + order);
+            MessengerService.Group group = service.getGroup(CHAT);
+            if (order == GroupRemoval.REJOIN_BEFORE_ACK) {
+                require(group != null && group.lastText().isEmpty(), "a rejoined group keeps its new preview");
+                CompletableFuture<Boolean> current = new CompletableFuture<>();
+                service.send(CHAT, "Camp", current::complete);
+                require(get(current) && posts.get() == 2 && service.getMessages(CHAT).size() == 1,
+                        "sends from the new membership still work");
+            } else require(group == null, "the removed group must stay absent");
+        } finally {
+            release.countDown();
+            service.stop();
+        }
+    }
+
     private static void groupFailures() throws Exception {
         Api api = new Api();
         MessengerService service = new MessengerService(api);
@@ -501,6 +596,68 @@ public final class MessengerConsistencyChecks {
                     """);
             require(service.isFriend("bob") && !service.hasSentFriendRequest("bob"),
                     "the friend event also clears a send that has no outgoing row yet");
+        } finally {
+            release.countDown();
+            service.stop();
+        }
+    }
+
+    private static void declinedBeforeOutgoing(boolean beforeAck) throws Exception {
+        Api api = new Api();
+        MessengerService service = new MessengerService(api);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        AtomicInteger posts = new AtomicInteger(), reads = new AtomicInteger();
+        api.friends = (route, body) -> switch (route) {
+            case "POST /api/chat/friends/requests" -> {
+                posts.incrementAndGet();
+                entered.countDown();
+                await(release);
+                yield new HttpResult(201, "{\"status\":\"pending\"}");
+            }
+            case "GET /api/chat/friends/requests" -> {
+                if (reads.incrementAndGet() > 1) yield FAILURE;
+                yield new HttpResult(200, """
+                        {"requests":[],"outgoing":[{"id":8,"status":"pending","createdAt":1,
+                         "requester":{"id":"me","username":"Me"},"target":{"id":"alice","username":"Alice"}}]}
+                        """);
+            }
+            default -> throw new AssertionError(route);
+        };
+        try {
+            CompletableFuture<Boolean> first = new CompletableFuture<>();
+            service.sendFriendRequest("bob", first::complete);
+            await(entered);
+            if (!beforeAck) {
+                release.countDown();
+                require(get(first) && service.hasSentFriendRequest("bob"), "the unlisted send is pending");
+            }
+            require(service.getOutgoingRequests().isEmpty(), "the server has not yet supplied a request id");
+            service.handleEvent("friend_request", "{\"removedId\":7}");
+            release.countDown();
+            require(get(first), "the server accepted the original send");
+            drain(service);
+            require(reads.get() == 1 && !service.hasSentFriendRequest("bob") && service.hasSentFriendRequest("alice"),
+                    "a decline before the first list reconciles only the missing target, beforeAck=" + beforeAck);
+            CompletableFuture<Boolean> retry = new CompletableFuture<>();
+            service.sendFriendRequest("bob", retry::complete);
+            require(get(retry) && posts.get() == 2 && service.hasSentFriendRequest("bob"),
+                    "the next send must reach the server after a decline");
+            service.refreshRequestsAsync();
+            drain(service);
+            require(reads.get() == 2 && service.hasSentFriendRequest("bob") && service.hasSentFriendRequest("alice"),
+                    "a failed refresh preserves listed and unlisted sends");
+            String snapshot = """
+                    {"friends":[],"requests":[],%s"blocked":[],"blockedBy":[],"groups":[],"groupInvites":[],
+                     "conversations":[],"global":{"messages":[]},"messages":{}}
+                    """;
+            api.snapshot = () -> new HttpResult(200, snapshot.formatted(""));
+            require(service.bootstrap() && service.hasSentFriendRequest("bob") && service.hasSentFriendRequest("alice")
+                            && service.getOutgoingRequests().getFirst().id() == 8,
+                    "a full snapshot without outgoing preserves listed and unlisted sends");
+            api.snapshot = () -> new HttpResult(200, snapshot.formatted("\"outgoing\":[],"));
+            require(service.bootstrap() && !service.hasSentFriendRequest("bob") && !service.hasSentFriendRequest("alice")
+                            && service.getOutgoingRequests().isEmpty(),
+                    "an explicit empty outgoing list supersedes both pending sends");
         } finally {
             release.countDown();
             service.stop();
@@ -787,6 +944,7 @@ public final class MessengerConsistencyChecks {
         final AtomicInteger teamReads = new AtomicInteger();
         Supplier<HttpResult> teammates;
         volatile Supplier<HttpResult> globalPost = () -> new HttpResult(422, "{}");
+        Supplier<HttpResult> groupPost;
         Function<String, HttpResult> history;
         BiFunction<String, String, HttpResult> friends;
         Supplier<HttpResult> snapshot = () -> SHARING;
@@ -811,6 +969,7 @@ public final class MessengerConsistencyChecks {
                 case "POST /api/chat/challenge" -> new HttpResult(404, "{}");
                 case "POST /api/chat/session" -> login.get();
                 case "POST /api/chat/global/messages" -> globalPost.get();
+                case "POST /api/chat/conversations/" + CHAT + "/messages" -> groupPost.get();
                 case "POST /api/chat/conversations" -> direct;
                 case "GET /api/chat/conversations" -> new HttpResult(200, """
                         {"conversations":[{"id":"%s","participant":{"id":"bob","username":"Bob"},

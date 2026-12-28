@@ -74,6 +74,8 @@ public final class ChatRoster {
     }
 
     private volatile State visible = new State();
+    // A successful send may return only the status. The next complete outgoing list supplies the IDs.
+    private final Set<String> unlistedOutgoing = new HashSet<>();
     private Refresh active;
 
     public List<Conversation> conversations() { return visible.conversations; }
@@ -85,6 +87,20 @@ public final class ChatRoster {
     public List<Friend> blocked() { return visible.blocked; }
     public Set<String> blockedBy() { return visible.blockedBy; }
     public Presence presence(String user) { return visible.presence.get(user); }
+
+    synchronized void sentRequest(String user) {
+        if (visible.friends.stream().noneMatch(friend -> friend.id().equals(user))) unlistedOutgoing.add(user);
+    }
+
+    synchronized boolean hasOutgoing(String user) {
+        if (unlistedOutgoing.contains(user)) return true;
+        for (FriendRequest request : visible.outgoing) if (request.targetId().equals(user)) return true;
+        return false;
+    }
+
+    synchronized boolean hasUnlistedOutgoing() {
+        return !unlistedOutgoing.isEmpty();
+    }
 
     /** Stable partition on one roster revision. Repeated menu frames reuse the immutable list. */
     public List<Friend> friendsOnlineFirst(String self, boolean connected) {
@@ -108,19 +124,26 @@ public final class ChatRoster {
 
     public synchronized Refresh beginRefresh(boolean full) {
         if (active != null) throw new IllegalStateException("Overlapping messenger roster requests");
-        return active = new Refresh(full ? new State() : new State(visible));
+        State next = full ? new State() : new State(visible);
+        // Older bootstrap responses omit outgoing. Only an explicit list can replace it.
+        if (full) next.outgoing = visible.outgoing;
+        return active = new Refresh(next);
     }
 
     public final class Refresh implements AutoCloseable {
         private final State next;
         private final List<Consumer<State>> changes = new ArrayList<>();
+        private boolean receivedOutgoing;
 
         private Refresh(State next) { this.next = next; }
 
         public void friends(List<Friend> friends) { next.friends = List.copyOf(friends); }
         public void requests(List<FriendRequest> incoming, List<FriendRequest> outgoing) {
             next.incoming = List.copyOf(incoming);
-            if (outgoing != null) next.outgoing = List.copyOf(outgoing);
+            if (outgoing != null) {
+                next.outgoing = List.copyOf(outgoing);
+                receivedOutgoing = true;
+            }
         }
         public void blocked(List<Friend> blocked) { next.blocked = List.copyOf(blocked); }
         public void blockedBy(Set<String> users) { next.blockedBy = Set.copyOf(users); }
@@ -140,6 +163,7 @@ public final class ChatRoster {
             synchronized (ChatRoster.this) {
                 if (active != this) throw new IllegalStateException("Roster refresh is closed");
                 changes.forEach(change -> change.accept(next));
+                if (receivedOutgoing) unlistedOutgoing.clear();
                 visible = next;
                 active = null;
                 changes.clear();
@@ -163,7 +187,8 @@ public final class ChatRoster {
         apply(state -> state.setPresence(user, info));
     }
 
-    public void addFriend(Friend friend, boolean online) {
+    public synchronized void addFriend(Friend friend, boolean online) {
+        unlistedOutgoing.remove(friend.id());
         apply(state -> {
             String user = friend.id();
             Presence previous = state.presence.get(user);

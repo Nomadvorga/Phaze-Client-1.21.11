@@ -17,6 +17,7 @@ public final class ReadReceipts {
     private final Map<String, Cursor> chats = new HashMap<>();
     private final Executor io;
     private final BiPredicate<String, Long> post;
+    private long reconnects;
 
     public ReadReceipts(Executor io, BiPredicate<String, Long> post) {
         this.io = io;
@@ -31,6 +32,7 @@ public final class ReadReceipts {
     }
 
     public synchronized void retryPending() {
+        reconnects++;
         chats.forEach(this::enqueue);
     }
 
@@ -50,9 +52,11 @@ public final class ReadReceipts {
 
     private void send(String chat, Cursor cursor) {
         long sequence;
+        long startedAtReconnect;
         synchronized (this) {
             if (chats.get(chat) != cursor) return;
             sequence = cursor.desired;
+            startedAtReconnect = reconnects;
         }
         boolean accepted = false;
         try {
@@ -61,8 +65,11 @@ public final class ReadReceipts {
             synchronized (this) {
                 cursor.pending = false;
                 if (accepted) cursor.confirmed = sequence;
-                // A failed POST waits for a new read or reconnect. Never spin while offline.
-                if (chats.get(chat) == cursor && cursor.desired > sequence) enqueue(chat, cursor);
+                // A reconnect during this POST could not enqueue a retry while pending was set.
+                boolean retry = !accepted && reconnects != startedAtReconnect;
+                if (chats.get(chat) == cursor && (cursor.desired > sequence || retry)) {
+                    enqueue(chat, cursor);
+                }
             }
         }
     }
