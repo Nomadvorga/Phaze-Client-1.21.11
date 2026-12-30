@@ -41,7 +41,7 @@ public record HudWorkload(boolean off, boolean chat, float scale, boolean backgr
                 panel.resetHudTransform();
                 panel.setHudScale(scale());
                 check(panel.getHudScale() == scale(), "Scale mismatch " + panel.getName());
-                panel.showWhileTyping.setValue(true);
+                panel.showWhileTyping.setValue(false);
                 panel.background.setValue(background());
                 panel.backgroundBlurRadius.setValue(radius());
                 panel.cornerRounding.setValue(rounding());

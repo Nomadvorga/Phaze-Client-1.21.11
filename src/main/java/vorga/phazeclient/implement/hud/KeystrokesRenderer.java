@@ -38,7 +38,7 @@ final class KeystrokesRenderer {
     void advance(MinecraftClient client, boolean left, boolean right, long now) {
         KeystrokesHud module = KeystrokesHud.getInstance();
         if (!CustomHudRenderer.registered(module)) return;
-        if (capturedOverlay && (!module.isEnabled() || CustomHudRenderer.hiddenWhileTyping(module))) {
+        if (capturedOverlay && (!module.isEnabled() || CustomHudRenderer.hiddenInChat(module))) {
             BatchedHudBuffer.INSTANCE.invalidate();
             capturedOverlay = false;
         }
@@ -63,7 +63,7 @@ final class KeystrokesRenderer {
     void drawLive(DrawContext context, MinecraftClient client, float inverseGuiScale) {
         if (capturedOverlay) return;
         KeystrokesHud module = KeystrokesHud.getInstance();
-        if (!CustomHudRenderer.registered(module) || !module.isEnabled() || CustomHudRenderer.hiddenWhileTyping(module)) return;
+        if (!CustomHudRenderer.registered(module) || !module.isEnabled() || CustomHudRenderer.hiddenInChat(module)) return;
         HudState origin = CustomHudRenderer.stateFor(module);
         if (!origin.valid) return;
         if (!keyLayout.boxes().isEmpty()) draw(context, client, module, origin, inverseGuiScale, false, true);

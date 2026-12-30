@@ -22,6 +22,7 @@ import java.util.Map;
 public final class HudLayoutChecks {
     public static void main(String[] args) {
         panelRegistration();
+        dynamicBounds();
         snapping();
         panelTransitions();
         blitRegions();
@@ -41,6 +42,51 @@ public final class HudLayoutChecks {
         @Override public boolean isEnabled() { return visible; }
         @Override public Bounds measure(MinecraftClient client, boolean editing) { return new Bounds(20, 10); }
         @Override public void paint(DrawContext context, MinecraftClient client, boolean editing) {}
+    }
+
+    private static void dynamicBounds() {
+        var panel = new TestPanel(1000);
+        panel.setHudPosition(500, 300, 1280, 720);
+        var state = new HudState(panel, 0);
+        state.baseWidth = 100;
+        state.baseHeight = 96;
+        state.measure(2);
+        state.syncPosition(2);
+        check(state.x == 500 && state.y == 300, "First measurement preserves saved coordinates");
+        float right = state.x + state.width, bottom = state.y + state.height;
+        for (float scale : new float[]{0.5f, 1, 3}) {
+            panel.setHudScale(scale);
+            for (int iteration = 0; iteration < 10; iteration++) {
+                state.baseWidth = 40;
+                state.baseHeight = 16;
+                state.measure(2);
+                state.syncPosition(2);
+                check(state.x + state.width == right && state.y + state.height == bottom,
+                        "Live content keeps the preview's bottom right corner at scale " + scale);
+                state.releaseAnchorSpace();
+                check(panel.getHudLayoutWidth() == state.width && panel.getHudLayoutHeight() == state.height,
+                        "An empty manual panel retains the extent needed to restore its corner");
+                state.baseWidth = 100;
+                state.baseHeight = 96;
+                state.measure(2);
+                state.syncPosition(2);
+                check(state.x + state.width == right && state.y + state.height == bottom,
+                        "Reopening the preview does not drift");
+            }
+        }
+        panel.setHudLayoutSize(0, 0);
+        panel.setHudPosition(200, 100, 1280, 720);
+        panel.setHudLayoutSize(200, 192);
+        panel.setHudScale(1);
+        state.baseWidth = 40;
+        state.baseHeight = 16;
+        state.measure(2);
+        state.syncPosition(2);
+        check(state.x == 320 && state.y == 260, "Restored layout extents preserve the saved corner");
+        panel.resetHudTransform();
+        state.measure(2);
+        state.syncPosition(2);
+        check(state.x == 22 && state.y == 22, "Reset starts a fresh layout without a resize offset");
     }
 
     private static void panelRegistration() {

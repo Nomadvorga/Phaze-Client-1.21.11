@@ -29,7 +29,7 @@ public final class CustomHudRenderer {
     private static final HudRegistry HUD = new HudRegistry();
     private static final HudEditor EDITOR = new HudEditor(HUD);
     static final HudLayers LAYERS = new HudLayers();
-    private static boolean typingInChat;
+    private static boolean chatOpen;
     static final HudClicks CLICKS = new HudClicks();
     static final KeystrokesRenderer KEYS = new KeystrokesRenderer(CLICKS);
 
@@ -48,7 +48,7 @@ public final class CustomHudRenderer {
     private static void resetSession() {
         resetPanels();
         lastHudEditorScreen = null;
-        typingInChat = false;
+        chatOpen = false;
         renderedThisFrame = false;
         PHAZE_HUD_PASS.reset();
         KEYS.reset();
@@ -92,9 +92,7 @@ public final class CustomHudRenderer {
         boolean editing = client != null && client.currentScreen instanceof ChatScreen
                 && client.options != null && !client.options.hudHidden;
         ChatScreen editor = editing ? (ChatScreen) client.currentScreen : null;
-        boolean typing = editor != null && editor.getFocused() instanceof net.minecraft.client.gui.widget.TextFieldWidget field
-                && !field.getText().isEmpty();
-        setTypingInChat(typing);
+        setChatOpen(editing);
         if (editor != lastHudEditorScreen) {
             EDITOR.reset(mousePressed(client));
             LAYERS.selectIsolatedHud(null);
@@ -136,6 +134,23 @@ public final class CustomHudRenderer {
     }
 
     public static void renderFrame(DrawContext context) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        boolean hidden = client == null || client.options == null || client.options.hudHidden;
+        boolean editing = client != null && client.currentScreen instanceof ChatScreen;
+        if ((hidden || !HUD.hasEnabledPanel(editing)) && !editing
+                && (hidden || !Zoom.isZoomActive() || !Zoom.getInstance().isShowCurrentZoom())
+                && vorga.phazeclient.base.util.PhazeAnnouncements.activeBanners().isEmpty()) {
+            try {
+                if (!renderedThisFrame) {
+                    renderedThisFrame = true;
+                    discardPanels();
+                }
+            } finally {
+                try { Blur.INSTANCE.endCachedFrame(); }
+                finally { PHAZE_HUD_PASS.reset(); }
+            }
+            return;
+        }
         Render2DState state;
         boolean shared;
         try {
@@ -279,7 +294,7 @@ public final class CustomHudRenderer {
             RectHudModule module = state.owner;
             if (!state.inputRegistered) HUD.registerInput(module);
             if (state.editorOnly && !frame.chatEditing()) continue;
-            if (!module.isEnabled() || hiddenWhileTyping(module)) continue;
+            if (!module.isEnabled() || hiddenInChat(module)) continue;
             renderBufferedHudInternal(context, client, frame, state);
         }
     }
@@ -311,7 +326,7 @@ public final class CustomHudRenderer {
             if (!state.registered) continue;
             RectHudModule module = state.owner;
             boolean enabled = module.isEnabled();
-            boolean hidden = enabled && hiddenWhileTyping(module);
+            boolean hidden = enabled && hiddenInChat(module);
             boolean visible = enabled && !hidden && (editing || !state.editorOnly);
             boolean blur = visible && module.hasActiveBackgroundBlur();
             // A saved extent can exist even before the first visible frame.
@@ -331,15 +346,15 @@ public final class CustomHudRenderer {
         return blurred;
     }
 
-    static void setTypingInChat(boolean typing) {
-        if (typingInChat == typing) return;
-        typingInChat = typing;
+    static void setChatOpen(boolean open) {
+        if (chatOpen == open) return;
+        chatOpen = open;
         BatchedHudBuffer.INSTANCE.invalidate();
         LAYERS.invalidateSelection();
     }
 
-    static boolean hiddenWhileTyping(RectHudModule module) {
-        return typingInChat && !module.showWhileTyping.isValue();
+    static boolean hiddenInChat(RectHudModule module) {
+        return chatOpen && module.showWhileTyping.isValue();
     }
 
     private static void cancelPanel(HudState state) {
@@ -363,7 +378,7 @@ public final class CustomHudRenderer {
         } finally {
             if (!complete) {
                 cancelPanel(state);
-                state.owner.setHudLayoutSize(0, 0);
+                state.releaseAnchorSpace();
             }
         }
     }

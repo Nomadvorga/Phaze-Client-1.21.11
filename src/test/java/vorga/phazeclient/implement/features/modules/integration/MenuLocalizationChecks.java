@@ -22,6 +22,7 @@ public final class MenuLocalizationChecks {
         String previousLocale = Lang.getActive();
         try {
             Theme settings = Theme.getInstance();
+            checkLanguageSelection(settings);
             for (String locale : new String[]{Lang.EN, Lang.RU}) {
                 Lang.setActive(locale);
                 for (String title : new String[]{"Pack Organizer", "Low HP Warning", "Auto Eat", "Custom Glint", "3D Skins", "Kill Sounds", "Settings"}) {
@@ -98,6 +99,50 @@ public final class MenuLocalizationChecks {
             Lang.setActive(previousLocale);
         }
         System.out.println("Menu localization checks passed: " + checks);
+    }
+
+    private static void checkLanguageSelection(Theme settings) {
+        SelectSetting language = settings.language;
+        String previousSelection = language.getSerializedSelection();
+        String previousLocale = Lang.getActive();
+        try {
+            language.setSelected(Lang.EN);
+            Lang.setActive(Lang.EN);
+            int[] globalChanges = {0};
+            int[] localChanges = {0};
+            try (var global = Setting.subscribeGlobal(changed -> {
+                if (changed == language) globalChanges[0]++;
+            }); var local = language.subscribe(changed -> localChanges[0]++)) {
+                check(language.getConfigId().equals("Language")
+                                && language.getList().equals(List.of(Lang.EN, Lang.RU))
+                                && language.getDefaultSelected().equals(Lang.EN),
+                        "language keeps its profile ID, choices and English default");
+                language.setSelected(Lang.RU);
+                check(Lang.getActive().equals(Lang.RU),
+                        "the actual language setting applies immediately without a menu render or sync");
+                check(language.getSerializedSelection().equals(Lang.RU), "Russian profile token is unchanged");
+                language.setSelected(Lang.RU);
+                check(globalChanges[0] == 1 && localChanges[0] == 1, "unchanged selection stays silent");
+                language.restoreSelection(Lang.EN);
+                check(Lang.getActive().equals(Lang.EN), "English profile restoration applies immediately");
+                language.restoreSelection(Lang.RU);
+                check(Lang.getActive().equals(Lang.RU), "Russian profile restoration applies immediately");
+                language.reset();
+                check(Lang.getActive().equals(Lang.EN) && !language.isModified(),
+                        "reset restores the active English default");
+                language.restoreSelection("Unavailable language");
+                check(language.getSerializedSelection().equals("Unavailable language")
+                                && language.getSelected().equals(Lang.EN) && Lang.getActive().equals(Lang.EN),
+                        "unavailable profile tokens remain preserved with the effective English fallback");
+                language.reset();
+                check(language.getSerializedSelection().equals(Lang.EN), "reset clears the preserved unavailable token");
+                check(globalChanges[0] == 6 && localChanges[0] == 6,
+                        "language application preserves one global and local notification per stored change");
+            }
+        } finally {
+            language.restoreSelection(previousSelection);
+            Lang.setActive(previousLocale);
+        }
     }
 
     private static void checkModuleGrouping() {

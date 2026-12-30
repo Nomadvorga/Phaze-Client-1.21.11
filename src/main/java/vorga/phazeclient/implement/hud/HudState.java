@@ -74,7 +74,7 @@ final class HudState {
         float scale = owner.getRenderHudScale();
         float w = owner instanceof PaperDoll ? PaperDoll.panelWidth(scale) : baseWidth * scale;
         float h = baseHeight * scale;
-        owner.setHudLayoutSize(w, h);
+        owner.resizeHudLayout(w, h);
         float factor = coordinateScale(guiScale);
         width = w * factor;
         height = h * factor;

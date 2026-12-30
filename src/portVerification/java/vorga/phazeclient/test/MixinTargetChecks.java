@@ -79,8 +79,8 @@ public final class MixinTargetChecks {
             }
         }
         for (String mixin : OPTIONAL_TARGETS.keySet()) check(registered.contains(root + mixin), mixin, "stale optional target");
-        check(registered.size() == 140 && INJECTORS.size() == 332, "1.21.11", "review changes to the 140 mixins / 332 injectors");
-        check(defaultRequire == 0 && explicitOptional == 33 && implicitOptional == 177,
+        check(registered.size() == 140 && INJECTORS.size() == 331, "1.21.11", "review changes to the 140 mixins / 331 injectors");
+        check(defaultRequire == 0 && explicitOptional == 33 && implicitOptional == 176,
                 "1.21.11", "review changes to optional injectors and defaultRequire");
         POINTS.finish(ABSENT, ERRORS);
         check(ARGUMENTS.count() == 19 && ARGUMENTS.captures() == 21,

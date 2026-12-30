@@ -30,6 +30,7 @@ public final class SelectSettingChecks {
         Object previous = gameDir.get(loader);
         gameDir.set(loader, directory);
         try {
+            panoramaSpeedDefaults();
             staticChoices();
             multipleChoices();
             legacyNames();
@@ -42,6 +43,36 @@ public final class SelectSettingChecks {
             gameDir.set(loader, previous);
         }
         System.out.println("Select setting checks passed: " + checks);
+    }
+
+    private static void panoramaSpeedDefaults() {
+        Theme theme = Theme.getInstance();
+        MenuUiSettings menu = MenuUiSettings.getInstance();
+        check(menu.getPanoramaSpeed() == 10.0D, "First launch uses ten percent panorama speed");
+        JsonObject previous = new JsonObject();
+        previous.add("modules", new JsonObject());
+        previous.addProperty("menuPanoramaSpeed", menu.getPanoramaSpeed());
+        previous.addProperty("menuPanoramaSpeedScaleVersion", MenuPreferences.PANORAMA_SPEED_SCALE_VERSION);
+        previous.addProperty("menuGuiFpsLimit", menu.getGuiFpsLimit());
+        previous.addProperty("menuGuiScale", menu.getGuiScale());
+        previous.addProperty("menuPanoramaPreset", menu.getSelectedPanoramaPresetId());
+        previous.addProperty("customMainMenuEnabled", menu.isCustomMainMenuEnabled());
+        try {
+            for (int version : List.of(0, 1, 2, 3)) {
+                JsonObject data = new JsonObject();
+                data.add("modules", new JsonObject());
+                if (version > 0) data.addProperty("menuPanoramaSpeedScaleVersion", version);
+                ConfigSnapshot.prepare(data, List.of(), menu, theme).run();
+                check(menu.getPanoramaSpeed() == 10.0D,
+                        "Missing panorama speed uses ten percent without legacy conversion v" + version);
+                data.addProperty("menuPanoramaSpeed", 7.0D);
+                ConfigSnapshot.prepare(data, List.of(), menu, theme).run();
+                double expected = version < 2 ? 70.0D : version == 2 ? 14.0D : 7.0D;
+                check(menu.getPanoramaSpeed() == expected, "Explicit panorama speed retains its migration v" + version);
+            }
+        } finally {
+            ConfigSnapshot.prepare(previous, List.of(), menu, theme).run();
+        }
     }
 
     private static void staticChoices() {

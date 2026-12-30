@@ -48,7 +48,8 @@ public final class Theme extends Module {
 
     public final SelectSetting language = new SelectSetting("Language", "UI language for menu strings")
             .value(Lang.EN, Lang.RU)
-            .selected(Lang.EN);
+            .selected(Lang.EN)
+            .onChange(Lang::setActive);
 
     public final BooleanSetting hideMyPets = new BooleanSetting(
             "Hide My Pets in First Person", "Hide your pets in first-person view").setValue(false);

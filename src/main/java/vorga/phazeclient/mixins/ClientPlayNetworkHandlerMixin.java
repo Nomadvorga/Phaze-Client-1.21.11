@@ -40,19 +40,17 @@ public abstract class ClientPlayNetworkHandlerMixin {
     @Unique private static final long PHAZE_DUP_WINDOW_MS = 2000L;
     @Unique private final Int2LongOpenHashMap phaze$recentEntityIds = new Int2LongOpenHashMap();
 
-    @Inject(method = "onGameJoin", at = @At("HEAD"))
-    private void phaze$chunkAnimatorOnGameJoin(GameJoinS2CPacket packet, CallbackInfo ci) {
-        ChunkAnimator.getInstance().resetTracker();
-    }
-
     @Inject(method = "onGameJoin", at = @At("TAIL"))
-    private void phaze$startTotemSession(GameJoinS2CPacket packet, CallbackInfo ci) {
+    private void phaze$startSession(GameJoinS2CPacket packet, CallbackInfo ci) {
+        ChunkAnimator.getInstance().resetTracker();
+        phaze$recentEntityIds.clear();
         TotemCounterHud.getInstance().clearCounters();
     }
 
-    @Inject(method = "onPlayerRespawn", at = @At("HEAD"))
+    @Inject(method = "onPlayerRespawn", at = @At("TAIL"))
     private void phaze$chunkAnimatorOnPlayerRespawn(PlayerRespawnS2CPacket packet, CallbackInfo ci) {
         ChunkAnimator.getInstance().resetTracker();
+        phaze$recentEntityIds.clear();
     }
 
     @ModifyVariable(
@@ -147,13 +145,12 @@ public abstract class ClientPlayNetworkHandlerMixin {
 
     @Inject(method = "onItemPickupAnimation", at = @At("HEAD"))
     private void phaze$logPickup(ItemPickupAnimationS2CPacket packet, CallbackInfo ci) {
-        ItemPickupLogger logger = ItemPickupLogger.getInstance();
-        if (logger == null || !logger.isEnabled()) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || !mc.isOnThread() || mc.player == null || mc.world == null) {
             return;
         }
-
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.player == null || mc.world == null) {
+        ItemPickupLogger logger = ItemPickupLogger.getInstance();
+        if (logger == null || !logger.isEnabled()) {
             return;
         }
 

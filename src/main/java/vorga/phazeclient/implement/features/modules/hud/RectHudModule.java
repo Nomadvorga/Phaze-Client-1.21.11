@@ -80,7 +80,8 @@ public abstract class RectHudModule extends Module {
     public final ColorSetting bracketColor = new ColorSetting("Bracket Color", "Color of the brackets around this value")
             .value(0xFFFFFFFF).noAlpha().visible(() -> !background.isValue() && showBrackets.isValue() && settings().contains(showBrackets) && showBrackets.isVisible());
     public final ColorSetting textColor = new ColorSetting("Text Color", "Text for this widget").value(0xFFFFFFFF).noAlpha();
-    public final BooleanSetting showWhileTyping = new BooleanSetting("Show While Typing", "Keep the panel visible while entering chat text").setValue(true);
+    public final BooleanSetting showWhileTyping = new BooleanSetting("Show While Typing", "Hide When Chat Is Open",
+            "Hide the panel whenever chat is open, even with an empty input field").setValue(false);
     public final BooleanSetting border = new BooleanSetting("Border", "Outline the background").visible(background::isValue);
     public final ValueSetting borderThickness = new ValueSetting("Border Thickness", "Width of the inner edge")
             .range(0.5f, 3f).step(0.5f).setValue(0.5f).visible(() -> background.isValue() && border.isValue());
@@ -144,6 +145,14 @@ public abstract class RectHudModule extends Module {
         hudLayoutWidth = Float.isFinite(width) ? Math.max(0, width) : 0;
         hudLayoutHeight = Float.isFinite(height) ? Math.max(0, height) : 0;
     }
+    public void resizeHudLayout(float width, float height) {
+        if (!followsHudAnchor() && (width != hudLayoutWidth || height != hudLayoutHeight)) {
+            resolveForCurrentScreen();
+            if (hudLayoutWidth > 0 && Float.isFinite(width) && width > 0) hudX += hudLayoutWidth - width;
+            if (hudLayoutHeight > 0 && Float.isFinite(height) && height > 0) hudY += hudLayoutHeight - height;
+        }
+        setHudLayoutSize(width, height);
+    }
     final HudPlacement placement() { return placement; }
 
     float topOverhang() { return 0; }
@@ -171,6 +180,7 @@ public abstract class RectHudModule extends Module {
         super(name, visibleName, category, true, false);
         otherSection = new SectionSetting(style == PanelStyle.EQUIPMENT ? "Equipment" : "Panel Size");
         placement = HudPlacement.forModule(name);
+        showWhileTyping.setLocalizationKeys("control.shared.show_while_typing.name", "control.shared.show_while_typing.description");
         this.defaultHudX = defaultHudX;
         this.defaultHudY = defaultHudY;
         this.defaultHudScale = HudScaleLimits.clamp(defaultHudScale);

@@ -103,6 +103,11 @@ public final class HolyWorldFeatureControlChecks {
                 "central enforcement synchronizes modules and closes a newly blocked detail view");
 
         ClassNode playerMixin = readClass("vorga/phazeclient/mixins/ClientPlayerEntityMixin");
+        MethodNode host = method(playerMixin, "phaze$detectHostChange");
+        int observe = callIndex(host, "vorga/phazeclient/base/util/RemoteRulesService", "observeHost");
+        check(callIndex(method(playerMixin, "onTick"), playerMixin.name, host.name) >= 0
+                        && observe >= 0 && callIndex(host, SERVICE, "onHostChange") > observe,
+                "the active rules service observes host changes before feature control refreshes");
         check(callIndex(method(playerMixin, "onTick"), playerMixin.name, "phaze$enforceServerLocks") >= 0,
                 "server locks are centrally enforced each client tick");
     }

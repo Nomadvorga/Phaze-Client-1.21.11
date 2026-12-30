@@ -716,6 +716,7 @@ public final class BossBarClientTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 check(!HudStateProbe.dragging(BossBarHud.getInstance()), "release ends the drag");
                 MODULE.renderText.setValue(false);
+                MODULE.setHudLayoutSize(0, 0);
                 MODULE.setHudPosition(80, 80, 1600, 900);
             });
             render(context, 2);

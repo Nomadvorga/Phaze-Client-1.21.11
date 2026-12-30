@@ -128,14 +128,15 @@ final class ConfigSnapshot {
     }
 
     private static Runnable prepareMenu(JsonObject data, MenuPreferences menu, Theme theme) {
-        double speed = data.has("menuPanoramaSpeed") ? ConfigScalars.finiteDouble(data.get("menuPanoramaSpeed")) : MenuPreferences.DEFAULT_PANORAMA_SPEED;
+        boolean hasSpeed = data.has("menuPanoramaSpeed");
+        double speed = hasSpeed ? ConfigScalars.finiteDouble(data.get("menuPanoramaSpeed")) : MenuPreferences.DEFAULT_PANORAMA_SPEED;
         int fps = integer(data, "menuGuiFpsLimit", MenuPreferences.DEFAULT_GUI_FPS_LIMIT);
         Float scale = data.has("menuGuiScale") ? ConfigScalars.finite(data.get("menuGuiScale")) : null;
         String preset = data.has("menuPanoramaPreset") ? ConfigScalars.text(data.get("menuPanoramaPreset")) : MenuPreferences.DEFAULT_PANORAMA_PRESET_ID;
         boolean customMenu = flag(data, "customMainMenuEnabled", MenuPreferences.DEFAULT_CUSTOM_MAIN_MENU_ENABLED);
         int version = integer(data, "menuPanoramaSpeedScaleVersion", 1);
         return () -> {
-            if (version >= MenuPreferences.PANORAMA_SPEED_SCALE_VERSION) {
+            if (!hasSpeed || version >= MenuPreferences.PANORAMA_SPEED_SCALE_VERSION) {
                 // The module has already been restored. A missing duplicate must not erase its value.
                 float saved = scale != null ? scale : theme.guiScale.getSerializedValue();
                 menu.applyConfig(speed, fps, saved, preset, customMenu);

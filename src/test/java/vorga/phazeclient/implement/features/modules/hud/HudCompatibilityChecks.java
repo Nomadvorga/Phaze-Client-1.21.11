@@ -32,6 +32,7 @@ public final class HudCompatibilityChecks {
     public static void main(String[] args) throws Exception {
         checks = 0;
         pvpHistory();
+        networkHooks();
         debugTextHooks();
         packIconDraw();
         packIconFit();
@@ -134,6 +135,28 @@ public final class HudCompatibilityChecks {
             java.nio.file.Files.deleteIfExists(file);
             java.nio.file.Files.deleteIfExists(folder);
         }
+    }
+
+    private static void networkHooks() throws Exception {
+        ClassNode player = readClass("vorga/phazeclient/mixins/ClientPlayerEntityMixin");
+        ClassNode network = readClass("vorga/phazeclient/mixins/ClientPlayNetworkHandlerMixin");
+        checkHook(player, "updateHealth", "PvpHealthHud", "onHealthUpdate");
+        checkHook(network, "onGameJoin", "TotemCounterHud", "clearCounters");
+        checkHook(network, "onEntityStatus", "TotemCounterHud", "recordPop");
+        List<MethodInsnNode> pickup = checkHook(network, "onItemPickupAnimation", "ItemPickupLogger", "onPickup");
+        check(pickup.stream().takeWhile(call -> !call.owner.endsWith("/ItemPickupLogger"))
+                        .anyMatch(call -> call.name.equals("isOnThread")),
+                "pickup checks the client thread before accessing the logger");
+    }
+
+    private static List<MethodInsnNode> checkHook(ClassNode mixin, String target, String owner, String name) {
+        List<List<MethodInsnNode>> handlers = mixin.methods.stream()
+                .filter(handler -> findInject(handler) != null && List.of(target).equals(annotationValue(findInject(handler), "method")))
+                .map(HudCompatibilityChecks::calls).toList();
+        java.util.function.Predicate<MethodInsnNode> matches = call -> call.owner.endsWith("/" + owner) && call.name.equals(name);
+        check(handlers.stream().flatMap(List::stream).filter(matches).count() == 1,
+                target + " must call " + owner + "." + name + " exactly once");
+        return handlers.stream().filter(handler -> handler.stream().anyMatch(matches)).findFirst().orElseThrow();
     }
 
     private static void debugTextHooks() throws Exception {

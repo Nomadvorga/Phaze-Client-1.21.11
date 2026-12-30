@@ -31,6 +31,7 @@ public final class HudPanelLifecycleChecks {
             reloadDuringDrag();
             hiddenRows();
             emptyAndFailedDraws();
+            manualAnchorAfterHiddenDraw();
             missingCaptureTarget();
             System.out.println("HUD panel lifecycle checks passed");
         } finally {
@@ -78,11 +79,11 @@ public final class HudPanelLifecycleChecks {
         HudState original = drawPanel(first);
         startDrag(original);
         original.animating = true;
-        first.showWhileTyping.setValue(false);
-        setTypingInChat(true);
+        first.showWhileTyping.setValue(true);
+        setChatOpen(true);
         initializePanels(List.of(replacement));
         checkReleased(original);
-        check(!hiddenWhileTyping(first) && first.getHudLayoutHeight() == 0, "removed row and chat state");
+        check(!hiddenInChat(first) && first.getHudLayoutHeight() == 0, "removed row and chat state");
         original.renderer = (context, client, frame) -> { throw new AssertionError("removed widget rendered"); };
         renderHudInternal(null, null, FRAME);
         check(!registered(first) && registered(replacement), "stale input cannot revive removed widgets");
@@ -98,25 +99,30 @@ public final class HudPanelLifecycleChecks {
     private static void hiddenRows() {
         Panel auto = new Panel(), manual = new Panel();
         manual.setHudPosition(210, 120, 1280, 720);
-        auto.showWhileTyping.setValue(false);
-        manual.showWhileTyping.setValue(false);
+        auto.showWhileTyping.setValue(true);
+        check(!hiddenInChat(auto), "closed chat never hides the panel");
+        setChatOpen(true);
+        check(hiddenInChat(auto) && !hiddenInChat(manual), "empty chat respects each panel setting");
+        setChatOpen(false);
+        check(!hiddenInChat(auto), "closing chat restores the panel");
+        manual.showWhileTyping.setValue(true);
         initializePanels(List.of(auto, manual));
         drawPanel(manual);
         auto.setHudLayoutSize(100, 60);
-        setTypingInChat(true);
+        setChatOpen(true);
         prescanBlurStateFlips(true);
         check(auto.followsHudAnchor() && auto.getHudLayoutHeight() == 0 && auto.getHudLayoutWidth() == 0,
                 "saved extent cannot reserve a hidden row before its first draw");
         check(!stateFor(manual).valid && manual.getHudLayoutWidth() == 100 && manual.getHudLayoutHeight() == 60
                 && manual.getHudX() == 210 && manual.getHudY() == 120 && !manual.followsHudAnchor(), "manual transform");
-        setTypingInChat(false);
+        setChatOpen(false);
         prescanBlurStateFlips(true);
         HudState state = drawPanel(auto);
         startDrag(state);
-        setTypingInChat(true);
+        setChatOpen(true);
         prescanBlurStateFlips(true);
         checkReleased(state);
-        check(auto.getHudLayoutHeight() == 0, "typing releases the row immediately");
+        check(auto.getHudLayoutHeight() == 0, "opening chat releases the row immediately");
     }
 
     private static void emptyAndFailedDraws() {
@@ -142,6 +148,21 @@ public final class HudPanelLifecycleChecks {
         checkReleased(state);
         check(panel.getHudLayoutWidth() == 0, "empty draw released layout");
         check(drawPanel(panel) == state, "successful retry reuses the registered state");
+    }
+
+    private static void manualAnchorAfterHiddenDraw() {
+        Panel panel = new Panel();
+        panel.setHudPosition(590, 330, 1280, 720);
+        initializePanels(List.of(panel));
+        HudState state = drawPanel(panel);
+        dispatch(panel, () -> layout(panel, FRAME, 20, 10));
+        check(state.x == 650 && state.y == 370, "Live content shares the preview's bottom right corner");
+        dispatch(panel, () -> {});
+        checkReleased(state);
+        check(panel.getHudLayoutWidth() == 40 && panel.getHudLayoutHeight() == 20,
+                "Invisible manual HUD retains its anchor extent without a hit area");
+        drawPanel(panel);
+        check(state.x == 590 && state.y == 330, "Preview returns to its original position after disappearing");
     }
 
     private static void missingCaptureTarget() throws ReflectiveOperationException {

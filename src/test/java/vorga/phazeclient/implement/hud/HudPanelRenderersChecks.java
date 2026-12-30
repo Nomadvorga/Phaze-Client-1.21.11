@@ -99,7 +99,7 @@ public final class HudPanelRenderersChecks {
             var selected = stateFor(fps);
             LAYERS.selectIsolatedHud(selected);
             CLICKS.update(true, true, true, false, 42);
-            setTypingInChat(true);
+            setChatOpen(true);
             float width = fps.getHudLayoutWidth();
             releaseWorld();
             releaseWorld();
