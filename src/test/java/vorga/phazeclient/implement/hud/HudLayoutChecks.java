@@ -373,7 +373,23 @@ public final class HudLayoutChecks {
         armor.horizontal.reset();
         slots.measure(null, armor, 3, 100, false);
         check(slots.width() == 120 && slots.iconX(2, true) == 104, "Vertical equipment shares one edge");
-        check(EquipmentLayout.measure(false, "Auto", 0, false).height(6) == 96, "Two hands and four armor slots");
+        check(slots.height() == 48 && slots.iconY(0) == 0, "No extra space without a background");
+        armor.background.setValue(true);
+        try {
+            slots.measure(null, armor, 6, 0, false);
+            check(slots.height() == 100 && slots.iconY(0) == 2 && slots.height() - slots.iconY(5) - 16 == 2,
+                    "Six slots have equal top and bottom insets");
+            slots.measure(null, armor, 2, 24, true);
+            check(slots.height() == 40 && slots.labelY(0) == 2 && slots.iconY(1) == 21,
+                    "Two-line labels and icons move together");
+            armor.horizontal.setValue(true);
+            slots.measure(null, armor, 3, 100, false);
+            check(slots.height() == 20 && slots.iconY(0) == 2 && slots.iconY(2) == 2,
+                    "Horizontal slots share equal top and bottom insets");
+        } finally {
+            armor.horizontal.reset();
+            armor.background.reset();
+        }
         for (String side : List.of("Auto", "Left", "Right", "Top", "Bottom")) {
             for (boolean horizontal : List.of(false, true)) {
                 for (boolean rightHalf : List.of(false, true)) {

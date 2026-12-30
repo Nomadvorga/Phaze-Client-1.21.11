@@ -190,7 +190,7 @@ public final class WorldRenderBenchmarkScenes implements AutoCloseable {
                 NametagHud module = NametagHud.getInstance();
                 module.background.setValue(!low);
                 module.backgroundBlurRadius.setValue(low ? 0 : high ? 32 : 8);
-                module.backgroundOpacity.setValue(high ? 100 : 60);
+                module.backgroundColor.setColor(high ? 0x40000000 : 0x26000000);
                 module.nametagTextShadow.setValue(high);
                 spawnFixtures(scene.entities(), false);
             }

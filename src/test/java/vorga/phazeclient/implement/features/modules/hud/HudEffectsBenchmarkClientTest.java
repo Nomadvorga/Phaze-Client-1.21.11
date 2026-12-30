@@ -277,10 +277,9 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
         result.put("framebufferWidth", client.getWindow().getFramebufferWidth());
         result.put("framebufferHeight", client.getWindow().getFramebufferHeight());
         result.put("guiScale", client.options.getGuiScale().getValue());
-        boolean legacyGradients = FpsHud.getInstance().backgroundPreset.getList().contains("Gradient");
         result.put("expectedBatchRefreshHz", WIDGETS_OFF ? 0 : 120);
-        result.put("hudBackgroundModel", legacyGradients ? "legacy-gradient" : "solid");
-        result.put("cornerRadiusMultiplier", legacyGradients ? 1.0 : 0.5);
+        result.put("hudBackgroundModel", "solid");
+        result.put("cornerRadiusMultiplier", 0.5);
         result.put("viewDistance", 2);
         result.put("simulationDistance", 5);
         result.put("vsync", false);
@@ -314,15 +313,9 @@ public final class HudEffectsBenchmarkClientTest implements FabricClientGameTest
             JsonObject loaded = actual.getAsJsonObject(module.getName());
             check(loaded.get("hud_scale").getAsFloat() == profile.scale(), "HUD scale mismatch: " + module.getName());
             JsonObject settings = loaded.getAsJsonObject("settings");
-            boolean legacyGradients = module instanceof RectHudModule rect && rect.backgroundPreset.getList().contains("Gradient");
-            JsonObject expectedSettings = expected.getAsJsonObject("settings").deepCopy();
-            if (!legacyGradients && expectedSettings.has("Background Preset")
-                    && "Gradient".equals(expectedSettings.get("Background Preset").getAsString())) {
-                expectedSettings.addProperty("Background Preset", "Custom Color");
-                expectedSettings.add("Custom Background Color", expectedSettings.get("Gradient Start Color"));
-            }
+            JsonObject expectedSettings = HudBackgroundMigration.migrate((RectHudModule) module,
+                    expected.getAsJsonObject("settings"), !profile.config().has("settingsVersion"));
             for (var setting : expectedSettings.entrySet()) {
-                if (!legacyGradients && setting.getKey().startsWith("Gradient ")) continue;
                 check(settings.has(setting.getKey()) && equalSetting(setting.getValue(), settings.get(setting.getKey())),
                         "Source HUD setting failed to load: " + module.getName() + " / " + setting.getKey());
             }

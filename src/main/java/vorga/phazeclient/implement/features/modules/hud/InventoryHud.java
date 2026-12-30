@@ -31,11 +31,7 @@ public final class InventoryHud extends RectHudModule {
 
         super("inventory_hud", "Inventory");
 
-        backgroundPreset.setVisible(() -> background.isValue() && (compact.isValue() || tintPanel.isValue()));
-        colorBrightness.setVisible(() -> background.isValue() && (compact.isValue() || tintPanel.isValue())
-                && !isVanillaPreset() && !isCustomColorPreset());
-        backgroundOpacity.setVisible(() -> background.isValue() && (compact.isValue() || tintPanel.isValue()) && !isVanillaPreset());
-        customBackgroundColor.setVisible(() -> background.isValue() && (compact.isValue() || tintPanel.isValue()) && isCustomColorPreset());
+        backgroundColor.setVisible(() -> background.isValue() && (compact.isValue() || tintPanel.isValue()));
         backgroundBlurRadius.setVisible(() -> false);
         textShadow.setVisible(drawCounts::isValue);
         textColor.setVisible(drawCounts::isValue);

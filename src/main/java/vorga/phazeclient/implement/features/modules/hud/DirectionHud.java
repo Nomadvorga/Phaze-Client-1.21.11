@@ -61,10 +61,7 @@ public final class DirectionHud extends RectHudModule implements HudContent {
         border.visible(this::drawsBackground);
         borderColor.visible(() -> drawsBackground() && border.isValue());
         borderThickness.visible(borderColor::isVisible);
-        backgroundPreset.visible(this::drawsBackground);
-        colorBrightness.visible(() -> drawsBackground() && !isVanillaPreset() && !isCustomColorPreset());
-        customBackgroundColor.visible(() -> drawsBackground() && isCustomColorPreset());
-        backgroundOpacity.visible(() -> drawsBackground() && !isVanillaPreset());
+        backgroundColor.visible(this::drawsBackground);
         backgroundBlurRadius.visible(this::drawsBackground);
         cornerRounding.visible(this::drawsBackground);
         setup(mainSection, style, showWithTab, background, border, borderThickness, borderColor,
@@ -93,9 +90,6 @@ public final class DirectionHud extends RectHudModule implements HudContent {
     private boolean dial() { return style.isSelected("Compass"); }
     private boolean legacy() { return style.isSelected("Legacy"); }
     @Override public boolean drawsBackground() { return !legacy() && background.isValue(); }
-    @Override public int getResolvedBackgroundColor(MinecraftClient client) {
-        return isVanillaPreset() ? 0x6F000000 : super.getResolvedBackgroundColor(client);
-    }
     @Override public String getIcon() { return "direction_hud.png"; }
     @Override public String getDescription() { return "Shows your heading, nearby teammates and marked destinations"; }
 

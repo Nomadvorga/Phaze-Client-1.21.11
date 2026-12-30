@@ -48,10 +48,12 @@ record EquipmentLayout(boolean horizontal, String side, int cellWidth, int cellH
 
     /** Reused by the equipment pass. All positions remain in the panel's local coordinate system. */
     static final class Slots {
+        private static final int BACKGROUND_VERTICAL_INSET = 2;
         private final EquipmentLayout[] cells = new EquipmentLayout[6];
         private final int[] labelWidths = new int[6];
         private final int[] x = new int[6], y = new int[6];
         private int width, height;
+        private int protectionY;
         private String protection;
 
         void include(int index, int labelWidth) {
@@ -63,21 +65,24 @@ record EquipmentLayout(boolean horizontal, String side, int cellWidth, int cellH
             String side = module.labelPosition.getSelected();
             EquipmentLayout common = EquipmentLayout.measure(horizontal, side, labelWidth, twoLines);
             width = 0;
-            height = 0;
+            int verticalInset = count > 0 && module.drawsBackground() ? BACKGROUND_VERTICAL_INSET : 0;
+            height = verticalInset;
             for (int i = 0; i < count; i++) {
                 int slotWidth = horizontal ? labelWidths[i] : labelWidth;
                 var cell = slotWidth == labelWidth ? common : EquipmentLayout.measure(horizontal, side, slotWidth, twoLines);
                 cells[i] = cell;
                 x[i] = horizontal ? width : 0;
-                y[i] = horizontal ? 0 : height;
+                y[i] = horizontal ? verticalInset : height;
                 width = Math.max(width, x[i] + cell.cellWidth);
                 height = Math.max(height, y[i] + cell.cellHeight);
             }
             protection = module.showProtection.isValue() ? protectionText(client, module.showToughness.isValue()) : null;
             if (protection != null) {
                 width = Math.max(width, Math.max(56, client.textRenderer.getWidth(protection) + 8));
+                protectionY = height + 5;
                 height += 18;
             }
+            height += verticalInset;
         }
 
         int width() { return width; }
@@ -90,7 +95,7 @@ record EquipmentLayout(boolean horizontal, String side, int cellWidth, int cellH
         void drawProtection(DrawContext context, MinecraftClient client, ArmorHud module) {
             if (protection == null) return;
             int left = (width - client.textRenderer.getWidth(protection)) / 2;
-            context.drawText(client.textRenderer, protection, left, height - 13, module.textColor.getColor(), module.textShadow.isValue());
+            context.drawText(client.textRenderer, protection, left, protectionY, module.textColor.getColor(), module.textShadow.isValue());
         }
     }
 

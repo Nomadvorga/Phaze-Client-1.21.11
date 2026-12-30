@@ -7,15 +7,12 @@ import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
-import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.api.system.hud.HudScaleLimits;
 import vorga.phazeclient.api.system.hud.HudPositionMath;
-import vorga.phazeclient.implement.menu.MenuPalettes;
 
 public abstract class RectHudModule extends Module {
     public static final float MAX_HUD_SCALE = HudScaleLimits.MAX;
-    static final float DEFAULT_BACKGROUND_OPACITY = 111.0F / 255.0F;
     private static final int PANEL_WIDTH = 56;
     private static final int PANEL_HEIGHT = 18;
     private static final int TEXT_INSET = 4;
@@ -87,27 +84,8 @@ public abstract class RectHudModule extends Module {
             .range(0.5f, 3f).step(0.5f).setValue(0.5f).visible(() -> background.isValue() && border.isValue());
     public final ColorSetting borderColor = new ColorSetting("Border Color", "Tint the edge of the panel")
             .value(0x9F000000).visible(() -> background.isValue() && border.isValue());
-    public final SelectSetting backgroundPreset = createBackgroundPreset(background);
-
-    static SelectSetting createBackgroundPreset(BooleanSetting background) {
-        return new SelectSetting("Background Preset", "Choose preset background style")
-            .value(MenuPalettes.hudPresetNames())
-            .selected("Vanilla")
-            .visible(() -> background.isValue());
-    }
-    public final ValueSetting colorBrightness = new ValueSetting("Color Brightness", "Adjust main color brightness")
-            .range(0, 200)
-            .setValue(100)
-            .visible(() -> background.isValue() && !isVanillaPreset() && !isCustomColorPreset());
-    public final ValueSetting backgroundOpacity = new ValueSetting("Background Opacity", "Custom background opacity")
-            .range(0, 100)
-            .setValue(50)
-            .visible(() -> background.isValue() && !isVanillaPreset());
-    public final ColorSetting customBackgroundColor = new ColorSetting("Custom Background Color", "Color used by the custom HUD background")
-            .value(0xFF203447)
-            .noAlpha()
-            .popupRow()
-            .visible(() -> background.isValue() && isCustomColorPreset());
+    public final ColorSetting backgroundColor = new ColorSetting("Background Color", "Fill color")
+            .value(0x6F000000).popupRow().visible(background::isValue);
     public final ValueSetting backgroundBlurRadius = new ValueSetting("Background Blur Radius", "Blur radius for HUD background")
             .range(0.0f, 32.0f)
             .step(0.25f)
@@ -189,12 +167,10 @@ public abstract class RectHudModule extends Module {
         this.hudScale = this.defaultHudScale;
         if (style == PanelStyle.EQUIPMENT) {
             background.setDefaultValue(false).setValue(false);
-            backgroundOpacity.setDefaultValue(30f).setValue(30);
             return; // Armor declares its own sections, including the common settings.
         }
         if (style == PanelStyle.MODEL) {
-            setup(mainSection, textShadow, background, showBrackets, colorSection, backgroundPreset, colorBrightness, backgroundOpacity,
-                    customBackgroundColor, backgroundBlurRadius, otherSection, cornerRounding);
+            setup(mainSection, textShadow, background, showBrackets, colorSection, backgroundColor, backgroundBlurRadius, otherSection, cornerRounding);
             return;
         }
         setup(mainSection, background, border, borderThickness, borderColor);
@@ -208,9 +184,8 @@ public abstract class RectHudModule extends Module {
     }
 
     protected final void setupHudBackground() {
-        setup(colorSection, backgroundPreset, customBackgroundColor, colorBrightness, backgroundOpacity,
+        setup(colorSection, backgroundColor,
                 backgroundBlurRadius, cornerRounding);
-        pair(colorBrightness, backgroundOpacity);
         pair(backgroundBlurRadius, cornerRounding);
     }
 
@@ -316,37 +291,8 @@ public abstract class RectHudModule extends Module {
         }
     }
 
-    public int getResolvedBackgroundColor(MinecraftClient client) {
-        if (isVanillaPreset()) {
-            return client.options.getTextBackgroundColor(DEFAULT_BACKGROUND_OPACITY);
-        }
-        if (isCustomColorPreset()) {
-            return applyColorOptions(customBackgroundColor.getColor());
-        }
-        var palette = MenuPalettes.byName(backgroundPreset.getSelected());
-        int presetColor = adjustBrightness(palette.chipActive(), colorBrightness.getValue() / 100.0f);
-        int alpha = MathHelper.clamp(Math.round((backgroundOpacity.getValue() / 100.0f) * 255.0f), 0, 255);
-        return (alpha << 24) | (presetColor & 0x00FFFFFF);
-    }
-
-    protected boolean isVanillaPreset() {
-        return "Vanilla".equalsIgnoreCase(backgroundPreset.getSelected());
-    }
-
-    public boolean isCustomColorPreset() {
-        return "Custom Color".equalsIgnoreCase(backgroundPreset.getSelected());
-    }
-
-    private int applyColorOptions(int color) {
-        int alpha = MathHelper.clamp(Math.round(((color >>> 24) & 0xFF) * (backgroundOpacity.getValue() / 100.0F)), 0, 255);
-        return (alpha << 24) | (color & 0x00FFFFFF);
-    }
-
-    private static int adjustBrightness(int color, float multiplier) {
-        int r = MathHelper.clamp(Math.round(((color >>> 16) & 0xFF) * multiplier), 0, 255);
-        int g = MathHelper.clamp(Math.round(((color >>> 8) & 0xFF) * multiplier), 0, 255);
-        int b = MathHelper.clamp(Math.round((color & 0xFF) * multiplier), 0, 255);
-        return (r << 16) | (g << 8) | b;
+    public final int getResolvedBackgroundColor(MinecraftClient client) {
+        return backgroundColor.getColor();
     }
 
     private void syncStoredHudRatios() {

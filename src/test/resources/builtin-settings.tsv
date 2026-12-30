@@ -27,15 +27,12 @@ armor_hud/Armor Durability	BooleanSetting
 armor_hud/Armor Toughness	BooleanSetting
 armor_hud/Background	BooleanSetting
 armor_hud/Background Blur Radius	ValueSetting
-armor_hud/Background Opacity	ValueSetting
-armor_hud/Background Preset	SelectSetting
+armor_hud/Background Color	ColorSetting
 armor_hud/Border	BooleanSetting
 armor_hud/Border Color	ColorSetting
 armor_hud/Border Thickness	ValueSetting
-armor_hud/Color Brightness	ValueSetting
 armor_hud/Color By Durability	BooleanSetting
 armor_hud/Corner Rounding	ValueSetting
-armor_hud/Custom Background Color	ColorSetting
 armor_hud/Durability Mode	SelectSetting
 armor_hud/Hide Unbreakable	BooleanSetting
 armor_hud/Horizontal	BooleanSetting
@@ -64,14 +61,11 @@ aspect_ratio/Use Preset	BooleanSetting
 auc_helper/Bind	BindSetting
 audio_subtitles_hud/Background	BooleanSetting
 audio_subtitles_hud/Background Blur Radius	ValueSetting
-audio_subtitles_hud/Background Opacity	ValueSetting
-audio_subtitles_hud/Background Preset	SelectSetting
+audio_subtitles_hud/Background Color	ColorSetting
 audio_subtitles_hud/Border	BooleanSetting
 audio_subtitles_hud/Border Color	ColorSetting
 audio_subtitles_hud/Border Thickness	ValueSetting
-audio_subtitles_hud/Color Brightness	ValueSetting
 audio_subtitles_hud/Corner Rounding	ValueSetting
-audio_subtitles_hud/Custom Background Color	ColorSetting
 audio_subtitles_hud/Text Color	ColorSetting
 audio_subtitles_hud/Text Shadow	BooleanSetting
 auto_gg/Delay (ms)	ValueSetting
@@ -327,15 +321,12 @@ color_correction/Temperature	ValueSetting
 color_correction/Vibrance	ValueSetting
 combo_counter_hud/Background	BooleanSetting
 combo_counter_hud/Background Blur Radius	ValueSetting
-combo_counter_hud/Background Opacity	ValueSetting
-combo_counter_hud/Background Preset	SelectSetting
+combo_counter_hud/Background Color	ColorSetting
 combo_counter_hud/Border	BooleanSetting
 combo_counter_hud/Border Color	ColorSetting
 combo_counter_hud/Border Thickness	ValueSetting
 combo_counter_hud/Bracket Color	ColorSetting
-combo_counter_hud/Color Brightness	ValueSetting
 combo_counter_hud/Corner Rounding	ValueSetting
-combo_counter_hud/Custom Background Color	ColorSetting
 combo_counter_hud/Fixed Height	BooleanSetting
 combo_counter_hud/Fixed Width	BooleanSetting
 combo_counter_hud/Panel Height	ValueSetting
@@ -357,8 +348,7 @@ consumable/Arrow Counter/Text Color	ColorSetting
 consumable/Arrow Counter/Text Side	SelectSetting
 consumable/Background	BooleanSetting
 consumable/Background Blur Radius	ValueSetting
-consumable/Background Opacity	ValueSetting
-consumable/Background Preset	SelectSetting
+consumable/Background Color	ColorSetting
 consumable/Border	BooleanSetting
 consumable/Border Color	ColorSetting
 consumable/Border Thickness	ValueSetting
@@ -374,9 +364,7 @@ consumable/Chorus Fruit Counter/Offset X	ValueSetting
 consumable/Chorus Fruit Counter/Offset Y	ValueSetting
 consumable/Chorus Fruit Counter/Text Color	ColorSetting
 consumable/Chorus Fruit Counter/Text Side	SelectSetting
-consumable/Color Brightness	ValueSetting
 consumable/Corner Rounding	ValueSetting
-consumable/Custom Background Color	ColorSetting
 consumable/Egg Counter	GroupSetting
 consumable/Egg Counter/Background	BooleanSetting
 consumable/Egg Counter/Background Color	ColorSetting
@@ -533,8 +521,7 @@ cooldowns/Text Position	SelectSetting
 cooldowns/Text Shadow	BooleanSetting
 coordinates_hud/Background	BooleanSetting
 coordinates_hud/Background Blur Radius	ValueSetting
-coordinates_hud/Background Opacity	ValueSetting
-coordinates_hud/Background Preset	SelectSetting
+coordinates_hud/Background Color	ColorSetting
 coordinates_hud/Biome Label Color	ColorSetting
 coordinates_hud/Biome Left Inset	ValueSetting
 coordinates_hud/Biome Top Inset	ValueSetting
@@ -547,11 +534,9 @@ coordinates_hud/C Label Color	ColorSetting
 coordinates_hud/C Left Inset	ValueSetting
 coordinates_hud/C Top Inset	ValueSetting
 coordinates_hud/C Value Color	ColorSetting
-coordinates_hud/Color Brightness	ValueSetting
 coordinates_hud/Coordinate Label Color	ColorSetting
 coordinates_hud/Copy Coordinates	BindSetting
 coordinates_hud/Corner Rounding	ValueSetting
-coordinates_hud/Custom Background Color	ColorSetting
 coordinates_hud/Decimal Coordinates	BooleanSetting
 coordinates_hud/Display Items	MultiSelectSetting
 coordinates_hud/Edit Row	SelectSetting
@@ -583,15 +568,12 @@ coordinates_hud/Z Top Inset	ValueSetting
 coordinates_hud/Z Value Color	ColorSetting
 cps_hud/Background	BooleanSetting
 cps_hud/Background Blur Radius	ValueSetting
-cps_hud/Background Opacity	ValueSetting
-cps_hud/Background Preset	SelectSetting
+cps_hud/Background Color	ColorSetting
 cps_hud/Border	BooleanSetting
 cps_hud/Border Color	ColorSetting
 cps_hud/Border Thickness	ValueSetting
 cps_hud/Bracket Color	ColorSetting
-cps_hud/Color Brightness	ValueSetting
 cps_hud/Corner Rounding	ValueSetting
-cps_hud/Custom Background Color	ColorSetting
 cps_hud/Fixed Height	BooleanSetting
 cps_hud/Fixed Width	BooleanSetting
 cps_hud/Ignore Cancelled Clicks	BooleanSetting
@@ -612,15 +594,12 @@ custom_fog/Distance	ValueSetting
 custom_fog/Fog Color	ColorSetting
 day_counter_hud/Background	BooleanSetting
 day_counter_hud/Background Blur Radius	ValueSetting
-day_counter_hud/Background Opacity	ValueSetting
-day_counter_hud/Background Preset	SelectSetting
+day_counter_hud/Background Color	ColorSetting
 day_counter_hud/Border	BooleanSetting
 day_counter_hud/Border Color	ColorSetting
 day_counter_hud/Border Thickness	ValueSetting
 day_counter_hud/Bracket Color	ColorSetting
-day_counter_hud/Color Brightness	ValueSetting
 day_counter_hud/Corner Rounding	ValueSetting
-day_counter_hud/Custom Background Color	ColorSetting
 day_counter_hud/Fixed Height	BooleanSetting
 day_counter_hud/Panel Height	ValueSetting
 day_counter_hud/Reverse Order	BooleanSetting
@@ -635,15 +614,12 @@ death_coords/Play Sound	BooleanSetting
 death_coords/Prefix	TextSetting
 direction_hud/Background	BooleanSetting
 direction_hud/Background Blur Radius	ValueSetting
-direction_hud/Background Opacity	ValueSetting
-direction_hud/Background Preset	SelectSetting
+direction_hud/Background Color	ColorSetting
 direction_hud/Bold Directions	BooleanSetting
 direction_hud/Border	BooleanSetting
 direction_hud/Border Color	ColorSetting
 direction_hud/Border Thickness	ValueSetting
-direction_hud/Color Brightness	ValueSetting
 direction_hud/Corner Rounding	ValueSetting
-direction_hud/Custom Background Color	ColorSetting
 direction_hud/External Markers	SelectSetting
 direction_hud/HUD Style	SelectSetting
 direction_hud/Marker Color	ColorSetting
@@ -693,15 +669,12 @@ fast_swap/Trapka Key	BindSetting
 fast_swap/Turtle Grip Key	BindSetting
 fps_hud/Background	BooleanSetting
 fps_hud/Background Blur Radius	ValueSetting
-fps_hud/Background Opacity	ValueSetting
-fps_hud/Background Preset	SelectSetting
+fps_hud/Background Color	ColorSetting
 fps_hud/Border	BooleanSetting
 fps_hud/Border Color	ColorSetting
 fps_hud/Border Thickness	ValueSetting
 fps_hud/Bracket Color	ColorSetting
-fps_hud/Color Brightness	ValueSetting
 fps_hud/Corner Rounding	ValueSetting
-fps_hud/Custom Background Color	ColorSetting
 fps_hud/Fixed Height	BooleanSetting
 fps_hud/Fixed Width	BooleanSetting
 fps_hud/Panel Height	ValueSetting
@@ -737,16 +710,13 @@ healing_helper/Gapple Saturation	ValueSetting
 healing_helper/Healing Potion HP	ValueSetting
 health_indicator/Background	BooleanSetting
 health_indicator/Background Blur Radius	ValueSetting
-health_indicator/Background Opacity	ValueSetting
-health_indicator/Background Preset	SelectSetting
+health_indicator/Background Color	ColorSetting
 health_indicator/Border	BooleanSetting
 health_indicator/Border Color	ColorSetting
 health_indicator/Border Thickness	ValueSetting
 health_indicator/Bracket Color	ColorSetting
-health_indicator/Color Brightness	ValueSetting
 health_indicator/Color By HP	BooleanSetting
 health_indicator/Corner Rounding	ValueSetting
-health_indicator/Custom Background Color	ColorSetting
 health_indicator/Fixed Height	BooleanSetting
 health_indicator/Fixed Width	BooleanSetting
 health_indicator/HP Prefix	BooleanSetting
@@ -794,15 +764,12 @@ horse_stats_hud/Speed Color	ColorSetting
 horse_stats_hud/Text Color	ColorSetting
 inventory_hud/Background	BooleanSetting
 inventory_hud/Background Blur Radius	ValueSetting
-inventory_hud/Background Opacity	ValueSetting
-inventory_hud/Background Preset	SelectSetting
+inventory_hud/Background Color	ColorSetting
 inventory_hud/Border	BooleanSetting
 inventory_hud/Border Color	ColorSetting
 inventory_hud/Border Thickness	ValueSetting
 inventory_hud/Bracket Color	ColorSetting
-inventory_hud/Color Brightness	ValueSetting
 inventory_hud/Compact Grid	BooleanSetting
-inventory_hud/Custom Background Color	ColorSetting
 inventory_hud/Grid Color	ColorSetting
 inventory_hud/Item Counts	BooleanSetting
 inventory_hud/Show Brackets	BooleanSetting
@@ -840,14 +807,11 @@ item_pickup_logger/Only Rare	BooleanSetting
 item_scroller/Delay (ms)	ValueSetting
 item_tracker_hud/Background	BooleanSetting
 item_tracker_hud/Background Blur Radius	ValueSetting
-item_tracker_hud/Background Opacity	ValueSetting
-item_tracker_hud/Background Preset	SelectSetting
+item_tracker_hud/Background Color	ColorSetting
 item_tracker_hud/Border	BooleanSetting
 item_tracker_hud/Border Color	ColorSetting
 item_tracker_hud/Border Thickness	ValueSetting
-item_tracker_hud/Color Brightness	ValueSetting
 item_tracker_hud/Corner Rounding	ValueSetting
-item_tracker_hud/Custom Background Color	ColorSetting
 item_tracker_hud/Gain Color	ColorSetting
 item_tracker_hud/Ignore Slots	TextSetting
 item_tracker_hud/Item Blacklist	TextSetting
@@ -864,15 +828,12 @@ keystrokes_hud/Animation Start Color	ColorSetting
 keystrokes_hud/Animation Type	SelectSetting
 keystrokes_hud/Background	BooleanSetting
 keystrokes_hud/Background Blur Radius	ValueSetting
-keystrokes_hud/Background Opacity	ValueSetting
-keystrokes_hud/Background Preset	SelectSetting
+keystrokes_hud/Background Color	ColorSetting
 keystrokes_hud/Border	BooleanSetting
 keystrokes_hud/Border Color	ColorSetting
 keystrokes_hud/Border Thickness	ValueSetting
 keystrokes_hud/Box Size	ValueSetting
-keystrokes_hud/Color Brightness	ValueSetting
 keystrokes_hud/Corner Rounding	ValueSetting
-keystrokes_hud/Custom Background Color	ColorSetting
 keystrokes_hud/Duration	ValueSetting
 keystrokes_hud/Inner Border	BooleanSetting
 keystrokes_hud/Left CPS	BooleanSetting
@@ -901,13 +862,10 @@ low_health_warning/Threshold (HP)	ValueSetting
 mace_indicator/Opacity	ValueSetting
 markers_hud/Animate Marker	BooleanSetting
 markers_hud/Background	BooleanSetting
-markers_hud/Background Opacity	ValueSetting
-markers_hud/Background Preset	SelectSetting
+markers_hud/Background Color	ColorSetting
 markers_hud/Chat Notify	BooleanSetting
 markers_hud/Clear Markers	BindSetting
-markers_hud/Color Brightness	ValueSetting
 markers_hud/Compact Mode	BooleanSetting
-markers_hud/Custom Background Color	ColorSetting
 markers_hud/Danger Color	ColorSetting
 markers_hud/Description Display	SelectSetting
 markers_hud/Ding Volume	ValueSetting
@@ -928,16 +886,13 @@ markers_hud/Text Shadow	BooleanSetting
 markers_hud/Visible Duration	ValueSetting
 memory_hud/Background	BooleanSetting
 memory_hud/Background Blur Radius	ValueSetting
-memory_hud/Background Opacity	ValueSetting
-memory_hud/Background Preset	SelectSetting
+memory_hud/Background Color	ColorSetting
 memory_hud/Border	BooleanSetting
 memory_hud/Border Color	ColorSetting
 memory_hud/Border Thickness	ValueSetting
 memory_hud/Bracket Color	ColorSetting
 memory_hud/Color Based On Usage	BooleanSetting
-memory_hud/Color Brightness	ValueSetting
 memory_hud/Corner Rounding	ValueSetting
-memory_hud/Custom Background Color	ColorSetting
 memory_hud/Display Mode	SelectSetting
 memory_hud/Fixed Height	BooleanSetting
 memory_hud/High Usage Color	ColorSetting
@@ -995,15 +950,12 @@ mouseclicker/Hand	SelectSetting
 movement_speed_hud/Averaging Period	ValueSetting
 movement_speed_hud/Background	BooleanSetting
 movement_speed_hud/Background Blur Radius	ValueSetting
-movement_speed_hud/Background Opacity	ValueSetting
-movement_speed_hud/Background Preset	SelectSetting
+movement_speed_hud/Background Color	ColorSetting
 movement_speed_hud/Border	BooleanSetting
 movement_speed_hud/Border Color	ColorSetting
 movement_speed_hud/Border Thickness	ValueSetting
 movement_speed_hud/Bracket Color	ColorSetting
-movement_speed_hud/Color Brightness	ValueSetting
 movement_speed_hud/Corner Rounding	ValueSetting
-movement_speed_hud/Custom Background Color	ColorSetting
 movement_speed_hud/Fixed Height	BooleanSetting
 movement_speed_hud/Fixed Width	BooleanSetting
 movement_speed_hud/Only Use Ground Speed	BooleanSetting
@@ -1017,10 +969,7 @@ movement_speed_hud/Text Shadow	BooleanSetting
 movement_speed_hud/Use Average Velocity	BooleanSetting
 nametag_hud/Background	BooleanSetting
 nametag_hud/Background Blur Radius	ValueSetting
-nametag_hud/Background Opacity	ValueSetting
-nametag_hud/Background Preset	SelectSetting
-nametag_hud/Color Brightness	ValueSetting
-nametag_hud/Custom Background Color	ColorSetting
+nametag_hud/Background Color	ColorSetting
 nametag_hud/Hide in F1	BooleanSetting
 nametag_hud/Nametag Text Shadow	BooleanSetting
 nametag_hud/Own Nametag Color	ColorSetting
@@ -1046,16 +995,13 @@ oldanimations/Swing Speed	ValueSetting
 oldanimations/Sword Blocking	BooleanSetting
 pack_display_hud/Background	BooleanSetting
 pack_display_hud/Background Blur Radius	ValueSetting
-pack_display_hud/Background Opacity	ValueSetting
-pack_display_hud/Background Preset	SelectSetting
+pack_display_hud/Background Color	ColorSetting
 pack_display_hud/Border	BooleanSetting
 pack_display_hud/Border Color	ColorSetting
 pack_display_hud/Border Thickness	ValueSetting
 pack_display_hud/Bracket Color	ColorSetting
 pack_display_hud/Center Title	BooleanSetting
-pack_display_hud/Color Brightness	ValueSetting
 pack_display_hud/Corner Rounding	ValueSetting
-pack_display_hud/Custom Background Color	ColorSetting
 pack_display_hud/Description Color	ColorSetting
 pack_display_hud/Description Color Mode	SelectSetting
 pack_display_hud/Keep Formatting	MultiSelectSetting
@@ -1077,11 +1023,8 @@ pack_organizer/Search Bar	BooleanSetting
 paper_doll/Auto Hide	BooleanSetting
 paper_doll/Background	BooleanSetting
 paper_doll/Background Blur Radius	ValueSetting
-paper_doll/Background Opacity	ValueSetting
-paper_doll/Background Preset	SelectSetting
-paper_doll/Color Brightness	ValueSetting
+paper_doll/Background Color	ColorSetting
 paper_doll/Corner Rounding	ValueSetting
-paper_doll/Custom Background Color	ColorSetting
 paper_doll/Doll Head Locked	SelectSetting
 paper_doll/Hide During F3	BooleanSetting
 paper_doll/Hide During Screens	BooleanSetting
@@ -1097,15 +1040,12 @@ pickaxe_notifier/Play Sound	BooleanSetting
 ping_hud/Average Samples	ValueSetting
 ping_hud/Background	BooleanSetting
 ping_hud/Background Blur Radius	ValueSetting
-ping_hud/Background Opacity	ValueSetting
-ping_hud/Background Preset	SelectSetting
+ping_hud/Background Color	ColorSetting
 ping_hud/Border	BooleanSetting
 ping_hud/Border Color	ColorSetting
 ping_hud/Border Thickness	ValueSetting
 ping_hud/Bracket Color	ColorSetting
-ping_hud/Color Brightness	ValueSetting
 ping_hud/Corner Rounding	ValueSetting
-ping_hud/Custom Background Color	ColorSetting
 ping_hud/Dynamic Icon Color	BooleanSetting
 ping_hud/Dynamic Ping Color	BooleanSetting
 ping_hud/Extreme Ping Color	ColorSetting
@@ -1139,16 +1079,13 @@ ping_hud/Text Shadow	BooleanSetting
 ping_hud/Update Interval	ValueSetting
 potion_hud/Background	BooleanSetting
 potion_hud/Background Blur Radius	ValueSetting
-potion_hud/Background Opacity	ValueSetting
-potion_hud/Background Preset	SelectSetting
+potion_hud/Background Color	ColorSetting
 potion_hud/Blink Duration	ValueSetting
 potion_hud/Border	BooleanSetting
 potion_hud/Border Color	ColorSetting
 potion_hud/Border Thickness	ValueSetting
-potion_hud/Color Brightness	ValueSetting
 potion_hud/Color By Type	BooleanSetting
 potion_hud/Corner Rounding	ValueSetting
-potion_hud/Custom Background Color	ColorSetting
 potion_hud/Duration Color	ColorSetting
 potion_hud/Exclude Permanent	BooleanSetting
 potion_hud/Excluded Effects	MultiSelectSetting
@@ -1188,15 +1125,12 @@ pvp_health_hud/Alignment	SelectSetting
 pvp_health_hud/Auto Align	BooleanSetting
 pvp_health_hud/Background	BooleanSetting
 pvp_health_hud/Background Blur Radius	ValueSetting
-pvp_health_hud/Background Opacity	ValueSetting
-pvp_health_hud/Background Preset	SelectSetting
+pvp_health_hud/Background Color	ColorSetting
 pvp_health_hud/Bold Title	BooleanSetting
 pvp_health_hud/Border	BooleanSetting
 pvp_health_hud/Border Color	ColorSetting
 pvp_health_hud/Border Thickness	ValueSetting
-pvp_health_hud/Color Brightness	ValueSetting
 pvp_health_hud/Corner Rounding	ValueSetting
-pvp_health_hud/Custom Background Color	ColorSetting
 pvp_health_hud/Display Icon	BooleanSetting
 pvp_health_hud/Gapples Used	BooleanSetting
 pvp_health_hud/Heading Color	ColorSetting
@@ -1214,15 +1148,12 @@ pvp_melee_hud/Alignment	SelectSetting
 pvp_melee_hud/Auto Align	BooleanSetting
 pvp_melee_hud/Background	BooleanSetting
 pvp_melee_hud/Background Blur Radius	ValueSetting
-pvp_melee_hud/Background Opacity	ValueSetting
-pvp_melee_hud/Background Preset	SelectSetting
+pvp_melee_hud/Background Color	ColorSetting
 pvp_melee_hud/Bold Title	BooleanSetting
 pvp_melee_hud/Border	BooleanSetting
 pvp_melee_hud/Border Color	ColorSetting
 pvp_melee_hud/Border Thickness	ValueSetting
-pvp_melee_hud/Color Brightness	ValueSetting
 pvp_melee_hud/Corner Rounding	ValueSetting
-pvp_melee_hud/Custom Background Color	ColorSetting
 pvp_melee_hud/Display Icon	BooleanSetting
 pvp_melee_hud/Heading Color	ColorSetting
 pvp_melee_hud/Hit Accuracy	BooleanSetting
@@ -1240,16 +1171,13 @@ pvp_projectile_hud/Alignment	SelectSetting
 pvp_projectile_hud/Auto Align	BooleanSetting
 pvp_projectile_hud/Background	BooleanSetting
 pvp_projectile_hud/Background Blur Radius	ValueSetting
-pvp_projectile_hud/Background Opacity	ValueSetting
-pvp_projectile_hud/Background Preset	SelectSetting
+pvp_projectile_hud/Background Color	ColorSetting
 pvp_projectile_hud/Bold Title	BooleanSetting
 pvp_projectile_hud/Border	BooleanSetting
 pvp_projectile_hud/Border Color	ColorSetting
 pvp_projectile_hud/Border Thickness	ValueSetting
 pvp_projectile_hud/Bow Accuracy	BooleanSetting
-pvp_projectile_hud/Color Brightness	ValueSetting
 pvp_projectile_hud/Corner Rounding	ValueSetting
-pvp_projectile_hud/Custom Background Color	ColorSetting
 pvp_projectile_hud/Display Icon	BooleanSetting
 pvp_projectile_hud/Divider Color	ColorSetting
 pvp_projectile_hud/Eggs ~1 Snowballs	BooleanSetting
@@ -1265,15 +1193,12 @@ pvp_projectile_hud/Text Shadow	BooleanSetting
 pvp_projectile_hud/Time Period	SelectSetting
 reach_hud/Background	BooleanSetting
 reach_hud/Background Blur Radius	ValueSetting
-reach_hud/Background Opacity	ValueSetting
-reach_hud/Background Preset	SelectSetting
+reach_hud/Background Color	ColorSetting
 reach_hud/Border	BooleanSetting
 reach_hud/Border Color	ColorSetting
 reach_hud/Border Thickness	ValueSetting
 reach_hud/Bracket Color	ColorSetting
-reach_hud/Color Brightness	ValueSetting
 reach_hud/Corner Rounding	ValueSetting
-reach_hud/Custom Background Color	ColorSetting
 reach_hud/Fixed Height	BooleanSetting
 reach_hud/Fixed Width	BooleanSetting
 reach_hud/Hide Zero	BooleanSetting
@@ -1287,14 +1212,11 @@ reach_hud/Text Color	ColorSetting
 reach_hud/Text Shadow	BooleanSetting
 saturation/Background	BooleanSetting
 saturation/Background Blur Radius	ValueSetting
-saturation/Background Opacity	ValueSetting
-saturation/Background Preset	SelectSetting
+saturation/Background Color	ColorSetting
 saturation/Border	BooleanSetting
 saturation/Border Color	ColorSetting
 saturation/Border Thickness	ValueSetting
-saturation/Color Brightness	ValueSetting
 saturation/Corner Rounding	ValueSetting
-saturation/Custom Background Color	ColorSetting
 saturation/Fixed Height	BooleanSetting
 saturation/Fixed Width	BooleanSetting
 saturation/Food Tooltip	BooleanSetting
@@ -1309,13 +1231,10 @@ saturation/Text Color	ColorSetting
 saturation/Text Shadow	BooleanSetting
 scoreboard_hud/Background	BooleanSetting
 scoreboard_hud/Background Blur Radius	ValueSetting
-scoreboard_hud/Background Opacity	ValueSetting
-scoreboard_hud/Background Preset	SelectSetting
+scoreboard_hud/Background Color	ColorSetting
 scoreboard_hud/Border	BooleanSetting
 scoreboard_hud/Border Color	ColorSetting
 scoreboard_hud/Border Thickness	ValueSetting
-scoreboard_hud/Color Brightness	ValueSetting
-scoreboard_hud/Custom Background Color	ColorSetting
 scoreboard_hud/Header Color	ColorSetting
 scoreboard_hud/Hide Scoreboard	BooleanSetting
 scoreboard_hud/Show Numbers	BooleanSetting
@@ -1325,15 +1244,12 @@ scoreboard_hud/Text Color	ColorSetting
 scoreboard_hud/Text Shadow	BooleanSetting
 server_address_hud/Background	BooleanSetting
 server_address_hud/Background Blur Radius	ValueSetting
-server_address_hud/Background Opacity	ValueSetting
-server_address_hud/Background Preset	SelectSetting
+server_address_hud/Background Color	ColorSetting
 server_address_hud/Border	BooleanSetting
 server_address_hud/Border Color	ColorSetting
 server_address_hud/Border Thickness	ValueSetting
 server_address_hud/Bracket Color	ColorSetting
-server_address_hud/Color Brightness	ValueSetting
 server_address_hud/Corner Rounding	ValueSetting
-server_address_hud/Custom Background Color	ColorSetting
 server_address_hud/Display Server Icon	BooleanSetting
 server_address_hud/Fixed Height	BooleanSetting
 server_address_hud/Panel Height	ValueSetting
@@ -1342,15 +1258,12 @@ server_address_hud/Text Color	ColorSetting
 server_address_hud/Text Shadow	BooleanSetting
 session_time_hud/Background	BooleanSetting
 session_time_hud/Background Blur Radius	ValueSetting
-session_time_hud/Background Opacity	ValueSetting
-session_time_hud/Background Preset	SelectSetting
+session_time_hud/Background Color	ColorSetting
 session_time_hud/Border	BooleanSetting
 session_time_hud/Border Color	ColorSetting
 session_time_hud/Border Thickness	ValueSetting
 session_time_hud/Bracket Color	ColorSetting
-session_time_hud/Color Brightness	ValueSetting
 session_time_hud/Corner Rounding	ValueSetting
-session_time_hud/Custom Background Color	ColorSetting
 session_time_hud/Display Option	SelectSetting
 session_time_hud/Fixed Height	BooleanSetting
 session_time_hud/Fixed Width	BooleanSetting
@@ -1373,15 +1286,12 @@ sky_customizer/Sunrise~1Sunset Boost	ValueSetting
 smooth_camera/Smoothness	ValueSetting
 sprint_hud/Background	BooleanSetting
 sprint_hud/Background Blur Radius	ValueSetting
-sprint_hud/Background Opacity	ValueSetting
-sprint_hud/Background Preset	SelectSetting
+sprint_hud/Background Color	ColorSetting
 sprint_hud/Border	BooleanSetting
 sprint_hud/Border Color	ColorSetting
 sprint_hud/Border Thickness	ValueSetting
 sprint_hud/Bracket Color	ColorSetting
-sprint_hud/Color Brightness	ValueSetting
 sprint_hud/Corner Rounding	ValueSetting
-sprint_hud/Custom Background Color	ColorSetting
 sprint_hud/Descending Text	BooleanSetting
 sprint_hud/Fixed Height	BooleanSetting
 sprint_hud/Fixed Width	BooleanSetting
@@ -1426,14 +1336,11 @@ tab_hud/Toggle Tab	BooleanSetting
 tab_hud/Use Ping Color For Row	BooleanSetting
 team_view_hud/Background	BooleanSetting
 team_view_hud/Background Blur Radius	ValueSetting
-team_view_hud/Background Opacity	ValueSetting
-team_view_hud/Background Preset	SelectSetting
+team_view_hud/Background Color	ColorSetting
 team_view_hud/Border	BooleanSetting
 team_view_hud/Border Color	ColorSetting
 team_view_hud/Border Thickness	ValueSetting
-team_view_hud/Color Brightness	ValueSetting
 team_view_hud/Corner Rounding	ValueSetting
-team_view_hud/Custom Background Color	ColorSetting
 team_view_hud/Header Color	ColorSetting
 team_view_hud/Include Spectators	BooleanSetting
 team_view_hud/Include Yourself	BooleanSetting
@@ -1476,16 +1383,13 @@ time_changer/Time	ValueSetting
 time_hud/24 Hour Format	BooleanSetting
 time_hud/Background	BooleanSetting
 time_hud/Background Blur Radius	ValueSetting
-time_hud/Background Opacity	ValueSetting
-time_hud/Background Preset	SelectSetting
+time_hud/Background Color	ColorSetting
 time_hud/Border	BooleanSetting
 time_hud/Border Color	ColorSetting
 time_hud/Border Thickness	ValueSetting
 time_hud/Bracket Color	ColorSetting
-time_hud/Color Brightness	ValueSetting
 time_hud/Color Phase	BooleanSetting
 time_hud/Corner Rounding	ValueSetting
-time_hud/Custom Background Color	ColorSetting
 time_hud/Fixed Height	BooleanSetting
 time_hud/Fixed Width	BooleanSetting
 time_hud/Panel Height	ValueSetting
@@ -1514,16 +1418,13 @@ tnt_countdown/Text Background	BooleanSetting
 tnt_countdown/Time Format	SelectSetting
 totem_counter_hud/Background	BooleanSetting
 totem_counter_hud/Background Blur Radius	ValueSetting
-totem_counter_hud/Background Opacity	ValueSetting
-totem_counter_hud/Background Preset	SelectSetting
+totem_counter_hud/Background Color	ColorSetting
 totem_counter_hud/Border	BooleanSetting
 totem_counter_hud/Border Color	ColorSetting
 totem_counter_hud/Border Thickness	ValueSetting
 totem_counter_hud/Bracket Color	ColorSetting
-totem_counter_hud/Color Brightness	ValueSetting
 totem_counter_hud/Corner Rounding	ValueSetting
 totem_counter_hud/Count Color	BooleanSetting
-totem_counter_hud/Custom Background Color	ColorSetting
 totem_counter_hud/Fixed Height	BooleanSetting
 totem_counter_hud/Fixed Width	BooleanSetting
 totem_counter_hud/Flip	BooleanSetting
@@ -1548,16 +1449,13 @@ totem_tracker/Radius	ValueSetting
 totem_tracker/Reset Cooldown	ValueSetting
 tps_hud/Background	BooleanSetting
 tps_hud/Background Blur Radius	ValueSetting
-tps_hud/Background Opacity	ValueSetting
-tps_hud/Background Preset	SelectSetting
+tps_hud/Background Color	ColorSetting
 tps_hud/Border	BooleanSetting
 tps_hud/Border Color	ColorSetting
 tps_hud/Border Thickness	ValueSetting
 tps_hud/Bracket Color	ColorSetting
-tps_hud/Color Brightness	ValueSetting
 tps_hud/Color By TPS	BooleanSetting
 tps_hud/Corner Rounding	ValueSetting
-tps_hud/Custom Background Color	ColorSetting
 tps_hud/Fixed Height	BooleanSetting
 tps_hud/Fixed Width	BooleanSetting
 tps_hud/Panel Height	ValueSetting
@@ -1574,15 +1472,12 @@ translator/Target Language	SelectSetting
 translator/Translation Options	MultiSelectSetting
 trap_timer/Background	BooleanSetting
 trap_timer/Background Blur Radius	ValueSetting
-trap_timer/Background Opacity	ValueSetting
-trap_timer/Background Preset	SelectSetting
+trap_timer/Background Color	ColorSetting
 trap_timer/Border	BooleanSetting
 trap_timer/Border Color	ColorSetting
 trap_timer/Border Thickness	ValueSetting
 trap_timer/Bracket Color	ColorSetting
-trap_timer/Color Brightness	ValueSetting
 trap_timer/Corner Rounding	ValueSetting
-trap_timer/Custom Background Color	ColorSetting
 trap_timer/Fixed Height	BooleanSetting
 trap_timer/Fixed Width	BooleanSetting
 trap_timer/Panel Height	ValueSetting
@@ -1594,16 +1489,13 @@ trap_timer/Trap Name	TextSetting
 trap_timer/Trap Type	SelectSetting
 waila_hud/Background	BooleanSetting
 waila_hud/Background Blur Radius	ValueSetting
-waila_hud/Background Opacity	ValueSetting
-waila_hud/Background Preset	SelectSetting
+waila_hud/Background Color	ColorSetting
 waila_hud/Border	BooleanSetting
 waila_hud/Border Color	ColorSetting
 waila_hud/Border Thickness	ValueSetting
 waila_hud/Break Time Color	ColorSetting
-waila_hud/Color Brightness	ValueSetting
 waila_hud/Coordinates Color	ColorSetting
 waila_hud/Corner Rounding	ValueSetting
-waila_hud/Custom Background Color	ColorSetting
 waila_hud/Horizontal Padding	ValueSetting
 waila_hud/Info Items	MultiSelectSetting
 waila_hud/Light Level Color	ColorSetting

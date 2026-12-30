@@ -143,20 +143,20 @@ final class SettingRoundTripCases {
     private static void hudDefaults() {
         var audio = AudioSubtitlesHud.getInstance();
         var packs = PackDisplayHud.getInstance();
-        List<Setting> controls = List.of(audio.textShadow, audio.backgroundPreset, audio.customBackgroundColor,
-                audio.backgroundOpacity, packs.cornerRounding);
+        List<Setting> controls = List.of(audio.textShadow, audio.backgroundColor, packs.cornerRounding);
         check(controls.stream().noneMatch(Setting::isModified), "inherited HUD defaults start clean");
         audio.textShadow.setValue(true);
-        audio.backgroundPreset.restoreSelection("Unknown preset");
-        audio.customBackgroundColor.setColor(0xFF123456);
-        audio.backgroundOpacity.restoreValue(120f);
+        audio.backgroundColor.setColor(0x56123456);
         packs.cornerRounding.restoreValue(-1f);
-        check(controls.stream().allMatch(Setting::isModified) && audio.backgroundPreset.isSelected("Custom Color")
-                && audio.backgroundOpacity.getValue() == 100f && packs.cornerRounding.getValue() == 0f, "HUD uses safe effective values");
+        check(controls.stream().allMatch(Setting::isModified) && packs.cornerRounding.getValue() == 0f, "HUD uses safe effective values");
+        JsonObject saved = SettingSerializer.writeFlat(audio);
+        audio.backgroundColor.reset();
+        SettingSerializer.CURRENT.prepareFlat(audio, saved).run();
+        check(audio.backgroundColor.getColor() == 0x56123456 && !saved.has("Background Preset")
+                && !saved.has("Background Opacity"), "one ARGB setting survives the round trip");
         controls.forEach(Setting::reset);
         check(controls.stream().noneMatch(Setting::isModified) && !audio.textShadow.isValue()
-                && audio.backgroundPreset.getSerializedSelection().equals("Custom Color") && audio.customBackgroundColor.getColor() == 0xFF000000
-                && audio.backgroundOpacity.getSerializedValue() == 80f && packs.cornerRounding.getSerializedValue() == 4f,
+                && audio.backgroundColor.getColor() == 0xCC000000 && packs.cornerRounding.getSerializedValue() == 4f,
                 "HUD resets to its own declared defaults");
     }
 

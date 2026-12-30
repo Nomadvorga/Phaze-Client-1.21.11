@@ -6,9 +6,9 @@ import vorga.phazeclient.api.feature.module.Module;
 import vorga.phazeclient.api.feature.module.setting.implement.ItemPickerSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
-import vorga.phazeclient.api.system.hud.HudBackgroundSettings;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.feedback.LowHealthWarning;
+import vorga.phazeclient.implement.features.modules.hud.HudBackgroundMigration;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
 
 import java.math.BigDecimal;
@@ -61,7 +61,7 @@ enum SettingMigrations {
             source = source.deepCopy();
             theme.migrateCosmeticVisibility(source);
         }
-        if (module instanceof RectHudModule) source = HudBackgroundSettings.migrate(source);
+        if (module instanceof RectHudModule hud) source = HudBackgroundMigration.migrate(hud, source, this == V1);
         if (module instanceof LowHealthWarning) source = LowHealthWarning.migrateLegacySettings(source);
         return SettingAliases.migrate(module.getIdentifier(), source, this == V1);
     }
@@ -95,7 +95,7 @@ enum SettingMigrations {
             case "holyworld_helper" -> "Color Preset".equals(key);
             case "ft_helper" -> "circle_color_preset".equals(key) || "box_color_preset".equals(key);
             case "predictions" -> "Color Preset".equals(key) || "Entity Color Preset".equals(key);
-            default -> root instanceof RectHudModule && "Background Preset".equals(key);
+            default -> false;
         };
         return palette && choice.getList().contains("Blue") ? "Blue" : name;
     }

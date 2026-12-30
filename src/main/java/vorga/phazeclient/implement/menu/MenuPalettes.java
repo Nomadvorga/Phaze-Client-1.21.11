@@ -254,13 +254,6 @@ public final class MenuPalettes {
         return names.toArray(String[]::new);
     }
 
-    public static String[] hudPresetNames() {
-        var names = new ArrayList<>(PRESETS.keySet());
-        names.addFirst("Vanilla");
-        names.add("Custom Color");
-        return names.toArray(String[]::new);
-    }
-
     public static MenuPalette custom(int surface, int accent, int secondaryAccent, int successAccent, int textPrimary, int textMuted) {
         return preset("Custom", opaque(surface), opaque(accent), opaque(secondaryAccent), opaque(successAccent), opaque(textPrimary), opaque(textMuted));
     }

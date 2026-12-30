@@ -32,9 +32,8 @@ public final class PaperDoll extends RectHudModule {
     public final BooleanSetting hideDuringScreens = new BooleanSetting("Hide During Screens", "Hide the doll while any screen (inventory, menus) is open").setValue(false);
     private PaperDoll() {
         super("paper_doll", "PaperDoll", ModuleCategory.HUD, 0, 0, 0.5F, PanelStyle.MODEL);
-        background.setVisible(() -> false); backgroundPreset.setVisible(() -> false);
-        customBackgroundColor.setVisible(() -> false);
-        colorBrightness.setVisible(() -> false); backgroundOpacity.setVisible(() -> false);
+        background.setVisible(() -> false);
+        backgroundColor.setVisible(() -> false);
         backgroundBlurRadius.setVisible(() -> false); textShadow.setVisible(() -> false);
         showBrackets.setVisible(() -> false); mainSection.setVisible(() -> false); colorSection.setVisible(() -> false);
         otherSection.setVisible(() -> false); cornerRounding.setVisible(() -> false);

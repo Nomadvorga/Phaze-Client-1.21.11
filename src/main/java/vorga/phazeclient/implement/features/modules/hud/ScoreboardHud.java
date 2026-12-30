@@ -42,19 +42,19 @@ public final class ScoreboardHud extends RectHudModule {
 
         super("scoreboard_hud", "Scoreboard", 0.0f, 0.0f, 1.0f);
 
+        backgroundColor.setDefaultColor(0x50000000);
+        backgroundColor.reset();
         textShadow.setDefaultValue(false);
         textShadow.setValue(false);
         clearSettings();
         setup(mainSection, hideScoreboard, background, border, borderThickness, borderColor,
                 new SectionSetting("Display"), showTitle, headerColor, showNumbers, showZeros, textShadow, textColor,
-                new SectionSetting("Background Settings"), backgroundPreset, customBackgroundColor,
-                colorBrightness, backgroundOpacity, backgroundBlurRadius);
+                new SectionSetting("Background Settings"), backgroundColor, backgroundBlurRadius);
         pair(hideScoreboard, background);
         pair(borderThickness, borderColor);
         pair(showTitle, headerColor);
         pair(showNumbers, showZeros);
         pair(textShadow, textColor);
-        pair(colorBrightness, backgroundOpacity);
     }
 
     @Override public float getRenderHudScale() {
@@ -76,9 +76,5 @@ public final class ScoreboardHud extends RectHudModule {
     @Override
     public float getIconSize() {
         return 21.0F;
-    }
-
-    public boolean shouldUseVanillaColors() {
-        return background.isValue() && isVanillaPreset();
     }
 }

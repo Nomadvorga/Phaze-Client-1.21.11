@@ -59,7 +59,7 @@ public final class ArmorHud extends RectHudModule {
         super("armor_hud", "Armor", ModuleCategory.HUD, 22, 60, 1, PanelStyle.EQUIPMENT);
         textColor.visible(() -> !colorByDurability.isValue());
         setup(mainSection, textShadow, showWhileTyping, background, border, borderThickness, borderColor,
-                colorSection, backgroundPreset, customBackgroundColor, colorBrightness, backgroundOpacity,
+                colorSection, backgroundColor,
                 backgroundBlurRadius, cornerRounding,
                 otherSection, mainHand, offHand, itemOverlay, itemCount, showProtection, showToughness,
                 new SectionSetting("Layout"), horizontal, itemNames, labelPosition,
@@ -70,7 +70,6 @@ public final class ArmorHud extends RectHudModule {
         pair(textShadow, showWhileTyping);
         pair(background, border);
         pair(borderThickness, borderColor);
-        pair(colorBrightness, backgroundOpacity);
         pair(backgroundBlurRadius, cornerRounding);
         pair(mainHand, offHand);
         pair(itemOverlay, itemCount);

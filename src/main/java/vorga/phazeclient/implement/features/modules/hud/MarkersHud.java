@@ -76,15 +76,13 @@ public final class MarkersHud extends RectHudModule implements HudContent {
                 new SectionSetting("Marker Display"), animated, compact, timer, textShadow, textColor,
                 new SectionSetting("Marker Details"), owner, ownerMode, suffix, description, descriptionMode, coords, distance,
                 new SectionSetting("Marker Colors"), normal, danger, info, interest,
-                new SectionSetting("Background Settings"), background, backgroundPreset,
-                customBackgroundColor, colorBrightness, backgroundOpacity);
+                new SectionSetting("Background Settings"), background, backgroundColor);
         pair(lifetime, volume);
         pair(markerKey, clearKey);
         pair(animated, compact);
         pair(textShadow, textColor);
         pair(normal, danger);
         pair(info, interest);
-        pair(colorBrightness, backgroundOpacity);
     }
     @Override public String getIcon() { return "markers_hud.png"; }
     @Override public String getDescription() { return "Place short-lived markers only you can see. Set a key, then tap or hold it to mark a point"; }

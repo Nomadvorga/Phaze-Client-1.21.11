@@ -570,7 +570,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         hud.setHudLayoutSize(0, 0);
         hud.showWhileTyping.setValue(false);
         hud.background.setValue(true);
-        hud.backgroundPreset.setSelected("Custom Color");
+        hud.backgroundColor.setColor(0x80203447);
         hud.backgroundBlurRadius.setValue(0);
         hud.cornerRounding.setValue(4);
     }

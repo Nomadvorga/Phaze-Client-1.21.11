@@ -205,22 +205,6 @@ public final class HudEffectsCacheChecks {
     }
 
     private static void backgroundSettings() {
-        var legacy = new com.google.gson.JsonObject();
-        legacy.addProperty("Background Preset", "Gradient");
-        legacy.addProperty("Gradient Start Color", 0xFF123456);
-        legacy.addProperty("Gradient End Color", 0xFFABCDEF);
-        legacy.addProperty("Gradient Speed", 4);
-        legacy.addProperty("Gradient Direction", "Pulse");
-        legacy.addProperty("Background Opacity", 37);
-        legacy.addProperty("Corner Rounding", 10);
-        var migrated = HudBackgroundSettings.migrate(legacy);
-        check(legacy.get("Background Preset").getAsString().equals("Gradient"), "migration leaves original profile untouched");
-        check(migrated.get("Background Preset").getAsString().equals("Custom Color"), "legacy gradient becomes solid custom color");
-        check(migrated.get("Custom Background Color").getAsInt() == 0xFF123456, "first gradient color is retained exactly");
-        check(migrated.get("Background Opacity").getAsInt() == 37, "opacity survives migration");
-        check(migrated.get("Corner Rounding").getAsInt() == 10, "displayed radius is unchanged");
-        check(migrated.keySet().stream().noneMatch(key -> key.startsWith("Gradient ")), "obsolete animation settings are removed");
-        check(HudBackgroundSettings.migrate(migrated) == migrated, "solid profiles need no copy or repeat conversion");
         check(HudBackgroundSettings.cornerRadius(10, 80, 28) == 5, "displayed ten renders as five");
         check(HudBackgroundSettings.cornerRadius(4, 80, 28) == 2, "radius is halved before contour clamping");
         check(HudBackgroundSettings.cornerRadius(10, 4, 3) == 1.5F, "small buttons still clamp to half the shortest side");

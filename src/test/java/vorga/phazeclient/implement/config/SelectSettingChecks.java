@@ -10,6 +10,8 @@ import vorga.phazeclient.api.feature.module.setting.implement.MultiSelectSetting
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.implement.features.modules.client.Theme;
 import vorga.phazeclient.implement.features.modules.hud.FpsHud;
+import vorga.phazeclient.implement.features.modules.hud.HudBackgroundMigration;
+import vorga.phazeclient.implement.menu.MenuPalettes;
 import vorga.phazeclient.implement.features.modules.world.WeatherChanger;
 import vorga.phazeclient.implement.menu.MenuUiSettings;
 
@@ -193,15 +195,35 @@ public final class SelectSettingChecks {
         check(circle.isSelected("Blue") && box.isSelected("Black"), "FT key migration precedes palette alias and explicit IDs win");
 
         FpsHud hud = FpsHud.getInstance();
-        String before = hud.backgroundPreset.getSerializedSelection();
+        int before = hud.backgroundColor.getColor();
         try {
             JsonObject preset = value("Background Preset", "Lunar Blue");
             SettingSerializer.LEGACY.prepare(hud, preset).run();
-            check(hud.backgroundPreset.isSelected("Blue"), "HUD alias is applied before validation");
+            check(hud.backgroundColor.getColor() == (0x80000000 | (MenuPalettes.BLUE.chipActive() & 0xFFFFFF)), "legacy HUD alias");
             SettingSerializer.CURRENT.prepare(hud, preset).run();
-            check(hud.backgroundPreset.isSelected("Vanilla"), "v2 HUD falls back to Vanilla");
+            check(hud.backgroundColor.getColor() == 0x6F000000, "unknown preset falls back to the default");
+            preset.addProperty("Background Preset", "Solar Ember");
+            preset.addProperty("Color Brightness", 0);
+            preset.addProperty("Background Opacity", 20);
+            SettingSerializer.CURRENT.prepare(hud, preset).run();
+            check(hud.backgroundColor.getColor() == 0x33000000, "palette brightness and opacity are baked in");
+            preset.addProperty("Background Preset", "Custom Color");
+            preset.addProperty("Custom Background Color", 0x80123456);
+            SettingSerializer.CURRENT.prepare(hud, preset).run();
+            check(hud.backgroundColor.getColor() == 0x1A123456, "custom alpha is multiplied only once");
+            preset.addProperty("Background Preset", "Gradient");
+            preset.addProperty("Gradient Start Color", 0xFFAABBCC);
+            preset.addProperty("Gradient End Color", 0xFF123456);
+            preset.addProperty("Corner Rounding", 10);
+            var converted = HudBackgroundMigration.migrate(hud, preset, false);
+            check(converted.get("Background Color").getAsInt() == 0x33AABBCC && converted.size() == 2
+                    && converted.get("Corner Rounding").getAsInt() == 10 && !preset.has("Background Color"),
+                    "gradient start, alpha and rounding survive without mutating the original");
+            check(HudBackgroundMigration.migrate(hud, converted, false) == converted, "migration is idempotent");
+            preset.addProperty("Background Color", 0x00010203);
+            check(HudBackgroundMigration.migrate(hud, preset, false) == preset, "explicit ARGB always wins");
         } finally {
-            hud.backgroundPreset.restoreSelection(before);
+            hud.backgroundColor.setColor(before);
         }
     }
 

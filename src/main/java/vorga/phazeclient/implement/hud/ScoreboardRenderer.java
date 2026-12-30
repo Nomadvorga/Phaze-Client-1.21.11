@@ -112,8 +112,7 @@ final class ScoreboardRenderer {
             matrices.translate(0.0f, topInset);
             if (module.background.isValue()) {
                 int header = showTitle ? HEADER.sample(module.headerColor.getColor(), frame.nowNs()) : 0;
-                int rows = origin.background.sample(module.shouldUseVanillaColors() ? 0x50000000
-                        : module.getResolvedBackgroundColor(client), frame.nowNs());
+                int rows = origin.background.sample(module.getResolvedBackgroundColor(client), frame.nowNs());
                 origin.animating |= (showTitle && HEADER.active()) || origin.background.active();
                 float quality = HudBackground.getOptimizedHudBlurQuality(module.backgroundBlurRadius.getValue());
                 if (quality > 0) {

@@ -50,7 +50,7 @@ final class ArmorRenderer {
 
         clear();
         boolean names = module.itemNames.isValue();
-        boolean twoLines = false;
+        boolean twoLines = names && !module.labelPosition.isSelected("Top") && !module.labelPosition.isSelected("Bottom");
 
         int maxTextWidth = 0;
         for (int i = 0; i < ARMOR_SLOTS.length; i++) {

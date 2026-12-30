@@ -11,7 +11,6 @@ import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
-import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
@@ -454,49 +453,27 @@ public final class HudCompatibilityChecks {
         System.out.println("Uniform 3x scale checked for " + hudCount + " HUDs");
     }
 
-    private static void hudBackgroundOpacity() throws Exception {
-        for (Class<?> type : List.of(ArmorHud.class, RectHudModule.class)) {
-            Class<?> owner = type.getMethod("getResolvedBackgroundColor", net.minecraft.client.MinecraftClient.class).getDeclaringClass();
-            check(owner == RectHudModule.class, "Armor and text panels share a background resolver");
-            MethodNode resolver = method(readClass(owner.getName().replace('.', '/')), "getResolvedBackgroundColor");
-            List<MethodInsnNode> vanillaColors = calls(resolver).stream().filter(call -> call.owner.equals(
-                    "net/minecraft/client/option/GameOptions") && call.name.equals("getTextBackgroundColor")
-                    && call.desc.equals("(F)I")).toList();
-            check(vanillaColors.size() == 1, type.getSimpleName() + ": Vanilla retains Minecraft's opacity override");
-            MethodInsnNode vanillaColor = vanillaColors.getFirst();
-            check(vanillaColor.getPrevious() instanceof LdcInsnNode constant && Float.valueOf(111.0F / 255.0F).equals(constant.cst),
-                    type.getSimpleName() + ": Vanilla uses the same alpha as the key panels (111/255)");
-            check(vanillaColor.getNext().getOpcode() == Opcodes.IRETURN,
-                    type.getSimpleName() + ": custom-preset opacity does not alter Vanilla's resolved color");
-        }
-
-        ArmorHud armor = ArmorHud.getInstance();
-        String savedPreset = armor.backgroundPreset.getSelected();
-        float savedOpacity = armor.backgroundOpacity.getValue();
-        boolean savedBackground = armor.background.isValue();
-        try {
-            armor.background.setValue(true);
-            armor.backgroundOpacity.setValue(100);
-            armor.background.reset();
-            armor.backgroundOpacity.reset();
-            check(!armor.background.isValue() && armor.backgroundOpacity.getInt() == 30, "Armor keeps its original reset defaults");
-            check(!armor.backgroundPreset.getList().contains("Gradient"), "Armor has no gradient preset");
-            check(!FpsHud.getInstance().backgroundPreset.getList().contains("Gradient"), "rectangular HUDs have no gradient preset");
-            for (String preset : List.of("Blue", "Custom Color")) {
-                armor.backgroundPreset.setSelected(preset);
-                int rgb = armor.getResolvedBackgroundColor(null) & 0x00FFFFFF;
-                for (int opacity : new int[]{0, 20, 50, 100}) {
-                    armor.backgroundOpacity.setValue(opacity);
-                    int color = armor.getResolvedBackgroundColor(null);
-                    check((color >>> 24) == Math.round((opacity / 100.0F) * 255.0F),
-                            "Armor " + preset + ": explicit background opacity remains effective");
-                    check((color & 0x00FFFFFF) == rgb, "Armor " + preset + ": opacity preserves the selected RGB color");
+    private static void hudBackgroundOpacity() {
+        for (RectHudModule hud : List.of(ArmorHud.getInstance(), FpsHud.getInstance(), ScoreboardHud.getInstance(),
+                NametagHud.getInstance(), KeystrokesHud.getInstance(), DirectionHud.getInstance())) {
+            int savedColor = hud.backgroundColor.getColor();
+            boolean savedBackground = hud.background.isValue();
+            try {
+                hud.background.setValue(true);
+                check(hud.settings().contains(hud.backgroundColor) && hud.backgroundColor.isPopupRow()
+                        && !hud.backgroundColor.isNoAlpha(), hud.getName() + ": popup with alpha");
+                hud.backgroundColor.setColor(0xFF123456);
+                for (int alpha : new int[]{0, 1, 51, 128, 255}) {
+                    hud.backgroundColor.setAlpha(alpha / 255f);
+                    check(hud.getResolvedBackgroundColor(null) == ((alpha << 24) | 0x123456),
+                            hud.getName() + ": exact opacity and RGB without a second multiplier");
                 }
+                hud.background.setValue(false);
+                check(!hud.backgroundColor.isVisible(), hud.getName() + ": no picker when the background is disabled");
+            } finally {
+                hud.backgroundColor.setColor(savedColor);
+                hud.background.setValue(savedBackground);
             }
-        } finally {
-            armor.backgroundPreset.setSelected(savedPreset);
-            armor.backgroundOpacity.setValue(savedOpacity);
-            armor.background.setValue(savedBackground);
         }
     }
 
