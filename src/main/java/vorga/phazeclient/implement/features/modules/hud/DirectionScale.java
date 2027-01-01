@@ -210,7 +210,7 @@ final class DirectionScale {
             boolean major = i % 2 == 0;
             int tint = color;
             if (color == 0xFFFFFFFF) {
-                tint = i == 4 ? 0xFF75EAFF : major ? 0xFFF4FAFF : 0xFFBCD4E8;
+                tint = i == 4 ? 0xFFFFFFFF : major ? 0xFFE6E6E6 : 0xFFC0C0C0;
             }
             float scale = major ? 1.25f : .9f;
             center(ctx, font, major ? BOLD[i] : NORMAL[i], DIAL_X[i], DIAL_Y[i] - 3.5f * scale, scale, tint, shadow);

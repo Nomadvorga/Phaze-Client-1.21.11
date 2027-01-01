@@ -13,13 +13,10 @@ import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.util.Identifier;
 import vorga.phazeclient.api.feature.module.ModuleCategory;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
-import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
-import vorga.phazeclient.api.feature.module.setting.implement.GroupSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.MultiSelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SelectSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.TextSetting;
-import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -74,32 +71,6 @@ public final class Consumable extends RectHudModule {
             "Display the total amount of each item"
     ).setValue(true);
 
-    private static final class CounterOptions {
-        final GroupSetting group;
-        final BooleanSetting icon = new BooleanSetting("Item Icon", "Display the item").setValue(true);
-        final SelectSetting side = new SelectSetting("Text Side", "Where to draw the item name")
-                .value("None", "Top", "Bottom", "Left", "Right").selected("None").visible(icon::isValue);
-        final ValueSetting x = new ValueSetting("Offset X", "Horizontal shift from the grid").range(-160, 160).setValue(0);
-        final ValueSetting y = new ValueSetting("Offset Y", "Vertical shift from the grid").range(-160, 160).setValue(0);
-        final BooleanSetting background = new BooleanSetting("Background", "Fill this counter's panel").setValue(true);
-        final ColorSetting fill = new ColorSetting("Background Color", "Fill color").value(0x6F000000).visible(background::isValue);
-        final BooleanSetting border = new BooleanSetting("Border", "Outline this counter").visible(background::isValue);
-        final ColorSetting edge = new ColorSetting("Border Color", "Outline color").value(0x9F000000)
-                .visible(() -> background.isValue() && border.isValue());
-        final ValueSetting thickness = new ValueSetting("Border Thickness", "Width of the inner edge")
-                .range(0.5f, 3f).step(0.5f).setValue(0.5f).visible(() -> background.isValue() && border.isValue());
-        final ColorSetting text = new ColorSetting("Text Color", "Tint the label and count").value(0xFFFFFFFF).noAlpha();
-
-        CounterOptions(String name) {
-            group = new GroupSetting(name + " Counter", "Override the shared layout and colors for this counter")
-                    .setValue(false).settings(icon, side, x, y, text, background, fill, border, thickness, edge);
-            group.setFullWidth(true);
-        }
-    }
-
-    private final Map<String, CounterOptions> counters = new LinkedHashMap<>();
-    private final CounterOptions extraCounter = new CounterOptions("Extra Items");
-
     public static Consumable getInstance() {
         return INSTANCE;
     }
@@ -109,17 +80,10 @@ public final class Consumable extends RectHudModule {
         showBrackets.setVisible(() -> false);
         backgroundBlurRadius.setVisible(() -> grouped.isValue() && background.isValue());
         setup(itemsSection, itemTypes, extraItems,
-                displaySection, grouped, layout, renderIcon, textSide, showCount, showZero,
-                new SectionSetting("Item Counters"));
+                displaySection, grouped, layout, renderIcon, textSide, showCount, showZero);
         pair(grouped, layout);
         pair(renderIcon, textSide);
         pair(showCount, showZero);
-        for (String key : ITEM_MAP.keySet()) {
-            var counter = new CounterOptions(key);
-            counters.put(key, counter);
-            setup(counter.group.visible(() -> !grouped.isValue() && itemTypes.isSelected(key)));
-        }
-        setup(extraCounter.group.visible(() -> !grouped.isValue() && !extraItems.getText().isBlank()));
     }
 
     @Override
@@ -135,7 +99,7 @@ public final class Consumable extends RectHudModule {
     }
     public record Layout(List<IconEntry> entries, int baseWidth, int baseHeight) {}
 
-    private record Tracked(ItemStack icon, RegistryEntry<Potion> potion, CounterOptions options) {
+    private record Tracked(ItemStack icon, RegistryEntry<Potion> potion) {
         boolean matches(ItemStack stack) {
             if (!stack.isOf(icon.getItem())) return false;
             if (potion == null) return true;
@@ -157,7 +121,7 @@ public final class Consumable extends RectHudModule {
         tracked.clear();
         for (String key : selection) {
             Item item = ITEM_MAP.get(key);
-            if (item != null) tracked.add(new Tracked(new ItemStack(item), null, counters.get(key)));
+            if (item != null) tracked.add(new Tracked(new ItemStack(item), null));
         }
         for (String term : extras.toLowerCase(Locale.ROOT).split(",")) {
             String[] parts = term.trim().split("@", 2);
@@ -175,15 +139,14 @@ public final class Consumable extends RectHudModule {
             }
             ItemStack icon = variant == null ? new ItemStack(item) : PotionContentsComponent.createStack(item, variant);
             if (tracked.stream().noneMatch(t -> ItemStack.areItemsAndComponentsEqual(t.icon, icon))) {
-                tracked.add(new Tracked(icon, variant, extraCounter));
+                tracked.add(new Tracked(icon, variant));
             }
         }
     }
 
     private IconEntry measureEntry(MinecraftClient client, Tracked item, int count) {
-        CounterOptions custom = !grouped.isValue() && item.options.group.isValue() ? item.options : null;
-        boolean icon = (custom == null ? renderIcon : custom.icon).isValue();
-        String side = (custom == null ? textSide : custom.side).getSelected();
+        boolean icon = renderIcon.isValue();
+        String side = textSide.getSelected();
         String number = showCount.isValue() ? Integer.toString(count) : "";
         String label = icon && "None".equals(side) ? "" : item.icon.getName().getString();
         if (!icon && !number.isEmpty()) label = number + " " + label;
@@ -192,23 +155,17 @@ public final class Consumable extends RectHudModule {
         int iconWidth = Math.max(16, client.textRenderer.getWidth(number));
         int width = 4 + (!icon ? labelWidth : label.isEmpty() ? iconWidth : stacked ? Math.max(labelWidth, iconWidth) : iconWidth + 4 + labelWidth);
         int height = 4 + (!icon ? 9 : stacked ? 25 : 16);
-        int color = (custom == null ? textColor : custom.text).getColor();
-        int fill = 0, edge = 0, dx = 0, dy = 0;
+        int color = textColor.getColor();
+        int fill = 0, edge = 0;
         float thickness = 0;
-        if (!grouped.isValue()) {
-            if (custom != null) {
-                dx = custom.x.getInt();
-                dy = custom.y.getInt();
-            }
-            if ((custom == null ? background : custom.background).isValue()) {
-                fill = custom == null ? getResolvedBackgroundColor(client) : custom.fill.getColor();
-                if ((custom == null ? border : custom.border).isValue()) {
-                    edge = (custom == null ? borderColor : custom.edge).getColor();
-                    thickness = (custom == null ? borderThickness : custom.thickness).getValue();
-                }
+        if (!grouped.isValue() && background.isValue()) {
+            fill = getResolvedBackgroundColor(client);
+            if (border.isValue()) {
+                edge = borderColor.getColor();
+                thickness = borderThickness.getValue();
             }
         }
-        return new IconEntry(item.icon, label, number, icon, side, color, fill, edge, thickness, width, height, dx, dy);
+        return new IconEntry(item.icon, label, number, icon, side, color, fill, edge, thickness, width, height, 0, 0);
     }
 
     public Layout computeLayout(boolean chatEditing) {
@@ -228,7 +185,7 @@ public final class Consumable extends RectHudModule {
         }
         if (entries.isEmpty()) {
             if (!chatEditing) return new Layout(List.of(), 0, 0);
-            entries.add(measureEntry(client, new Tracked(new ItemStack(Items.GOLDEN_APPLE), null, counters.get("Golden Apple")), 1));
+            entries.add(measureEntry(client, new Tracked(new ItemStack(Items.GOLDEN_APPLE), null), 1));
         }
         int n = entries.size();
         int cols = switch (layout.getSelected()) {

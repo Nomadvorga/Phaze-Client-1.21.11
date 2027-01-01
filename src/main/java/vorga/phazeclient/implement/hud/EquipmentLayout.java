@@ -48,11 +48,12 @@ record EquipmentLayout(boolean horizontal, String side, int cellWidth, int cellH
 
     /** Reused by the equipment pass. All positions remain in the panel's local coordinate system. */
     static final class Slots {
-        private static final int BACKGROUND_VERTICAL_INSET = 2;
+        private static final int BACKGROUND_INSET = 2;
         private final EquipmentLayout[] cells = new EquipmentLayout[6];
         private final int[] labelWidths = new int[6];
         private final int[] x = new int[6], y = new int[6];
         private int width, height;
+        private int inset;
         private int protectionY;
         private String protection;
 
@@ -64,32 +65,41 @@ record EquipmentLayout(boolean horizontal, String side, int cellWidth, int cellH
             boolean horizontal = module.horizontal.isValue();
             String side = module.labelPosition.getSelected();
             EquipmentLayout common = EquipmentLayout.measure(horizontal, side, labelWidth, twoLines);
-            width = 0;
-            int verticalInset = count > 0 && module.drawsBackground() ? BACKGROUND_VERTICAL_INSET : 0;
-            height = verticalInset;
+            inset = count > 0 && module.drawsBackground() ? BACKGROUND_INSET : 0;
+            width = inset;
+            height = inset;
             for (int i = 0; i < count; i++) {
                 int slotWidth = horizontal ? labelWidths[i] : labelWidth;
                 var cell = slotWidth == labelWidth ? common : EquipmentLayout.measure(horizontal, side, slotWidth, twoLines);
                 cells[i] = cell;
-                x[i] = horizontal ? width : 0;
-                y[i] = horizontal ? verticalInset : height;
+                x[i] = horizontal ? width : inset;
+                y[i] = horizontal ? inset : height;
                 width = Math.max(width, x[i] + cell.cellWidth);
                 height = Math.max(height, y[i] + cell.cellHeight);
             }
+            if (horizontal || labelWidth == 0 || common.cellHeight >= 27) width += inset;
             protection = module.showProtection.isValue() ? protectionText(client, module.showToughness.isValue()) : null;
             if (protection != null) {
                 width = Math.max(width, Math.max(56, client.textRenderer.getWidth(protection) + 8));
                 protectionY = height + 5;
                 height += 18;
             }
-            height += verticalInset;
+            height += inset;
+        }
+
+        private int slotX(int index, boolean rightHalf) {
+            EquipmentLayout cell = cells[index];
+            if (inset > 0 && !cell.horizontal && cell.cellHeight < 27 && cell.left(rightHalf)) {
+                return width - cell.cellWidth - inset;
+            }
+            return x[index];
         }
 
         int width() { return width; }
         int height() { return height; }
-        int iconX(int index, boolean rightHalf) { return x[index] + cells[index].iconX(0, rightHalf); }
+        int iconX(int index, boolean rightHalf) { return slotX(index, rightHalf) + cells[index].iconX(0, rightHalf); }
         int iconY(int index) { return y[index] + cells[index].iconY(0); }
-        float labelX(int index, boolean rightHalf, float w) { return x[index] + cells[index].labelX(0, rightHalf, w); }
+        float labelX(int index, boolean rightHalf, float w) { return slotX(index, rightHalf) + cells[index].labelX(0, rightHalf, w); }
         int labelY(int index) { return y[index] + cells[index].labelY(0); }
 
         void drawProtection(DrawContext context, MinecraftClient client, ArmorHud module) {

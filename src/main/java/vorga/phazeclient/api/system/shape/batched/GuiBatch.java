@@ -115,6 +115,7 @@ public final class GuiBatch {
         holdFlush();
         try (HudPassState ignored = HudPassState.capture()) {
             RenderSystem.disableScissorForRenderTypeDraws();
+            RenderSystem.getModelViewStack().identity();
             GameRendererGuiAccessor access = (GameRendererGuiAccessor) client.gameRenderer;
             access.phaze$getGuiRenderer().render(access.phaze$getFogRenderer().getFogBuffer(FogRenderer.FogType.NONE));
         } finally { dropFlush(); }

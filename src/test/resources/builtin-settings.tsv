@@ -48,7 +48,6 @@ armor_hud/Show Maximum	BooleanSetting
 armor_hud/Show While Typing	BooleanSetting
 armor_hud/Text Color	ColorSetting
 armor_hud/Text Shadow	BooleanSetting
-armor_hud/Thresholds	SelectSetting
 armor_hud/Up to 10	ColorSetting
 armor_notifier/Number of Repetitions	ValueSetting
 armor_notifier/Repeat	BooleanSetting
@@ -335,17 +334,6 @@ combo_counter_hud/Reverse Order	BooleanSetting
 combo_counter_hud/Show Brackets	BooleanSetting
 combo_counter_hud/Text Color	ColorSetting
 combo_counter_hud/Text Shadow	BooleanSetting
-consumable/Arrow Counter	GroupSetting
-consumable/Arrow Counter/Background	BooleanSetting
-consumable/Arrow Counter/Background Color	ColorSetting
-consumable/Arrow Counter/Border	BooleanSetting
-consumable/Arrow Counter/Border Color	ColorSetting
-consumable/Arrow Counter/Border Thickness	ValueSetting
-consumable/Arrow Counter/Item Icon	BooleanSetting
-consumable/Arrow Counter/Offset X	ValueSetting
-consumable/Arrow Counter/Offset Y	ValueSetting
-consumable/Arrow Counter/Text Color	ColorSetting
-consumable/Arrow Counter/Text Side	SelectSetting
 consumable/Background	BooleanSetting
 consumable/Background Blur Radius	ValueSetting
 consumable/Background Color	ColorSetting
@@ -353,96 +341,8 @@ consumable/Border	BooleanSetting
 consumable/Border Color	ColorSetting
 consumable/Border Thickness	ValueSetting
 consumable/Bracket Color	ColorSetting
-consumable/Chorus Fruit Counter	GroupSetting
-consumable/Chorus Fruit Counter/Background	BooleanSetting
-consumable/Chorus Fruit Counter/Background Color	ColorSetting
-consumable/Chorus Fruit Counter/Border	BooleanSetting
-consumable/Chorus Fruit Counter/Border Color	ColorSetting
-consumable/Chorus Fruit Counter/Border Thickness	ValueSetting
-consumable/Chorus Fruit Counter/Item Icon	BooleanSetting
-consumable/Chorus Fruit Counter/Offset X	ValueSetting
-consumable/Chorus Fruit Counter/Offset Y	ValueSetting
-consumable/Chorus Fruit Counter/Text Color	ColorSetting
-consumable/Chorus Fruit Counter/Text Side	SelectSetting
 consumable/Corner Rounding	ValueSetting
-consumable/Egg Counter	GroupSetting
-consumable/Egg Counter/Background	BooleanSetting
-consumable/Egg Counter/Background Color	ColorSetting
-consumable/Egg Counter/Border	BooleanSetting
-consumable/Egg Counter/Border Color	ColorSetting
-consumable/Egg Counter/Border Thickness	ValueSetting
-consumable/Egg Counter/Item Icon	BooleanSetting
-consumable/Egg Counter/Offset X	ValueSetting
-consumable/Egg Counter/Offset Y	ValueSetting
-consumable/Egg Counter/Text Color	ColorSetting
-consumable/Egg Counter/Text Side	SelectSetting
-consumable/Enchanted Golden Apple Counter	GroupSetting
-consumable/Enchanted Golden Apple Counter/Background	BooleanSetting
-consumable/Enchanted Golden Apple Counter/Background Color	ColorSetting
-consumable/Enchanted Golden Apple Counter/Border	BooleanSetting
-consumable/Enchanted Golden Apple Counter/Border Color	ColorSetting
-consumable/Enchanted Golden Apple Counter/Border Thickness	ValueSetting
-consumable/Enchanted Golden Apple Counter/Item Icon	BooleanSetting
-consumable/Enchanted Golden Apple Counter/Offset X	ValueSetting
-consumable/Enchanted Golden Apple Counter/Offset Y	ValueSetting
-consumable/Enchanted Golden Apple Counter/Text Color	ColorSetting
-consumable/Enchanted Golden Apple Counter/Text Side	SelectSetting
-consumable/Ender Pearl Counter	GroupSetting
-consumable/Ender Pearl Counter/Background	BooleanSetting
-consumable/Ender Pearl Counter/Background Color	ColorSetting
-consumable/Ender Pearl Counter/Border	BooleanSetting
-consumable/Ender Pearl Counter/Border Color	ColorSetting
-consumable/Ender Pearl Counter/Border Thickness	ValueSetting
-consumable/Ender Pearl Counter/Item Icon	BooleanSetting
-consumable/Ender Pearl Counter/Offset X	ValueSetting
-consumable/Ender Pearl Counter/Offset Y	ValueSetting
-consumable/Ender Pearl Counter/Text Color	ColorSetting
-consumable/Ender Pearl Counter/Text Side	SelectSetting
-consumable/Experience Bottle Counter	GroupSetting
-consumable/Experience Bottle Counter/Background	BooleanSetting
-consumable/Experience Bottle Counter/Background Color	ColorSetting
-consumable/Experience Bottle Counter/Border	BooleanSetting
-consumable/Experience Bottle Counter/Border Color	ColorSetting
-consumable/Experience Bottle Counter/Border Thickness	ValueSetting
-consumable/Experience Bottle Counter/Item Icon	BooleanSetting
-consumable/Experience Bottle Counter/Offset X	ValueSetting
-consumable/Experience Bottle Counter/Offset Y	ValueSetting
-consumable/Experience Bottle Counter/Text Color	ColorSetting
-consumable/Experience Bottle Counter/Text Side	SelectSetting
 consumable/Extra Items	TextSetting
-consumable/Extra Items Counter	GroupSetting
-consumable/Extra Items Counter/Background	BooleanSetting
-consumable/Extra Items Counter/Background Color	ColorSetting
-consumable/Extra Items Counter/Border	BooleanSetting
-consumable/Extra Items Counter/Border Color	ColorSetting
-consumable/Extra Items Counter/Border Thickness	ValueSetting
-consumable/Extra Items Counter/Item Icon	BooleanSetting
-consumable/Extra Items Counter/Offset X	ValueSetting
-consumable/Extra Items Counter/Offset Y	ValueSetting
-consumable/Extra Items Counter/Text Color	ColorSetting
-consumable/Extra Items Counter/Text Side	SelectSetting
-consumable/Firework Rocket Counter	GroupSetting
-consumable/Firework Rocket Counter/Background	BooleanSetting
-consumable/Firework Rocket Counter/Background Color	ColorSetting
-consumable/Firework Rocket Counter/Border	BooleanSetting
-consumable/Firework Rocket Counter/Border Color	ColorSetting
-consumable/Firework Rocket Counter/Border Thickness	ValueSetting
-consumable/Firework Rocket Counter/Item Icon	BooleanSetting
-consumable/Firework Rocket Counter/Offset X	ValueSetting
-consumable/Firework Rocket Counter/Offset Y	ValueSetting
-consumable/Firework Rocket Counter/Text Color	ColorSetting
-consumable/Firework Rocket Counter/Text Side	SelectSetting
-consumable/Golden Apple Counter	GroupSetting
-consumable/Golden Apple Counter/Background	BooleanSetting
-consumable/Golden Apple Counter/Background Color	ColorSetting
-consumable/Golden Apple Counter/Border	BooleanSetting
-consumable/Golden Apple Counter/Border Color	ColorSetting
-consumable/Golden Apple Counter/Border Thickness	ValueSetting
-consumable/Golden Apple Counter/Item Icon	BooleanSetting
-consumable/Golden Apple Counter/Offset X	ValueSetting
-consumable/Golden Apple Counter/Offset Y	ValueSetting
-consumable/Golden Apple Counter/Text Color	ColorSetting
-consumable/Golden Apple Counter/Text Side	SelectSetting
 consumable/Grouped	BooleanSetting
 consumable/Item Icon	BooleanSetting
 consumable/Item Types	MultiSelectSetting
@@ -450,64 +350,9 @@ consumable/Layout	SelectSetting
 consumable/Show Brackets	BooleanSetting
 consumable/Show Count	BooleanSetting
 consumable/Show Zero	BooleanSetting
-consumable/Snowball Counter	GroupSetting
-consumable/Snowball Counter/Background	BooleanSetting
-consumable/Snowball Counter/Background Color	ColorSetting
-consumable/Snowball Counter/Border	BooleanSetting
-consumable/Snowball Counter/Border Color	ColorSetting
-consumable/Snowball Counter/Border Thickness	ValueSetting
-consumable/Snowball Counter/Item Icon	BooleanSetting
-consumable/Snowball Counter/Offset X	ValueSetting
-consumable/Snowball Counter/Offset Y	ValueSetting
-consumable/Snowball Counter/Text Color	ColorSetting
-consumable/Snowball Counter/Text Side	SelectSetting
-consumable/Spectral Arrow Counter	GroupSetting
-consumable/Spectral Arrow Counter/Background	BooleanSetting
-consumable/Spectral Arrow Counter/Background Color	ColorSetting
-consumable/Spectral Arrow Counter/Border	BooleanSetting
-consumable/Spectral Arrow Counter/Border Color	ColorSetting
-consumable/Spectral Arrow Counter/Border Thickness	ValueSetting
-consumable/Spectral Arrow Counter/Item Icon	BooleanSetting
-consumable/Spectral Arrow Counter/Offset X	ValueSetting
-consumable/Spectral Arrow Counter/Offset Y	ValueSetting
-consumable/Spectral Arrow Counter/Text Color	ColorSetting
-consumable/Spectral Arrow Counter/Text Side	SelectSetting
 consumable/Text Color	ColorSetting
 consumable/Text Shadow	BooleanSetting
 consumable/Text Side	SelectSetting
-consumable/Tipped Arrow Counter	GroupSetting
-consumable/Tipped Arrow Counter/Background	BooleanSetting
-consumable/Tipped Arrow Counter/Background Color	ColorSetting
-consumable/Tipped Arrow Counter/Border	BooleanSetting
-consumable/Tipped Arrow Counter/Border Color	ColorSetting
-consumable/Tipped Arrow Counter/Border Thickness	ValueSetting
-consumable/Tipped Arrow Counter/Item Icon	BooleanSetting
-consumable/Tipped Arrow Counter/Offset X	ValueSetting
-consumable/Tipped Arrow Counter/Offset Y	ValueSetting
-consumable/Tipped Arrow Counter/Text Color	ColorSetting
-consumable/Tipped Arrow Counter/Text Side	SelectSetting
-consumable/Totem Counter	GroupSetting
-consumable/Totem Counter/Background	BooleanSetting
-consumable/Totem Counter/Background Color	ColorSetting
-consumable/Totem Counter/Border	BooleanSetting
-consumable/Totem Counter/Border Color	ColorSetting
-consumable/Totem Counter/Border Thickness	ValueSetting
-consumable/Totem Counter/Item Icon	BooleanSetting
-consumable/Totem Counter/Offset X	ValueSetting
-consumable/Totem Counter/Offset Y	ValueSetting
-consumable/Totem Counter/Text Color	ColorSetting
-consumable/Totem Counter/Text Side	SelectSetting
-consumable/Wind Charge Counter	GroupSetting
-consumable/Wind Charge Counter/Background	BooleanSetting
-consumable/Wind Charge Counter/Background Color	ColorSetting
-consumable/Wind Charge Counter/Border	BooleanSetting
-consumable/Wind Charge Counter/Border Color	ColorSetting
-consumable/Wind Charge Counter/Border Thickness	ValueSetting
-consumable/Wind Charge Counter/Item Icon	BooleanSetting
-consumable/Wind Charge Counter/Offset X	ValueSetting
-consumable/Wind Charge Counter/Offset Y	ValueSetting
-consumable/Wind Charge Counter/Text Color	ColorSetting
-consumable/Wind Charge Counter/Text Side	SelectSetting
 cooldowns/Circle End Color	ColorSetting
 cooldowns/Circle Start Color	ColorSetting
 cooldowns/Color By Cooldown	BooleanSetting

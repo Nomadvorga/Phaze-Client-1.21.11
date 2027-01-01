@@ -9,6 +9,7 @@ import vorga.phazeclient.implement.menu.components.implement.settings.SettingCom
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.implement.features.modules.hud.ComboCounterHud;
+import vorga.phazeclient.implement.features.modules.hud.Consumable;
 import vorga.phazeclient.implement.features.modules.hud.KeystrokesHud;
 import vorga.phazeclient.implement.menu.components.implement.settings.AbstractSettingComponent;
 
@@ -18,6 +19,7 @@ import java.util.List;
 public final class HudSettingsRowsChecks {
     public static void main(String[] args) {
         checkRepository();
+        checkConsumable();
         KeystrokesHud keys = KeystrokesHud.getInstance();
         ComboCounterHud combo = ComboCounterHud.getInstance();
         List<AbstractSettingComponent> rows = controls(keys.settings());
@@ -60,6 +62,28 @@ public final class HudSettingsRowsChecks {
         layout.enablePairedRows();
         pair(layout, sample, first, second);
         pair(layout, sample, last, null);
+    }
+
+    private static void checkConsumable() {
+        net.minecraft.SharedConstants.createGameVersion();
+        net.minecraft.Bootstrap.initialize();
+        Consumable consumable = Consumable.getInstance();
+        boolean wasGrouped = consumable.grouped.isValue();
+        try {
+            for (boolean enabled : new boolean[]{false, true}) {
+                consumable.grouped.setValue(enabled);
+                List<Setting> settings = consumable.settings();
+                check(settings.containsAll(List.of(consumable.grouped, consumable.itemTypes, consumable.extraItems,
+                        consumable.layout, consumable.renderIcon, consumable.textSide, consumable.showCount,
+                        consumable.showZero, consumable.background, consumable.textColor)), "Consumable shared settings remain");
+                check(consumable.grouped.isVisible(), "Consumable Grouped toggle remains visible");
+                check(settings.stream().noneMatch(setting -> setting.getRawName().equals("Item Counters")
+                        || setting.getRawName().endsWith(" Counter")), "Consumable has no per-item counter overrides");
+                pair(consumable.settingLayout(), controls(settings), consumable.grouped, consumable.layout);
+            }
+        } finally {
+            consumable.grouped.setValue(wasGrouped);
+        }
     }
 
     private static void checkRepository() {

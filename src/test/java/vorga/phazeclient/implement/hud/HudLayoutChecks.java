@@ -360,6 +360,21 @@ public final class HudLayoutChecks {
 
     private static void equipment() {
         var armor = ArmorHud.getInstance();
+        boolean originalColorByDurability = armor.colorByDurability.isValue();
+        try {
+            armor.colorByDurability.setValue(true);
+            for (String mode : List.of("Units", "Percent", "None")) {
+                armor.durabilityMode.setSelected(mode);
+                check(armor.colorForDurability(50, 1000) == armor.lowest.getColor(),
+                        "Color uses five percent even when fifty durability units remain");
+                check(armor.colorForDurability(90, 100) == armor.highest.getColor()
+                                && armor.colorForDurability(900, 1000) == armor.highest.getColor(),
+                        "Equal remaining percentages use the same color in every label mode");
+            }
+        } finally {
+            armor.colorByDurability.setValue(originalColorByDurability);
+            armor.durabilityMode.reset();
+        }
         armor.durabilityMode.setSelected("Percent");
         check(armor.formatDurability(809, 1000).equals("80%"), "Percentage matches color threshold");
         armor.durabilityMode.reset();
@@ -379,13 +394,22 @@ public final class HudLayoutChecks {
             slots.measure(null, armor, 6, 0, false);
             check(slots.height() == 100 && slots.iconY(0) == 2 && slots.height() - slots.iconY(5) - 16 == 2,
                     "Six slots have equal top and bottom insets");
+            check(slots.width() == 20 && slots.iconX(0, false) == 2 && slots.iconX(5, true) == 2,
+                    "Unlabelled armor has equal side insets");
             slots.measure(null, armor, 2, 24, true);
+            check(slots.width() == 46 && slots.iconX(0, false) == 2 && slots.labelX(0, false, 24) == 20,
+                    "Left-side armor keeps the icon and label two pixels from the edges");
+            check(slots.iconX(0, true) == 28 && slots.labelX(0, true, 24) == 2,
+                    "Right-side armor mirrors the icon and label insets");
             check(slots.height() == 40 && slots.labelY(0) == 2 && slots.iconY(1) == 21,
                     "Two-line labels and icons move together");
             armor.horizontal.setValue(true);
             slots.measure(null, armor, 3, 100, false);
             check(slots.height() == 20 && slots.iconY(0) == 2 && slots.iconY(2) == 2,
                     "Horizontal slots share equal top and bottom insets");
+            check(slots.width() == 180 && slots.iconX(0, false) == 2 && slots.iconX(1, false) == 122
+                            && slots.iconX(2, false) == 162 && slots.iconX(2, true) == 162,
+                    "Horizontal armor adds two pixels at each end, not between slots");
         } finally {
             armor.horizontal.reset();
             armor.background.reset();

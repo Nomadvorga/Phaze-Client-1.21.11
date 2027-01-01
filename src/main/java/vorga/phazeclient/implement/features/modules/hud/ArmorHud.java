@@ -37,8 +37,6 @@ public final class ArmorHud extends RectHudModule {
             "Change the durability color at six remaining durability levels"
     ).setValue(false);
 
-    public final SelectSetting thresholdMode = new SelectSetting("Thresholds", "Use percentage or remaining units for durability colors")
-            .value("Percent", "Units").selected("Percent").visible(colorByDurability::isValue);
     public final ColorSetting highest = durabilityColor("Above 80", 0xFFFFFFFF);
     public final ColorSetting high = durabilityColor("61 to 80", 0xFF55FF55);
     public final ColorSetting medium = durabilityColor("41 to 60", 0xFFFFFF55);
@@ -64,7 +62,7 @@ public final class ArmorHud extends RectHudModule {
                 otherSection, mainHand, offHand, itemOverlay, itemCount, showProtection, showToughness,
                 new SectionSetting("Layout"), horizontal, itemNames, labelPosition,
                 new SectionSetting("Durability"), itemDamage, armorDamage, durabilityMode, showMaximum, hideUnbreakable,
-                new SectionSetting("Durability Colors"), colorByDurability, textColor, thresholdMode,
+                new SectionSetting("Durability Colors"), colorByDurability, textColor,
                 highest, high, medium, mediumLow, low, lowest);
 
         pair(textShadow, showWhileTyping);
@@ -121,7 +119,7 @@ public final class ArmorHud extends RectHudModule {
         if (max <= 0) {
             return textColor.getColor();
         }
-        int level = thresholdMode.isSelected("Units") ? remaining : (int) (100L * remaining / max);
+        int level = (int) (100L * remaining / max);
         if (level <= 10) return lowest.getColor();
         if (level <= 25) return low.getColor();
         if (level <= 40) return mediumLow.getColor();

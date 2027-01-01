@@ -7,6 +7,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.SimpleFramebuffer;
 import net.minecraft.client.texture.NativeImageBackedTexture;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.util.Identifier;
 import org.joml.Matrix3x2f;
 import org.joml.Matrix4f;
@@ -17,6 +20,7 @@ import vorga.phazeclient.api.system.shape.batched.GuiBatch;
 import vorga.phazeclient.api.system.shape.batched.GuiDrawStats;
 import vorga.phazeclient.base.util.render.Render2DUtil;
 import vorga.phazeclient.testsupport.ClientGpu;
+import vorga.phazeclient.mixins.GameRendererGuiAccessor;
 
 public final class NativeGuiStreamClientTest implements FabricClientGameTest {
     @Override public void runTest(ClientGameTestContext context) {
@@ -98,8 +102,52 @@ public final class NativeGuiStreamClientTest implements FabricClientGameTest {
                 target.delete();
             }
             RoundedPhoto.checkPixels(client);
+            checkAnimatedItems(client);
         });
         System.out.println("Native mixed GUI stream client checks passed");
+    }
+
+    private static void checkAnimatedItems(MinecraftClient client) {
+        var renderer = ((GameRendererGuiAccessor) client.gameRenderer).phaze$getGuiRenderer();
+        var sword = new ItemStack(Items.DIAMOND_SWORD);
+        sword.set(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
+        ItemStack[] items = {new ItemStack(Items.NETHER_STAR), new ItemStack(Items.EMERALD), sword};
+        var target = ClientGpu.framebuffer("animated-item-flush", 64, 64, true);
+        float inverseScale = 1F / client.getWindow().getScaleFactor();
+        try {
+            for (int frame = 0; frame < 4; frame++) {
+                renderer.incrementFrame();
+                ClientGpu.clear(target, 0xFF000000);
+                try (HudCapture capture = HudCapture.begin(target);
+                     GuiProjection.TargetSize ignored = GuiProjection.targetSize(64 * inverseScale, 64 * inverseScale)) {
+                    var draw = ClientGpu.gameContext(client);
+                    draw.getMatrices().scale(inverseScale, inverseScale);
+                    for (int slot = 0; slot < items.length; slot++) draw.drawItem(items[slot], slot * 20, 8);
+                    if (frame % 2 == 1) {
+                        GuiProjection.begin();
+                        try {
+                            Matrix4f before = new Matrix4f(RenderSystem.getModelViewMatrix());
+                            GuiBatch.flush();
+                            check(before.equals(RenderSystem.getModelViewMatrix()), "item flush restores caller model-view");
+                        } finally { GuiProjection.end(); }
+                    } else GuiBatch.flush();
+                    capture.commit();
+                }
+                byte[] pixels = ClientGpu.readRgba(target);
+                for (int slot = 0; slot < items.length; slot++) {
+                    int visible = 0;
+                    for (int row = 8; row < 24; row++) for (int column = slot * 20; column < slot * 20 + 16; column++) {
+                        int offset = ((63 - row) * 64 + column) * 4;
+                        if ((pixels[offset] & 255) + (pixels[offset + 1] & 255) + (pixels[offset + 2] & 255) > 30) visible++;
+                    }
+                    check(visible > 20, "item " + items[slot] + " remains visible in flush frame " + frame + ": " + visible);
+                }
+            }
+            System.out.println("Animated item flush GPU checks passed: nether star, emerald, enchanted sword, caller state");
+        } finally {
+            GuiBatch.flush();
+            target.delete();
+        }
     }
 
     private static void image(SimpleFramebuffer texture, Matrix4f pose, float x, float y, float w, float h, int color) {
