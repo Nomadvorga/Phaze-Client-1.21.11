@@ -1,7 +1,7 @@
 package vorga.phazeclient.implement.features.modules.hud;
 
 import vorga.phazeclient.api.feature.module.ConnectionScoped;
-import net.minecraft.entity.LivingEntity;
+import java.util.ArrayDeque;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 
@@ -17,7 +17,10 @@ public final class ComboCounterHud extends RectHudModule implements ConnectionSc
     public final BooleanSetting reverseOrder = new BooleanSetting("Reverse Order", "Show value before label, e.g. \"3 Combo\" instead of \"Combo 3\"").setValue(false);
 
     private int combo = 0;
-    private LivingEntity lastTarget = null;
+    private static final long CONFIRM_NANOS = 1_000_000_000L;
+    private record Attempt(int target, long time) {}
+    private final ArrayDeque<Attempt> pending = new ArrayDeque<>();
+    private int lastTarget;
     private boolean wasHit = false;
     private long lastHitNanos;
 
@@ -27,9 +30,24 @@ public final class ComboCounterHud extends RectHudModule implements ConnectionSc
         setup(new SectionSetting("Format"), reverseOrder);
     }
 
-    public void onAttack(LivingEntity target) {
+    public void onAttack(int target) {
         expireIfIdle();
-        if (lastTarget == null || !lastTarget.equals(target)) {
+        pending.addLast(new Attempt(target, System.nanoTime()));
+    }
+
+    public void onMeleeDamage(int target) {
+        expireIfIdle();
+        var attempts = pending.iterator();
+        while (attempts.hasNext()) {
+            if (attempts.next().target() != target) continue;
+            attempts.remove();
+            recordHit(target);
+            return;
+        }
+    }
+
+    private void recordHit(int target) {
+        if (combo == 0 || lastTarget != target) {
             combo = 0;
             lastTarget = target;
             wasHit = false;
@@ -39,19 +57,24 @@ public final class ComboCounterHud extends RectHudModule implements ConnectionSc
     }
 
     public void onHitByEnemy() {
-        combo = 0;
-        lastTarget = null;
+        resetCombo();
         wasHit = true;
         lastHitNanos = System.nanoTime();
     }
 
     public void expireIfIdle() {
-        if ((combo != 0 || wasHit) && System.nanoTime() - lastHitNanos >= TIMEOUT_NANOS) resetCombo();
+        if (pending.isEmpty() && combo == 0 && !wasHit) return;
+        long now = System.nanoTime();
+        while (!pending.isEmpty() && now - pending.getFirst().time() >= CONFIRM_NANOS) pending.removeFirst();
+        if (now - lastHitNanos >= TIMEOUT_NANOS) {
+            combo = 0;
+            wasHit = false;
+        }
     }
 
     public void resetCombo() {
         combo = 0;
-        lastTarget = null;
+        pending.clear();
         wasHit = false;
     }
 

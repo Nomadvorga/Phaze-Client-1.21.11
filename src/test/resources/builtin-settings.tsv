@@ -1186,6 +1186,7 @@ team_view_hud/Border	BooleanSetting
 team_view_hud/Border Color	ColorSetting
 team_view_hud/Border Thickness	ValueSetting
 team_view_hud/Corner Rounding	ValueSetting
+team_view_hud/Custom Teammates	TextSetting
 team_view_hud/Header Color	ColorSetting
 team_view_hud/Include Spectators	BooleanSetting
 team_view_hud/Include Yourself	BooleanSetting

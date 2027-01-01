@@ -52,6 +52,7 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
                 check(menu.activeTopTab() == MenuScreen.TopTab.SETTINGS, "reopen after closing outside the header");
                 menu.closeModuleDetail();
             });
+            checkTeamView(context);
             open(context, fixture.controls);
             context.runOnClient(client -> {
                 checkFractionalDetailLayout();
@@ -106,6 +107,47 @@ public final class SettingsRowHeightClientTest implements FabricClientGameTest {
             context.getInput().setCursorPos(saved.mouseX(), saved.mouseY());
         }
         System.out.println("Uniform 23.5-pixel setting row client checks PASSED");
+    }
+
+    private static void checkTeamView(ClientGameTestContext context) {
+        var hud = vorga.phazeclient.implement.features.modules.hud.TeamViewHud.getInstance();
+        var players = hud.teammates;
+        String saved = context.computeOnClient(client -> players.getText());
+        try {
+            context.runOnClient(client -> {
+                players.reset();
+                MenuScreen.INSTANCE.openModuleDetail(hud);
+            });
+            context.waitTicks(10);
+            context.runOnClient(client -> {
+                var detail = MenuScreen.INSTANCE.getModuleDetailComponent();
+                detail.scroll = detail.smoothedScroll = Math.max(0, component(players).y - detail.contentY() - 80);
+            });
+            context.waitTicks(6);
+            context.runOnClient(client -> {
+                var row = (PlayerListComponent) component(players);
+                double fieldX = row.x + 14, fieldY = row.y + 28;
+                check(row.mouseClicked(fieldX, fieldY, 0), "Focus username");
+                row.mouseReleased(fieldX, fieldY, 0);
+                "AshGrove".chars().forEach(chr -> row.charTyped(chr, 0));
+                check(players.names().isEmpty(), "Draft stays out of profile");
+                row.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+                "NoriSky".chars().forEach(chr -> row.charTyped(chr, 0));
+                row.clearFocusIfOutside(row.x + row.width - 15, fieldY);
+                row.mouseClicked(row.x + row.width - 15, fieldY, 0);
+                check(players.names().equals(List.of("AshGrove", "NoriSky")), "Enter and Add button");
+            });
+            context.waitTicks(6);
+            context.takeScreenshot("team-view-custom");
+            context.runOnClient(client -> {
+                var row = component(players);
+                check(row.y + row.height <= component(hud.showSelf).y, "Roster must not overlap next control");
+                row.mouseClicked(row.x + row.width - 16, row.y + 50, 0);
+                check(players.names().equals(List.of("NoriSky")), "Remove first teammate");
+            });
+        } finally {
+            context.runOnClient(client -> players.setText(saved));
+        }
     }
 
     private static void open(ClientGameTestContext context, Module module) {

@@ -42,7 +42,11 @@ public class TextComponent extends AbstractSettingComponent {
     final BraceCompletion completion = new BraceCompletion();
 
     public TextComponent(TextSetting setting) {
-        super(setting);
+        this(setting, setting);
+    }
+
+    protected TextComponent(TextSetting owner, TextSetting setting) {
+        super(owner);
         this.setting = setting;
         this.text = setting.getText() != null ? setting.getText() : "";
         this.cursorPosition = text.length();
@@ -72,28 +76,10 @@ public class TextComponent extends AbstractSettingComponent {
 
         Matrix3x2fStack matrix = context.getMatrices();
 
-        FontRenderer font = GuiFonts.getSize(12);
         height = ROW_HEIGHT;
         float hoverProgress = animatedCardHover(MathUtil.isHovered(mouseX, mouseY, x, y, width, height));
-
-        boolean overInputRect = MathUtil.isHovered(mouseX, mouseY,
-                x + width - 61.5F, y + height / 2.0F - 6.0F, 53.0F, 12.0F);
-        if (overInputRect || (hasTypingFocus() && mouseX != INACTIVE_MOUSE)) {
-            vorga.phazeclient.api.system.cursor.CursorManager.requestBeam();
-        }
-
         renderSettingCard(context, typing ? 1.0f : 0.0f, hoverProgress);
-
-        this.rectX = x + width - 61.5F;
-        this.rectY = y + height / 2 - 6.0F;
-        this.rectWidth = 53.0F;
-        this.rectHeight = 12.0F;
-
-        rectangle.render(ShapeProperties.create(matrix, rectX, rectY, rectWidth, rectHeight)
-                .round(2).thickness(1.1F)
-                .outlineColor(MenuStyle.withAlpha(typing ? MenuStyle.CHIP_ACTIVE : MenuStyle.BORDER, currentAlpha))
-                .color(MenuStyle.withAlpha(MenuStyle.PANEL_CHIP, currentAlpha))
-                .build());
+        renderInput(context, mouseX, mouseY, x + width - 61.5F, y + height / 2 - 6.0F, 53.0F, 12.0F);
 
         resetIcon.position(x, y, height).alpha(currentAlpha).modified(isModified).render(context);
 
@@ -102,6 +88,37 @@ public class TextComponent extends AbstractSettingComponent {
         label.render(matrix, labelFont, labelText, textX, centeredTextY(labelFont, labelText),
                 rectX - 8.0F, y, height, primaryText());
         updateLabelHover(mouseX, mouseY);
+    }
+
+    protected final String inputText() { return text; }
+
+    protected final void clearInput() {
+        text = "";
+        cursorPosition = 0;
+        xOffset = 0;
+        clearSelection();
+        completion.reset();
+    }
+
+    protected final void renderInput(DrawContext context, int mouseX, int mouseY,
+                                     float left, float top, float inputWidth, float inputHeight) {
+        if (typing && myActivationId != ACTIVE_TEXT_COMPONENT_ID) clearFocus();
+        Matrix3x2fStack matrix = context.getMatrices();
+        FontRenderer font = GuiFonts.getSize(12);
+        rectX = left;
+        rectY = top;
+        rectWidth = inputWidth;
+        rectHeight = inputHeight;
+        if (MathUtil.isHovered(mouseX, mouseY, rectX, rectY, rectWidth, rectHeight)
+                || (hasTypingFocus() && mouseX != INACTIVE_MOUSE)) {
+            vorga.phazeclient.api.system.cursor.CursorManager.requestBeam();
+        }
+
+        rectangle.render(ShapeProperties.create(matrix, rectX, rectY, rectWidth, rectHeight)
+                .round(2).thickness(1.1F)
+                .outlineColor(MenuStyle.withAlpha(typing ? MenuStyle.CHIP_ACTIVE : MenuStyle.BORDER, currentAlpha))
+                .color(MenuStyle.withAlpha(MenuStyle.PANEL_CHIP, currentAlpha))
+                .build());
 
         if (dragging && mouseX != INACTIVE_MOUSE) {
             cursorPosition = getCursorIndexAt(mouseX);

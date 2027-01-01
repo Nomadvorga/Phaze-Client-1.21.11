@@ -9,6 +9,7 @@ import net.minecraft.util.Formatting;
 import net.minecraft.world.GameMode;
 import vorga.phazeclient.api.feature.module.setting.implement.BooleanSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ColorSetting;
+import vorga.phazeclient.api.feature.module.setting.implement.PlayerListSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.SectionSetting;
 import vorga.phazeclient.api.feature.module.setting.implement.ValueSetting;
 import vorga.phazeclient.implement.features.modules.chat.NickHider;
@@ -18,11 +19,11 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Lists visible tab names in their original order, using the scoreboard's actual team membership. */
 public final class TeamViewHud extends RectHudModule implements HudContent {
     private static final TeamViewHud INSTANCE = new TeamViewHud();
     public static TeamViewHud getInstance() { return INSTANCE; }
 
+    public final PlayerListSetting teammates = new PlayerListSetting("Custom Teammates", "Add players by username alongside your scoreboard team");
     public final BooleanSetting showHeader = new BooleanSetting("Show Header", "Show the number of team members listed").setValue(true);
     public final BooleanSetting teamColor = new BooleanSetting("Use Team Color", "Use your scoreboard team color for the header")
             .setValue(true).visible(showHeader::isValue);
@@ -38,7 +39,8 @@ public final class TeamViewHud extends RectHudModule implements HudContent {
     record Member(String name, String ping) {}
     private static final List<Member> EXAMPLE = List.of(new Member("AshGrove", "28 ms"), new Member("NoriSky", "42 ms"));
     private static final Member SELF = new Member("You", "19 ms");
-    private final List<Member> online = new ArrayList<>();
+    private final List<Member> pinned = new ArrayList<>();
+    private final List<Member> automatic = new ArrayList<>();
     private final List<Member> rows = new ArrayList<>();
     private WeakReference<Team> team = new WeakReference<>(null);
     private int ticks, inset, width, firstY, headingInk;
@@ -48,57 +50,76 @@ public final class TeamViewHud extends RectHudModule implements HudContent {
         super("team_view_hud", "Team View", 0, 0, 1);
         removeSetting(showBrackets);
         removeSetting(bracketColor);
-        setup(new SectionSetting("Roster"), showSelf, spectators, limit,
+        setup(new SectionSetting("Roster"), teammates, showSelf, spectators, limit,
                 new SectionSetting("Header"), showHeader, teamColor, headerColor,
                 new SectionSetting("Ping Options"), showPing, pingColor);
         pair(showHeader, teamColor);
         pair(showPing, pingColor);
+        teammates.onChange(ignored -> ticks = 0);
     }
     @Override public String getIcon() { return "team_view_hud.png"; }
     @Override public String getDescription() { return "Lists teammates visible on your player list and their ping"; }
 
     @Override public void deactivate() {
-        online.clear();
+        pinned.clear();
+        automatic.clear();
         rows.clear();
         team.clear();
         ticks = 0;
     }
 
     @Override public void tickHud(MinecraftClient client) {
-        Team current = client.player == null || client.world == null ? null : client.player.getScoreboardTeam();
-        if (current == null) {
-            if (!online.isEmpty() || team.get() != null) deactivate();
+        if (client.player == null || client.world == null) {
+            deactivate();
+            return;
+        }
+        Team current = client.player.getScoreboardTeam();
+        if (current == null && teammates.names().isEmpty()) {
+            if (!pinned.isEmpty() || !automatic.isEmpty() || team.get() != null) deactivate();
             return;
         }
         if (team.refersTo(current) && --ticks > 0) return;
         if (!team.refersTo(current)) team = new WeakReference<>(current);
         ticks = 5;
-        online.clear();
+        pinned.clear();
+        automatic.clear();
         var tab = client.inGameHud.getPlayerListHud();
         var editor = TabEditor.getInstance();
         // Use the same capped and filtered list as Tab. Keep server aliases and Nick Hider applied.
         for (PlayerListEntry entry : ((TeamViewTabAccessor) tab).phaze$visibleTeamEntries()) {
-            if (entry.getScoreboardTeam() != current) continue;
-            if (!showSelf.isValue() && client.player.getUuid().equals(entry.getProfile().id())) continue;
-            if (!spectators.isValue() && entry.getGameMode() == GameMode.SPECTATOR) continue;
+            var profile = entry.getProfile();
+            var group = membership(profile.name(), current != null && entry.getScoreboardTeam() == current,
+                    client.player.getUuid().equals(profile.id()), entry.getGameMode() == GameMode.SPECTATOR);
+            if (group == Membership.HIDDEN) continue;
             Text display = entry.getDisplayName();
             if (display == null) display = Text.literal(entry.getProfile().name());
             String name = Formatting.strip(NickHider.getInstance().rewrite(display).getString()).strip();
             if (name.isEmpty()) continue;
             int ping = entry.getLatency();
             boolean hide = ping < 0 || (editor.isEnabled() && editor.hidesPing(ping));
-            online.add(new Member(name, hide ? "" : ping + " ms"));
+            (group == Membership.CUSTOM ? pinned : automatic).add(new Member(name, hide ? "" : ping + " ms"));
         }
     }
 
-    int count(boolean example) { return example ? EXAMPLE.size() + (showSelf.isValue() ? 1 : 0) : online.size(); }
+    enum Membership { HIDDEN, CUSTOM, TEAM }
+
+    Membership membership(String name, boolean sameTeam, boolean self, boolean spectator) {
+        if (spectator && !spectators.isValue()) return Membership.HIDDEN;
+        if (self) return showSelf.isValue() ? Membership.TEAM : Membership.HIDDEN;
+        if (teammates.contains(name)) return Membership.CUSTOM;
+        return sameTeam ? Membership.TEAM : Membership.HIDDEN;
+    }
+
+    int count(boolean example) {
+        return example ? EXAMPLE.size() + (showSelf.isValue() ? 1 : 0) : pinned.size() + automatic.size();
+    }
     Member member(boolean example, int index) {
-        if (!example) return online.get(index);
+        if (!example) return index < pinned.size() ? pinned.get(index) : automatic.get(index - pinned.size());
         return index < EXAMPLE.size() ? EXAMPLE.get(index) : SELF;
     }
 
     @Override public Bounds measure(MinecraftClient client, boolean editing) {
-        boolean example = editing && online.isEmpty();
+        boolean example = editing && pinned.isEmpty() && automatic.isEmpty();
         int total = count(example);
         if (total == 0) return null;
         var font = client.textRenderer;

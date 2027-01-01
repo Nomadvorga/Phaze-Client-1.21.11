@@ -20,6 +20,7 @@ public final class SettingComponents {
         register(BindSetting.class, BindComponent::new);
         register(ColorSetting.class, ColorComponent::new);
         register(TextSetting.class, TextComponent::new);
+        register(PlayerListSetting.class, PlayerListComponent::new);
         register(ValueSetting.class, ValueComponent::new);
         register(GroupSetting.class, GroupComponent::new);
         register(ButtonSetting.class, SButtonComponent::new);

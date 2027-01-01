@@ -30,6 +30,6 @@ public abstract class PlayerEntityMixin {
         if (!((Object) this instanceof net.minecraft.client.network.ClientPlayerEntity)) return;
         if (!(target instanceof PlayerEntity player)) return;
         if (target == (Object) this) return;
-        ComboCounterHud.getInstance().onAttack(player);
+        ComboCounterHud.getInstance().onAttack(player.getId());
     }
 }

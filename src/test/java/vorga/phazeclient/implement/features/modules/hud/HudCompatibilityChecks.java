@@ -24,6 +24,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import vorga.phazeclient.implement.config.SettingSerializer;
+import vorga.phazeclient.implement.features.modules.hud.TeamViewHud.Membership;
 
 public final class HudCompatibilityChecks {
     private static int checks;
@@ -38,10 +40,65 @@ public final class HudCompatibilityChecks {
         packTextLayout();
         packTextFormatting();
         compassHeadings();
+        teamRoster();
+        confirmedCombo();
         hudScaleLimits();
         hudBackgroundOpacity();
         anchoredColumns();
         System.out.println("HUD compatibility checks passed: " + checks);
+    }
+
+    private static void confirmedCombo() {
+        var hud = ComboCounterHud.getInstance();
+        hud.resetCombo();
+        hud.onAttack(12);
+        hud.onMeleeDamage(15);
+        check(hud.getCombo() == 0, "Unconfirmed swing and unrelated damage");
+        hud.onMeleeDamage(12);
+        hud.onMeleeDamage(12);
+        check(hud.getCombo() == 1, "Confirm once per attempt");
+        hud.onAttack(12);
+        hud.onAttack(15);
+        hud.onMeleeDamage(12);
+        check(hud.getCombo() == 2, "Unconfirmed target switch preserves streak");
+        hud.onMeleeDamage(15);
+        check(hud.getCombo() == 1, "Confirmed target switch restarts streak");
+        hud.onAttack(15);
+        hud.onHitByEnemy();
+        hud.onMeleeDamage(15);
+        check(hud.getCombo() == 0, "Incoming hit clears pending attacks");
+        hud.resetCombo();
+    }
+
+    private static void teamRoster() {
+        var hud = TeamViewHud.getInstance();
+        var players = hud.teammates;
+        String saved = players.getText();
+        try {
+            players.reset();
+            check(hud.membership("Alex", false, false, false) == Membership.HIDDEN, "No unrelated players");
+            check(hud.membership("Alex", true, false, false) == Membership.TEAM, "Automatic team");
+            check(players.add(" Alex ") && players.add("Steve_2"), "Add trimmed names");
+            check(!players.add("aLeX") && !players.add(" ") && !players.add("A,B")
+                    && !players.add("01234567890123456"), "Reject duplicates and malformed names");
+            check(hud.membership("ALEX", false, false, false) == Membership.CUSTOM, "Custom without scoreboard");
+            check(hud.membership("Alex", true, false, false) == Membership.CUSTOM, "Only one group per entry");
+            check(hud.membership("Alex", true, true, false) == Membership.HIDDEN, "Respect self filter");
+            check(hud.membership("Alex", true, false, true) == Membership.HIDDEN, "Respect spectator filter");
+            var profile = SettingSerializer.writeFlat(hud);
+            players.reset();
+            check(players.names().isEmpty(), "Reset roster");
+            SettingSerializer.CURRENT.prepare(hud, profile).run();
+            check(players.names().equals(List.of("Alex", "Steve_2")), "Restore roster in order");
+            players.remove("alEX");
+            check(players.names().equals(List.of("Steve_2")), "Remove by name");
+            check(hud.membership("Alex", false, false, false) == Membership.HIDDEN, "Removed custom member");
+            check(hud.membership("Alex", true, false, false) == Membership.TEAM, "Keep server membership");
+            players.setText("Alex,,Alex,invalid name,Steve_2");
+            check(players.getText().equals("Alex,Steve_2"), "Normalize imported entries");
+        } finally {
+            players.setText(saved);
+        }
     }
 
     private static void anchoredColumns() {
