@@ -58,10 +58,23 @@ public final class HudPanelLifecycleChecks {
     }
 
     private static void startDrag(HudState state) {
+        HudFrame release = new HudFrame(true, 600, 340, false, .05f, 1, 1280, 720, 720, 3);
+        for (int click = 0; click < 10; click++) {
+            for (HudFrame frame : List.of(PRESS, PRESS, release)) {
+                editor().begin(frame);
+                editor().updateCached(frame);
+                editor().finish(frame);
+                check(editor().movingPanel() == null && !editor().guides.visible(), "stationary click keeps shared HUD");
+            }
+        }
         editor().begin(PRESS);
         editor().updateCached(PRESS);
         editor().finish(PRESS);
-        LAYERS.selectIsolatedHud(editor().active());
+        HudFrame move = new HudFrame(true, 601, 340, true, .05f, 1, 1280, 720, 720, 4);
+        editor().begin(move);
+        editor().updateCached(move);
+        editor().finish(move);
+        LAYERS.selectIsolatedHud(editor().movingPanel());
         check(editor().dragging(state) && editor().guides.visible() && state.hover > 0, "drag at screen center");
     }
 

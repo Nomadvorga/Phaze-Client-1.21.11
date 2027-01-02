@@ -254,7 +254,7 @@ public final class CustomHudRenderer {
             try {
                 // While capturing, Blur can sample the original main framebuffer directly.
                 if (blurred) Blur.INSTANCE.captureBaseFrameForBlur(LAYERS.selected() == null && client.getOverlay() == null
-                        && buffer.hasContent() && (!frame.chatEditing() || !frame.mouseDown()));
+                        && buffer.hasContent());
                 renderHudInternal(context, client, frame);
                 LAYERS.prepareBatchedHudBlit(client, HUD);
             } finally {
@@ -385,7 +385,7 @@ public final class CustomHudRenderer {
 
     private static void updateCachedHudInteractions(HudFrame frame) {
         EDITOR.updateCached(frame);
-        LAYERS.selectIsolatedHud(EDITOR.active());
+        LAYERS.selectIsolatedHud(EDITOR.movingPanel());
     }
 
     private static void renderLiveHudEditor(DrawContext context, MinecraftClient client) {

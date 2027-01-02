@@ -11,7 +11,6 @@ import vorga.phazeclient.implement.features.modules.hud.Consumable;
 import vorga.phazeclient.implement.features.modules.hud.PaperDoll;
 import vorga.phazeclient.implement.features.modules.hud.PvpStatsHud;
 import vorga.phazeclient.implement.features.modules.hud.RectHudModule;
-import vorga.phazeclient.implement.features.modules.hud.ScoreboardHud;
 
 import static vorga.phazeclient.implement.hud.HudMath.approachExp;
 import static vorga.phazeclient.implement.hud.HudMath.isHovered;
@@ -29,12 +28,14 @@ final class HudEditor {
     final HudSnapManager guides = new HudSnapManager();
     private HudState active;
     private boolean resizing;
+    private boolean moved;
     private boolean wasMouseDown;
     private float startMouseX, startMouseY, startScale, offsetX, offsetY;
 
     HudEditor(HudRegistry registry) { this.registry = registry; }
 
     HudState active() { return active; }
+    HudState movingPanel() { return moved ? active : null; }
     boolean resizing(HudState state) { return active == state && resizing; }
     boolean dragging(HudState state) { return active == state && !resizing; }
 
@@ -83,6 +84,7 @@ final class HudEditor {
             boolean handle = handle(state, frame.guiScale()).contains(mx, my);
             if (!handle && !hovered) return;
             active = state;
+            moved = false;
             resizing = handle;
             startMouseX = mx;
             startMouseY = my;
@@ -91,8 +93,8 @@ final class HudEditor {
             offsetY = my - state.y;
         }
         if (active != state) return;
-        if (owner instanceof ScoreboardHud board && !board.isPositionInitialized()
-                && mx == startMouseX && my == startMouseY) return;
+        if (!moved && mx == startMouseX && my == startMouseY) return;
+        moved = true;
 
         float factor = state.coordinateScale(frame.guiScale());
         if (resizing) {

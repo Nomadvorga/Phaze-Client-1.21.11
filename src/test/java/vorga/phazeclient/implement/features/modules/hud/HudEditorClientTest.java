@@ -126,6 +126,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                     Target.content(DirectionHud.getInstance())));
             regionalCoverage(context);
             chatVisibility(context);
+            stationaryClicks(context, mouse);
             for (int guiScale : new int[]{1, 2, 3}) for (Target target : targets) dragAndResize(context, mouse, target, guiScale);
             idleBudgets(context, targets.getFirst());
             backgroundBudgets(context, mouse, targets.getFirst());
@@ -162,15 +163,58 @@ public final class HudEditorClientTest implements FabricClientGameTest {
                 + " checks; seven input paths at GUI scale 1/2/3, synchronized background layers and interruptions (no game FPS benchmark)");
     }
 
+    private static void stationaryClicks(ClientGameTestContext context, HudEditorInput mouse) {
+        Target direction = Target.content(DirectionHud.getInstance());
+        configure(context, direction, 2);
+        context.runOnClient(client -> {
+            CpsHud.getInstance().setStateSilent(false);
+            TeamViewHud team = TeamViewHud.getInstance();
+            solid(team);
+            team.setHudPosition(900, 200, 1600, 900);
+            team.setStateSilent(true);
+            team.backgroundBlurRadius.setValue(4);
+            direction.module().backgroundBlurRadius.setValue(4);
+            BatchedHudBuffer.INSTANCE.invalidate();
+            render(client, 3);
+            check(HudStateProbe.valid(team) && HudStateProbe.valid(direction.module()), "Team View and Direction visible");
+        });
+        for (Target target : List.of(direction, Target.content(TeamViewHud.getInstance()))) {
+            double[] pointer = point(context, target, false);
+            context.getInput().setCursorPos(pointer[0], pointer[1]);
+            render(context, 2);
+            int captures = context.computeOnClient(client -> HudEditorProbe.childCaptures);
+            for (int click = 0; click < 5; click++) {
+                mouse.hold(context);
+                render(context, 2);
+                context.runOnClient(client -> check(target.interaction(false) && HudStateProbe.selected() == null,
+                        target.label() + ": click owns input without isolating the panel"));
+                mouse.release(context);
+                render(context, 2);
+            }
+            context.runOnClient(client -> check(captures == HudEditorProbe.childCaptures,
+                    target.label() + ": clicks created no isolated captures"));
+        }
+    }
+
+    private static void holdAndMove(ClientGameTestContext context, HudEditorInput mouse, double[] pointer) {
+        mouse.hold(context);
+        render(context, 2);
+        context.runOnClient(client -> check(HudStateProbe.selected() == null && transform() == null,
+                "stationary press keeps the shared texture"));
+        context.getInput().setCursorPos(pointer[0] + 3, pointer[1]);
+        render(context, 2);
+        context.getInput().setCursorPos(pointer[0], pointer[1]);
+        render(context, 2);
+    }
+
     private static void dragAndResize(ClientGameTestContext context, HudEditorInput mouse, Target target, int guiScale) {
         configure(context, target, guiScale);
         double[] pointer = point(context, target, false);
         context.getInput().setCursorPos(pointer[0], pointer[1]);
         render(context, 2);
-        mouse.hold(context);
-        render(context, 2);
+        holdAndMove(context, mouse, pointer);
         Frozen drag = context.computeOnClient(client -> {
-            check(target.interaction(false) && HudStateProbe.selected() == target.module(), target.label() + ": press starts cached drag");
+            check(target.interaction(false) && HudStateProbe.selected() == target.module(), target.label() + ": movement starts cached drag");
             check(!CursorManager.ownsCursor(client.currentScreen), "chat HUD dragging leaves the cursor native-owned");
             check(!hasAlpha(HudEditorProbe.batchFramebuffer, bounds(target)), "selected widget is removed from the shared texture");
             check(!hasAlpha(HudEditorProbe.batchFramebuffer, new float[]{0, 720, 420, 180}), "vanilla chat/input rows never enter the shared texture");
@@ -211,8 +255,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         pointer = point(context, target, true);
         context.getInput().setCursorPos(pointer[0], pointer[1]);
         render(context, 2);
-        mouse.hold(context);
-        render(context, 2);
+        holdAndMove(context, mouse, pointer);
         Frozen resize = context.computeOnClient(client -> {
             check(target.interaction(true) && HudStateProbe.selected() == target.module(), target.label() + ": corner starts cached resize");
             check(!CursorManager.ownsCursor(client.currentScreen), "chat HUD resizing leaves the cursor native-owned");
@@ -391,8 +434,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         double[] pointer = point(context, target, false);
         context.getInput().setCursorPos(pointer[0], pointer[1]);
         render(context, 2);
-        mouse.hold(context);
-        render(context, 2);
+        holdAndMove(context, mouse, pointer);
         context.runOnClient(client -> {
             Frozen selected = Frozen.capture();
             // Change one layer at a time before the next deadline, then check the combined composition.
@@ -432,8 +474,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         double[] pointer = point(context, target, false);
         context.getInput().setCursorPos(pointer[0], pointer[1]);
         render(context, 2);
-        mouse.hold(context);
-        render(context, 2);
+        holdAndMove(context, mouse, pointer);
         try {
             context.runOnClient(client -> {
                 check(target.interaction(false) && editedBuffer().hasContent() && BatchedHudBuffer.INSTANCE.hasContent(),
@@ -469,8 +510,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         double[] pointer = point(context, target, false);
         context.getInput().setCursorPos(pointer[0], pointer[1]);
         render(context, 2);
-        mouse.hold(context);
-        render(context, 2);
+        holdAndMove(context, mouse, pointer);
         context.getInput().setCursorPos(pointer[0] + 47.5, pointer[1] + 31.25);
         context.runOnClient(client -> {
             Frozen previous = Frozen.capture();
@@ -494,8 +534,7 @@ public final class HudEditorClientTest implements FabricClientGameTest {
         double[] pointer = point(context, target, false);
         context.getInput().setCursorPos(pointer[0], pointer[1]);
         render(context, 2);
-        mouse.hold(context);
-        render(context, 2);
+        holdAndMove(context, mouse, pointer);
         context.runOnClient(client -> {
             check(target.interaction(false), target.label() + ": interaction is live before " + kind);
             switch (kind) {
